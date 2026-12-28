@@ -2,6 +2,8 @@
 #include <scene/paging.h>
 #include <scene/physical.h>
 
+#include "guard.h"
+
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -216,7 +218,7 @@ bool scene_heap_init(void) {
     return heap_ready;
 }
 
-void *scene_heap_allocate(size_t size, size_t alignment) {
+static void *allocate_block(size_t size, size_t alignment) {
     if (!heap_ready || size == 0 || !is_power_of_two(alignment)) {
         return 0;
     }
@@ -270,7 +272,7 @@ void *scene_heap_allocate(size_t size, size_t alignment) {
     return 0;
 }
 
-bool scene_heap_free(void *address) {
+static bool free_block(void *address) {
     if (!heap_ready || address == 0) {
         return false;
     }
@@ -301,6 +303,20 @@ bool scene_heap_free(void *address) {
     }
     (void)block;
     return true;
+}
+
+void *scene_heap_allocate(size_t size, size_t alignment) {
+    const bool acquired = scene_memory_guard_enter();
+    void *address = allocate_block(size, alignment);
+    scene_memory_guard_leave(acquired);
+    return address;
+}
+
+bool scene_heap_free(void *address) {
+    const bool acquired = scene_memory_guard_enter();
+    const bool released = free_block(address);
+    scene_memory_guard_leave(acquired);
+    return released;
 }
 
 size_t scene_heap_committed_pages(void) {

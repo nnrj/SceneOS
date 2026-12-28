@@ -54,9 +54,9 @@ In a non-preemptible region the remaining ticks saturate at zero. The outermost
 leave coalesces the deferred ticks into one rotation.
 
 Preemptible code must protect shared mutable objects. Local interrupt exclusion
-covers scheduler mutations and software timer heap operations. Physical
-allocation, paging and the kernel heap still require caller serialization.
-Workers using those modules must cover the whole critical section. Preemption
+covers scheduler mutations and software timer heap operations. Individual
+[memory operations](early-exceptions-and-memory.md) exclude BSP preemption.
+Workers coordinate multi-step transactions and object lifetimes. Preemption
 is off on ordinary boot and limited to integer context on one BSP in Ring 0.
 
 ## Stacks and lifetime
@@ -206,8 +206,9 @@ for 12 rounds with two PIT ticks per slice. It checks GPRs, stack, a carry flag
 probe, thread identity and switch counts. Further checks cover nested deferral
 over several ticks, timeout and software timers with a CPU-bound peer, and PS/2
 press/release. Injection starts only after the receiver blocks and its busy
-peer has been preempted. Stop/restart checks counter reset and restores
-cooperative mode. Guard, exception and page-fault tests remain separate.
+peer has been preempted. Stop/restart checks counter reset and runs a two-worker
+memory test with a one-tick slice before restoring cooperative mode. Guard,
+exception and page-fault tests remain separate.
 
 Next audit shared resources before priorities, capacity and user space.
 Ring 3 still needs user return frames, TSS RSP0 switching, address spaces and

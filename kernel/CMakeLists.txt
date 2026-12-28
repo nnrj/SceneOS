@@ -129,7 +129,8 @@ endif()
 
 if(SCENEOS_THREAD_PREEMPT_SELF_TEST)
     target_compile_definitions(scene-kernel PRIVATE SCENEOS_THREAD_PREEMPT_SELF_TEST=1)
-    target_sources(scene-kernel PRIVATE src/tests/thread_preempt.c src/arch/x86_64/preempt_test.asm)
+    target_sources(scene-kernel PRIVATE src/tests/thread_preempt.c
+        src/tests/preempt_memory.c src/arch/x86_64/preempt_test.asm)
 endif()
 
 target_compile_options(scene-kernel PRIVATE

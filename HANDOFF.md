@@ -82,7 +82,8 @@
 - SceneOS 自有 CR3、四级页表 4 KiB 映射/取消映射、地址翻译。
 - 高半内核堆，支持块拆分、相邻空闲块合并、释放和复用。
 
-仍待完成：中间页表回收、保留区登记、连续页分配、堆并发和 slab/对象缓存等。
+已补单 BSP 下单次物理分配、页表及堆操作的抢占保护。
+仍待完成：中间页表回收、保留区登记、连续页分配、SMP 堆并发和 slab/对象缓存等。
 
 ### M2：时间、中断与输入（当前阶段）
 
@@ -133,6 +134,7 @@
 ## 最近关键提交
 
 ```text
+ff2dbfd fix: anchor bootstrap timer checks to one monotonic sample
 dfb97c7 feat: add opt-in PIT preemption of BSP workers on interrupt return
 4d8d6bb feat: enforce nested non-preemptible regions for BSP threads
 117b73b feat: drive interruptible BSP idle and bounded timer dispatch after boot
@@ -446,12 +448,30 @@ python tools/scenectl.py smoke --mouse --timeout 10
   新写法 1→2 正常唤醒。证据在 `build/verify/m3-20261228/` 下的
   `relative-timers-*` 和 `absolute-timers-*`。Dev/Release 六组时钟回归通过。
 
+### 2026-12-28 单 BSP 内存操作保护
+
+- 新增内部 `memory/guard.h`，只在需要时获取一层不可抢占保护。嵌套堆增长、
+  内存映射、位图更新走同一外层保护。关中断的调度器路径和串行启动期不额外
+  取得保护。单个接口返回后不延长对象生命期；多步事务仍由资源使用者协调。
+- `--thread-preempt` 重启后使用一个 tick 时间片。两条不主动让出的线程各八轮，
+  同时持有物理页、新页映射和跨页堆块，验证不重叠、哨兵、零页、重复映射拒绝、
+  保护深度与释放后页数。堆保留页单独计入。共享页表，不代表用户态地址空间隔离。
+- `build/verify/m3-20261228/memory/` 中八种抢占配置通过，普通 Release 自测
+  暴露的定时器问题已由 `ff2dbfd` 修复。未运行远端 CI、ISO 或真机。
+- 修复后 29 组 QEMU 均获通过。首次并行运行 21 组通过，8 组在 15 秒内未出现
+  内核启动标记（空日志或 UEFI 输出），原记录在同级 `final/`。8 组用相同断言
+  串行复测通过，主机时限 35 秒，见 `serial/`。没有改变默认或 CI 时限。
+  覆盖 Dev/Release、APIC/PIC、HPET/TSC、线程、内存、输入、时钟、异常、
+  保护页和普通启动。两种普通构建已恢复 16 个选项 OFF。Python 语法、91 对
+  互斥参数、双语文件对应、文档链接和 Git 空白检查通过。
+
 ## 建议下一步
 
 继续进入 M3 的内核线程基础，不要过早进入完整桌面：
 
-1. 保持普通启动协作模式。对共享资源做抢占安全审计，重点检查物理页、页表、
-   内核堆及调用方的多步事务，补并发回归后再推进调度策略及用户态。
+1. 默认保留协作模式，继续 M3 的优先级和动态线程容量、用户态前置工作。
+   启用抢占的模块需核对共享资源的多步事务与生命周期；优先级策略需保证
+   启动线程能够分派定时器并避免工作线程饥饿。
 2. 正式窗口系统仍按路线图置于用户态；当前不插入内核期可见光标原型。
 3. 文本消费者/终端形成时，再按交互需要选择布局、焦点和编辑动作策略；不把
    输入法、组合文本或布局规则放入 PS/2 驱动。

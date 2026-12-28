@@ -74,7 +74,8 @@ valid wake/cancel operations process expiry. Pending counts are snapshots.
 Actual return time depends on scheduling latency.
 
 Entry code and context must remain valid until the worker finishes. Preemptible
-workers must protect shared mutable state, particularly heap, paging, physical
-allocation and multi-step resource operations. Yield provides no SMP memory
+workers must protect shared mutable state. Individual [memory operations](../development/early-exceptions-and-memory.md)
+provide internal exclusion. Multi-step operations and object lifetimes still
+require caller coordination. Yield provides no SMP memory
 barrier. Floating-point/SIMD, TLS, address-space switching, sleep/join and priorities are
 unsupported. See [implementation and validation](../development/kernel-threads.md).

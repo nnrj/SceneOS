@@ -26,8 +26,10 @@ observable completion criteria.
   complete)
 - Splitting, coalescing, releasing, and reusable kernel heap. (initial version
   complete)
+- Preemption exclusion for BSP physical allocation, mapping and heap operations.
+  (initial version complete)
 - Intermediate-table reclamation, reservation tracking, contiguous
-  allocation, heap concurrency, and slab allocation.
+  allocation, SMP heap concurrency, and slab allocation.
 
 ## M2: time, interrupts, and input (in progress)
 

@@ -1,6 +1,8 @@
 #include <scene/paging.h>
 #include <scene/physical.h>
 
+#include "../../memory/guard.h"
+
 #include <stddef.h>
 #include <stdint.h>
 
@@ -62,6 +64,7 @@ static bool next_table(
         }
         volatile uint64_t *created = physical_table(physical_address);
         if (created == 0) {
+            (void)scene_physical_free(physical_address);
             return false;
         }
         zero_table(created);
@@ -194,7 +197,7 @@ bool scene_paging_take_ownership(void) {
     return true;
 }
 
-bool scene_paging_map(
+static bool map_page(
     uint64_t virtual_address,
     uint64_t physical_address,
     uint64_t flags
@@ -240,7 +243,7 @@ bool scene_paging_map(
     return true;
 }
 
-bool scene_paging_map_new(uint64_t virtual_address, uint64_t flags) {
+static bool map_new_page(uint64_t virtual_address, uint64_t flags) {
     uint64_t physical_address;
     if (!scene_physical_allocate(&physical_address)) {
         return false;
@@ -252,14 +255,14 @@ bool scene_paging_map_new(uint64_t virtual_address, uint64_t flags) {
         return false;
     }
     zero_table(page);
-    if (!scene_paging_map(virtual_address, physical_address, flags)) {
+    if (!map_page(virtual_address, physical_address, flags)) {
         (void)scene_physical_free(physical_address);
         return false;
     }
     return true;
 }
 
-bool scene_paging_unmap(
+static bool unmap_page(
     uint64_t virtual_address,
     uint64_t *physical_address
 ) {
@@ -304,7 +307,7 @@ bool scene_paging_unmap(
     return true;
 }
 
-bool scene_paging_translate(
+static bool translate_page(
     uint64_t virtual_address,
     uint64_t *physical_address
 ) {
@@ -344,6 +347,36 @@ bool scene_paging_translate(
         (leaf & X86_PAGE_ADDRESS_MASK) |
         (virtual_address & (SCENE_PAGE_SIZE - 1U));
     return true;
+}
+
+bool scene_paging_map(
+    uint64_t virtual_address, uint64_t physical_address, uint64_t flags
+) {
+    const bool acquired = scene_memory_guard_enter();
+    const bool mapped = map_page(virtual_address, physical_address, flags);
+    scene_memory_guard_leave(acquired);
+    return mapped;
+}
+
+bool scene_paging_map_new(uint64_t virtual_address, uint64_t flags) {
+    const bool acquired = scene_memory_guard_enter();
+    const bool mapped = map_new_page(virtual_address, flags);
+    scene_memory_guard_leave(acquired);
+    return mapped;
+}
+
+bool scene_paging_unmap(uint64_t virtual_address, uint64_t *physical_address) {
+    const bool acquired = scene_memory_guard_enter();
+    const bool removed = unmap_page(virtual_address, physical_address);
+    scene_memory_guard_leave(acquired);
+    return removed;
+}
+
+bool scene_paging_translate(uint64_t virtual_address, uint64_t *physical_address) {
+    const bool acquired = scene_memory_guard_enter();
+    const bool found = translate_page(virtual_address, physical_address);
+    scene_memory_guard_leave(acquired);
+    return found;
 }
 
 uint64_t scene_paging_root(void) {

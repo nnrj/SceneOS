@@ -845,6 +845,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "Deferred preemption at outermost leave: verified",
             "Wait timeout during CPU-bound work: verified",
             "Input IRQ wake with a CPU-bound peer: verified",
+            "Preemptible physical pages, mappings and heap: verified",
             "PIT preemption stop and restart: verified",
             "PIT worker preemption: verified",
         )

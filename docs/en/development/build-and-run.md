@@ -156,7 +156,7 @@ and reports `BSP idle interrupt wakeup: verified` on a wake with PIT progress.
 The framebuffer stays static.
 
 `python tools/scenectl.py smoke --thread-preempt --timeout 15` checks optional
-PIT worker preemption, deferral, timeout and keyboard IRQs. PIC/TSC/Release
+PIT worker preemption, deferral, timeout, keyboard IRQs and memory isolation. PIC/TSC/Release
 are supported. Other focused tests are mutually exclusive.
 `SCENEOS_THREAD_PREEMPT_SELF_TEST` defaults to OFF. Ordinary boot stays cooperative.
 

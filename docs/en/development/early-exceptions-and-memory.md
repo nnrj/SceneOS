@@ -71,15 +71,37 @@ unmapping back to the physical allocator.
 Page-fault diagnostics report the error code, RIP, RFLAGS, CR2, access type,
 and user/supervisor privilege.
 
+## BSP scheduling exclusion
+
+After thread initialization, physical page allocation and release, 4 KiB
+map/map-new/unmap/translate and heap allocation and release each exclude
+worker preemption. Heap growth includes the nested mapping and bitmap work.
+Only the outermost call acquires a level. A caller already in a region keeps
+its depth, and the scheduler's IF-clear paths retain IF. Boot initialization
+remains serial. Never use these services from IRQ, NMI or exception handlers.
+
+An outermost leave can switch workers before the API returns. A translation
+is a snapshot. Callers must coordinate shared address ownership and the
+lifetime of a block or mapping across multiple operations. There is no SMP
+lock. Large allocations can delay worker scheduling while PIT ticks continue.
+
 ## Validation
 
 ```text
 python tools/scenectl.py smoke
 python tools/scenectl.py smoke --exception
 python tools/scenectl.py smoke --page-fault
+python tools/scenectl.py smoke --thread-preempt --timeout 15
 ```
 
 These commands use QEMU UEFI virtual FAT media without an ISO tool. The normal
 test validates paging, the multi-page heap, and boot completion. The exception
 test triggers `int3`; the page-fault test writes an unmapped address to verify
 the hardware-error-code entry and CR2 diagnostics.
+
+With a one-tick slice two workers each run eight rounds, retaining physical
+frames, freshly zeroed mappings and aligned cross-page heap blocks across
+switches. They check non-overlap, data sentinels, rejection of a duplicate
+mapping and cleanup. The final page balance accounts for heap growth and uses
+already warmed stack and scratch page tables. The test also checks error exits
+and preservation of an existing exclusion level.

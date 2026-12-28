@@ -142,7 +142,7 @@ IRQ 唤醒并消费七个事件（含一个预先缓冲的合成事件）。支�
 `BSP idle interrupt wakeup: verified`，画面仍静止。
 
 `python tools/scenectl.py smoke --thread-preempt --timeout 15` 验证可选的 PIT
-工作线程抢占、延迟调度、超时与键盘 IRQ。支持 PIC/TSC/Release，与其他专项
+工作线程抢占、延迟调度、超时、键盘 IRQ 与内存隔离。支持 PIC/TSC/Release，与其他专项
 互斥。`SCENEOS_THREAD_PREEMPT_SELF_TEST` 默认 OFF，普通启动不自动开启抢占。
 
 `python tools/scenectl.py smoke --clock-check --timeout 10` 验证 CPUID 频率

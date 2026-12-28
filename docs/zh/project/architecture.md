@@ -68,7 +68,8 @@ M1 已安装 SceneOS 自有 x86-64 GDT、TSS 和异常 IDT。双重故障、NMI�
 前 1 MiB。物理分配器使用每区域位图并支持释放。分页模块克隆 Limine 的活动
 四级页表并切换到 SceneOS 自有 CR3，支持 4 KiB 映射、取消映射和物理页归还。
 内核堆位于 `0xffffc00000000000`，按需提交物理页，并支持块拆分、相邻空闲块
-合并、释放与复用。中间页表回收、堆尾物理页归还、并发分配、slab/对象缓存、
+合并、释放与复用。单 BSP 下物理分配、映射与堆操作分别使用不可抢占区。
+中间页表回收、堆尾物理页归还、SMP 并发分配、slab/对象缓存、
 按线程更新 TSS RSP0 尚未实现。M2 已建立 8259A 兼容初始化，并从 ACPI MADT
 发现 Local APIC、IOAPIC 和 IRQ 覆盖关系；默认 Q35 路径把 100 Hz PIT IRQ
 路由到 BSP Local APIC。共享 ACPI 查询层校验 RSDP、XSDT/RSDT 和目标表；核心

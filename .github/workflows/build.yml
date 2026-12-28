@@ -131,7 +131,7 @@ jobs:
       - name: Validate BSP idle with legacy PIC and TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --thread-idle --pic --tsc-clock --timeout 15
 
-      - name: Validate PIT preemption and IRQ return
+      - name: Validate PIT preemption, IRQ return and memory isolation
         run: python3 tools/scenectl.py smoke --thread-preempt --timeout 15
 
       - name: Validate PIT preemption through legacy PIC

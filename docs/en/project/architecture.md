@@ -72,8 +72,9 @@ supports release. The paging module clones Limine's active four-level
 structures and switches to a SceneOS-owned CR3; it supports 4 KiB mapping,
 unmapping, and physical-page return. The kernel heap starts at
 `0xffffc00000000000`, commits physical pages on demand, and supports block
-splitting, adjacent-free-block coalescing, freeing, and reuse. Intermediate
-page-table reclamation, returning unused heap-tail pages, concurrent allocation,
+splitting, adjacent-free-block coalescing, freeing, and reuse. Individual BSP
+physical allocation, mapping and heap operations exclude preemption. Intermediate
+page-table reclamation, returning unused heap-tail pages, SMP allocation,
 slab/object caches, and per-thread TSS RSP0 updates are not implemented yet.
 M2 now performs 8259A-compatible initialization, discovers the Local APIC,
 IOAPIC, and IRQ overrides from ACPI MADT, and routes the 100 Hz PIT IRQ to the

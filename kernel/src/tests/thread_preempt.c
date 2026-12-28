@@ -267,8 +267,10 @@ bool scene_thread_preempt_self_test(void) {
         !scene_thread_preemption_get_info(&info) || info.quantum_ticks != 0 ||
         info.deferred_switches != 1U || !scene_thread_preemption_start(1U) ||
         !scene_thread_preemption_get_info(&info) || info.quantum_ticks != 1U ||
-        info.timer_switches != 0 || info.deferred_switches != 0 ||
-        !scene_thread_preemption_stop()) {
+        info.timer_switches != 0 || info.deferred_switches != 0) {
+        return false;
+    }
+    if (!scene_preempt_memory_self_test() || !scene_thread_preemption_stop()) {
         return false;
     }
     scene_log_line("PIT preemption stop and restart: verified");

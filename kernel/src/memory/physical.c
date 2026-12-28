@@ -1,5 +1,7 @@
 #include <scene/physical.h>
 
+#include "guard.h"
+
 #include <stddef.h>
 #include <stdint.h>
 
@@ -127,7 +129,7 @@ bool scene_physical_init(const struct scene_boot_info *boot_info) {
     return region_count != 0;
 }
 
-bool scene_physical_allocate(uint64_t *physical_address) {
+static bool allocate_page(uint64_t *physical_address) {
     if (physical_address == 0 || free_pages == 0 || region_count == 0) {
         return false;
     }
@@ -160,7 +162,7 @@ bool scene_physical_allocate(uint64_t *physical_address) {
     return false;
 }
 
-bool scene_physical_free(uint64_t physical_address) {
+static bool free_page(uint64_t physical_address) {
     if ((physical_address & (SCENE_PAGE_SIZE - 1U)) != 0) {
         return false;
     }
@@ -190,6 +192,20 @@ bool scene_physical_free(uint64_t physical_address) {
         return true;
     }
     return false;
+}
+
+bool scene_physical_allocate(uint64_t *physical_address) {
+    const bool acquired = scene_memory_guard_enter();
+    const bool allocated = allocate_page(physical_address);
+    scene_memory_guard_leave(acquired);
+    return allocated;
+}
+
+bool scene_physical_free(uint64_t physical_address) {
+    const bool acquired = scene_memory_guard_enter();
+    const bool released = free_page(physical_address);
+    scene_memory_guard_leave(acquired);
+    return released;
 }
 
 uint64_t scene_physical_free_pages(void) {

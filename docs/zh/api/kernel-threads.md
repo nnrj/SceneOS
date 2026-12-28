@@ -61,7 +61,8 @@
 仅在调度或处理有效唤醒/取消时裁决到期，pending 只作快照，返回时间受调度延迟影响。
 
 入口函数与 context 指向的内容必须保持有效直至线程结束。可抢占的工作线程
-访问共享可变状态需要保护，尤其是堆、分页、物理分配和多步资源操作。不要依赖
+访问共享可变状态需要保护。单次[内存操作](../development/early-exceptions-and-memory.md)
+内部已保护，多步事务和对象生命周期仍由调用方协调。不要依赖
 yield 提供 SMP 内存屏障。浮点/SIMD、TLS、用户地址空间切换、sleep/join 和
 优先级尚无支持。详见
 [实现与验收](../development/kernel-threads.md)。
