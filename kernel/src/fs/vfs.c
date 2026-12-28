@@ -758,6 +758,27 @@ static int path_operation(struct scene_files *files, uint64_t number, uintptr_t 
 
 static int64_t dispatch(struct scene_files *files, uint64_t number, uint64_t a,
     uint64_t b, uint64_t c, uint64_t d) {
+    /* The comparison, path walks and action share the VFS critical section.
+     * Guarding only stat() would still allow reuse of a directory slot. */
+    if (number == SCENE_SYS_FS_REVISION || number == SCENE_SYS_FS_GUARDED) {
+        if (volume.failed || volume.revision > INT64_MAX) {
+            return -SCENE_EIO;
+        }
+        if (number == SCENE_SYS_FS_REVISION) {
+            return (a | b | c | d) != 0 ? -SCENE_EINVAL : (int64_t)volume.revision;
+        }
+        if (a != volume.revision) {
+            return -SCENE_EAGAIN;
+        }
+        if (b == SCENE_SYS_OPEN) {
+            return open_file(files, c, d);
+        }
+        if (b == SCENE_SYS_RENAME || (!d && (b == SCENE_SYS_CHDIR || b == SCENE_SYS_MKDIR ||
+                b == SCENE_SYS_UNLINK || b == SCENE_SYS_RMDIR))) {
+            return path_operation(files, b, c, d);
+        }
+        return -SCENE_EINVAL;
+    }
     if (number == SCENE_SYS_OPEN) {
         return open_file(files, a, b);
     }

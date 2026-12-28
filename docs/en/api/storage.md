@@ -78,6 +78,8 @@ correction remain unavailable.
 | 34 | RENAME(old, new) | Rename or move a file or directory on the same data volume without replacement |
 | 35 | PUBLISH(fd, new) | Move a private staging file by descriptor or discard it with a null target. Success closes the descriptor |
 | 36 | LIST_EX(path, index, name, capacity) | UTF-8 name including terminator. Return -36 for insufficient space, 1 for an entry, 0 for end |
+| 39 | FS_REVISION() | Current mount revision, zero with the archive alone |
+| 40 | FS_GUARDED(revision, operation, path, argument) | Compare the revision and perform one path operation in the same VFS critical section |
 
 Anonymous pipes hold 4096 bytes. Empty reads and full writes use thread wait
 queues. After the last writer closes, readers drain available data then get
@@ -123,6 +125,23 @@ Pass 766 bytes to `listdir_ex` to hold up to 765 UTF-8 bytes and the final zero.
 Insufficient capacity leaves the user buffer untouched. Legacy `listdir` keeps
 its 128-byte bound and falls back to the short alias if needed. The full path
 still has to fit the byte and depth limits.
+
+## Revision and conditional operations
+
+Call `fs_revision()` before and after listing. Use a listing only if both values
+match and are nonnegative. Every successful nonempty FAT transaction increments
+the revision, including in-place updates and cluster reclamation. The value
+expires on remount. A failed volume or counter exhaustion returns -5. Writes
+anywhere on the volume can invalidate a selection.
+
+`fs_guarded(revision, operation, path, argument)` accepts OPEN with flags,
+RENAME with the destination pointer, and CHDIR, MKDIR, UNLINK or RMDIR with
+zero as the last argument. A stale revision returns -11 before lookup.
+An unsupported operation returns -22. Matching revisions use the original
+permissions, validation, busy checks and results. Refresh and reselect after
+a conflict. Never retry deletion automatically on the new path. Relative
+paths require a fresh listing after changing working directory too. No lock
+or snapshot spans calls.
 
 ## Moving and publishing files
 

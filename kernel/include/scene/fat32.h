@@ -7,6 +7,7 @@ struct fat_transaction;
 
 struct scene_fat32 {
     const struct scene_block_device *disk;
+    uint64_t revision; /* Mount-local, changes after each nonempty transaction. */
     uint32_t fat;
     uint32_t fat_size;
     uint32_t data;

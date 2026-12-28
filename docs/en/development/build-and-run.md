@@ -306,7 +306,10 @@ Dev starts on a legacy disk and Release on a new one. Only after the first
 verification, the host injects an interrupted four-sector batch and an outstanding
 14-cluster release into the test disk. Reboot must replay, resume, clear the log
 and pass host checks. `--files` also checks ancestry and competing processes
-publishing to one name. `--block` disconnects its memory disk at every write
+publishing to one name. After a child replaces an entry with one of the same
+name and size, stale delete, rename and truncate attempts must return -11.
+Readback must retain the replacement. An equal-size rewrite also invalidates
+the old selection. `--block` disconnects its memory disk at every write
 and flush during moves, growth, deletion, truncation and directory creation.
 It checks interrupted recovery, damaged headers and images, duplicate and
 out-of-range LBAs, backup mismatch and transient errors. Injected block failures

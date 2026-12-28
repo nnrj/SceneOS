@@ -300,8 +300,57 @@ static int names(void) {
     return 0;
 }
 
+static int guarded_actions(void) {
+    const char *path = "old.txt";
+    const unsigned create = SCENE_O_CREAT | SCENE_O_EXCL | SCENE_O_WRONLY;
+    const int64_t before = fs_revision();
+    if (before <= 0 || scene_call(SCENE_SYS_FS_REVISION, 1, 0, 0, 0) != -SCENE_EINVAL ||
+        fs_guarded(before, SCENE_SYS_EXIT, path, 0) != -SCENE_EINVAL ||
+        fs_guarded(before, SCENE_SYS_UNLINK, path, 1) != -SCENE_EINVAL ||
+        fs_guarded(before, SCENE_SYS_MKDIR, (const char *)UINTPTR_MAX, 0) != -SCENE_EFAULT ||
+        fs_guarded(before, SCENE_SYS_OPEN, "/bin/echo", SCENE_O_WRONLY) != -SCENE_EROFS ||
+        fs_revision() != before || fs_guarded(before, SCENE_SYS_OPEN, path, create) != 3 ||
+        fs_revision() <= before || write(3, "old", 3) != 3 || close(3)) {
+        return 83;
+    }
+    const int64_t selected = fs_revision();
+    const char *args[] = {"/bin/files", "replace"};
+    const int64_t pid = spawn(2, args);
+    struct scene_exit_status status;
+    if (pid <= 0 || waitpid((uint64_t)pid, &status) != pid || status.code || status.fault ||
+        fs_guarded(selected, SCENE_SYS_UNLINK, path, 0) != -SCENE_EAGAIN ||
+        fs_guarded(selected, SCENE_SYS_RENAME, path, (uintptr_t)"moved") != -SCENE_EAGAIN ||
+        fs_guarded(selected, SCENE_SYS_OPEN, path, SCENE_O_WRONLY | SCENE_O_TRUNC) != -SCENE_EAGAIN ||
+        fs_guarded(selected, SCENE_SYS_MKDIR, "fresh", 0) != -SCENE_EAGAIN ||
+        fs_guarded(selected, SCENE_SYS_CHDIR, "..", 0) != -SCENE_EAGAIN) {
+        return 84;
+    }
+    const int64_t refreshed = fs_revision();
+    if (refreshed <= selected || fs_guarded(refreshed, SCENE_SYS_OPEN, path, SCENE_O_RDWR) != 3 ||
+        read(3, actual, 4) != 3 || memcmp(actual, "new", 3) ||
+        fs_guarded(refreshed, SCENE_SYS_UNLINK, path, 0) != -SCENE_EBUSY ||
+        lseek(3, 0, SCENE_SEEK_SET) || fs_revision() != refreshed ||
+        write(3, "now", 3) != 3 || close(3) ||
+        fs_guarded(refreshed, SCENE_SYS_UNLINK, path, 0) != -SCENE_EAGAIN ||
+        fs_guarded(fs_revision(), SCENE_SYS_MKDIR, "fresh", 0) ||
+        fs_guarded(fs_revision(), SCENE_SYS_RENAME, path, (uintptr_t)"fresh/moved") ||
+        fs_guarded(fs_revision(), SCENE_SYS_CHDIR, "fresh", 0) ||
+        fs_guarded(fs_revision(), SCENE_SYS_UNLINK, "moved", 0) || chdir("..") ||
+        fs_guarded(refreshed, SCENE_SYS_RMDIR, "fresh", 0) != -SCENE_EAGAIN ||
+        fs_guarded(fs_revision(), SCENE_SYS_RMDIR, "fresh", 0)) {
+        return 85;
+    }
+    puts("Guarded file actions rejected stale selections after replacement and rewrite");
+    return 0;
+}
+
 int main(int argc, char **argv) {
     char name[SCENE_NAME_MAX];
+    if (argc == 2 && strcmp(argv[1], "replace") == 0) {
+        return unlink("old.txt") == 0 &&
+            open("old.txt", SCENE_O_CREAT | SCENE_O_EXCL | SCENE_O_WRONLY) == 3 &&
+            write(3, "new", 3) == 3 && close(3) == 0 ? 0 : 86;
+    }
     if (argc == 2 && strcmp(argv[1], "compete") == 0) {
         return open("stage", SCENE_O_WRONLY | SCENE_O_TRUNC) == -SCENE_EBUSY &&
             open("late", SCENE_O_WRONLY | SCENE_O_CREAT | SCENE_O_EXCL) == 3 &&
@@ -385,6 +434,10 @@ int main(int argc, char **argv) {
     const int unicode = names();
     if (unicode != 0) {
         return unicode;
+    }
+    const int guarded = guarded_actions();
+    if (guarded != 0) {
+        return guarded;
     }
     if (listdir(".", 19, name) != 1 || strcmp(name, "NOTES") ||
         listdir(".", 20, name) != 1 || strcmp(name, "资料 2026") || listdir(".", 21, name) != 0) {

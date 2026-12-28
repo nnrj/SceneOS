@@ -54,6 +54,8 @@ int64_t scene_syscall(uint64_t number, uint64_t a, uint64_t b, uint64_t c,
         case SCENE_SYS_SEEK:
         case SCENE_SYS_LIST:
         case SCENE_SYS_LIST_EX:
+        case SCENE_SYS_FS_REVISION:
+        case SCENE_SYS_FS_GUARDED:
         case SCENE_SYS_CHDIR:
         case SCENE_SYS_GETCWD:
         case SCENE_SYS_MKDIR:

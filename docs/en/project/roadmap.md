@@ -141,6 +141,8 @@ observable completion criteria.
 - Unicode BMP bitmaps and Pinyin are available. Expand fonts and input methods, add clipboard, drag-and-drop, DPI and themes.
 - General registration, Start, multiple instances, Calculator and input loss
   recovery. (initial checks in `smoke --windows`, `--programs` and `--thread-wait`)
+- Mount revisions and guarded path operations to protect replacement entries.
+  (initial version complete, `smoke --files`)
 - File manager and settings.
 
 ## M6 and beyond

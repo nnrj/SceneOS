@@ -259,8 +259,14 @@ static bool commit(struct scene_fat32 *fs, struct fat_transaction *tx) {
 
 int fat_end(struct scene_fat32 *fs, int error) {
     struct fat_transaction *tx = fs->transaction;
-    if (error == 0 && tx->undo.count != 0 && !commit(fs, tx)) {
-        error = -SCENE_EIO;
+    if (error == 0 && tx->undo.count != 0) {
+        if (commit(fs, tx)) {
+            if (fs->revision <= INT64_MAX) {
+                ++fs->revision;
+            }
+        } else {
+            error = -SCENE_EIO;
+        }
     }
     if (error != 0) {
         fs->pending = tx->undo.pending;

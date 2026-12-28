@@ -95,7 +95,7 @@ bool scene_fat_mount(struct scene_fat32 *fs, const struct scene_block_device *di
     }
     struct scene_fat32 volume = {
         .disk = disk, .fat = reserved, .fat_size = length, .data = (uint32_t)start,
-        .limit = blocks - (uint32_t)start + 2U, .root = root, .next_free = 2
+        .limit = blocks - (uint32_t)start + 2U, .root = root, .next_free = 2, .revision = 1
     };
     uint32_t link;
     if (!fat_recover(&volume, bytes) || !link_value(&volume, root, &link) ||

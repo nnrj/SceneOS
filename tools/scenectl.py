@@ -1055,6 +1055,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "Nested directories, deletion, slot reuse, inherited handles and stat verified",
             "FAT32 rename, reparent, ancestor guards and exclusive publication verified",
             "FAT32 UTF-16 boundaries, Unicode folds, aliases and long moves verified",
+            "Guarded file actions rejected stale selections after replacement and rewrite",
             "Found FAT32 Unicode names after reboot" if getattr(arguments, "reboot", False)
             else "Created FAT32 Unicode names and aliases",
             "Found nested FAT32 archive after reboot" if getattr(arguments, "reboot", False)

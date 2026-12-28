@@ -248,7 +248,7 @@ jobs:
       - name: Validate delayed ATA completion and on-disk contents
         run: python3 tools/scenectl.py smoke --block --slow-disk --timeout 20
 
-      - name: Check legacy FAT32 upgrade, rename, recovery and both FAT copies on two boots
+      - name: Check FAT32 upgrade, stale selections, recovery and both FATs on two boots
         run: python3 tools/scenectl.py smoke --files --timeout 15
 
       - name: Check Unicode long paths and exclusive copy publication under local preemption

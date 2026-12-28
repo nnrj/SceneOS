@@ -908,6 +908,15 @@ python tools/scenectl.py smoke --mouse --timeout 10
   `smoke --windows` 用普通构建验收多实例、计算器键鼠输入、八窗口上限和清空后重开终端。
   支持 PNG 的 QEMU 另存 `build/<preset>/desktop-windows.png`。
 
+### 2026-12-29 M5 文件选择的版本检查
+
+- FS_REVISION 39 读本次挂载的变更序号，FS_GUARDED 40 可在同一 VFS 保护区中比较
+  序号并执行 OPEN、RENAME、CHDIR、MKDIR、UNLINK、RMDIR。旧选择失效返回 -11。
+  同卷其他写入也会使列表失效。要求客户端提示并重新选择，不自动重试。
+- `build/verify/memory-20261229/guard/` 的 14 组回归通过。三组 `--files` 各启动两次，
+  子进程替换同名同大小文件，旧版本无法删除、移动或截断新文件。另验等长改写、占用、
+  坏指针与无效操作。每轮宿主核对 29 项、18 个簇和两份 FAT。已恢复普通构建。
+
 ## 建议下一步
 
 交互目标已达到。M1 初版完成，保留 M2 及以后未完项，并发审计随新模块持续更新。
