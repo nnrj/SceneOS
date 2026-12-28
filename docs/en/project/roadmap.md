@@ -134,6 +134,7 @@ observable completion criteria.
 
 - User-space window server, 32-bit ARGB compositor and window protocol.
   (initial version complete with two fixed window slots)
+- On-demand guarded private memory for screen and window buffers. (initial version complete)
 - Taskbar, terminal, counter, focus, dragging, minimize, close and relaunch.
   (initial version complete)
 - Ordinary-boot keyboard, mouse, screen and process-reaping checks. (`smoke --desktop`)

@@ -230,14 +230,14 @@ jobs:
       - name: Validate user IPC with PIC and TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --ipc --pic --tsc-clock --timeout 15
 
-      - name: Validate ELF64 images, TLS, rollback, user processes and orphan reaping
-        run: python3 tools/scenectl.py smoke --programs --timeout 15
+      - name: Validate ELF64 images, TLS, anonymous memory limits and fault reclamation
+        run: python3 tools/scenectl.py smoke --programs --timeout 25
 
       - name: Check TLS across local timer preemption and user sleep
         run: python3 tools/scenectl.py smoke --programs --lapic-scheduler --cpus 2 --timeout 25
 
-      - name: Validate user images with PIC and TSC in Release
-        run: python3 tools/scenectl.py smoke --preset release --programs --pic --tsc-clock --timeout 15
+      - name: Validate user images and guarded window memory with PIC and TSC in Release
+        run: python3 tools/scenectl.py smoke --preset release --programs --pic --tsc-clock --timeout 25
 
       - name: Cut FAT32 writes, validate fragmented VFAT, reject damaged journals and check ATA PIO
         run: python3 tools/scenectl.py smoke --block --timeout 15

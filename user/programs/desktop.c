@@ -25,16 +25,12 @@ struct window {
     int head, count;
 };
 
-static uint32_t pixels[MAX_WIDTH * MAX_HEIGHT];
-static uint32_t background[MAX_WIDTH * MAX_HEIGHT];
-static uint32_t terminal[TERMINAL_W * TERMINAL_H];
-static uint32_t counter[COUNTER_W * COUNTER_H];
-static uint32_t terminal_back[TERMINAL_W * TERMINAL_H];
-static uint32_t counter_back[COUNTER_W * COUNTER_H];
+static uint32_t *pixels;
+static uint32_t *background;
 static struct window windows[WINDOWS] = {
-    {.client = {terminal, TERMINAL_W, TERMINAL_H}, .staging = terminal_back,
+    {.client = {0, TERMINAL_W, TERMINAL_H},
         .name = "Terminal", .path = "/bin/terminal"},
-    {.client = {counter, COUNTER_W, COUNTER_H}, .staging = counter_back,
+    {.client = {0, COUNTER_W, COUNTER_H},
         .name = "Counter", .path = "/bin/counter"}
 };
 static struct surface screen;
@@ -199,11 +195,19 @@ static int launch(int id) {
     if (win->pid != 0) {
         return 1;
     }
+    const size_t area = (size_t)win->client.width * (size_t)win->client.height;
+    uint32_t *buffer = scene_map(area * 2U * sizeof(*buffer));
+    if (!buffer) {
+        return 0;
+    }
     const char *args[] = {win->path};
     const int64_t pid = spawn(1, args);
     if (pid <= 0) {
+        scene_unmap(buffer);
         return 0;
     }
+    win->client.pixels = buffer;
+    win->staging = buffer + area;
     win->pid = (uint64_t)pid;
     win->accepts_text = win->open = win->ready = win->minimized = win->count = win->head = 0;
     struct surface stage = {win->staging, win->client.width, win->client.height};
@@ -242,6 +246,10 @@ static void service(int id) {
     }
     struct scene_exit_status status;
     if (scene_call(SCENE_SYS_TRY_WAIT, w->pid, (uintptr_t)&status, 0, 0) > 0) {
+        if (scene_unmap(w->client.pixels) < 0) {
+            _Exit(9);
+        }
+        w->staging = w->client.pixels = 0;
         w->pid = 0;
         w->ready = 0;
         if (drag == id) {
@@ -563,8 +571,15 @@ int main(void) {
         puts("Desktop unavailable");
         return 0;
     }
-    screen = (struct surface){pixels, clamp((int)mode.width, 640, MAX_WIDTH),
-        clamp((int)mode.height, 480, MAX_HEIGHT)};
+    const int width = clamp((int)mode.width, 640, MAX_WIDTH);
+    const int height = clamp((int)mode.height, 480, MAX_HEIGHT);
+    const size_t area = (size_t)width * (size_t)height;
+    pixels = scene_map(area * 2U * sizeof(*pixels));
+    if (!pixels) {
+        return 9;
+    }
+    background = pixels + area;
+    screen = (struct surface){pixels, width, height};
     if (!font_init()) {
         puts("Desktop font load failed");
         return 6;

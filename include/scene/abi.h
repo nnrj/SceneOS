@@ -41,6 +41,13 @@
 #define SCENE_SYS_RENAME 34
 #define SCENE_SYS_PUBLISH 35
 #define SCENE_SYS_LIST_EX 36
+#define SCENE_SYS_MAP_ANON 37
+#define SCENE_SYS_UNMAP 38
+
+/* Zeroed private RW/NX pages. Only the returned base can release a region. */
+#define SCENE_REGION_MAX (16U * 1024U * 1024U)
+#define SCENE_REGION_BUDGET (32U * 1024U * 1024U)
+#define SCENE_REGION_COUNT 32U
 
 #define SCENE_FILE_REGULAR 1U
 #define SCENE_FILE_DIRECTORY 2U

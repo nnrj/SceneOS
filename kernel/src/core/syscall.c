@@ -11,8 +11,6 @@
 
 int64_t scene_syscall(uint64_t number, uint64_t a, uint64_t b, uint64_t c,
     uint64_t d, uint64_t e, uint64_t f) {
-    (void)e;
-    (void)f;
     switch (number) {
         case SCENE_SYS_EXIT:
             scene_process_exit((int32_t)a);
@@ -22,6 +20,9 @@ int64_t scene_syscall(uint64_t number, uint64_t a, uint64_t b, uint64_t c,
             return scene_thread_yield() ? 0 : -1;
         case SCENE_SYS_CLOCK_NS:
             return (int64_t)scene_clock_monotonic_ns();
+        case SCENE_SYS_MAP_ANON:
+        case SCENE_SYS_UNMAP:
+            return (b | c | d | e | f) != 0 ? -SCENE_EINVAL : scene_process_memory(number, a);
         case SCENE_SYS_SLEEP_UNTIL: {
             const enum scene_wait_result result = scene_thread_sleep_until(a);
             return result == SCENE_WAIT_SATISFIED ? 0 :

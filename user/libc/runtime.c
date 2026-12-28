@@ -34,6 +34,15 @@ int sleep_until(uint64_t deadline_ns) {
     return (int)scene_call(SCENE_SYS_SLEEP_UNTIL, deadline_ns, 0, 0, 0);
 }
 
+void *scene_map(size_t bytes) {
+    const int64_t result = scene_call(SCENE_SYS_MAP_ANON, bytes, 0, 0, 0);
+    return result < 0 ? 0 : (void *)(uintptr_t)result;
+}
+
+int scene_unmap(void *base) {
+    return (int)scene_call(SCENE_SYS_UNMAP, (uintptr_t)base, 0, 0, 0);
+}
+
 int64_t spawn(size_t argc, const char *const *argv) {
     return scene_call(SCENE_SYS_SPAWN, argc, (uintptr_t)argv, 0, 0);
 }

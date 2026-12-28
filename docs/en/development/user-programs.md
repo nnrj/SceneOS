@@ -71,7 +71,7 @@ part of the dynamic linking work.
 
 ## Validation
 
-`python tools/scenectl.py smoke --programs --timeout 15` adds a separate
+`python tools/scenectl.py smoke --programs --timeout 25` adds a separate
 `/bin/lifecycle`. Two process trees check arguments, data, multi-page BSS,
 parent-child messages, a wait retry after bad output, a read-only code fault
 and orphan adoption. Kernel checks cover malformed archives, 27 ELF field
@@ -79,6 +79,13 @@ mutations, free pages and heap recovery. TLS checks cover a multi-page template
 and zero fill, nonzero alignment residue, errno across sleep, a guard fault,
 legacy images and rollback at eight allocation sites. Tests also check nonblocking wait,
 denied input and display access, bad blit buffers and out-of-bounds rectangles.
+
+Anonymous memory checks fail each of six allocations for three pages and
+their page tables, preserve image and guard pages, commit the full 32 MiB,
+reject further allocation, then verify frame and table counts. User tests
+cover 32 slots, isolation at identical addresses, zeroed reuse, invalid frees,
+both guards, use after release and instruction fetch on an NX page. Two
+rounds check resources after normal exits, faults and orphan reaping.
 
 ## User shell
 

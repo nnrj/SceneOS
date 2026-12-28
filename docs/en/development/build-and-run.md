@@ -270,8 +270,9 @@ and peer exit. PIC, TSC and Release work with this exclusive mode.
 `SCENEOS_IPC_SELF_TEST` defaults off.
 
 Ordinary boot loads `/bin/init` and `/bin/echo` from a read-only boot filesystem.
-Init then runs the desktop. `python tools/scenectl.py smoke --programs --timeout 15`
-also checks image rejection, user child IPC, fault exits and orphan reaping.
+Init then runs the desktop. `python tools/scenectl.py smoke --programs --timeout 25`
+also checks image rejection, anonymous memory limits and guard faults,
+user child IPC, fault exits and orphan reaping.
 PIC, TSC and Release work with this exclusive mode. `SCENEOS_PROGRAM_SELF_TEST`
 defaults off. See [user programs](user-programs.md).
 

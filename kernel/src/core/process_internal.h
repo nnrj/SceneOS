@@ -7,6 +7,7 @@
 /* Non-IST user exception on the owning worker stack with IF clear. */
 _Noreturn void scene_process_fault(uint32_t vector, uint64_t error, uintptr_t address);
 int64_t scene_process_wait_user(scene_pid pid, uintptr_t address, bool block);
+int64_t scene_process_memory(uint64_t number, uintptr_t value);
 int64_t scene_syscall(uint64_t number, uint64_t a, uint64_t b, uint64_t c,
     uint64_t d, uint64_t e, uint64_t f);
 

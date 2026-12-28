@@ -41,6 +41,80 @@ static int64_t child(const char *mode) {
     return spawn(2, args);
 }
 
+static int region_fault(const char *mode) {
+    uint8_t *page = scene_map(1);
+    if (!page || page[0] || page[4095]) {
+        return 41;
+    }
+    page[0] = 0xc3;
+    if (strcmp(mode, "map-low") == 0) {
+        return *(volatile uint8_t *)((uintptr_t)page - 1U);
+    }
+    if (strcmp(mode, "map-high") == 0) {
+        return *(volatile uint8_t *)((uintptr_t)page + 4096U);
+    }
+    if (strcmp(mode, "map-free") == 0 && scene_unmap(page) == 0) {
+        return *(volatile uint8_t *)page;
+    }
+    if (strcmp(mode, "map-nx") == 0) {
+        ((void (*)(void))(uintptr_t)page)();
+    }
+    return 42;
+}
+
+static int regions(void) {
+    if (scene_map(0) || errno != SCENE_EINVAL || scene_map(SIZE_MAX) ||
+        errno != SCENE_EINVAL || scene_map(SCENE_REGION_MAX + 1U) ||
+        scene_unmap((void *)0x400000) != -SCENE_EINVAL ||
+        scene_unmap((void *)&initialized) != -SCENE_EINVAL ||
+        scene_call(SCENE_SYS_MAP_ANON, 1, 1, 0, 0) != -SCENE_EINVAL) {
+        return 43;
+    }
+    uint8_t *page = scene_map(4097);
+    if (!page || ((uintptr_t)page & 4095U) != 0 || scene_unmap(page + 1) != -SCENE_EINVAL ||
+        scene_unmap(page + 4096) != -SCENE_EINVAL || page[0] || page[8191]) {
+        return 44;
+    }
+    page[0] = 0xac;
+    page[4096] = 0x55;
+    /* Each peer gets a distinct zero-filled mapping at the same address. */
+    const char *modes[] = {"map-low", "map-high", "map-free", "map-nx"};
+    const uintptr_t offsets[] = {UINTPTR_MAX, 4096, 0, 0};
+    for (size_t i = 0; i < 4; ++i) {
+        const int64_t pid = child(modes[i]);
+        struct scene_exit_status status;
+        if (pid <= 0 || waitpid((uint64_t)pid, &status) != pid || status.fault != 15 ||
+            status.address != (uintptr_t)page + offsets[i] ||
+            (status.error & 23U) != (i == 3 ? 21U : 4U) ||
+            page[0] != 0xac || page[4096] != 0x55) {
+            return 45 + (int)i;
+        }
+    }
+    if (scene_unmap(page) || scene_unmap(page) != -SCENE_EINVAL) {
+        return 49;
+    }
+    void *slots[SCENE_REGION_COUNT];
+    for (size_t i = 0; i < SCENE_REGION_COUNT; ++i) {
+        uint8_t *item = scene_map(4097);
+        if (!item || item[0] || item[4096]) {
+            return 50;
+        }
+        slots[i] = item;
+        item[0] = (uint8_t)(i + 1U);
+    }
+    if (slots[0] != page || scene_map(1) || errno != SCENE_ENOSPC ||
+        scene_unmap(slots[9]) || scene_map(1) != slots[9] || *(uint8_t *)slots[9]) {
+        return 51;
+    }
+    for (size_t i = SCENE_REGION_COUNT; i != 0; --i) {
+        if (scene_unmap(slots[i - 1U])) {
+            return 52;
+        }
+    }
+    puts("User anonymous isolation, guards, reuse and NX: verified");
+    return 0;
+}
+
 int main(int argc, char **argv) {
     if (!init_tls()) {
         return 11;
@@ -64,6 +138,9 @@ int main(int argc, char **argv) {
         bss[i] = 0x5a;
     }
     initialized = (uint64_t)getpid();
+    if (strlen(argv[1]) >= 4 && memcmp(argv[1], "map-", 4) == 0) {
+        return region_fault(argv[1]);
+    }
     if (strcmp(argv[1], "child") == 0) {
         const uint64_t end = (uint64_t)scene_call(SCENE_SYS_CLOCK_NS, 0, 0, 0, 0) + 25000000U;
         if (sleep_until(UINT64_MAX) != -SCENE_EINVAL || sleep_until(0) ||
@@ -91,6 +168,9 @@ int main(int argc, char **argv) {
         return *(volatile uint8_t *)below;
     }
     if (strcmp(argv[1], "orphan") == 0) {
+        if (!scene_map(65537)) {
+            return 53;
+        }
         while (getppid() != 0) {
             (void)scene_call(SCENE_SYS_YIELD, 0, 0, 0, 0);
         }
@@ -99,6 +179,10 @@ int main(int argc, char **argv) {
         }
         puts("Adopted user child completed");
         return 0;
+    }
+    const int region_status = regions();
+    if (region_status) {
+        return region_status;
     }
     const char *missing[] = {"/bin/missing"};
     const char *invalid[] = {(const char *)UINTPTR_MAX};

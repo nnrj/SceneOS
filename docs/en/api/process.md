@@ -68,6 +68,18 @@ return. The focused `int 0x80` gate is absent in ordinary and process builds.
 | 30–33 | MKDIR, UNLINK, RMDIR, STAT | See [directories and file metadata](storage.md) |
 | 34–35 | RENAME, PUBLISH | See [moving and publishing files](storage.md) |
 | 36 | LIST_EX | Directory, index, buffer and capacity. See [long names](storage.md) |
+| 37 | MAP_ANON | Byte length in, page-aligned zeroed private writable non-executable region address out |
+| 38 | UNMAP | Exact base of a live anonymous region, releases the entire region and returns zero |
+
+Pass zero for unused arguments. Each process can hold up to 32 regions of
+1 byte through 16 MiB each. Total rounded to 4096 bytes per region cannot
+exceed 32 MiB. Each region has an unmapped page at either end. Existing image
+mappings take precedence. Exceeding the budget or running out of frames
+returns -12. Slot exhaustion returns -28. Invalid lengths, interior, freed
+or non-anonymous bases return -22. The runtime's `scene_map` returns a null
+pointer and sets errno on failure. `scene_unmap` retains negative errors.
+Discard freed pointers as addresses can be reused. Children do not inherit
+regions. Remaining pages are reclaimed with the private space at reap.
 
 `SPAWN` takes 1 to 16 arguments of up to 1024 bytes each including the final
 zero. The temporary copy lives on the kernel heap and is freed on success and failure. Argument zero is an absolute or relative executable path in the boot archive.

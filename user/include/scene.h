@@ -10,6 +10,8 @@ _Noreturn void _Exit(int code);
 int64_t getpid(void);
 int64_t getppid(void);
 int sleep_until(uint64_t deadline_ns);
+void *scene_map(size_t bytes);
+int scene_unmap(void *base);
 int64_t spawn(size_t argc, const char *const *argv);
 int64_t spawn_io(size_t argc, const char *const *argv, int input, int output);
 int pipe(int ends[2]);

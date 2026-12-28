@@ -67,6 +67,8 @@ from an initramfs. The loader supports local-exec TLS. User programs can use
 The bootstrap thread drives interruptible idle and bounded
 timer dispatch. The user process `/bin/init` spawns `/bin/echo` and waits for
 it, then runs the [user-space desktop](docs/en/api/desktop.md).
+Screen and window buffers use guarded private mappings. `scene_map` and
+`scene_unmap` also let other processes request and release [anonymous memory](docs/en/api/process.md).
 The terminal connects the shell's standard streams to pipes. Boot diagnostics
 still go to serial. Press F8 or click the taskbar layout button to cycle US, INTL and DE.
 The terminal edits Unicode scalars and sends UTF-8. Try apostrophe then E in

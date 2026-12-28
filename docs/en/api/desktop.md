@@ -56,7 +56,10 @@ drawing is clipped to the client area. TEXT accepts up to 95 UTF-8 bytes at
 scales 1 through 8. Drawing goes to staging buffers. COMMIT publishes changed
 rows to the compositor. A separate pointer overlay restores its previous
 region from the composed image. Moving, switching or closing windows triggers
-recomposition.
+recomposition. The compositor and wallpaper share one resolution-sized
+[anonymous allocation](process.md). Each window has a separate allocation
+for its front and staging pixels, released on launch failure or client
+collection. Clients have no direct access.
 
 The desktop routes KEY by focus. Left presses produce a client CLICK or a title
 bar action. Off-drag wheel and non-left button changes produce WINDOW_POINTER

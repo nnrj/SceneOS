@@ -62,3 +62,12 @@ higher-half buffer with no alias of the user range. Copies can span pages
 without switching roots. Keep requests bounded since each copy excludes worker
 preemption. Thread pins protect space lifetime. Callers coordinate changes to
 individual mappings. See [kernel threads](kernel-threads.md).
+
+[Anonymous regions](process.md) track page-rounded lengths per process.
+Sparse slots start at 1 TiB. Only requested pages are committed. The memory
+lock covers each install and checks for one leaf, up to three new tables and
+1024 spare frames. This headroom applies only to anonymous requests. Pages
+can be preempted between installs. The single process thread owns changes
+and publishes the base and charge only on complete success. On failure it
+unmaps the newly installed prefix in reverse and tries the next slot on
+image collisions.

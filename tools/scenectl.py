@@ -1081,6 +1081,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         expected += (
             "Rejected malformed initramfs and ELF64 images",
             "ELF64 TLS guard pages, legacy image and allocation rollback: verified",
+            "Anonymous page rollback and image collision protection: verified",
+            "User anonymous isolation, guards, reuse and NX: verified",
             "User monotonic sleep: verified",
             "User full argument vector and length bounds: verified",
             "User TLS template, zero fill, errno and peer isolation: verified",

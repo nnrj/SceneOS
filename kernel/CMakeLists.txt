@@ -28,6 +28,7 @@ set(SCENEOS_KERNEL_SOURCES
     src/memory/heap.c
     src/memory/guard.c
     src/memory/physical.c
+    src/memory/regions.c
     src/memory/slab.c
     src/graphics/framebuffer.c
     src/graphics/display.c

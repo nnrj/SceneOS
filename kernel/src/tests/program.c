@@ -1,5 +1,6 @@
 #include "program.h"
 #include "address_space.h"
+#include "../memory/regions.h"
 
 #include <scene/heap.h>
 #include <scene/input.h>
@@ -118,6 +119,82 @@ static bool malformed(const struct scene_boot_info *info, const struct scene_fil
     return tls_layout(&image, bytes) && scene_heap_free(bytes);
 }
 
+static bool region_rollback(void) {
+    scene_space_id space;
+    struct scene_regions regions = {0};
+    if (!scene_space_create(&space)) {
+        return false;
+    }
+    const size_t tables = scene_paging_owned_table_count();
+    const uint64_t free = scene_physical_free_pages();
+    /* A new PML4 branch plus three leaves. Fail every frame allocation. */
+    for (size_t budget = 0; budget < 6U; ++budget) {
+        scene_test_space_allocation_limit(budget);
+        const int64_t result = scene_region_map(space, &regions, 8193);
+        scene_test_space_allocation_limit(SIZE_MAX);
+        if (result != -SCENE_ENOMEM || regions.committed != 0 || regions.bytes[0] != 0 ||
+            scene_paging_owned_table_count() != tables || scene_physical_free_pages() != free) {
+            return false;
+        }
+    }
+    const int64_t first = scene_region_map(space, &regions, 8193);
+    const uintptr_t base = (uintptr_t)first;
+    uint64_t physical, flags;
+    const uint64_t rw = SCENE_PAGE_USER | SCENE_PAGE_WRITABLE;
+    if (first <= 0 || regions.committed != 12288U || free - scene_physical_free_pages() != 6U ||
+        scene_space_query(space, base - 1U, &physical, &flags) ||
+        scene_space_query(space, base + 12288U, &physical, &flags)) {
+        return false;
+    }
+    for (size_t i = 0; i < 3U; ++i) {
+        if (!scene_space_query(space, base + i * SCENE_PAGE_SIZE, &physical, &flags) ||
+            flags != rw) {
+            return false;
+        }
+    }
+    if (scene_region_unmap(space, &regions, base) != 0 ||
+        scene_physical_free_pages() != free || scene_paging_owned_table_count() != tables) {
+        return false;
+    }
+    /* An existing image can occupy a guard or payload page. Never remove
+     * its page while rolling back our partial attempt at the same address. */
+    const uintptr_t collisions[] = {base - SCENE_PAGE_SIZE, base, base + SCENE_PAGE_SIZE,
+        base + 3U * SCENE_PAGE_SIZE};
+    for (size_t i = 0; i < sizeof(collisions) / sizeof(collisions[0]); ++i) {
+        const uintptr_t address = collisions[i];
+        const uint64_t rx = SCENE_PAGE_USER | SCENE_PAGE_EXECUTABLE;
+        uint64_t saved;
+        if (!scene_space_map(space, address, rx, &i, sizeof(i)) ||
+            !scene_space_query(space, address, &saved, &flags)) {
+            return false;
+        }
+        const int64_t other = scene_region_map(space, &regions, 8193);
+        if (other <= first || scene_region_unmap(space, &regions, base) != -SCENE_EINVAL ||
+            scene_region_unmap(space, &regions, (uintptr_t)other) != 0 ||
+            !scene_space_query(space, address, &physical, &flags) || physical != saved ||
+            flags != rx || !scene_space_unmap(space, address) || regions.committed != 0 ||
+            scene_physical_free_pages() != free || scene_paging_owned_table_count() != tables) {
+            return false;
+        }
+    }
+    /* Exercise the full budget on the QEMU test machine. The final byte
+     * consumes one page. Check that a failed request leaves it reusable. */
+    const int64_t a = scene_region_map(space, &regions, SCENE_REGION_MAX);
+    const int64_t b = scene_region_map(space, &regions, SCENE_REGION_MAX - 4096U);
+    if (a != first || b <= first || regions.committed != SCENE_REGION_BUDGET - 4096U ||
+        scene_region_map(space, &regions, 4097) != -SCENE_ENOMEM) {
+        return false;
+    }
+    const int64_t last = scene_region_map(space, &regions, 1);
+    return last > b && regions.committed == SCENE_REGION_BUDGET &&
+        scene_region_map(space, &regions, 1) == -SCENE_ENOMEM &&
+        scene_region_unmap(space, &regions, (uintptr_t)b) == 0 &&
+        scene_region_unmap(space, &regions, (uintptr_t)last) == 0 &&
+        scene_region_unmap(space, &regions, (uintptr_t)a) == 0 &&
+        regions.committed == 0 && scene_physical_free_pages() == free &&
+        scene_paging_owned_table_count() == tables && scene_space_destroy(space);
+}
+
 static bool tree(const struct scene_file_image *file) {
     const char *args[] = {"/bin/lifecycle", "parent"};
     scene_pid pid;
@@ -156,10 +233,19 @@ bool scene_program_self_test(const struct scene_boot_info *info,
         return false;
     }
     scene_log_line("Rejected malformed initramfs and ELF64 images");
+    const size_t tables = scene_paging_owned_table_count();
+    if (!region_rollback() || scene_physical_free_pages() != free ||
+        scene_heap_allocated_bytes() != heap || scene_paging_owned_table_count() != tables) {
+        return false;
+    }
+    scene_log_line("Anonymous page rollback and image collision protection: verified");
     if (!tree(file) || scene_physical_free_pages() != free || scene_heap_allocated_bytes() != heap) {
         return false;
     }
     if (!tree(file) || scene_physical_free_pages() != free || scene_heap_allocated_bytes() != heap) {
+        return false;
+    }
+    if (scene_paging_owned_table_count() != tables) {
         return false;
     }
     scene_log_line("ELF64 process trees and orphan reclamation: verified");

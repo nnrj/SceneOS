@@ -10,6 +10,7 @@
 #include "process_internal.h"
 #include "ipc_internal.h"
 #include "thread_internal.h"
+#include "../memory/regions.h"
 
 struct process {
     struct process *next;
@@ -24,7 +25,10 @@ struct process {
     struct scene_exit_status status;
     struct scene_mailbox inbox;
     struct scene_files files;
+    struct scene_regions regions;
 };
+
+_Static_assert(sizeof(struct process) <= SCENE_PAGE_SIZE - 128U, "Process exceeds slab space");
 
 /* BSP list mutations exclude scheduling. IRQ handlers do not walk the list.
  * Waiters retain a PID, never a child pointer, across a blocking operation. */
@@ -49,6 +53,20 @@ struct scene_files *scene_process_files(void) {
     struct process *p = current();
     scene_arch_interrupts_restore(state);
     return p == 0 ? 0 : &p->files;
+}
+
+int64_t scene_process_memory(uint64_t number, uintptr_t value) {
+    /* This worker owns its space through exit. Large allocations can be
+     * preempted between pages without exposing partial results to a peer. */
+    const uint64_t state = scene_arch_interrupts_save();
+    struct process *p = current();
+    scene_arch_interrupts_restore(state);
+    if (p == 0) {
+        return -SCENE_EINVAL;
+    }
+    return number == SCENE_SYS_MAP_ANON ?
+        scene_region_map(p->space, &p->regions, value) :
+        scene_region_unmap(p->space, &p->regions, value);
 }
 
 scene_pid scene_process_current(void) {
@@ -146,8 +164,10 @@ static bool arguments(struct process *p, size_t argc, const char *const *argv) {
 }
 
 static void release(struct process *p) {
-    if ((p->space != SCENE_KERNEL_SPACE && !scene_space_destroy(p->space)) ||
-        !scene_slab_free(&process_cache, p)) {
+    if (p->space != SCENE_KERNEL_SPACE && !scene_space_destroy(p->space)) {
+        scene_panic("Process address space teardown failed");
+    }
+    if (!scene_slab_free(&process_cache, p)) {
         scene_panic("Process teardown failed");
     }
 }
