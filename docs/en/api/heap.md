@@ -20,8 +20,9 @@ virtually contiguous bytes. For contiguous physical frames use the
 
 The heap owns `SCENE_HEAP_CAPACITY` bytes starting at `SCENE_HEAP_BASE`.
 Other modules must keep this range free. Capacity is 16 MiB including metadata.
-The minimum is `SCENE_HEAP_INITIAL_PAGES` pages. Each operation excludes BSP
-worker preemption and preserves the caller's protection depth and interrupt
+The minimum is `SCENE_HEAP_INITIAL_PAGES` pages. A [different CPU](cpu.md)
+may release an object after ownership transfer. Each operation holds the
+memory lock, excludes BSP preemption and preserves protection depth and interrupt
 state. Callers coordinate shared object lifetimes. Interrupt, NMI and exception
 handlers must not call this allocator.
 

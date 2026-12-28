@@ -24,3 +24,14 @@ scene_arch_load_gdt:
     mov ax, si
     ltr ax
     ret
+
+global scene_secondary_switch
+extern scene_secondary_main
+scene_secondary_switch:
+    cli
+    cld
+    mov rsp, rsi
+    xor ebp, ebp
+    mov cr3, rdx
+    call scene_secondary_main
+    ud2

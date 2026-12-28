@@ -28,6 +28,7 @@ struct scene_exception_frame {
 };
 
 void scene_arch_exceptions_init(void);
+void scene_arch_idt_load(void);
 void scene_arch_idt_set_gate(
     uint8_t vector,
     uintptr_t handler,

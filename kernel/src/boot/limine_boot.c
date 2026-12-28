@@ -1,4 +1,5 @@
 #include <scene/boot.h>
+#include <scene/arch.h>
 
 #include <limine.h>
 
@@ -44,10 +45,35 @@ static volatile struct limine_module_request module_request = {
     .revision = 0
 };
 
+__attribute__((used, section(".limine_requests")))
+static volatile struct limine_mp_request mp_request = {
+    .id = LIMINE_MP_REQUEST_ID,
+    .revision = 0,
+    .flags = 0
+};
+
 __attribute__((used, section(".limine_requests_end")))
 static volatile uint64_t requests_end[] = LIMINE_REQUESTS_END_MARKER;
 
 static struct scene_framebuffer primary_framebuffer;
+
+static void secondary(struct limine_mp_info *cpu) {
+    scene_arch_secondary_entry(cpu->extra_argument);
+}
+
+bool scene_boot_start_cpu(const struct scene_boot_cpu *cpu, size_t index) {
+    if (cpu == 0 || cpu->token == 0 || index == 0 || index >= SCENE_BOOT_MAX_CPUS) {
+        return false;
+    }
+    struct limine_mp_info *target = cpu->token;
+    if (target->lapic_id != cpu->id ||
+        __atomic_load_n(&target->goto_address, __ATOMIC_ACQUIRE) != 0) {
+        return false;
+    }
+    target->extra_argument = index;
+    __atomic_store_n(&target->goto_address, secondary, __ATOMIC_RELEASE);
+    return true;
+}
 
 bool scene_boot_protocol_supported(void) {
     return LIMINE_BASE_REVISION_SUPPORTED(base_revision);
@@ -75,6 +101,20 @@ bool scene_boot_collect(struct scene_boot_info *info) {
     info->hhdm_offset = 0;
     info->usable_region_count = 0;
     info->usable_regions_truncated = false;
+    info->cpu_count = 1;
+    info->cpus[0] = (struct scene_boot_cpu){0};
+    const struct limine_mp_response *mp = mp_request.response;
+    if (mp != 0 && mp->cpus != 0 && (mp->flags & LIMINE_MP_RESPONSE_X86_64_X2APIC) == 0) {
+        info->cpus[0].id = mp->bsp_lapic_id;
+        for (uint64_t i = 0; i < mp->cpu_count && info->cpu_count < SCENE_BOOT_MAX_CPUS; ++i) {
+            struct limine_mp_info *cpu = mp->cpus[i];
+            if (cpu != 0 && cpu->lapic_id != mp->bsp_lapic_id && cpu->lapic_id < UINT8_MAX) {
+                info->cpus[info->cpu_count++] = (struct scene_boot_cpu){
+                    .id = cpu->lapic_id, .token = cpu
+                };
+            }
+        }
+    }
 
     if (bootloader_request.response != 0) {
         info->bootloader_name = bootloader_request.response->name;

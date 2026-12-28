@@ -13,12 +13,13 @@
 - `scene_arch_interrupts_restore(state)`：只恢复该 token 中的中断开关状态；
   同 CPU、栈式配对，不是完整寄存器恢复或 SMP 锁。
 - `scene_arch_interrupts_enabled()`：查询当前 CPU 的中断开关。
-- `scene_arch_enable_and_wait()` 仅由启动线程在关中断检查就绪状态后调用，开启
+- `scene_arch_enable_and_wait()` 由启动线程或 AP 在关中断检查就绪状态后调用，开启
   中断并等待，返回时 IF 开启。见[空闲循环](../development/kernel-threads.md)。
 - `scene_arch_interrupt_controller()`：返回当前控制器名称，用于诊断。
 
 调用顺序固定为：异常 IDT、PIC 兼容初始化、分页接管、APIC 激活、设备定时器
-初始化，最后才允许 `sti`。当前实现仅支持 BSP 和单一 IOAPIC 的早期场景。
+初始化，最后才允许 `sti`。BSP 接收单一 IOAPIC 的设备中断。
+[多核](cpu.md)使用向量 49 执行地址失效、向量 50 唤醒并行任务。
 
 ## IRQ 注册
 

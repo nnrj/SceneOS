@@ -338,6 +338,7 @@ def command_configure(arguments: argparse.Namespace) -> None:
     ring3_test = "ON" if getattr(arguments, "ring3", False) else "OFF"
     physical_test = "ON" if getattr(arguments, "physical", False) else "OFF"
     heap_test = "ON" if getattr(arguments, "heap", False) else "OFF"
+    smp_test = "ON" if getattr(arguments, "smp", False) else "OFF"
     space_test = "ON" if getattr(arguments, "address_space", False) else "OFF"
     process_test = "ON" if getattr(arguments, "process", False) else "OFF"
     ipc_test = "ON" if getattr(arguments, "ipc", False) else "OFF"
@@ -376,6 +377,7 @@ def command_configure(arguments: argparse.Namespace) -> None:
             f"-DSCENEOS_RING3_SELF_TEST={ring3_test}",
             f"-DSCENEOS_PHYSICAL_SELF_TEST={physical_test}",
             f"-DSCENEOS_HEAP_SELF_TEST={heap_test}",
+            f"-DSCENEOS_SMP_SELF_TEST={smp_test}",
             f"-DSCENEOS_SPACE_SELF_TEST={space_test}",
             f"-DSCENEOS_PROCESS_SELF_TEST={process_test}",
             f"-DSCENEOS_IPC_SELF_TEST={ipc_test}",
@@ -566,10 +568,11 @@ def find_qemu_firmware(emulator: str) -> Path:
     )
 
 
-def run_qemu_iso(emulator: str, image: Path) -> None:
+def run_qemu_iso(emulator: str, image: Path, cpus: int) -> None:
     run([
         emulator,
         "-machine", "q35",
+        "-smp", str(cpus),
         "-m", "256M",
         "-serial", "stdio",
         "-no-reboot",
@@ -580,11 +583,12 @@ def run_qemu_iso(emulator: str, image: Path) -> None:
     ])
 
 
-def run_qemu_directory(emulator: str, image_root: Path) -> None:
+def run_qemu_directory(emulator: str, image_root: Path, cpus: int) -> None:
     firmware = find_qemu_firmware(emulator)
     run([
         emulator,
         "-machine", "q35",
+        "-smp", str(cpus),
         "-m", "256M",
         "-drive",
         f"if=pflash,format=raw,readonly=on,file={firmware.as_posix()}",
@@ -610,12 +614,14 @@ def command_run(arguments: argparse.Namespace) -> None:
         if use_directory:
             _, image_root = prepare_boot_tree(arguments)
             print("Using QEMU UEFI virtual FAT media (no ISO tool required).")
-            run_qemu_directory(emulator, image_root)
+            run_qemu_directory(emulator, image_root, arguments.cpus)
         else:
             image = command_image(arguments)
-            run_qemu_iso(emulator, image)
+            run_qemu_iso(emulator, image, arguments.cpus)
         return
 
+    if arguments.cpus != 1:
+        raise SceneCtlError("Multiple CPUs require QEMU")
     if arguments.media == "directory":
         raise SceneCtlError("Bochs requires ISO media; directory media is QEMU-only")
     image = command_image(arguments)
@@ -651,8 +657,12 @@ def ata_options(image: Path, serial: str) -> list[str]:
 
 
 def command_smoke(arguments: argparse.Namespace) -> None:
+    if arguments.cpus is None:
+        arguments.cpus = 4 if arguments.smp else 1
+    if arguments.smp and (arguments.cpus < 2 or arguments.pic):
+        raise SceneCtlError("--smp requires APIC and at least two CPUs")
     if arguments.timeout is None:
-        arguments.timeout = 60 if arguments.desktop else 10
+        arguments.timeout = 60 if arguments.desktop else (25 if arguments.cpus > 1 else 10)
     emulator = find_tool("qemu")
     if emulator is None:
         raise SceneCtlError("QEMU was not found; run doctor for details")
@@ -664,6 +674,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     command = [
         emulator,
         "-machine", "q35",
+        "-smp", str(arguments.cpus),
         "-m", "256M",
         "-drive",
         f"if=pflash,format=raw,readonly=on,file={firmware.as_posix()}",
@@ -916,7 +927,10 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "Timer queue delayed insertion: verified",
         )
     if not arguments.exception and not arguments.page_fault:
-        expected += ("Cooperative BSP threads: ready", "Thread live records: 1")
+        expected += (
+            "Cooperative BSP threads: ready", "Thread live records: 1",
+            f"Online CPUs: {1 if arguments.pic else arguments.cpus}",
+        )
         if not arguments.thread_guard:
             expected += (
                 "Boot initramfs: ready",
@@ -930,6 +944,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             )
     if arguments.desktop:
         expected += ("Desktop reaped counter", "Terminal reaped shell", "Desktop reaped terminal")
+        if arguments.cpus > 1 and not arguments.pic:
+            expected += (f"Display copy CPUs: {arguments.cpus}",)
     if arguments.files or arguments.shell:
         expected += ("Process and file slab reclamation: verified",)
     if arguments.shell:
@@ -979,6 +995,13 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "User faults isolated from a surviving peer: verified",
             "Process stack, root and heap reclamation: verified",
             "User process lifecycle: verified",
+        )
+    if arguments.smp:
+        expected += (
+            "Independent AP stacks and shared kernel root: verified",
+            "Concurrent heap, slab and physical allocations: verified",
+            "Remote TLB invalidation and frame reuse: verified",
+            "SMP memory test: verified",
         )
     if arguments.heap:
         expected += (
@@ -1183,6 +1206,7 @@ def parser() -> argparse.ArgumentParser:
         command.set_defaults(handler=handler)
 
     run_command = subcommands.add_parser("run")
+    run_command.add_argument("--cpus", type=int, choices=range(1, 9), default=1)
     run_command.add_argument("--preset", choices=("dev", "release"), default="dev")
     run_command.add_argument("--emulator", choices=("qemu", "bochs"), default="qemu")
     run_command.add_argument(
@@ -1203,7 +1227,8 @@ def parser() -> argparse.ArgumentParser:
         help="run a bounded headless QEMU UEFI serial test",
     )
     smoke.add_argument("--preset", choices=("dev", "release"), default="dev")
-    smoke.add_argument("--timeout", type=int, help="seconds per boot (10, or 60 for --desktop)")
+    smoke.add_argument("--cpus", type=int, choices=range(1, 9), help="QEMU CPUs (1, or 4 for --smp)")
+    smoke.add_argument("--timeout", type=int, help="seconds per boot (10, 25 for multiple CPUs, 60 for --desktop)")
     fault_tests = smoke.add_mutually_exclusive_group()
     fault_tests.add_argument(
         "--desktop",
@@ -1239,6 +1264,11 @@ def parser() -> argparse.ArgumentParser:
         "--process",
         action="store_true",
         help="validate preemptible user processes, system calls, fault isolation and wait",
+    )
+    fault_tests.add_argument(
+        "--smp",
+        action="store_true",
+        help="exercise cross-CPU allocation, release and TLB shootdown",
     )
     fault_tests.add_argument(
         "--heap",

@@ -35,6 +35,7 @@ through the paging layer before user exposure and unmap clients before release.
 `scene_physical_free_pages()`, `scene_physical_metadata_pages()` and
 `scene_physical_reserved_pages()` count free, bitmap and explicitly excluded
 frames within managed regions. Fully excluded regions and those unable to
-hold metadata plus usable pages are omitted. Each operation excludes BSP
-preemption. Separate reads do not form an atomic snapshot. Never allocate,
+hold metadata plus usable pages are omitted. Runtime operations hold the
+[cross-CPU lock](cpu.md) and exclude BSP preemption. Separate reads do
+not form an atomic snapshot. Never allocate,
 reserve or free in interrupt, NMI or exception handlers.

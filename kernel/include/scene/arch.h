@@ -7,6 +7,10 @@
 
 struct scene_boot_info;
 
+_Noreturn void scene_arch_secondary_entry(size_t index);
+void scene_arch_cpu_relax(void);
+void scene_arch_poll_invalidation(void);
+
 /* Architecture-owned continuation; core code must not inspect its contents. */
 struct scene_arch_context {
     uintptr_t saved_stack;
@@ -33,7 +37,7 @@ uint64_t scene_arch_interrupts_save(void);
 void scene_arch_interrupts_restore(uint64_t state);
 bool scene_arch_interrupts_enabled(void);
 /* Enter with local interrupts disabled. Enable and wait as one operation,
- * returning with interrupts enabled. Only for the BSP idle path. */
+ * returning with interrupts enabled. Only for CPU idle paths. */
 void scene_arch_enable_and_wait(void);
 bool scene_arch_local_timer_available(void);
 bool scene_arch_local_timer_pending(void);

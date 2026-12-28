@@ -8,6 +8,7 @@ requests:
 - ACPI RSDP;
 - memory map;
 - first framebuffer
+- optional [MP processor list and entries](cpu.md)
 - one read-only boot filesystem module.
 
 Ordinary boot needs a supported Limine base revision and a boot filesystem.
@@ -17,6 +18,12 @@ are optional. A missing framebuffer produces a log and a headless boot; a
 missing or invalid RSDP prevents APIC activation and retains the 8259A
 compatibility path. The physical page allocator claims `USABLE` memory-map
 regions on a per-region basis.
+
+Following the [Limine MP protocol](https://github.com/limine-bootloader/limine-protocol/blob/trunk/PROTOCOL.md#mp-multiprocessor-feature),
+the adapter assigns slot zero to the BSP and collects up to seven additional
+xAPIC processors. Only the adapter dereferences boot tokens. It writes the
+index before atomically publishing the entry with release ordering.
+The kernel runs on the BSP alone without MP information or when using the PIC.
 
 The entry point is `kmain`, linked at `0xffffffff80000000`. Limine requests
 occupy a distinct read-only PT_LOAD segment, while code, read-only data, and

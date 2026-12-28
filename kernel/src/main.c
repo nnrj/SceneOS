@@ -1,6 +1,7 @@
 #include <scene/arch.h>
 #include <scene/boot.h>
 #include <scene/clock.h>
+#include <scene/cpu.h>
 #include <scene/descriptors.h>
 #include <scene/exceptions.h>
 #include <scene/framebuffer.h>
@@ -47,6 +48,9 @@
 #endif
 #if defined(SCENEOS_RING3_SELF_TEST)
 #include "tests/ring3.h"
+#endif
+#if defined(SCENEOS_SMP_SELF_TEST)
+#include "tests/smp.h"
 #endif
 #if defined(SCENEOS_HEAP_SELF_TEST)
 #include "tests/heap.h"
@@ -571,6 +575,16 @@ void kmain(void) {
     }
     scene_log_line("Cooperative BSP threads: ready");
     scene_log_u64("Thread live records: ", scene_thread_count());
+    if (!scene_cpu_init(&boot_info)) {
+        scene_panic("CPU initialization failed");
+    }
+    scene_log_u64("Online CPUs: ", scene_cpu_count());
+#if defined(SCENEOS_SMP_SELF_TEST)
+    if (!scene_test_smp()) {
+        scene_panic("SMP allocation self-test failed");
+    }
+    scene_log_line("SMP memory test: verified");
+#endif
 #if defined(SCENEOS_HEAP_SELF_TEST)
     if (!scene_test_heap()) {
         scene_panic("Kernel heap self-test failed");

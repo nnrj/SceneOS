@@ -24,6 +24,7 @@
 
 - [API 文档索引](api/README.md)
 - [启动协议契约](api/boot-contract.md)
+- [处理器与并行任务](api/cpu.md)
 - [中断与时间接口](api/interrupt-and-time.md)
 - [输入事件接口](api/input-events.md)
 - [内核线程接口](api/kernel-threads.md)

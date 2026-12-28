@@ -158,6 +158,18 @@ jobs:
       - name: Validate kernel heap and slab caches with PIC and TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --heap --pic --tsc-clock --timeout 20
 
+      - name: Validate parallel memory operations and TLB invalidation on four CPUs
+        run: python3 tools/scenectl.py smoke --smp --timeout 35
+
+      - name: Validate two CPUs with TSC in Release
+        run: python3 tools/scenectl.py smoke --preset release --smp --cpus 2 --tsc-clock --timeout 35
+
+      - name: Validate PIC fallback with multiple firmware processors
+        run: python3 tools/scenectl.py smoke --cpus 2 --pic --timeout 25
+
+      - name: Validate ordinary four-CPU desktop interactions
+        run: python3 tools/scenectl.py smoke --preset release --cpus 4 --desktop --timeout 75
+
       - name: Validate shared kernel table reclamation, private spaces and user copies
         run: python3 tools/scenectl.py smoke --address-space --timeout 15
 

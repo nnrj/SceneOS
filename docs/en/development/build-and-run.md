@@ -186,6 +186,18 @@ and contiguous pages](../api/physical.md), fragmentation, exhaustion and recover
 PIC, TSC and Release are supported. Other focused tests are excluded.
 `SCENEOS_PHYSICAL_SELF_TEST` defaults off.
 
+Use `.\run.ps1 --cpus 4` or `python tools/scenectl.py run --cpus 4` for the
+ordinary four-CPU QEMU desktop. The default is one CPU. Choose 1 through 8.
+PIC fallback only activates the BSP. Smoke accepts the same option, for example
+`python tools/scenectl.py smoke --cpus 4 --desktop`, which checks how many
+processors copied pixels. The default timeout for multiple CPUs is 25 seconds
+per boot or 60 seconds for the desktop.
+
+`python tools/scenectl.py smoke --smp` checks [concurrent allocation and TLB
+shootdowns](early-exceptions-and-memory.md). It defaults to four CPUs, requires
+at least two and needs APIC. TSC and Release are supported. Other focused
+tests are excluded. `SCENEOS_SMP_SELF_TEST` defaults off.
+
 `python tools/scenectl.py smoke --heap --timeout 20` checks [heap](../api/heap.md)
 rollback across page tables, tail reclamation, invalid releases, the 16 MiB
 boundary, multi-page slab growth and empty-page release. File and shell tests

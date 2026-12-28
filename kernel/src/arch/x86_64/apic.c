@@ -3,6 +3,7 @@
 
 #include <scene/arch.h>
 #include <scene/boot.h>
+#include <scene/log.h>
 #include <scene/paging.h>
 
 #include <stdbool.h>
@@ -20,6 +21,8 @@
 #define SCENE_LOCAL_APIC_EOI 0x0b0U
 #define SCENE_LOCAL_APIC_SPURIOUS 0x0f0U
 #define SCENE_LOCAL_APIC_CMCI 0x2f0U
+#define SCENE_LOCAL_APIC_ICR_LOW 0x300U
+#define SCENE_LOCAL_APIC_ICR_HIGH 0x310U
 #define SCENE_LOCAL_APIC_TIMER 0x320U
 #define SCENE_LOCAL_APIC_THERMAL 0x330U
 #define SCENE_LOCAL_APIC_PERFORMANCE 0x340U
@@ -217,6 +220,48 @@ static void io_write(uint8_t index, uint32_t value) {
     io_apic[4] = value;
 }
 
+static void enable_local(void) {
+    local_write(SCENE_LOCAL_APIC_TIMER,
+        SCENE_LOCAL_APIC_MASKED | SCENE_LOCAL_TIMER_VECTOR);
+    local_write(SCENE_LOCAL_APIC_INITIAL_COUNT, 0);
+    local_write(SCENE_LOCAL_APIC_CMCI, SCENE_LOCAL_APIC_MASKED);
+    local_write(SCENE_LOCAL_APIC_THERMAL, SCENE_LOCAL_APIC_MASKED);
+    local_write(SCENE_LOCAL_APIC_PERFORMANCE, SCENE_LOCAL_APIC_MASKED);
+    local_write(SCENE_LOCAL_APIC_LINT0, SCENE_LOCAL_APIC_MASKED);
+    local_write(SCENE_LOCAL_APIC_LINT1, SCENE_LOCAL_APIC_MASKED);
+    local_write(SCENE_LOCAL_APIC_ERROR, SCENE_LOCAL_APIC_MASKED);
+    local_write(SCENE_LOCAL_APIC_TPR, 0);
+    local_write(SCENE_LOCAL_APIC_SPURIOUS, 0x100U | 0xffU);
+}
+
+uint32_t scene_arch_apic_current(void) {
+    return local_read(SCENE_LOCAL_APIC_ID) >> 24U;
+}
+
+bool scene_arch_apic_secondary(uint32_t id) {
+    const uint64_t base = read_msr(SCENE_IA32_APIC_BASE_MSR);
+    if ((base & (SCENE_IA32_APIC_X2_ENABLE | SCENE_IA32_APIC_ENABLE)) !=
+            SCENE_IA32_APIC_ENABLE || scene_arch_apic_current() != id) {
+        return false;
+    }
+    enable_local();
+    return true;
+}
+
+void scene_arch_apic_send(uint32_t target, uint8_t vector) {
+    const uint64_t flags = scene_arch_interrupts_save();
+    for (size_t i = 0; i < 1000000U; ++i) {
+        if ((local_read(SCENE_LOCAL_APIC_ICR_LOW) & SCENE_LOCAL_APIC_SEND_PENDING) == 0) {
+            local_write(SCENE_LOCAL_APIC_ICR_HIGH, target << 24U);
+            local_write(SCENE_LOCAL_APIC_ICR_LOW, (1U << 14U) | vector);
+            scene_arch_interrupts_restore(flags);
+            return;
+        }
+        __asm__ volatile ("pause");
+    }
+    scene_panic("IPI delivery stalled");
+}
+
 bool scene_arch_apic_init(const struct scene_boot_info *boot_info) {
     struct apic_discovery discovery;
     if (!processor_has_apic() ||
@@ -247,17 +292,7 @@ bool scene_arch_apic_init(const struct scene_boot_info *boot_info) {
         SCENE_IA32_APIC_ENABLE;
     write_msr(SCENE_IA32_APIC_BASE_MSR, apic_base);
 
-    local_write(SCENE_LOCAL_APIC_TIMER,
-        SCENE_LOCAL_APIC_MASKED | SCENE_LOCAL_TIMER_VECTOR);
-    local_write(SCENE_LOCAL_APIC_INITIAL_COUNT, 0);
-    local_write(SCENE_LOCAL_APIC_CMCI, SCENE_LOCAL_APIC_MASKED);
-    local_write(SCENE_LOCAL_APIC_THERMAL, SCENE_LOCAL_APIC_MASKED);
-    local_write(SCENE_LOCAL_APIC_PERFORMANCE, SCENE_LOCAL_APIC_MASKED);
-    local_write(SCENE_LOCAL_APIC_LINT0, SCENE_LOCAL_APIC_MASKED);
-    local_write(SCENE_LOCAL_APIC_LINT1, SCENE_LOCAL_APIC_MASKED);
-    local_write(SCENE_LOCAL_APIC_ERROR, SCENE_LOCAL_APIC_MASKED);
-    local_write(SCENE_LOCAL_APIC_TPR, 0);
-    local_write(SCENE_LOCAL_APIC_SPURIOUS, 0x100U | 0xffU);
+    enable_local();
     const uint32_t version = io_read(SCENE_IO_APIC_VERSION);
     const uint32_t maximum_redirection = (version >> 16U) & 0xffU;
     for (uint32_t redirection = 0;

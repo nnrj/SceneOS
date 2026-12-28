@@ -24,6 +24,7 @@
 
 - [API documentation index](api/README.md)
 - [Boot contract](api/boot-contract.md)
+- [Processors and parallel jobs](api/cpu.md)
 - [Interrupt and time interfaces](api/interrupt-and-time.md)
 - [Input event interfaces](api/input-events.md)
 - [Kernel thread interfaces](api/kernel-threads.md)

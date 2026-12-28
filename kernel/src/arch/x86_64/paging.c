@@ -1,4 +1,5 @@
 #include <scene/arch.h>
+#include <scene/cpu.h>
 #include <scene/heap.h>
 #include <scene/log.h>
 #include <scene/paging.h>
@@ -6,6 +7,7 @@
 
 #include "../../memory/guard.h"
 #include "../../memory/space_internal.h"
+#include "smp.h"
 #if defined(SCENEOS_SPACE_SELF_TEST)
 #include "../../tests/address_space.h"
 #endif
@@ -60,7 +62,7 @@ void scene_test_space_allocation_limit(size_t count) {
 #endif
 
 static uint64_t active_root(void) {
-    return active != 0 ? active->root : root_physical_address;
+    return scene_cpu_current() == 0 && active != 0 ? active->root : root_physical_address;
 }
 
 static bool is_canonical(uint64_t address) {
@@ -424,8 +426,9 @@ static bool unmap_page(
             mirror_kernel_link(virtual_address, 0);
         }
     }
-    /* BSP, no retained PCIDs. A different root is flushed on its next load. */
-    __asm__ volatile ("invlpg (%0)" : : "r"(virtual_address) : "memory");
+    /* Private roots run only on the BSP without retained PCIDs. Kernel
+     * mappings require remote acknowledgments before any frame is reused. */
+    scene_smp_invalidate(virtual_address);
     owned_tables -= count;
     for (size_t i = 0; i < count; ++i) {
         release_frame(retired[i]);
@@ -488,7 +491,8 @@ bool scene_paging_map(
     uint64_t virtual_address, uint64_t physical_address, uint64_t flags
 ) {
     const bool acquired = scene_memory_guard_enter();
-    const bool mapped = (active == 0 || virtual_address >= SCENE_USER_LIMIT) &&
+    const bool mapped = (virtual_address >= SCENE_USER_LIMIT ||
+        (scene_cpu_current() == 0 && active == 0)) &&
         map_page(root_physical_address, virtual_address, physical_address, flags);
     scene_memory_guard_leave(acquired);
     return mapped;
@@ -496,7 +500,8 @@ bool scene_paging_map(
 
 bool scene_paging_map_new(uint64_t virtual_address, uint64_t flags) {
     const bool acquired = scene_memory_guard_enter();
-    const bool mapped = (active == 0 || virtual_address >= SCENE_USER_LIMIT) &&
+    const bool mapped = (virtual_address >= SCENE_USER_LIMIT ||
+        (scene_cpu_current() == 0 && active == 0)) &&
         map_new_page(root_physical_address, virtual_address, flags, 0, 0);
     scene_memory_guard_leave(acquired);
     return mapped;
@@ -504,7 +509,8 @@ bool scene_paging_map_new(uint64_t virtual_address, uint64_t flags) {
 
 bool scene_paging_unmap(uint64_t virtual_address, uint64_t *physical_address) {
     const bool acquired = scene_memory_guard_enter();
-    const bool removed = (active == 0 || virtual_address >= SCENE_USER_LIMIT) &&
+    const bool removed = (virtual_address >= SCENE_USER_LIMIT ||
+        (scene_cpu_current() == 0 && active == 0)) &&
         unmap_page(root_physical_address, virtual_address, physical_address);
     scene_memory_guard_leave(acquired);
     return removed;
@@ -537,7 +543,10 @@ bool scene_paging_is_owned(void) {
 }
 
 size_t scene_paging_owned_table_count(void) {
-    return paging_owned ? owned_tables : 0;
+    const bool acquired = scene_memory_guard_enter();
+    const size_t count = paging_owned ? owned_tables : 0;
+    scene_memory_guard_leave(acquired);
+    return count;
 }
 
 /* All list operations run under BSP scheduling exclusion. Only the scheduler
@@ -552,7 +561,7 @@ static struct scene_space *find_space(scene_space_id id) {
 }
 
 bool scene_space_create(scene_space_id *id) {
-    if (!paging_owned || id == 0 || !scene_arch_interrupts_enabled()) {
+    if (!paging_owned || id == 0 || !scene_arch_interrupts_enabled() || scene_cpu_current() != 0) {
         return false;
     }
     const bool acquired = scene_memory_guard_enter();
@@ -604,7 +613,7 @@ static void free_private_tables(uint64_t physical, size_t level) {
 }
 
 bool scene_space_destroy(scene_space_id id) {
-    if (id == SCENE_KERNEL_SPACE || !scene_arch_interrupts_enabled()) {
+    if (id == SCENE_KERNEL_SPACE || !scene_arch_interrupts_enabled() || scene_cpu_current() != 0) {
         return false;
     }
     const bool acquired = scene_memory_guard_enter();
@@ -629,7 +638,7 @@ bool scene_space_destroy(scene_space_id id) {
 bool scene_space_map(
     scene_space_id id, uintptr_t address, uint64_t flags, const void *data, size_t size
 ) {
-    if (!scene_arch_interrupts_enabled() || address < SCENE_PAGE_SIZE ||
+    if (!scene_arch_interrupts_enabled() || scene_cpu_current() != 0 || address < SCENE_PAGE_SIZE ||
         address >= SCENE_USER_LIMIT || (flags & SCENE_PAGE_USER) == 0 ||
         size > SCENE_PAGE_SIZE || (size != 0 && (!is_canonical((uintptr_t)data) ||
             (uintptr_t)data < SCENE_USER_LIMIT || size - 1U > UINTPTR_MAX - (uintptr_t)data))) {
@@ -643,7 +652,7 @@ bool scene_space_map(
 }
 
 bool scene_space_unmap(scene_space_id id, uintptr_t address) {
-    if (!scene_arch_interrupts_enabled() || address >= SCENE_USER_LIMIT) {
+    if (!scene_arch_interrupts_enabled() || scene_cpu_current() != 0 || address >= SCENE_USER_LIMIT) {
         return false;
     }
     const bool acquired = scene_memory_guard_enter();
@@ -660,7 +669,7 @@ bool scene_space_unmap(scene_space_id id, uintptr_t address) {
 bool scene_space_query(
     scene_space_id id, uintptr_t address, uint64_t *physical, uint64_t *flags
 ) {
-    if (!scene_arch_interrupts_enabled() || address >= SCENE_USER_LIMIT ||
+    if (!scene_arch_interrupts_enabled() || scene_cpu_current() != 0 || address >= SCENE_USER_LIMIT ||
         physical == 0 || flags == 0 || physical == flags) {
         return false;
     }
@@ -676,7 +685,8 @@ static bool copy_range(
 ) {
     const bool write = in != 0;
     const uintptr_t buffer = write ? (uintptr_t)in : (uintptr_t)out;
-    if (address < SCENE_PAGE_SIZE || address >= SCENE_USER_LIMIT ||
+    if ((write && scene_cpu_current() != 0) ||
+        address < SCENE_PAGE_SIZE || address >= SCENE_USER_LIMIT ||
         size > SCENE_USER_LIMIT - address || !scene_arch_interrupts_enabled() ||
         (size != 0 && (!is_canonical(buffer) || buffer < SCENE_USER_LIMIT ||
             size - 1U > UINTPTR_MAX - buffer))) {
@@ -726,7 +736,7 @@ bool scene_space_write(scene_space_id id, uintptr_t address, const void *buffer,
 }
 
 scene_space_id scene_space_current(void) {
-    return active != 0 ? active->id : SCENE_KERNEL_SPACE;
+    return scene_cpu_current() == 0 && active != 0 ? active->id : SCENE_KERNEL_SPACE;
 }
 
 struct scene_space *scene_space_pin(scene_space_id id) {

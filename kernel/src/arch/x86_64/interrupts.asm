@@ -35,6 +35,18 @@ scene_local_timer_stub:
     push qword 48
     jmp scene_interrupt_common
 
+global scene_tlb_stub
+scene_tlb_stub:
+    push qword 0
+    push qword 49
+    jmp scene_interrupt_common
+
+global scene_work_stub
+scene_work_stub:
+    push qword 0
+    push qword 50
+    jmp scene_interrupt_common
+
 global scene_apic_spurious_stub
 scene_apic_spurious_stub:
     push qword 0

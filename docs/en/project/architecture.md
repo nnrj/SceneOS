@@ -78,7 +78,10 @@ The last unmap reclaims dynamic intermediate tables and synchronizes shared
 top-level entries in all private roots. Failed heap growth rolls back new
 mappings. Freeing the tail returns whole pages above a four-page minimum.
 Process records and regular open files have separate slab caches. Pipes with
-4 KiB buffers remain on the heap. SMP allocation remains future work.
+4 KiB buffers remain on the heap. A nested ticket lock serializes memory
+operations across processors. Removing shared mappings waits for remote
+invalidation before releasing tables. [APs](../api/cpu.md) also help copy
+large rectangles to the framebuffer.
 M2 now performs 8259A-compatible initialization, discovers the Local APIC,
 IOAPIC, and IRQ overrides from ACPI MADT, and routes the 100 Hz PIT IRQ to the
 BSP Local APIC on the default Q35 path. A shared ACPI lookup layer validates
@@ -147,7 +150,7 @@ root before switching stacks. Each [user process](../api/process.md) owns one
 private root and worker. PIT preemption covers both user execution and system
 calls. The parent waits for and reaps normal and fault exits. Each process
 owns a bounded mailbox. Parent and child can send directly. Other senders
-need the receiver's grant. FPU/SIMD, TLS and SMP remain future work.
+need the receiver's grant. FPU/SIMD, TLS and SMP scheduling remain future work.
 
 Limine supplies a [boot filesystem](../development/user-programs.md) as a
 separate module. The kernel indexes read-only files, maps static ELF64 segments

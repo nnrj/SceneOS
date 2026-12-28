@@ -221,9 +221,15 @@ bool scene_heap_free(void *address) {
 }
 
 size_t scene_heap_committed_pages(void) {
-    return (size_t)((committed_end - SCENE_HEAP_BASE) / SCENE_PAGE_SIZE);
+    const bool acquired = scene_memory_guard_enter();
+    const size_t pages = (size_t)((committed_end - SCENE_HEAP_BASE) / SCENE_PAGE_SIZE);
+    scene_memory_guard_leave(acquired);
+    return pages;
 }
 
 size_t scene_heap_allocated_bytes(void) {
-    return allocated_bytes;
+    const bool acquired = scene_memory_guard_enter();
+    const size_t value = allocated_bytes;
+    scene_memory_guard_leave(acquired);
+    return value;
 }

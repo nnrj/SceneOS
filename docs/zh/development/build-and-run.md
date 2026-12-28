@@ -164,6 +164,16 @@ IRQ 唤醒并消费七个事件（含一个预先缓冲的合成事件）。支�
 碎片、耗尽及恢复。可叠加 PIC、TSC 和 Release，与其他专项互斥。
 `SCENEOS_PHYSICAL_SELF_TEST` 默认关闭。
 
+在 QEMU 上运行 `.\run.ps1 --cpus 4` 或 `python tools/scenectl.py run --cpus 4`
+启动普通四核桌面。默认仍为单核。可选 1 到 8 个 CPU，PIC 回退只启用 BSP。
+`--cpus` 也可与 smoke 组合，如 `python tools/scenectl.py smoke --cpus 4 --desktop`。
+多核桌面额外检查参与刷新的 CPU 数。普通多核 smoke 默认每次启动限时 25 秒，
+桌面仍为 60 秒。
+
+`python tools/scenectl.py smoke --smp` 单独验证[并发分配和跨核失效](early-exceptions-and-memory.md)。
+默认四核，至少双核，要求 APIC。支持 TSC 和 Release，与其他专项互斥。
+`SCENEOS_SMP_SELF_TEST` 默认关闭。
+
 `python tools/scenectl.py smoke --heap --timeout 20` 检查[内核堆](../api/heap.md)
 跨页表回滚、尾页回收、非法释放、16 MiB 边界及 slab 跨页增长与空页归还。
 文件及命令行专项在 init 回收后检查进程与文件缓存清空。可叠加 PIC、TSC 和

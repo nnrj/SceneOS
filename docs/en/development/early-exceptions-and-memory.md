@@ -64,7 +64,8 @@ private copies of a shared PML4 link. One BSP switches roots without retaining
 old PCID translations. After unlinking, `invlpg` precedes table frame release.
 The caller owns the returned data page. See the paging and invalidation
 chapters of [Intel SDM Volume 3](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html).
-Cross-CPU invalidation and huge-page splitting remain future work.
+Shared high-half unmap also waits for remote invalidations. Huge-page splitting
+remains future work.
 
 ## Private address spaces
 
@@ -101,7 +102,7 @@ and coalesces both ways. The implicit free suffix needs no header page.
 mappings in the first two tables. It checks the original mapping and live
 payloads, a header across pages, alignment, release, reuse and full capacity.
 Each group must restore committed, free and table page counts and allocated
-bytes. SMP locking and memory poisoning remain future work.
+bytes. Memory poisoning remains future work.
 
 Page-fault diagnostics report the error code, RIP, RFLAGS, CR2, access type,
 and user/supervisor privilege.
@@ -132,8 +133,32 @@ remains serial. Never use these services from IRQ, NMI or exception handlers.
 
 An outermost leave can switch workers before the API returns. A translation
 is a snapshot. Callers must coordinate shared address ownership and the
-lifetime of a block or mapping across multiple operations. There is no SMP
-lock. Large allocations can delay worker scheduling while PIT ticks continue.
+lifetime of a block or mapping across multiple operations. Large allocations
+can delay worker scheduling while PIT ticks continue.
+
+## Concurrent allocation and TLB shootdowns
+
+After [CPU startup](../api/cpu.md), one ticket lock serializes memory operations.
+Only outermost entry takes a ticket. Each CPU tracks nesting separately. The
+BSP excludes preemption before taking the lock and restores it after unlock.
+AP jobs never inspect BSP worker state. Vector 50 wakes an AP. Jobs execute
+after interrupt return.
+
+When removing a kernel mapping, the lock owner invalidates locally and uses
+the xAPIC ICR to send vector 49 to each peer. Each CPU has at most one pending
+address. After `invlpg` the handler clears the request with release ordering.
+The sender observes completion with acquire ordering. An IF-clear lock waiter
+polls the same request to prevent deadlock. Missing acknowledgment after
+three seconds halts the kernel before frame reuse. For IPI delivery see
+[Intel SDM Volume 3A, chapter 12](https://cdrdv2-public.intel.com/835754/253668-sdm-vol-3a.pdf#page=411).
+
+`--smp` checks separate stacks and a common root. Each CPU allocates, checks
+peer sentinels and frees another CPU's allocations with interrupts disabled
+for 16 rounds. A second test alternates two frames at the same address. All
+CPUs read it and take turns unmapping it. Physical, heap, slab and table
+counts must recover. The ordinary desktop partitions large rectangles into
+disjoint row ranges, reads a pinned source space through checked copies and
+joins after framebuffer writes.
 
 ## Validation
 

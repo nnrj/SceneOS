@@ -19,6 +19,7 @@ set(SCENEOS_KERNEL_SOURCES
     src/core/thread.c
     src/core/timer_queue.c
     src/memory/heap.c
+    src/memory/guard.c
     src/memory/physical.c
     src/memory/slab.c
     src/graphics/framebuffer.c
@@ -37,6 +38,7 @@ set(SCENEOS_KERNEL_SOURCES
     src/arch/x86_64/interrupts.c
     src/arch/x86_64/paging.c
     src/arch/x86_64/serial.c
+    src/arch/x86_64/smp.c
     src/arch/x86_64/timer.c
     src/arch/x86_64/tsc.c
     src/arch/x86_64/descriptors.asm
@@ -170,6 +172,11 @@ endif()
 
 if(SCENEOS_FILES_SELF_TEST OR SCENEOS_SHELL_SELF_TEST)
     target_compile_definitions(scene-kernel PRIVATE SCENEOS_CHECK_PROGRAM_SLABS=1)
+endif()
+
+if(SCENEOS_SMP_SELF_TEST)
+    target_compile_definitions(scene-kernel PRIVATE SCENEOS_SMP_SELF_TEST=1)
+    target_sources(scene-kernel PRIVATE src/tests/smp.c)
 endif()
 
 if(SCENEOS_HEAP_SELF_TEST)

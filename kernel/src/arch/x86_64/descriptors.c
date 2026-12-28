@@ -1,3 +1,7 @@
+#include "smp.h"
+
+#include <scene/boot.h>
+#include <scene/cpu.h>
 #include <scene/descriptors.h>
 
 #include <stddef.h>
@@ -33,18 +37,15 @@ struct __attribute__((packed)) task_state_segment {
 _Static_assert(sizeof(struct task_state_segment) == 104U, "invalid x86-64 TSS");
 _Static_assert(offsetof(struct task_state_segment, rsp0) == 4U, "invalid TSS RSP0 offset");
 
-static uint64_t global_descriptor_table[7];
-static struct task_state_segment kernel_tss;
-static uint8_t ring0_stack[SCENE_RING0_STACK_SIZE]
-    __attribute__((aligned(16)));
-static uint8_t double_fault_stack[SCENE_IST_STACK_SIZE]
-    __attribute__((aligned(16)));
-static uint8_t nmi_stack[SCENE_IST_STACK_SIZE]
-    __attribute__((aligned(16)));
-static uint8_t machine_check_stack[SCENE_IST_STACK_SIZE]
-    __attribute__((aligned(16)));
-static uint8_t diagnostic_stack[SCENE_IST_STACK_SIZE]
-    __attribute__((aligned(16)));
+struct cpu_descriptors {
+    uint64_t gdt[7];
+    struct task_state_segment tss;
+    _Alignas(16) uint8_t ring0[SCENE_RING0_STACK_SIZE];
+    _Alignas(16) uint8_t ist[4][SCENE_IST_STACK_SIZE];
+};
+
+static struct cpu_descriptors cpus[SCENE_BOOT_MAX_CPUS];
+static _Alignas(16) uint8_t ap_stacks[SCENE_BOOT_MAX_CPUS - 1U][SCENE_RING0_STACK_SIZE];
 
 extern void scene_arch_load_gdt(
     const struct descriptor_table_pointer *pointer,
@@ -55,65 +56,68 @@ static uint64_t stack_top(uint8_t *stack, size_t size) {
     return (uint64_t)(uintptr_t)(stack + size);
 }
 
-static void install_tss_descriptor(void) {
-    const uint64_t base = (uint64_t)(uintptr_t)&kernel_tss;
-    const uint64_t limit = sizeof(kernel_tss) - 1U;
-    global_descriptor_table[3] =
+static void install_tss_descriptor(struct cpu_descriptors *cpu) {
+    const uint64_t base = (uint64_t)(uintptr_t)&cpu->tss;
+    const uint64_t limit = sizeof(cpu->tss) - 1U;
+    cpu->gdt[3] =
         (limit & UINT64_C(0xffff)) |
         ((base & UINT64_C(0xffff)) << 16U) |
         (((base >> 16U) & UINT64_C(0xff)) << 32U) |
         (UINT64_C(0x89) << 40U) |
         (((limit >> 16U) & UINT64_C(0x0f)) << 48U) |
         (((base >> 24U) & UINT64_C(0xff)) << 56U);
-    global_descriptor_table[4] = base >> 32U;
+    cpu->gdt[4] = base >> 32U;
 }
 
 void scene_arch_select_kernel_stack(uintptr_t top) {
-    kernel_tss.rsp0 = top != 0 ? top : stack_top(ring0_stack, sizeof(ring0_stack));
+    struct cpu_descriptors *cpu = &cpus[scene_cpu_current()];
+    cpu->tss.rsp0 = top != 0 ? top : stack_top(cpu->ring0, sizeof(cpu->ring0));
 }
 
 uintptr_t scene_arch_kernel_stack_top(void) {
-    return kernel_tss.rsp0;
+    return cpus[scene_cpu_current()].tss.rsp0;
 }
 
-void scene_arch_descriptors_init(void) {
-    global_descriptor_table[0] = UINT64_C(0x0000000000000000);
-    global_descriptor_table[1] = UINT64_C(0x00af9b000000ffff);
-    global_descriptor_table[2] = UINT64_C(0x00cf93000000ffff);
+static void install(struct cpu_descriptors *cpu) {
+    cpu->gdt[0] = 0;
+    cpu->gdt[1] = UINT64_C(0x00af9b000000ffff);
+    cpu->gdt[2] = UINT64_C(0x00cf93000000ffff);
     /* User data (0x2b) and 64-bit code (0x33) follow the two TSS slots. */
-    global_descriptor_table[5] = UINT64_C(0x00cff3000000ffff);
-    global_descriptor_table[6] = UINT64_C(0x00affb000000ffff);
+    cpu->gdt[5] = UINT64_C(0x00cff3000000ffff);
+    cpu->gdt[6] = UINT64_C(0x00affb000000ffff);
 
-    scene_arch_select_kernel_stack(0);
-    kernel_tss.ist1 = stack_top(double_fault_stack, sizeof(double_fault_stack));
-    kernel_tss.ist2 = stack_top(nmi_stack, sizeof(nmi_stack));
-    kernel_tss.ist3 = stack_top(machine_check_stack, sizeof(machine_check_stack));
-    kernel_tss.ist4 = stack_top(diagnostic_stack, sizeof(diagnostic_stack));
-    kernel_tss.io_map_base = (uint16_t)sizeof(kernel_tss);
-    install_tss_descriptor();
+    cpu->tss.rsp0 = stack_top(cpu->ring0, sizeof(cpu->ring0));
+    cpu->tss.ist1 = stack_top(cpu->ist[0], SCENE_IST_STACK_SIZE);
+    cpu->tss.ist2 = stack_top(cpu->ist[1], SCENE_IST_STACK_SIZE);
+    cpu->tss.ist3 = stack_top(cpu->ist[2], SCENE_IST_STACK_SIZE);
+    cpu->tss.ist4 = stack_top(cpu->ist[3], SCENE_IST_STACK_SIZE);
+    cpu->tss.io_map_base = (uint16_t)sizeof(cpu->tss);
+    install_tss_descriptor(cpu);
 
     const struct descriptor_table_pointer pointer = {
-        .limit = (uint16_t)(sizeof(global_descriptor_table) - 1U),
-        .base = (uint64_t)(uintptr_t)global_descriptor_table
+        .limit = (uint16_t)(sizeof(cpu->gdt) - 1U),
+        .base = (uint64_t)(uintptr_t)cpu->gdt
     };
     scene_arch_load_gdt(&pointer, SCENE_TSS_SELECTOR);
 }
 
-uint8_t scene_arch_ist_index(uintptr_t stack_address) {
-    const struct {
-        const uint8_t *base;
-        size_t size;
-    } stacks[] = {
-        {double_fault_stack, sizeof(double_fault_stack)},
-        {nmi_stack, sizeof(nmi_stack)},
-        {machine_check_stack, sizeof(machine_check_stack)},
-        {diagnostic_stack, sizeof(diagnostic_stack)}
-    };
+void scene_arch_descriptors_init(void) {
+    install(&cpus[0]);
+}
 
-    for (size_t index = 0; index < sizeof(stacks) / sizeof(stacks[0]); ++index) {
-        const uintptr_t base = (uintptr_t)stacks[index].base;
-        if (stack_address >= base &&
-            stack_address - base < stacks[index].size) {
+uintptr_t scene_secondary_stack(size_t index) {
+    return stack_top(ap_stacks[index - 1U], SCENE_RING0_STACK_SIZE);
+}
+
+void scene_secondary_descriptors(size_t index) {
+    install(&cpus[index]);
+}
+
+uint8_t scene_arch_ist_index(uintptr_t stack_address) {
+    const struct cpu_descriptors *cpu = &cpus[scene_cpu_current()];
+    for (size_t index = 0; index < 4U; ++index) {
+        const uintptr_t base = (uintptr_t)cpu->ist[index];
+        if (stack_address >= base && stack_address - base < SCENE_IST_STACK_SIZE) {
             return (uint8_t)(index + 1U);
         }
     }

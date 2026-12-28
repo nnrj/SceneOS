@@ -13,7 +13,7 @@ observable completion criteria.
 - Windows/Linux wrappers, tool diagnosis, and project-local bootstrap.
 - QEMU UEFI virtual-FAT smoke test; Windows can run without an ISO tool.
 
-## M1: exceptions and memory (in progress)
+## M1: exceptions and memory (initial version complete)
 
 - GDT, IDT, exception entry, and register frames. (initial version complete)
 - Per-region bitmap physical allocation, release, and reuse. (initial version
@@ -35,7 +35,8 @@ observable completion criteria.
 - Heap growth rollback, tail reclamation and capacity checks. (initial BSP version complete)
 - Single-page slabs for process and open file records, including empty-page
   reclamation. (initial BSP version complete)
-- SMP heap concurrency.
+- Concurrent heap, physical and slab allocation on 2–8 CPUs, cross-CPU release
+  and shared mapping invalidation. (initial xAPIC version complete)
 
 ## M2: time, interrupts, and input (in progress)
 
@@ -117,7 +118,8 @@ observable completion criteria.
 
 ## M6 and beyond
 
-- PCI, ACPI, SMP, USB, audio, and modern storage.
+- PCI, ACPI, SMP, USB, audio, and modern storage. M1 brings up APs for synchronous
+  jobs. SMP scheduling, migration and load balancing remain open.
 - Network stack with virtio-net or e1000.
 - AI service, structured operations, permissions, and auditing.
 - Dynamic linking, application bundles, and side-by-side runtimes.

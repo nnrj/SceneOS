@@ -6,6 +6,12 @@
 #include <stdint.h>
 
 #define SCENE_BOOT_MAX_USABLE_REGIONS 64U
+#define SCENE_BOOT_MAX_CPUS 8U
+
+struct scene_boot_cpu {
+    uint32_t id;
+    void *token;
+};
 
 struct scene_physical_region {
     uint64_t base;
@@ -38,11 +44,14 @@ struct scene_boot_info {
     uint64_t hhdm_offset;
     size_t usable_region_count;
     bool usable_regions_truncated;
+    size_t cpu_count;
+    struct scene_boot_cpu cpus[SCENE_BOOT_MAX_CPUS];
     struct scene_physical_region
         usable_regions[SCENE_BOOT_MAX_USABLE_REGIONS];
 };
 
 bool scene_boot_protocol_supported(void);
 bool scene_boot_collect(struct scene_boot_info *info);
+bool scene_boot_start_cpu(const struct scene_boot_cpu *cpu, size_t index);
 
 #endif

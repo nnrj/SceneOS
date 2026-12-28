@@ -354,7 +354,10 @@ bool scene_physical_free(uint64_t physical_address) {
 }
 
 uint64_t scene_physical_free_pages(void) {
-    return free_pages;
+    const bool acquired = scene_memory_guard_enter();
+    const uint64_t value = free_pages;
+    scene_memory_guard_leave(acquired);
+    return value;
 }
 
 uint64_t scene_physical_metadata_pages(void) {
@@ -362,5 +365,8 @@ uint64_t scene_physical_metadata_pages(void) {
 }
 
 uint64_t scene_physical_reserved_pages(void) {
-    return reserved_pages;
+    const bool acquired = scene_memory_guard_enter();
+    const uint64_t value = reserved_pages;
+    scene_memory_guard_leave(acquired);
+    return value;
 }

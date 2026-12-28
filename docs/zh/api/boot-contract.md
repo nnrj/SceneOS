@@ -7,6 +7,7 @@ SceneOS 当前通过 Limine protocol base revision 6 启动。内核请求：
 - ACPI RSDP；
 - 内存映射；
 - 首个 framebuffer；
+- 可选的 [MP 处理器列表与入口](cpu.md)；
 - 单个只读启动文件系统模块。
 
 普通启动需要支持的 Limine base revision 和可用的启动文件系统。模块由启动适配层
@@ -14,6 +15,10 @@ SceneOS 当前通过 Limine protocol base revision 6 启动。内核请求：
 framebuffer 缺失时内核记录日志并继续 headless；RSDP 缺失或校验失败时不能
 启用 APIC 路径，将保留 8259A 兼容路径。内存映射中的 `USABLE` 区域由物理页
 分配器按区域接管。
+
+启动适配层按 [Limine MP 协议](https://github.com/limine-bootloader/limine-protocol/blob/trunk/PROTOCOL.md#mp-multiprocessor-feature)
+将 BSP 放在槽 0，再收集最多七个 xAPIC 辅助处理器。启动令牌只由适配层解引用。
+先写入索引，再以 release 顺序原子发布入口。无 MP 响应或使用 PIC 时只运行 BSP。
 
 链接入口为 `kmain`，内核链接到 `0xffffffff80000000`。Limine 请求放在独立
 只读 PT_LOAD 段；代码、只读数据和可写数据使用不同权限段。

@@ -29,5 +29,5 @@
 `scene_physical_free_pages()`、`scene_physical_metadata_pages()`、
 `scene_physical_reserved_pages()` 分别统计已管理区域内的空闲、分配表、
 显式保留页数。完全排除或无法容纳分配表与可分配页的区域不计入统计。
-单 BSP 上每次操作受抢占保护，多次读取不组成原子快照。禁止在中断、
+运行时操作受[跨核锁及 BSP 抢占保护](cpu.md)，多次读取不组成原子快照。禁止在中断、
 NMI 或异常处理程序中分配、保留和释放。

@@ -1,10 +1,13 @@
+#include <scene/cpu.h>
 #include <scene/display.h>
 #include <scene/input.h>
+#include <scene/log.h>
 #include <scene/text_input.h>
 
 static const struct scene_framebuffer *screen;
 static scene_pid owner;
 static bool pending;
+static bool parallel_reported;
 static struct scene_event next;
 
 void scene_display_init(const struct scene_framebuffer *fb) {
@@ -22,29 +25,31 @@ void scene_display_grant(scene_pid pid) {
     pending = false;
 }
 
-static int64_t present(uintptr_t address) {
+struct blit_task {
     struct scene_blit area;
-    const scene_space_id space = scene_space_current();
-    if (!scene_space_read(space, address, &area, sizeof(area))) {
-        return -SCENE_EFAULT;
-    }
-    if (area.reserved != 0 || area.width == 0 || area.height == 0 ||
-        area.x >= screen->width || area.y >= screen->height ||
-        area.width > screen->width - area.x || area.height > screen->height - area.y ||
-        area.stride < area.width || area.stride > 4096U || area.pixels >= SCENE_USER_LIMIT) {
-        return -SCENE_EINVAL;
-    }
+    scene_space_id space;
+    uint32_t participants;
+    bool complete[SCENE_BOOT_MAX_CPUS];
+};
+
+/* A synchronous call keeps the desktop's space pinned. Secondary CPUs
+ * use checked copies from that explicit space, never a user pointer. */
+static void present_rows(size_t cpu, void *context) {
+    struct blit_task *task = context;
+    const struct scene_blit area = task->area;
+    const uint32_t first = area.height * (uint32_t)cpu / task->participants;
+    const uint32_t end = area.height * ((uint32_t)cpu + 1U) / task->participants;
     const bool native = screen->red_mask_shift == 16 && screen->green_mask_shift == 8 &&
         screen->blue_mask_shift == 0;
-    for (uint32_t row = 0; row < area.height; ++row) {
+    for (uint32_t row = first; row < end; ++row) {
         volatile uint32_t *dest = (volatile uint32_t *)(screen->address +
             (area.y + row) * screen->pitch) + area.x;
         const uintptr_t src = area.pixels + 4U * area.stride * row;
         uint32_t pixels[1024];
         for (uint32_t col = 0; col < area.width;) {
             const uint32_t count = area.width - col > 1024U ? 1024U : area.width - col;
-            if (!scene_space_read(space, src + col * 4U, pixels, count * 4U)) {
-                return -SCENE_EFAULT;
+            if (!scene_space_read(task->space, src + col * 4U, pixels, count * 4U)) {
+                return;
             }
             for (uint32_t i = 0; i < count; ++i) {
                 const uint32_t rgb = pixels[i];
@@ -55,6 +60,39 @@ static int64_t present(uintptr_t address) {
             }
             col += count;
         }
+    }
+    task->complete[cpu] = true;
+}
+
+static int64_t present(uintptr_t address) {
+    struct blit_task task;
+    task.space = scene_space_current();
+    if (!scene_space_read(task.space, address, &task.area, sizeof(task.area))) {
+        return -SCENE_EFAULT;
+    }
+    const struct scene_blit area = task.area;
+    if (area.reserved != 0 || area.width == 0 || area.height == 0 ||
+        area.x >= screen->width || area.y >= screen->height ||
+        area.width > screen->width - area.x || area.height > screen->height - area.y ||
+        area.stride < area.width || area.stride > 4096U || area.pixels >= SCENE_USER_LIMIT) {
+        return -SCENE_EINVAL;
+    }
+    task.participants = area.width * area.height >= 65536U ? (uint32_t)scene_cpu_count() : 1U;
+    for (size_t i = 0; i < task.participants; ++i) {
+        task.complete[i] = false;
+    }
+    if (task.participants == 1U || !scene_cpu_run_all(present_rows, &task)) {
+        task.participants = 1U;
+        present_rows(0, &task);
+    }
+    for (size_t i = 0; i < task.participants; ++i) {
+        if (!task.complete[i]) {
+            return -SCENE_EFAULT;
+        }
+    }
+    if (task.participants > 1U && !parallel_reported) {
+        parallel_reported = true;
+        scene_log_u64("Display copy CPUs: ", task.participants);
     }
     return 0;
 }

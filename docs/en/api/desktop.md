@@ -26,8 +26,10 @@ in pixels is at least the width and at most 4096. The destination rectangle
 `x, y, width, height` must be nonempty and wholly on screen. Set `reserved` to
 zero. Invalid geometry returns `-EINVAL`. Pixels use 0xAARRGGBB with alpha
 already composited by user space. The kernel checks and copies each scanline
-in chunks and writes RGB in framebuffer channel order. A later source fault may
-leave earlier rows visible. Presentation has no frame atomicity guarantee.
+in chunks and writes RGB in framebuffer channel order. For rectangles of at
+least 65536 pixels it partitions rows across [online CPUs](cpu.md) and joins
+all workers before returning. A source fault may leave other rows visible.
+Presentation has no frame atomicity guarantee.
 
 A deadline of zero polls INPUT. `UINT64_MAX` waits indefinitely. Keys carry
 a printable US code point, an editing action or Ctrl+C or Ctrl+D, along with

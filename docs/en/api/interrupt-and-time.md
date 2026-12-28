@@ -15,15 +15,15 @@ These are kernel module interfaces, not a stable driver ABI.
   Pair tokens on the same CPU in stack order; this is neither full register
   restoration nor an SMP lock.
 - `scene_arch_interrupts_enabled()` queries the current CPU's interrupt state.
-- `scene_arch_enable_and_wait()` is for bootstrap after a ready check with IF
+- `scene_arch_enable_and_wait()` is for BSP and AP idle after a ready check with IF
   clear. It enables interrupts and waits, returning with IF set. See the
   [idle loop](../development/kernel-threads.md).
 - `scene_arch_interrupt_controller()` returns a diagnostic controller name.
 
 The required order is exception IDT, PIC-compatible initialization, paging
 ownership, APIC activation, device timer initialization, and only then `sti`.
-The current implementation covers the BSP and one IOAPIC as an early boot
-configuration.
+The BSP handles devices from one IOAPIC. [Multiprocessor operation](cpu.md)
+uses vector 49 for invalidation and vector 50 for job wakeup.
 
 ## IRQ registration
 

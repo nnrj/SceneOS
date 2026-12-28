@@ -44,8 +44,12 @@ an integer system call ABI, isolated fault exits and parent-owned wait status.
 Run `python tools/scenectl.py smoke --process --timeout 15` to exercise these
 paths with built-in payloads. `--ipc` exercises bounded process mailboxes,
 explicit sender permissions, deadlines and peer shutdown.
-Individual physical allocation, paging and heap operations exclude BSP
-worker preemption. Callers retain responsibility for object lifetime.
+[Physical allocation](docs/en/api/physical.md), paging and [heap and slab
+operations](docs/en/api/heap.md) share a cross-CPU lock and exclude BSP
+preemption. Callers manage object lifetimes. Use `python tools/scenectl.py
+run --cpus 4` for a four-CPU QEMU desktop. [APs](docs/en/api/cpu.md) copy
+large rectangles alongside the BSP. User scheduling stays on the BSP.
+`smoke --smp` checks cross-CPU release and TLB invalidation.
 Normal boot enables two-tick preemption and loads [static ELF64 programs](docs/en/development/user-programs.md)
 from an initramfs. The bootstrap thread drives interruptible idle and bounded
 timer dispatch. The user process `/bin/init` spawns `/bin/echo` and waits for

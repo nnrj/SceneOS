@@ -92,6 +92,10 @@ void scene_arch_exceptions_init(void) {
 
     scene_arch_idt_set_gate(SCENE_SYSCALL_VECTOR, (uintptr_t)scene_syscall_stub, 0);
     interrupt_descriptor_table[SCENE_SYSCALL_VECTOR].attributes = 0xee;
+    scene_arch_idt_load();
+}
+
+void scene_arch_idt_load(void) {
     const struct descriptor_table_pointer pointer = {
         .limit = (uint16_t)(sizeof(interrupt_descriptor_table) - 1U),
         .base = (uint64_t)(uintptr_t)interrupt_descriptor_table

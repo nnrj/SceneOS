@@ -1,10 +1,14 @@
 # Paging and permission queries
 
-`scene/paging.h` operates on the current BSP's four-level tables. The following
+`scene/paging.h` operates on four-level tables. The following
 Boolean operations handle 4 KiB pages. Boot calls `scene_paging_init(hhdm_offset)`
 and `scene_paging_take_ownership()` first. Use ordinary kernel context. Each
-operation excludes worker preemption. Callers manage multi-call transactions
-and physical page lifetimes.
+operation holds the memory lock and excludes BSP preemption. Callers manage
+multi-call transactions and physical page lifetimes. APs may change shared
+high-half mappings only. High-half unmap requires invalidation acknowledgments
+from all online CPUs before releasing tables. Only the BSP activates or changes
+private roots. [Parallel jobs](cpu.md) can read an explicit private space
+kept live by the caller.
 
 | Interface | Contract |
 | --- | --- |

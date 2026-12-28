@@ -3,6 +3,7 @@
 API 文档面向驱动、系统服务和应用开发者。现有契约包含启动、内核和首批系统调用。
 
 - [启动协议契约](boot-contract.md)
+- [处理器与并行任务](cpu.md)
 - [中断与时间接口](interrupt-and-time.md)
 - [输入事件接口](input-events.md)
 - [内核线程接口](kernel-threads.md)

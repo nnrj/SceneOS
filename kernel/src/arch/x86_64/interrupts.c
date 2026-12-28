@@ -33,6 +33,8 @@ _Static_assert(sizeof(struct scene_interrupt_frame) == 22U * sizeof(uint64_t),
 extern const uintptr_t scene_interrupt_stubs[SCENE_PIC_IRQ_COUNT];
 extern void scene_apic_spurious_stub(void);
 extern void scene_local_timer_stub(void);
+extern void scene_tlb_stub(void);
+extern void scene_work_stub(void);
 
 static uint16_t interrupt_mask = UINT16_MAX;
 
@@ -126,6 +128,8 @@ bool scene_arch_irq_disable(uint32_t irq) {
 
 void scene_arch_interrupts_init(void) {
     scene_arch_interrupts_disable();
+    scene_arch_idt_set_gate(SCENE_TLB_VECTOR, (uintptr_t)scene_tlb_stub, 0);
+    scene_arch_idt_set_gate(SCENE_WORK_VECTOR, (uintptr_t)scene_work_stub, 0);
     for (uint8_t irq = 0; irq < SCENE_PIC_IRQ_COUNT; ++irq) {
         scene_arch_idt_set_gate(
             (uint8_t)(SCENE_PIC_IRQ_BASE + irq),
@@ -227,6 +231,12 @@ void scene_arch_interrupt_dispatch(
         frame->rax = (uint64_t)scene_syscall(frame->rax, frame->rdi, frame->rsi,
             frame->rdx, frame->r10, frame->r8, frame->r9);
         scene_arch_interrupts_disable();
+    } else if (frame->vector == SCENE_TLB_VECTOR) {
+        scene_arch_poll_invalidation();
+        scene_arch_apic_eoi();
+    } else if (frame->vector == SCENE_WORK_VECTOR) {
+        /* Only wake the target. Jobs run in normal kernel context. */
+        scene_arch_apic_eoi();
     } else if (frame->vector == SCENE_LOCAL_TIMER_VECTOR) {
         scene_local_timer_on_interrupt();
         scene_arch_apic_eoi();
