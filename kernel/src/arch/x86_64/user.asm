@@ -7,15 +7,7 @@ global scene_arch_enter_user
 ; The worker's kernel stack is reused from the top on every user trap.
 scene_arch_enter_user:
     cli
-    ; The current ABI is integer-only. Trap FP/SIMD instead of exposing
-    ; another context's register file until there is an extended-state owner.
-    mov rax, cr0
-    or rax, 8
-    mov cr0, rax
-    ; No user TLS bases are switched yet. Keep FSGSBASE disabled.
-    mov rax, cr4
-    btr rax, 16
-    mov cr4, rax
+    ; The scheduler already restored this thread's clean x87 and SSE state.
     push qword 0x2b
     push rsi
     push qword 0x202

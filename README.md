@@ -46,7 +46,9 @@ scheduling with PIT fallback.
 [User processes](docs/en/api/process.md) have guarded stacks, timer preemption,
 an integer system call ABI, isolated fault exits and parent-owned wait status.
 Run `python tools/scenectl.py smoke --process --timeout 15` to exercise these
-paths with built-in payloads. `--ipc` exercises bounded process mailboxes,
+paths with built-in payloads. Threads preserve x87, MMX and SSE2 state. Add
+`--accel whpx` or `--accel kvm` on supported hosts to require hardware SIMD traps.
+`--ipc` exercises bounded process mailboxes,
 explicit sender permissions, deadlines and peer shutdown.
 [Physical allocation](docs/en/api/physical.md), paging and [heap and slab
 operations](docs/en/api/heap.md) share a cross-CPU lock and exclude BSP
@@ -70,7 +72,8 @@ Run `python tools/scenectl.py smoke --block --timeout 15` for isolated disk I/O.
 QEMU runs keep a project-local 64 MiB FAT32 disk at `build/<preset>/data.raw`,
 mounted at `/data`. Back it up before removing the build directory. The
 `--files` smoke test uses a separate image and boots twice to check persistence.
-User utilities include `sh`, `echo`, `cat`, `ls`, `pwd`, `wc`, `upper` and `sleep`.
+User utilities include `sh`, `echo`, `cat`, `ls`, `pwd`, `wc`, `upper`, `sleep` and `calc`.
+Try `calc (1.5+2)*3` in Terminal for a double-precision result of `10.5`.
 Run `sleep 0.5` in Terminal to wait half a second while Counter remains active.
 Use `--shell` to exercise pipelines, redirection and the prompt through pipes.
 

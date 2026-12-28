@@ -199,6 +199,13 @@ Release，与其他专项互斥。`SCENEOS_HEAP_SELF_TEST` 默认关闭。
 系统调用、等待、异常隔离与回收。可叠加 PIC、TSC 和 Release，专项互斥。
 `SCENEOS_PROCESS_SELF_TEST` 默认关闭。详见[进程接口](../api/process.md)。
 
+已启用硬件虚拟化的 Windows 可执行
+`python tools/scenectl.py smoke --process --accel whpx --timeout 20`，
+Linux 有 KVM 时改为 `--accel kvm`。硬件模式要求两轮都收到 DIVSD 的 #XM 和
+LDMXCSR 的 #GP，不降级。默认 [TCG](https://github.com/qemu/qemu/blob/master/target/i386/tcg/fpu_helper.c) 软件模拟在本机
+QEMU 11.0.50 未交付这两种异常。只有两轮都得到除零标志加正无穷，或都能读回
+写入的保留位，才对对应项单独告警。其他偏差一律失败。硬件加速选项仅限进程专项。
+
 `python tools/scenectl.py smoke --ipc --timeout 15` 运行用户进程间消息测试，
 覆盖满队列等待、撤权、超时、跨页缓冲区和对端退出。支持 PIC、TSC 和 Release。
 `SCENEOS_IPC_SELF_TEST` 默认关闭，与其他专项互斥。

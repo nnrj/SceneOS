@@ -250,6 +250,10 @@ bool scene_thread_init(void) {
             }
         }
     }
+    if (!scene_arch_context_init()) {
+        scene_arch_interrupts_restore(state);
+        return false;
+    }
     groups[0] = initial_workers;
     worker_capacity = GROUP_SIZE;
     bootstrap.info = (struct scene_thread_info){

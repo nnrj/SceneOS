@@ -1,24 +1,7 @@
 #include <scene/arch.h>
 
+#include "cpuid.h"
 #include "tsc.h"
-
-struct cpuid_result {
-    uint32_t eax;
-    uint32_t ebx;
-    uint32_t ecx;
-    uint32_t edx;
-};
-
-static struct cpuid_result read_cpuid(uint32_t leaf) {
-    struct cpuid_result result;
-    __asm__ volatile (
-        "cpuid"
-        : "=a"(result.eax), "=b"(result.ebx),
-          "=c"(result.ecx), "=d"(result.edx)
-        : "a"(leaf), "c"(0U)
-    );
-    return result;
-}
 
 uint64_t scene_arch_timestamp_counter(void) {
     uint32_t low;

@@ -224,6 +224,7 @@ target_compile_options(scene-kernel PRIVATE
     $<$<COMPILE_LANGUAGE:C>:-mcmodel=kernel>
     $<$<COMPILE_LANGUAGE:C>:-mno-red-zone>
     $<$<COMPILE_LANGUAGE:C>:-mno-mmx>
+    $<$<COMPILE_LANGUAGE:C>:-mno-80387>
     $<$<COMPILE_LANGUAGE:C>:-mno-sse>
     $<$<COMPILE_LANGUAGE:C>:-mno-sse2>
     $<$<COMPILE_LANGUAGE:C>:-Wall>

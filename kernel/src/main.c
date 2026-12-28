@@ -551,6 +551,7 @@ void kmain(void) {
         scene_panic("Kernel thread initialization failed");
     }
     scene_log_line("Cooperative BSP threads: ready");
+    scene_log_line("BSP FXSAVE64 context: x87 MMX SSE2");
     scene_log_u64("Thread live records: ", scene_thread_count());
     if (!scene_cpu_init(&boot_info)) {
         scene_panic("CPU initialization failed");

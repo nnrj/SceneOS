@@ -36,7 +36,12 @@ RBP、R12–R15 与栈上的返回地址；调用者保存寄存器依照编译�
 新栈经 RET 进入 C trampoline，入口满足 `RSP + 8` 的 16 字节对齐，依据
 [x86-64 psABI](https://gitlab.com/x86-psABIs/x86-64-ABI/-/blob/master/x86-64-ABI/low-level-sys-info.tex)。
 调度器在架构切栈前选定目标地址空间。只有根不同时才切换 CR3。
-当前不切换 FPU/SIMD、TLS 或用户态状态，线程禁止使用浮点/SIMD。
+启动时核对 CPUID，设置 CR0.MP/NE、CR4.OSFXSR/OSXMMEXCPT，清除 EM、TS、
+OSXSAVE 和 FSGSBASE，回读控制位。每条线程有 16 字节对齐的 512 字节区域。
+关中断切换时用 FXSAVE64 保存，FNINIT 清除遗留 x87 状态，再以 FXRSTOR64
+装入下一个现场。新线程从显式清零的模板恢复寄存器，避免复用旧槽中的数据。
+指令语义见 [Intel SDM](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html)。内核 C 关闭 x87、MMX 与 SSE，
+用户 C 允许 SSE2，禁用 AVX。当前无 TLS。
 
 x86-64 continuation 单独记录特权级切换所需的内核栈顶。每次关中断切换时，
 先将目标栈顶写到 TSS RSP0，再由汇编保存和恢复实际 RSP。工作线程使用独占栈的
@@ -76,7 +81,7 @@ x86-64 continuation 单独记录特权级切换所需的内核栈顶。每次关
 
 可抢占代码必须保护共享可变对象。线程状态变更和软件定时器堆操作已用本地
 中断保护。物理分配、页表和内核堆已对单次调用提供[不可抢占保护](early-exceptions-and-memory.md)，
-调用方仍需协调多步操作与资源生命期。普通启动每个时间片为两个 tick，仍限单 BSP 和整数现场。
+调用方仍需协调多步操作与资源生命期。普通启动每个时间片为两个 tick，仍限单 BSP。
 
 ## 栈与生命周期
 

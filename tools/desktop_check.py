@@ -16,6 +16,7 @@ else:
 GLYPHS = {
     "0": (14, 17, 19, 21, 25, 17, 14),
     "1": (4, 12, 4, 4, 4, 4, 14),
+    ".": (0, 0, 0, 0, 0, 0, 4),
     "é": (2, 4, 14, 17, 31, 16, 14),
     "€": (7, 8, 30, 8, 30, 8, 7),
     "z": (0, 0, 31, 2, 4, 8, 31),
@@ -300,6 +301,9 @@ def verify(command: list[str], serial: Path, timeout: int) -> None:
         keys("num_lock e c h o spc 0 kp_4 1 kp_enter")
         expect("keypad navigation with Num Lock off", lambda f: prompt(f, 15)
                and text_at(f, 64, 441, "10", 2, 0xE3EDF0, TERM))
+        keys("c a l c spc 1 1 slash 1 0 ret")
+        expect("floating point result after scroll", lambda f: prompt(f, 16)
+               and text_at(f, 64, 461, "1.1", 2, 0xE3EDF0, TERM))
     finally:
         if process.poll() is None:
             process.kill()

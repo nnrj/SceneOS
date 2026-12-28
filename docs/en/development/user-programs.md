@@ -62,8 +62,15 @@ denied input and display access, bad blit buffers and out-of-bounds rectangles.
 supports single and double quotes, escaping, up to eight pipeline stages,
 input on the first stage and truncating or appending output on the last.
 Bare command names resolve in `/bin`. Builtins are `help`, `cd` and `exit`.
-Programs include `echo`, `cat`, `ls`, `pwd`, `upper`, `wc` and `sleep`. Variable
+Programs include `echo`, `cat`, `ls`, `pwd`, `upper`, `wc`, `calc` and `sleep`. Variable
 expansion, globs, background commands and job control remain pending.
+
+`calc (1.5+2)*3` prints `10.5`. It accepts signs, the four arithmetic operations
+and parentheses. Results use double precision and round to at most six places.
+Use at most 15 digits per decimal number, absolute values up to one billion
+including intermediate results, and recursion depth up to 32. Syntax errors,
+range violations and division by zero exit with code 2. The desktop test types
+`calc 11/10` and reads back `1.1` after the terminal scrolls.
 
 Run `sleep 0.5` to wait half a second. Counter remains usable. Pass one
 nonnegative duration in seconds with up to nine decimal places. Invalid or

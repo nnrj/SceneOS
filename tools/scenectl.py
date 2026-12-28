@@ -524,7 +524,7 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
     programs = {
         f"bin/{name}": (build_directory / "bin" / f"{name}.elf").read_bytes()
         for name in ("init", "echo", "sh", "cat", "ls", "pwd", "upper", "wc",
-                     "desktop", "terminal", "counter", "sleep")
+                     "desktop", "terminal", "counter", "sleep", "calc")
     }
     if getattr(arguments, "programs", False):
         programs["bin/lifecycle"] = (build_directory / "bin" / "lifecycle.elf").read_bytes()
@@ -663,6 +663,8 @@ def ata_options(image: Path, serial: str) -> list[str]:
 
 
 def command_smoke(arguments: argparse.Namespace) -> None:
+    if arguments.accel != "tcg" and not arguments.process:
+        raise SceneCtlError("hardware acceleration is for --process validation")
     if arguments.cpus is None:
         arguments.cpus = 4 if arguments.smp else 1
     if arguments.smp and (arguments.cpus < 2 or arguments.pic):
@@ -680,6 +682,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     command = [
         emulator,
         "-machine", "q35",
+        "-accel", arguments.accel,
         "-smp", str(arguments.cpus),
         "-m", "256M",
         "-drive",
@@ -959,6 +962,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     if not arguments.exception and not arguments.page_fault:
         expected += (
             "Cooperative BSP threads: ready", "Thread live records: 1",
+            "BSP FXSAVE64 context: x87 MMX SSE2",
             f"Online CPUs: {1 if arguments.pic else arguments.cpus}",
             "Scheduler timer: Local APIC" if arguments.lapic_scheduler and not arguments.pic
             else "Scheduler timer: PIT",
@@ -993,6 +997,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         expected += (
             "Shell multi-stage pipeline and FAT32 redirection verified",
             "Shell sleep deadlines, bounds and pipeline EOF verified",
+            "Shell double arithmetic, rounding, errors and pipeline verified",
             "Pipe EOF, broken pipe, backpressure and descriptor cleanup verified",
             "Interactive shell command stream verified",
         )
@@ -1033,11 +1038,22 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "User IPC: verified",
         )
     if arguments.process:
+        for trap, observation in (
+            ("DIVSD #XM", "ZE and positive infinity"),
+            ("LDMXCSR #GP", "reserved bit read back"),
+        ):
+            if output.count(f"{trap} delivered") == 2:
+                continue
+            detail = f"{trap} missing with {observation}"
+            if arguments.accel != "tcg" or output.count(detail) != 2:
+                raise SceneCtlError(f"{arguments.accel} did not verify {trap} in both rounds")
+            print(f"WARNING: TCG {detail}. Verify with --accel whpx or --accel kvm.")
         expected += (
             "Process loader and stack guard rollback: verified",
             "User syscalls and preempted private busy loops: verified",
             "Blocking wait and single-consumer exit: verified",
             "User faults isolated from a surviving peer: verified",
+            "x87 MMX XMM0-15 state, preemption, #MF and FXSAVE #GP: verified",
             "Process stack, root and heap reclamation: verified",
             "User process lifecycle: verified",
         )
@@ -1299,6 +1315,8 @@ def parser() -> argparse.ArgumentParser:
     smoke.add_argument("--lapic-scheduler", action="store_true",
                        help="prefer local APIC slices and one-shot idle wakeups, with PIT fallback")
     smoke.add_argument("--timeout", type=int, help="seconds per boot (10, 25 for multiple CPUs, 60 for --desktop)")
+    smoke.add_argument("--accel", choices=("tcg", "whpx", "kvm"), default="tcg",
+                       help="hardware-backed --process checks require all SIMD traps")
     fault_tests = smoke.add_mutually_exclusive_group()
     fault_tests.add_argument(
         "--desktop",

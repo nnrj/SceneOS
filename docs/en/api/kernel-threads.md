@@ -6,6 +6,10 @@ and reap require ordinary context with IF set. Invalid calls return false or
 `SCENE_WAIT_INVALID`. Invalid exit calls panic. NMI/exception handlers must not
 call these operations.
 
+BSP initialization requires x87, MMX, FXSR, SSE and SSE2. Each thread owns its
+floating-point state. Kernel C, IRQ handlers and synchronous AP jobs use only
+GPRs so they preserve interrupted user state.
+
 | Interface | Contract |
 | --- | --- |
 | `scene_thread_init()` | Call once after owning page tables and enabling interrupts; bootstrap receives ID 1 with no worker stack allocation; repeat calls fail |

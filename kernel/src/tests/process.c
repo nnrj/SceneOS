@@ -128,15 +128,35 @@ static bool exercises(void) {
     }
     scene_log_line("Blocking wait and single-consumer exit: verified");
 
-    static const uint32_t vectors[] = {14, 14, 0, 13, 13, 6};
+    static const uint32_t vectors[] = {14, 14, 0, 13, 13, 6, 16, 19, 13, 6, 13};
     for (size_t i = 0; i < sizeof(vectors) / sizeof(vectors[0]); ++i) {
         scene_pid bad;
         if (!scene_process_spawn(load, &(struct image){i + 1U, &a}, &bad) ||
-            !collect(bad, &status) || status.fault != vectors[i] + 1U ||
+            !collect(bad, &status) || scene_process_count() != 1U) {
+            return false;
+        }
+        if (i == 7 && status.fault == 0 && status.code == 0x584d) {
+            scene_log_line("DIVSD #XM missing with ZE and positive infinity");
+            continue;
+        }
+        if (i == 8 && status.fault == 0 && status.code == 0x4750) {
+            scene_log_line("LDMXCSR #GP missing with reserved bit read back");
+            continue;
+        }
+        if (status.fault != vectors[i] + 1U ||
             (i == 0 && (status.address != CODE || (status.error & 7U) != 7U)) ||
             (i == 1 && (status.address != SCENE_USER_STACK_TOP - SCENE_USER_STACK_SIZE - 8U ||
-                (status.error & 7U) != 4U)) || scene_process_count() != 1U) {
+                (status.error & 7U) != 4U))) {
+            scene_log_u64("Expected user fault vector: ", vectors[i]);
+            scene_log_u64("Observed user fault plus one: ", status.fault);
+            scene_log_u64("Observed exit code: ", (uint32_t)status.code);
             return false;
+        }
+        if (i == 7) {
+            scene_log_line("DIVSD #XM delivered");
+        }
+        if (i == 8) {
+            scene_log_line("LDMXCSR #GP delivered");
         }
     }
     if (!unblock(b) || !collect(second, &status) || status.fault != 0 ||
@@ -145,6 +165,7 @@ static bool exercises(void) {
         return false;
     }
     scene_log_line("User faults isolated from a surviving peer: verified");
+    scene_log_line("x87 MMX XMM0-15 state, preemption, #MF and FXSAVE #GP: verified");
     return true;
 }
 

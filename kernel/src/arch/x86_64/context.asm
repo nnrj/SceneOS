@@ -12,6 +12,13 @@ scene_arch_swap_stacks:
     push r13
     push r14
     push r15
+    ; Kernel C, traps and copy routines use only GPRs. Switch the complete
+    ; x87/MMX/SSE state eagerly, including when leaving a faulting process.
+    fxsave64 [rdi + 16]
+    ; Clear pending x87 exceptions and stale x87 pointers even on processors
+    ; that omit pointer loads when no exception is pending.
+    fninit
+    fxrstor64 [rsi + 16]
     mov [rdi], rsp
     mov rsp, [rsi]
     pop r15

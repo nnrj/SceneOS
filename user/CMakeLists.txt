@@ -5,7 +5,7 @@ add_library(scene-libc OBJECT arch/x86_64/runtime.asm libc/runtime.c libc/string
 target_include_directories(scene-libc PUBLIC include "${PROJECT_SOURCE_DIR}/include")
 set_target_properties(scene-libc PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
 target_compile_options(scene-libc PUBLIC
-    "$<$<COMPILE_LANGUAGE:C>:-ffreestanding;-fno-builtin;-fno-stack-protector;-fno-pic;-fno-pie;-m64;-mno-red-zone;-mno-mmx;-mno-sse;-mno-sse2;-Wall;-Wextra;-Wpedantic;-Wshadow;-Wconversion>"
+    "$<$<COMPILE_LANGUAGE:C>:-ffreestanding;-fno-builtin;-fno-stack-protector;-fno-pic;-fno-pie;-m64;-mno-red-zone;-msse2;-mno-avx;-Wall;-Wextra;-Wpedantic;-Wshadow;-Wconversion>"
     $<$<AND:$<COMPILE_LANGUAGE:C>,$<BOOL:${SCENEOS_WARNINGS_AS_ERRORS}>>:-Werror>
 )
 
@@ -28,6 +28,7 @@ scene_user_program(pwd)
 scene_user_program(upper)
 scene_user_program(wc)
 scene_user_program(sleep)
+scene_user_program(calc)
 scene_user_program(desktop)
 target_sources(scene-user-desktop PRIVATE graphics/draw.c graphics/cells.c graphics/pinyin.c
     ../common/text/keymap.c ../common/text/utf8.c)

@@ -8,9 +8,11 @@ user entry. It must not retain references or attach workers. The kernel maps a
 64 KiB writable NX stack with an unmapped guard on either side. Stack top is
 `0x7ffffffff000`. RDI holds the PID and other GPRs start at zero. ELF64 RSP
 points to a 16-byte aligned argument block containing a 64-bit argc, the argv
-pointers and a null pointer. Raw probes use the top directly. This version
-supports integer code only, with no FP, SIMD or TLS context. Each process has
-one user thread with a private kernel stack. Loader, permission, stack or worker
+pointers and a null pointer. Raw probes use the top directly. Each process has
+one user thread with a private kernel stack. Threads start with an empty x87
+stack, control word 0x037f, MXCSR 0x1f80 and zero data registers. The scheduler
+preserves x87, MMX and SSE through SSE2. System calls take GPR arguments.
+AVX, XGETBV and user TLS remain unavailable. Loader, permission, stack or worker
 failure releases private mappings and leaves the output PID unchanged.
 
 PIDs start at one and never repeat. Kernel threads share parent identity zero.
@@ -88,6 +90,11 @@ reaping, a code write, stack guard read, divide by zero, forbidden interrupt,
 bad RSP and invalid opcode. A peer must survive and exit normally. Two rounds
 check free pages, heap use and thread count. The focused payloads are built-in
 bytes. Ordinary boot loads separate ELF64 files.
+
+Both rounds check clean registers at entry, MMX across a yield, x87 and XMM0–15
+after preemption, x87 divide by zero, misaligned FXSAVE and XGETBV traps.
+See [build and run](../development/build-and-run.md) for hardware validation
+of SSE divide by zero and invalid MXCSR.
 
 `--ipc` uses two Ring 3 peers to check empty queues, timeout and denied sends.
 It fills the queue and verifies the ninth send actually blocks before testing

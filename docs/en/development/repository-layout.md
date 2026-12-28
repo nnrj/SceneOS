@@ -12,7 +12,7 @@ user/arch/x86_64      user entry and system calls
 user/libc             static user runtime
 user/graphics         user drawing, font, Pinyin, wallpaper and pointer
 user/include          runtime, drawing and window protocol headers
-user/programs         independent ELF64 programs
+user/programs         independent ELF64 programs including sh and double-precision calc
 kernel/include/scene  kernel module interfaces
 kernel/src/arch       architecture-specific implementation
 kernel/src/boot       boot protocol adapters

@@ -229,6 +229,15 @@ system calls, wait, fault isolation and cleanup. PIC, TSC and Release work
 with this exclusive mode. `SCENEOS_PROCESS_SELF_TEST` defaults off.
 See the [process API](../api/process.md).
 
+With hardware virtualization available, run
+`python tools/scenectl.py smoke --process --accel whpx --timeout 20` on Windows
+or substitute `--accel kvm` on Linux. Both rounds must deliver DIVSD #XM and
+LDMXCSR #GP. Hardware acceleration is exclusive to this mode, with no fallback.
+Default [TCG](https://github.com/qemu/qemu/blob/master/target/i386/tcg/fpu_helper.c) on local QEMU 11.0.50 missed both.
+For each trap the software run warns only if both rounds report the precise
+alternative result, either positive infinity with ZE set or successful readback
+of the reserved bit. Other discrepancies fail the test.
+
 `python tools/scenectl.py smoke --ipc --timeout 15` exercises interprocess
 messages, blocking on full queues, revocation, timeouts, cross-page buffers
 and peer exit. PIC, TSC and Release work with this exclusive mode.

@@ -11,6 +11,57 @@ scene_process_test_begin:
     add rbx, 4096
     mov r12, rdi
     push r12
+    ; No register contents from a prior owner, including empty x87/MMX
+    ; data slots and both halves of XMM0..15. Ignore reserved image bytes.
+    fxsave64 [rbx + 512]
+    cmp word [rbx + 512], 0x037f
+    jne .failure
+    cmp dword [rbx + 514], 0
+    jne .failure
+    cmp dword [rbx + 536], 0x1f80
+    jne .failure
+    xor ecx, ecx
+.clean:
+    cmp qword [rbx + 544 + rcx], 0
+    jne .failure
+    cmp word [rbx + 552 + rcx], 0
+    jne .failure
+    cmp ecx, 128
+    jb .next
+    cmp qword [rbx + 552 + rcx], 0
+    jne .failure
+.next:
+    add ecx, 16
+    cmp ecx, 384
+    jb .clean
+    ; MMX aliases the x87 data registers. Exercise it before using x87.
+    movq mm7, r12
+    mov eax, 3
+    int 0x81
+    movq rax, mm7
+    emms
+    cmp rax, r12
+    jne .failure
+    mov r14d, r12d
+    and r14d, 3
+    shl r14d, 10
+    or r14d, 0x037f
+    mov [rbx + 32], r14w
+    fldcw [rbx + 32]
+    fild qword [rsp]
+    mov r15d, r12d
+    and r15d, 3
+    shl r15d, 13
+    or r15d, 0x1f80
+    mov [rbx + 36], r15d
+    ldmxcsr [rbx + 36]
+%assign i 0
+%rep 16
+    lea rax, [r12 + i * 256]
+    movq xmm%+i, rax
+    punpcklqdq xmm%+i, xmm%+i
+%assign i i+1
+%endrep
     std
     mov eax, 2
     int 0x81
@@ -32,6 +83,7 @@ scene_process_test_begin:
     int 0x81
     cmp rax, r13
     jb .failure
+    call .check_fx
     mov eax, [rbx]
     cmp eax, 1
     je .write_code
@@ -45,12 +97,23 @@ scene_process_test_begin:
     je .bad_stack
     cmp eax, 6
     je .illegal
+    cmp eax, 7
+    je .x87_fault
+    cmp eax, 8
+    je .simd_fault
+    cmp eax, 9
+    je .bad_mxcsr
+    cmp eax, 10
+    je .xgetbv
+    cmp eax, 11
+    je .misaligned_fx
     mov [rbx + 8], r12
     ; No traps or voluntary switches until the test driver releases us.
 .spin:
     inc qword [rbx + 16]
     cmp dword [rbx + 24], 0
     je .spin
+    call .check_fx
     pop rdi
     cmp rdi, r12
     jne .failure
@@ -82,4 +145,70 @@ scene_process_test_begin:
     jmp .failure
 .illegal:
     ud2
+.x87_fault:
+    mov word [rbx + 32], 0x037b
+    fldcw [rbx + 32]
+    fld1
+    fldz
+    fdivp st1, st0
+    fwait
+    jmp .failure
+.simd_fault:
+    mov dword [rbx + 36], 0x1d80
+    ldmxcsr [rbx + 36]
+    cvtsi2sd xmm1, r12
+    pxor xmm0, xmm0
+    divsd xmm1, xmm0
+    ; Some software emulators compute +Inf with ZE set despite ZM clear.
+    ; Report only this exact result to the host, never a general fault skip.
+    stmxcsr [rbx + 36]
+    cmp dword [rbx + 36], 0x1d84
+    jne .failure
+    movq rax, xmm1
+    mov rcx, 0x7ff0000000000000
+    cmp rax, rcx
+    jne .failure
+    mov edi, 0x584d
+    mov eax, 1
+    int 0x81
+.bad_mxcsr:
+    mov dword [rbx + 36], 0x80000000
+    ldmxcsr [rbx + 36]
+    stmxcsr [rbx + 40]
+    mov dword [rbx + 36], 0x1f80
+    ldmxcsr [rbx + 36]
+    cmp dword [rbx + 40], 0x80000000
+    jne .failure
+    mov edi, 0x4750
+    mov eax, 1
+    int 0x81
+.xgetbv:
+    xor ecx, ecx
+    xgetbv
+    jmp .failure
+.misaligned_fx:
+    fxsave64 [rbx + 513]
+    jmp .failure
+.check_fx:
+    fxsave64 [rbx + 512]
+    cmp [rbx + 512], r14w
+    jne .failure
+    cmp [rbx + 536], r15d
+    jne .failure
+    fld st0
+    fistp qword [rbx + 48]
+    cmp [rbx + 48], r12
+    jne .failure
+    mov rax, r12
+    xor ecx, ecx
+.xmm:
+    cmp [rbx + 672 + rcx], rax
+    jne .failure
+    cmp [rbx + 680 + rcx], rax
+    jne .failure
+    add rax, 256
+    add ecx, 16
+    cmp ecx, 256
+    jb .xmm
+    ret
 scene_process_test_end:

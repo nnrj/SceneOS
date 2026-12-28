@@ -15,8 +15,11 @@ void scene_arch_poll_invalidation(void);
 struct scene_arch_context {
     uintptr_t saved_stack;
     uintptr_t kernel_stack_top; /* Zero selects the boot CPU's entry stack. */
+    _Alignas(16) uint8_t fx[512];
 };
 
+/* Called with IF clear before the first dispatch on a scheduling CPU. */
+bool scene_arch_context_init(void);
 bool scene_arch_context_prepare(
     struct scene_arch_context *context,
     uintptr_t stack_bottom,

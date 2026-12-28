@@ -160,7 +160,8 @@ calls. The parent waits for and reaps normal and fault exits. Each process
 owns a bounded mailbox. Parent and child can send directly. Other senders
 need the receiver's grant. Workers and user programs share monotonic sleep.
 Kernel join claims ordinary workers exclusively. The process layer collects
-process threads. FPU/SIMD, TLS and SMP scheduling remain future work.
+process threads. The BSP preserves x87, MMX and SSE2 on every switch.
+TLS and SMP scheduling remain future work.
 
 Limine supplies a [boot filesystem](../development/user-programs.md) as a
 separate module. The kernel indexes read-only files, maps static ELF64 segments

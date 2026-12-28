@@ -12,7 +12,7 @@ user/arch/x86_64      用户程序入口和系统调用
 user/libc             静态用户运行库
 user/graphics         用户态绘图、字体、拼音、壁纸和指针
 user/include          运行库、绘图与窗口协议头文件
-user/programs         独立 ELF64 程序
+user/programs         独立 ELF64 程序，含 Shell 和双精度计算器 calc
 kernel/include/scene  内核公开的模块间接口
 kernel/src/arch       架构相关实现
 kernel/src/boot       启动协议适配

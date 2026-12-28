@@ -4,6 +4,9 @@
 的内核线程。创建、yield、wait、exit、reap 和初始化必须在普通上下文且 IF 开启时
 调用。无效调用返回 false 或 `SCENE_WAIT_INVALID`，无效 exit 则 panic。禁止在 NMI/异常中调用。
 
+BSP 初始化要求 x87、MMX、FXSR、SSE 和 SSE2。每条线程有独立的浮点现场。
+内核 C、IRQ 和同步 AP 任务只使用通用寄存器，避免改写被中断的用户现场。
+
 | 接口 | 契约 |
 | --- | --- |
 | `scene_thread_init()` | 页表已由内核接管、已启用中断后调用一次；启动线程 ID 为 1，不分配工作栈；重复调用失败 |

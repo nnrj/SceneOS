@@ -45,8 +45,14 @@ registers normally. RET enters the new C trampoline with `RSP + 8` aligned to
 [x86-64 psABI](https://gitlab.com/x86-psABIs/x86-64-ABI/-/blob/master/x86-64-ABI/low-level-sys-info.tex).
 The scheduler selects the incoming address space before swapping stacks.
 CR3 changes only across different roots.
-FPU/SIMD, TLS and user-mode state are not switched. Threads must not use
-floating-point or SIMD operations.
+At startup check CPUID, set CR0.MP/NE and CR4.OSFXSR/OSXMMEXCPT, clear EM,
+TS, OSXSAVE and FSGSBASE, then verify by reading back. Each continuation owns
+a 16-byte aligned 512-byte image. With interrupts off the switch uses FXSAVE64,
+FNINIT to clear stale x87 state, and FXRSTOR64 to load the next image.
+New threads start from explicitly zeroed data registers even in reused slots.
+See the [Intel SDM](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html) for instruction semantics.
+Kernel C disables x87, MMX and SSE. User C enables SSE2 and disables AVX.
+TLS remains unavailable.
 
 The x86-64 continuation keeps a separate privilege-entry stack top. With IF
 clear, the switch writes this top to TSS RSP0 before assembly saves and restores
@@ -100,7 +106,7 @@ Preemptible code must protect shared mutable objects. Local interrupt exclusion
 covers scheduler mutations and software timer heap operations. Individual
 [memory operations](early-exceptions-and-memory.md) exclude BSP preemption.
 Workers coordinate multi-step transactions and object lifetimes. Preemption
-uses two-tick slices on ordinary boot and supports integer context on one BSP.
+uses two-tick slices on ordinary boot and runs on one BSP.
 
 ## Stacks and lifetime
 

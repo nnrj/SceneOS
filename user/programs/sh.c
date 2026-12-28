@@ -205,7 +205,7 @@ static int execute(const char *line, int *stop) {
             return 0;
         }
         if (strcmp(name, "help") == 0) {
-            puts("Commands  echo cat ls pwd upper wc sleep");
+            puts("Commands  echo cat ls pwd upper wc sleep calc");
             puts("Built-ins  cd help exit    Try sleep 0.5");
             puts("Try: echo hello | upper    or    ls /bin");
             puts("Save: echo notes > /data/a.txt    Read: cat /data/a.txt");

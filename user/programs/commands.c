@@ -80,6 +80,19 @@ int main(void) {
         return 14;
     }
     puts("Shell sleep deadlines, bounds and pipeline EOF verified");
+    if (run("calc -2 + 3 * 1.25 | cat > /data/calc.txt") != 0 ||
+        run("calc '-(1.5+2)*3' >> /data/calc.txt") != 0 ||
+        run("calc 10/3/2 >> /data/calc.txt") != 0 ||
+        run("calc -.0000001 >> /data/calc.txt") != 0 ||
+        run("calc .000001 >> /data/calc.txt") != 0 ||
+        !check("/data/calc.txt", "1.75\n-10.5\n1.666667\n0\n0.000001\n") ||
+        run("calc 1/(2-2)") != 2 || run("calc 1000000000+1") != 2 ||
+        run("calc 1 2") != 2 || run("calc (.5") != 2 || run("calc .") != 2 ||
+        run("calc 1000000000000000") != 2 || run("calc 1+") != 2 ||
+        run("calc (((((((((((((((((((((((((((((((((1)))))))))))))))))))))))))))))))))") != 2) {
+        return 15;
+    }
+    puts("Shell double arithmetic, rounding, errors and pipeline verified");
     const int fd = open("/data/long.txt", SCENE_O_CREAT | SCENE_O_TRUNC | SCENE_O_WRONLY);
     char block[4096];
     memset(block, 'z', sizeof(block));
