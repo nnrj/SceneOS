@@ -69,7 +69,9 @@ observable completion criteria.
   input. (initial version complete)
 - Interruptible bootstrap idle and bounded timer dispatch. (initial version complete)
 - Nested per-thread non-preemptible regions and scheduling checks. (initial version complete)
-- Timer preemption, priorities, and dynamic thread capacity.
+- Optional PIT worker preemption, deferred switching at outermost leave,
+  and input under CPU load. (initial version complete)
+- Preemption audit of shared resources, priorities, and dynamic thread capacity.
 - Ring 3, per-process address spaces, system calls, and IPC.
 - ELF64 user programs, initramfs, and a small libc.
 

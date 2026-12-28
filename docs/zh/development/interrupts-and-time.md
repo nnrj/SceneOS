@@ -20,14 +20,16 @@ IA32_APIC_BASE 全局关闭固件可能遗留的 Local APIC，避免其屏蔽的
 NASM 为 legacy IRQ0–15 生成向量 32–47 的入口，另设向量 48 为本地定时器、
 向量 255 为 APIC spurious vector。公共入口保存通用寄存器、按 SysV ABI 对齐 C 调用栈，调用
 分派器后恢复现场并执行 `iretq`。IRQ0 更新 64 位 tick，再按当前控制器发送
-Local APIC EOI 或 8259A EOI。
+Local APIC EOI 或 8259A EOI。启用[工作线程抢占](kernel-threads.md)后，只有完成
+分派且已 EOI 的 IRQ0 可以在 Ring 0 中断返回路径扣减时间片。输入 IRQ 和
+向量 48 不触发切换。
 
 核心层维护固定 16 项 legacy IRQ 注册表。驱动通过 `scene_irq_attach()` 注册
 handler；只有架构路由成功后注册才生效。重复注册、越界 line 和不匹配的注销
 会失败，`scene_irq_detach()` 在清除 handler 前重新屏蔽 IOAPIC/PIC 输入。
 
 MADT 的全部 ISA Interrupt Source Override 会保存到每 line 的 GSI/flags，而非
-只处理 IRQ0。PIT 现在使用同一注册接口附着 IRQ0；公共中断分派器只查表调用，
+只处理 IRQ0。PIT 现在使用同一注册接口附着 IRQ0；公共中断分派器查表调用，
 随后按当前控制器发送 EOI。目前不支持共享 IRQ，注册与注销也只允许在串行启动
 阶段使用；并发安全和动态向量分配仍待实现。
 
@@ -94,8 +96,8 @@ count；停止时屏蔽 LVT 并将 initial count 清零，遵循
 
 核心层使用容量 32 的固定小顶堆，以纳秒 deadline 和递增 ID 排序。接口支持
 绝对/相对调度和取消；`scene_timer_run_due()` 在普通内核上下文中取出到期项
-再调用回调，IRQ0 本身只更新 tick，不运行任意回调。当前队列仅限 BSP 串行
-使用，尚未加锁或支持动态扩容。[空闲循环](kernel-threads.md)检查堆顶并限量
+再调用回调，PIT handler 只更新 tick，不运行任意回调。BSP 上堆操作关中断保护，
+分派使用单一普通上下文，不支持 SMP 和动态扩容。[空闲循环](kernel-threads.md)检查堆顶并限量
 分派回调。线程等待的截止时间单独保存在工作槽位中，不占用这 32 项。
 
 启动自测安排 5 ms 和 10 ms 两个回调，取消 7.5 ms 项，再验证执行顺序、取消

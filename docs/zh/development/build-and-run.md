@@ -141,6 +141,10 @@ IRQ 唤醒并消费七个事件（含一个预先缓冲的合成事件）。支�
 普通启动也进入空闲循环，首次观察到中断唤醒且 PIT 前进后打印
 `BSP idle interrupt wakeup: verified`，画面仍静止。
 
+`python tools/scenectl.py smoke --thread-preempt --timeout 15` 验证可选的 PIT
+工作线程抢占、延迟调度、超时与键盘 IRQ。支持 PIC/TSC/Release，与其他专项
+互斥。`SCENEOS_THREAD_PREEMPT_SELF_TEST` 默认 OFF，普通启动不自动开启抢占。
+
 `python tools/scenectl.py smoke --clock-check --timeout 10` 验证 CPUID 频率
 解析和诊断边界；追加 `--tsc-clock` 可验证 TSC 回退与自测共存。日志中的真实
 CPU 诊断与人工输入的边界用例分开报告，详见[中断与时间](interrupts-and-time.md)。

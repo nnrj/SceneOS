@@ -43,9 +43,9 @@ struct scene_thread_info {
     uintptr_t stack_top; /* Exclusive; both bounds are zero for bootstrap. */
 };
 
-/* BSP-only cooperative threads sharing the kernel address space. Init, create,
- * yield, wait, exit and reap require ordinary context with IF set. No FPU/SIMD,
- * blocking join, preemption, or concurrent input consumers are provided. */
+/* BSP-only threads sharing the kernel address space. Init, create, yield,
+ * wait, exit and reap require ordinary context with IF set. No FPU/SIMD,
+ * blocking join or concurrent input consumers are provided. */
 bool scene_thread_init(void);
 bool scene_thread_create(scene_thread_entry entry, void *context, scene_thread_id *id);
 /* Nestable BSP scheduling exclusion. Interrupts remain enabled in the region.
@@ -53,6 +53,16 @@ bool scene_thread_create(scene_thread_entry entry, void *context, scene_thread_i
 bool scene_thread_preempt_disable(void);
 bool scene_thread_preempt_enable(void);
 uint32_t scene_thread_preempt_depth(void);
+/* Opt-in PIT preemption for workers. Start/stop only from bootstrap with
+ * no worker records. A zero quantum denotes inactive in a snapshot. */
+struct scene_preemption_info {
+    uint32_t quantum_ticks;
+    uint64_t timer_switches;
+    uint64_t deferred_switches;
+};
+bool scene_thread_preemption_start(uint32_t quantum_ticks);
+bool scene_thread_preemption_stop(void);
+bool scene_thread_preemption_get_info(struct scene_preemption_info *info);
 bool scene_thread_yield(void);
 /* Bootstrap only. Service a bounded timer batch and yield to READY workers,
  * waiting first only if no work is currently runnable. */

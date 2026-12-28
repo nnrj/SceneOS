@@ -4,7 +4,10 @@
 #include <scene/paging.h>
 #include <scene/physical.h>
 #include <scene/thread.h>
+#include <scene/timer.h>
 #include <scene/timer_queue.h>
+
+#include "thread_internal.h"
 
 #define SCENE_THREAD_SLOTS (SCENE_THREAD_CAPACITY + 1U)
 #define SCENE_THREAD_STACK_REGION UINT64_C(0xffffc10000000000)
@@ -24,6 +27,7 @@ struct thread {
     void *context;
     uint64_t initial_interrupt_state;
     uint32_t preempt_depth;
+    uint32_t ticks_left;
     struct scene_wait_queue *wait_queue;
     size_t wait_previous;
     size_t wait_next;
@@ -37,6 +41,7 @@ static bool in_idle;
 static size_t current_slot;
 static size_t thread_count;
 static scene_thread_id next_id;
+static struct scene_preemption_info preemption;
 
 static uintptr_t stack_guard(size_t slot) {
     return (uintptr_t)(SCENE_THREAD_STACK_REGION +
@@ -115,6 +120,7 @@ static void switch_to(size_t next, enum scene_thread_state previous_state) {
     struct thread *selected = &threads[next];
     previous->info.state = previous_state;
     selected->info.state = SCENE_THREAD_RUNNING;
+    selected->ticks_left = preemption.quantum_ticks;
     current_slot = next;
     scene_arch_context_switch(&previous->continuation, &selected->continuation);
 }
@@ -216,6 +222,76 @@ bool scene_thread_create(scene_thread_entry entry, void *context, scene_thread_i
     return true;
 }
 
+static bool can_schedule(void) {
+    return initialized && scene_arch_interrupts_enabled() &&
+        threads[current_slot].preempt_depth == 0;
+}
+
+static bool can_change_preemption(void) {
+    return can_schedule() && current_slot == 0 && !in_idle && thread_count == 1U;
+}
+
+bool scene_thread_preemption_start(uint32_t quantum_ticks) {
+    if (!can_change_preemption() || quantum_ticks == 0 || scene_timer_frequency() == 0 ||
+        preemption.quantum_ticks != 0) {
+        return false;
+    }
+    const uint64_t state = scene_arch_interrupts_save();
+    preemption = (struct scene_preemption_info){.quantum_ticks = quantum_ticks};
+    scene_arch_interrupts_restore(state);
+    return true;
+}
+
+bool scene_thread_preemption_stop(void) {
+    if (!can_change_preemption() || preemption.quantum_ticks == 0) {
+        return false;
+    }
+    const uint64_t state = scene_arch_interrupts_save();
+    preemption.quantum_ticks = 0;
+    scene_arch_interrupts_restore(state);
+    return true;
+}
+
+bool scene_thread_preemption_get_info(struct scene_preemption_info *info) {
+    if (!initialized || info == 0) {
+        return false;
+    }
+    const uint64_t state = scene_arch_interrupts_save();
+    *info = preemption;
+    scene_arch_interrupts_restore(state);
+    return true;
+}
+
+/* Workers always have at least bootstrap as a runnable successor. An expired
+ * slice stays at zero across nested regions until the outermost leave. */
+static void rotate_worker(bool deferred) {
+    const size_t next = next_ready();
+    if (next == current_slot || threads[current_slot].preempt_depth != 0) {
+        scene_panic("Invalid preemption state");
+    }
+    if (deferred) {
+        ++preemption.deferred_switches;
+    } else {
+        ++preemption.timer_switches;
+    }
+    switch_to(next, SCENE_THREAD_READY);
+}
+
+void scene_thread_on_timer_return(void) {
+    if (preemption.quantum_ticks == 0 || current_slot == 0) {
+        return;
+    }
+    struct thread *thread = &threads[current_slot];
+    if (thread->ticks_left != 0) {
+        --thread->ticks_left;
+    }
+    if (thread->ticks_left == 0 && thread->preempt_depth == 0) {
+        /* The full interrupted register frame remains on this worker's stack.
+         * Once selected again, unwind through the original interrupt return. */
+        rotate_worker(false);
+    }
+}
+
 bool scene_thread_preempt_disable(void) {
     if (!initialized || !scene_arch_interrupts_enabled()) {
         return false;
@@ -239,6 +315,10 @@ bool scene_thread_preempt_enable(void) {
     const bool valid = thread->preempt_depth != 0;
     if (valid) {
         --thread->preempt_depth;
+        if (thread->preempt_depth == 0 && preemption.quantum_ticks != 0 &&
+            current_slot != 0 && thread->ticks_left == 0) {
+            rotate_worker(true);
+        }
     }
     scene_arch_interrupts_restore(state);
     return valid;
@@ -246,11 +326,6 @@ bool scene_thread_preempt_enable(void) {
 
 uint32_t scene_thread_preempt_depth(void) {
     return initialized ? threads[current_slot].preempt_depth : 0;
-}
-
-static bool can_schedule(void) {
-    return initialized && scene_arch_interrupts_enabled() &&
-        threads[current_slot].preempt_depth == 0;
 }
 
 bool scene_thread_yield(void) {

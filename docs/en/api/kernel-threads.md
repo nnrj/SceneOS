@@ -1,6 +1,6 @@
 # Kernel thread interfaces
 
-`scene/thread.h` provides pre-stable kernel-internal APIs for cooperative BSP
+`scene/thread.h` provides pre-stable kernel-internal APIs for BSP
 threads sharing one kernel address space. Initialization, create, yield, wait, exit,
 and reap require ordinary context with IF set. Invalid calls return false or
 `SCENE_WAIT_INVALID`. Invalid exit calls panic. NMI/exception handlers must not
@@ -19,6 +19,9 @@ call these operations.
 | `scene_thread_preempt_disable()` | Enter one level of scheduling exclusion. Fails at UINT32_MAX |
 | `scene_thread_preempt_enable()` | Leave one level. Fails at depth 0 |
 | `scene_thread_preempt_depth()` | Current nesting depth, 0 before initialization. Preserves IF |
+| `scene_thread_preemption_start(quantum_ticks)` | Enable PIT time slices for workers and reset counters. Reject zero, unconfigured PIT, repeated start or invalid context |
+| `scene_thread_preemption_stop()` | Return to cooperative scheduling and keep counters. Reject inactive mode or invalid context |
+| `scene_thread_preemption_get_info(info)` | Copy a snapshot preserving IF. Returns false without modifying output for null destination or missing init |
 | `scene_thread_count()` | Allocated records, including bootstrap and unreaped exits; 0 before initialization |
 | `scene_thread_wait(queue, condition, context)` | Workers only; check/enqueue atomically with IF clear and return true only when the condition succeeds; recheck after waking and block again if false |
 | `scene_thread_wait_until(queue, condition, context, deadline_ns)` | Worker wait with an absolute monotonic nanosecond deadline. Returns `enum scene_wait_result` |
@@ -35,11 +38,18 @@ both sides. Both bounds are 0 for bootstrap, whose stack is externally owned.
 A snapshot does not extend lifetime. Callers must not use its addresses to
 modify another thread's stack or treat it as a stable user-space ABI.
 
-Enter and leave require initialized thread context with IF set. Failure returns
+Preemption defaults off. Start and stop require bootstrap outside idle with all
+workers reaped, IF set and depth zero. `scene_preemption_info` holds
+`quantum_ticks` (0 if off), `timer_switches` at IRQ return and
+`deferred_switches` at outermost leave. Bootstrap must still drive idle or
+yield. Each dispatch gives the selected worker a fresh time slice.
+
+Region entry and leave require initialized thread context with IF set. Failure returns
 false with depth unchanged. Nonzero depth rejects yield, idle and all waits
 before testing conditions or consuming input. Exiting or returning from entry
 with unmatched levels panics. IRQs still run and other waiters can be notified
-or cancelled. IRQ-shared data still requires interrupt exclusion.
+or cancelled. IRQ-shared data still requires interrupt exclusion. If the slice
+expired inside a region, the outermost enable switches once before returning.
 
 Queries, wake and cancellation never schedule, may run with IF clear, and preserve
 IF. Other mutations require IF set. Initialize `scene_wait_queue` with `{0}`;
@@ -63,8 +73,8 @@ cancellation skip rechecks, with no effect on future waits. Scheduling and
 valid wake/cancel operations process expiry. Pending counts are snapshots.
 Actual return time depends on scheduling latency.
 
-Entry code and context contents must
-remain valid until the thread finishes. Shared data relies on the cooperative
-BSP model; yield is not an SMP memory barrier. Floating-point/SIMD, TLS,
-user address-space switching, preemption, sleep/join, and priorities are
+Entry code and context must remain valid until the worker finishes. Preemptible
+workers must protect shared mutable state, particularly heap, paging, physical
+allocation and multi-step resource operations. Yield provides no SMP memory
+barrier. Floating-point/SIMD, TLS, address-space switching, sleep/join and priorities are
 unsupported. See [implementation and validation](../development/kernel-threads.md).

@@ -40,6 +40,9 @@
 #if defined(SCENEOS_THREAD_IDLE_SELF_TEST)
 #include "tests/thread_idle.h"
 #endif
+#if defined(SCENEOS_THREAD_PREEMPT_SELF_TEST)
+#include "tests/thread_preempt.h"
+#endif
 
 static uint32_t timer_callback_results[2];
 static size_t timer_callback_count;
@@ -542,6 +545,13 @@ void kmain(void) {
         scene_panic("BSP idle self-test failed");
     }
     scene_log_line("BSP idle self-test: verified");
+#endif
+
+#if defined(SCENEOS_THREAD_PREEMPT_SELF_TEST)
+    if (!scene_thread_preempt_self_test()) {
+        scene_panic("PIT worker preemption self-test failed");
+    }
+    scene_log_line("PIT worker preemption: verified");
 #endif
 
     scene_log_line("Bootstrap complete. Entering BSP idle loop.");

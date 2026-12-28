@@ -53,6 +53,7 @@ void scene_log_u64(const char *label, uint64_t value) {
 }
 
 _Noreturn void scene_panic(const char *reason) {
+    (void)scene_arch_interrupts_save();
     scene_serial_write("\n[PANIC] ");
     scene_serial_write(reason);
     scene_serial_write("\n");

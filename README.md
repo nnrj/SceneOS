@@ -21,7 +21,9 @@ with UTF-8 encoding, and draws a simple framebuffer scene. Initial cooperative
 BSP threads add guarded kernel stacks, context switching, exit, and explicit
 reaping. Wait queues support IRQ-driven blocking input, monotonic deadlines
 and cancellation. Nested non-preemptible regions reject scheduling while
-allowing hardware interrupts. Normal boot uses the bootstrap thread for interruptible
+allowing hardware interrupts. PIT-driven worker preemption is opt-in and
+tested by `python tools/scenectl.py smoke --thread-preempt --timeout 15`.
+Normal boot stays cooperative and uses the bootstrap thread for interruptible
 idle and bounded software timer dispatch. The framebuffer scene stays static.
 
 ## Quick start

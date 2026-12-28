@@ -98,4 +98,4 @@ python tools/scenectl.py smoke --preset release --text-input --timeout 15
 两者通过等待队列原子检查队列
 或阻塞，成功的输入 IRQ 入队将等待者标记 READY；中断本身不切栈。原有 pop 及
 单消费者限制保留。`smoke --thread-wait --timeout 15` 验证线程先 BLOCKED 再
-由键盘/鼠标 IRQ 唤醒，详见[协作式内核线程](kernel-threads.md)。
+由键盘/鼠标 IRQ 唤醒，详见[BSP 内核线程](kernel-threads.md)。

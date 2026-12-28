@@ -16,7 +16,7 @@
 - [Early exceptions and physical memory](development/early-exceptions-and-memory.md)
 - [Hardware interrupts and early time base](development/interrupts-and-time.md)
 - [Input core and PS/2 devices](development/input-and-ps2.md)
-- [Cooperative kernel threads](development/kernel-threads.md)
+- [BSP kernel threads](development/kernel-threads.md)
 
 ## API documentation
 

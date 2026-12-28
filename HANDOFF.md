@@ -122,16 +122,18 @@
   容量限制、单调 ID 与旧 ID 拒绝；部分栈创建失败回滚及物理页归还。
 - 零初始化等待队列、关中断条件检查/入队、FIFO 单个与批量唤醒、醒后条件重检；
   启动线程保持可运行。`scene_input_wait()` 支持单一工作线程阻塞消费输入，
-  由 IRQ1/IRQ12 的成功入队标记 READY，不在 IRQ 中调度。
+  由 IRQ1/IRQ12 的成功入队标记 READY，不在输入 IRQ 中调度。
 - 等待与阻塞输入支持绝对单调纳秒截止时间、按 ID 取消当前阻塞和四种结果。
 - 启动线程在初始化后驱动空闲循环，IRQ 唤醒后限量处理定时器回调并让出 CPU。
 - 逐线程不可抢占区支持嵌套，深度非零时拒绝调度，区内保留中断交付。
-- 普通启动仅登记启动线程，不创建后台任务。无时钟抢占、sleep/join、
+- 可选 PIT 抢占限 Ring 0 工作线程，嵌套保护区内时间片用完会推迟到最外层退出。
+- 普通启动保持协作模式，仅登记启动线程，不创建后台任务。无 sleep/join、
   FPU/SIMD/TLS、SMP 或用户态；输入队列仍是单消费者。空中间页表尚不回收。
 
 ## 最近关键提交
 
 ```text
+4d8d6bb feat: enforce nested non-preemptible regions for BSP threads
 117b73b feat: drive interruptible BSP idle and bounded timer dispatch after boot
 6193d67 feat: add cancellable monotonic waits and timed input on the BSP
 9cb3458 feat: add wait queues and IRQ-driven blocking input
@@ -416,11 +418,29 @@ python tools/scenectl.py smoke --mouse --timeout 10
   `build/verify/m3-20261228/regions/`。Dev 线程（默认/PIC/TSC）、等待、空闲、
   保护页和普通启动；Release 线程（默认/PIC+TSC）、等待、空闲和普通启动。
 
+### 2026-12-28 可选 PIT 抢占
+
+- 仅由启动线程在无工作记录且位于 idle 外时启停。PIT IRQ0 handler 完成并 EOI 后，
+  只在原 IF 开启的 Ring 0 返回路径计入时间片。中断栈帧留在工作栈上，恢复后回
+  原返回路径。启动线程保持协作式。嵌套保护区到期在最外层退出时合并为一次切换。
+- 软件定时器堆操作保护原 IF，回调仍限普通上下文，panic 输出前关闭中断。
+  对物理分配、页表、堆等模块的多步访问仍需调用方保护。无 FPU/SIMD、用户态或 SMP。
+- 新增 `smoke --thread-preempt`。两条不主动 yield 的汇编循环互等 12 轮，校验
+  整数现场、栈和切换计数。另验证延迟抢占、忙线程下的等待超时、软件定时器、
+  键盘中断、停止与重启。CI、双语接口、架构、构建和验收文档已同步。
+- 26 组本地 QEMU 回归全部通过，见 `build/verify/m3-20261228/preempt/`。抢占
+  覆盖 Dev/Release × APIC/PIC × HPET/TSC 共 8 组。其余覆盖协作线程、等待、
+  空闲、保护页、输入、时钟、异常、缺页和普通启动。每组上限 15 秒。
+- 独立副本移除 IRQ0 调度钩子，第一轮互等无法推进，测试按预期失败；恢复后
+  重新通过。父目录有 `no-switch-*` 和 `restored-*` 日志。Dev/Release 普通
+  构建的 16 个自测/强制开关均已恢复 OFF。未运行远端 CI、ISO 或真机。
+
 ## 建议下一步
 
 继续进入 M3 的内核线程基础，不要过早进入完整桌面：
 
-1. 在已验证的限时等待、空闲循环和不可抢占区基础上接入时钟抢占及用户态。
+1. 保持普通启动协作模式。对共享资源做抢占安全审计，重点检查物理页、页表、
+   内核堆及调用方的多步事务，补并发回归后再推进调度策略及用户态。
 2. 正式窗口系统仍按路线图置于用户态；当前不插入内核期可见光标原型。
 3. 文本消费者/终端形成时，再按交互需要选择布局、焦点和编辑动作策略；不把
    输入法、组合文本或布局规则放入 PS/2 驱动。

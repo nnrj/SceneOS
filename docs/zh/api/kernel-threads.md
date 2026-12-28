@@ -1,7 +1,7 @@
 # 内核线程接口
 
 `scene/thread.h` 提供尚未稳定的内核内部 API，仅用于单 BSP、同一内核地址空间
-的协作式线程。创建、yield、wait、exit、reap 和初始化必须在普通上下文且 IF 开启时
+的内核线程。创建、yield、wait、exit、reap 和初始化必须在普通上下文且 IF 开启时
 调用。无效调用返回 false 或 `SCENE_WAIT_INVALID`，无效 exit 则 panic。禁止在 NMI/异常中调用。
 
 | 接口 | 契约 |
@@ -17,6 +17,9 @@
 | `scene_thread_preempt_disable()` | 当前线程进入一层不可抢占区，深度已达 UINT32_MAX 时失败 |
 | `scene_thread_preempt_enable()` | 当前线程退出一层不可抢占区，深度已为 0 时失败 |
 | `scene_thread_preempt_depth()` | 查询当前线程嵌套深度，初始化前为 0，保留 IF |
+| `scene_thread_preemption_start(quantum_ticks)` | 允许工作线程按 PIT 时间片抢占，成功重置统计。零时间片、PIT 未配置、重复启动或调用环境不符均返回 false |
+| `scene_thread_preemption_stop()` | 恢复协作模式，保留统计。未启动或调用环境不符返回 false |
+| `scene_thread_preemption_get_info(info)` | 复制快照并保留 IF。未初始化或空目标返回 false，不修改输出 |
 | `scene_thread_count()` | 已分配记录数，包含启动线程和退出未回收线程，初始化前为 0 |
 | `scene_thread_wait(queue, condition, context)` | 仅工作线程可等待；条件检查与入队在 IF 关闭时原子完成，条件为真才返回 true；唤醒后会重检，条件仍为假就再次 BLOCKED |
 | `scene_thread_wait_until(queue, condition, context, deadline_ns)` | 工作线程按绝对单调纳秒截止时间等待，返回 `enum scene_wait_result` |
@@ -31,10 +34,15 @@
 启动栈不归此模块管理，因此快照的两个界限均为 0。快照不会延长线程生命周期，
 调用方不得借其地址修改其他线程栈或把它当作稳定用户态 ABI。
 
-进入与退出要求已初始化且 IF 开启的普通线程，失败返回 false 并保持深度不变。
+抢占默认关闭。启停仅允许启动线程在所有工作槽位已回收、IF 开启、保护深度为零、
+空闲调用之外执行。`scene_preemption_info` 提供 `quantum_ticks`（停用时为 0）、
+`timer_switches`（IRQ 返回处切换数）和 `deferred_switches`（最外层退出时切换数）。
+启动线程仍需主动 idle 或 yield。每次选中工作线程时重新装满时间片。
+
+进入与退出不可抢占区要求已初始化且 IF 开启的普通线程，失败返回 false 并保持深度不变。
 深度非零时拒绝 yield、idle 和所有等待（包括已满足条件），不会调用条件或取走
 输入。未配平就退出或从入口返回会 panic。区内仍可响应 IRQ、通知或取消其他等待。
-共享 IRQ 数据仍需关中断保护。
+共享 IRQ 数据仍需关中断保护。若区内时间片用完，最外层 enable 在返回前切换一次。
 
 查询、唤醒与取消不会调度，可在 IF 关闭时调用，保留原 IF；其他修改接口要求 IF 开启。
 `scene_wait_queue` 用 `{0}` 初始化，内部字段不可修改，活动队列不可复制或重置。
@@ -52,7 +60,8 @@
 仍为假时沿用原截止时间。超时或取消摘链后不再执行条件，后续等待不继承取消。
 仅在调度或处理有效唤醒/取消时裁决到期，pending 只作快照，返回时间受调度延迟影响。
 
-入口函数与 context 指向的内容必须保持有效直至线程结束。数据共享只适用于
-当前 BSP 协作模型，不能把 yield 当作 SMP 内存屏障。浮点/SIMD、TLS、用户
-地址空间切换、抢占、sleep/join 和优先级尚无支持。详见
+入口函数与 context 指向的内容必须保持有效直至线程结束。可抢占的工作线程
+访问共享可变状态需要保护，尤其是堆、分页、物理分配和多步资源操作。不要依赖
+yield 提供 SMP 内存屏障。浮点/SIMD、TLS、用户地址空间切换、sleep/join 和
+优先级尚无支持。详见
 [实现与验收](../development/kernel-threads.md)。

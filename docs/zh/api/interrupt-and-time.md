@@ -13,6 +13,8 @@
 - `scene_arch_interrupts_restore(state)`：只恢复该 token 中的中断开关状态；
   同 CPU、栈式配对，不是完整寄存器恢复或 SMP 锁。
 - `scene_arch_interrupts_enabled()`：查询当前 CPU 的中断开关。
+- `scene_arch_enable_and_wait()` 仅由启动线程在关中断检查就绪状态后调用，开启
+  中断并等待，返回时 IF 开启。见[空闲循环](../development/kernel-threads.md)。
 - `scene_arch_interrupt_controller()`：返回当前控制器名称，用于诊断。
 
 调用顺序固定为：异常 IDT、PIC 兼容初始化、分页接管、APIC 激活、设备定时器
@@ -130,6 +132,7 @@ ppm（5%），以声明频率为基准。该状态只用于诊断，不改变时
 - `scene_timer_pending()`：返回等待项目数。
 
 容量由 `SCENE_TIMER_QUEUE_CAPACITY` 固定为 32。相同 deadline 按递增 timer ID
-稳定排序。队列尚不支持并发调用；回调允许继续调度项目，但不得假定自己运行
-在硬件中断上下文。空闲循环在启动线程中分派，每轮上限为队列容量。回调须有界
+稳定排序。初始化限启动期，BSP 上的堆操作关中断并恢复原 IF，尚不支持 SMP。
+回调可继续调度项目。分派限单一普通上下文，回调在临界区外运行。取消失败
+不能证明回调已经完成。空闲循环在启动线程中分派，每轮上限为队列容量。回调须有界
 且不可递归进入 idle 或分派函数，否则分派上限无法约束其耗时。

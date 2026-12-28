@@ -15,6 +15,9 @@ These are kernel module interfaces, not a stable driver ABI.
   Pair tokens on the same CPU in stack order; this is neither full register
   restoration nor an SMP lock.
 - `scene_arch_interrupts_enabled()` queries the current CPU's interrupt state.
+- `scene_arch_enable_and_wait()` is for bootstrap after a ready check with IF
+  clear. It enables interrupts and waits, returning with IF set. See the
+  [idle loop](../development/kernel-threads.md).
 - `scene_arch_interrupt_controller()` returns a diagnostic controller name.
 
 The required order is exception IDT, PIC-compatible initialization, paging
@@ -162,7 +165,10 @@ architecture entry calls internal `on_interrupt`, then sends EOI centrally.
 - `scene_timer_pending()` returns the number of waiting items.
 
 `SCENE_TIMER_QUEUE_CAPACITY` fixes capacity at 32. Equal deadlines are stably
-ordered by increasing timer ID. The queue is not concurrency-safe yet.
+ordered by increasing timer ID. Initialize only at boot. BSP heap operations
+mask interrupts and restore IF. SMP is unsupported. Use a single dispatcher in
+ordinary context. Callbacks run outside the critical section. Cancellation
+failure does not prove a callback has finished.
 Bootstrap idle dispatches up to the queue capacity per pass in thread context.
 Callbacks can schedule more items. They must finish promptly and avoid entering
 idle or dispatch recursively so a dispatch limit can bound the batch.

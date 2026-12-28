@@ -130,4 +130,4 @@ atomically checks for data or blocks; successful input IRQ enqueue marks the
 waiter READY without switching in the handler. Nonblocking pop and the single
 consumer restriction remain. `smoke --thread-wait --timeout 15` verifies a
 BLOCKED worker waking through keyboard/mouse IRQs; see
-[cooperative kernel threads](kernel-threads.md).
+[BSP kernel threads](kernel-threads.md).

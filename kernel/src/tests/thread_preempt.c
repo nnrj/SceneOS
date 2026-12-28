@@ -1,0 +1,276 @@
+#include "thread_preempt.h"
+
+#include <scene/arch.h>
+#include <scene/clock.h>
+#include <scene/input.h>
+#include <scene/log.h>
+#include <scene/thread.h>
+#include <scene/timer.h>
+#include <scene/timer_queue.h>
+
+#define PREEMPT_ROUNDS 12U
+
+extern bool scene_test_preempt_registers(
+    const volatile uint64_t *peer, uint64_t round, volatile uint64_t *own
+);
+
+/* The host also has a hard deadline in case the BSP never regains control. */
+static bool run_workers(scene_thread_id first, scene_thread_id second) {
+    const uint64_t start = scene_clock_monotonic_ns();
+    for (;;) {
+        struct scene_thread_info a;
+        struct scene_thread_info b;
+        if (!scene_thread_get_info(first, &a) ||
+            (second != 0 && !scene_thread_get_info(second, &b))) {
+            return false;
+        }
+        if (a.state == SCENE_THREAD_EXITED && (second == 0 || b.state == SCENE_THREAD_EXITED)) {
+            return !scene_thread_preemption_stop() && scene_thread_reap(first) &&
+                (second == 0 || scene_thread_reap(second)) && scene_thread_count() == 1U;
+        }
+        if (scene_clock_monotonic_ns() - start > UINT64_C(3000000000) ||
+            scene_thread_idle_once() == SCENE_IDLE_INVALID) {
+            return false;
+        }
+    }
+}
+
+struct spin_probe {
+    volatile uint64_t progress;
+    const volatile uint64_t *peer;
+    bool complete;
+};
+
+static void spin_worker(void *context) {
+    struct spin_probe *probe = context;
+    const scene_thread_id id = scene_thread_current();
+    if (scene_thread_preemption_stop() || scene_thread_preemption_start(1U)) {
+        return;
+    }
+    for (uint64_t round = 1; round <= PREEMPT_ROUNDS; ++round) {
+        if (!scene_test_preempt_registers(probe->peer, round, &probe->progress) ||
+            !scene_arch_interrupts_enabled() || scene_thread_current() != id) {
+            return;
+        }
+    }
+    probe->complete = true;
+}
+
+static bool verify_spinning_workers(void) {
+    struct spin_probe a = {0};
+    struct spin_probe b = {.peer = &a.progress};
+    a.peer = &b.progress;
+    scene_thread_id first;
+    scene_thread_id second;
+    struct scene_preemption_info info;
+    const uint64_t ticks = scene_timer_ticks();
+    if (!scene_thread_create(spin_worker, &a, &first) ||
+        !scene_thread_create(spin_worker, &b, &second) || scene_thread_preemption_stop() ||
+        !run_workers(first, second) || !a.complete || !b.complete ||
+        a.progress != PREEMPT_ROUNDS || b.progress != PREEMPT_ROUNDS ||
+        !scene_thread_preemption_get_info(&info) || info.quantum_ticks != 2U ||
+        info.timer_switches < PREEMPT_ROUNDS || info.deferred_switches != 0 ||
+        scene_timer_ticks() - ticks < info.timer_switches * info.quantum_ticks) {
+        return false;
+    }
+    scene_log_u64("CPU-bound worker timer switches: ", info.timer_switches);
+    return true;
+}
+
+struct deferred_probe {
+    volatile bool inside;
+    volatile bool observed;
+    bool complete;
+};
+
+static void deferred_worker(void *context) {
+    struct deferred_probe *probe = context;
+    struct scene_preemption_info before;
+    struct scene_preemption_info after;
+    if (!scene_thread_preempt_disable() || !scene_thread_preempt_disable() ||
+        !scene_thread_preemption_get_info(&before) || !scene_timer_wait_ticks(4U) ||
+        !scene_thread_preempt_enable() || !scene_timer_wait_ticks(2U) ||
+        !scene_thread_preemption_get_info(&after) || scene_thread_preempt_depth() != 1U ||
+        after.timer_switches != before.timer_switches ||
+        after.deferred_switches != before.deferred_switches) {
+        scene_panic("Preemption inside a nested region");
+    }
+    probe->inside = true;
+    if (!scene_thread_preempt_enable()) {
+        scene_panic("Cannot leave outermost region");
+    }
+    probe->inside = false;
+    probe->complete = probe->observed && scene_arch_interrupts_enabled() &&
+        scene_thread_preempt_depth() == 0 && scene_thread_preemption_get_info(&after) &&
+        after.deferred_switches == before.deferred_switches + 1U;
+}
+
+static bool verify_deferred(void) {
+    struct deferred_probe probe = {0};
+    scene_thread_id id;
+    if (!scene_thread_create(deferred_worker, &probe, &id)) {
+        return false;
+    }
+    /* Bootstrap must run during the outermost leave, before the worker
+     * clears the marker. Earlier timer switches are allowed before entry. */
+    const uint64_t start = scene_clock_monotonic_ns();
+    while (!probe.inside) {
+        struct scene_thread_info info;
+        if (!scene_thread_get_info(id, &info) || info.state == SCENE_THREAD_EXITED ||
+            scene_clock_monotonic_ns() - start > UINT64_C(1000000000) ||
+            !scene_thread_yield()) {
+            return false;
+        }
+    }
+    probe.observed = true;
+    return run_workers(id, 0) && probe.complete;
+}
+
+struct timeout_probe {
+    volatile bool timed_out;
+    volatile bool callback;
+    volatile bool spinning;
+    bool complete;
+};
+
+static void notify_bootstrap(void *context) {
+    struct timeout_probe *probe = context;
+    probe->callback = scene_thread_current() == 1U && scene_arch_interrupts_enabled();
+}
+
+static bool never_ready(void *context) {
+    (void)context;
+    return false;
+}
+
+static void waiting_worker(void *context) {
+    struct timeout_probe *probe = context;
+    struct scene_wait_queue queue = {0};
+    const uint64_t deadline = scene_clock_monotonic_ns() + UINT64_C(120000000);
+    probe->timed_out = scene_thread_wait_until(&queue, never_ready, 0, deadline) ==
+        SCENE_WAIT_TIMED_OUT && scene_clock_monotonic_ns() >= deadline &&
+        probe->spinning && scene_wait_queue_pending(&queue) == 0;
+}
+
+static void busy_worker(void *context) {
+    struct timeout_probe *probe = context;
+    scene_timer_id timer;
+    if (!scene_timer_schedule_after(UINT64_C(20000000), notify_bootstrap, probe, &timer)) {
+        return;
+    }
+    probe->spinning = true;
+    const uint64_t start = scene_timer_ticks();
+    while (!probe->timed_out || !probe->callback) {
+        if (scene_timer_ticks() - start > 150U) {
+            return;
+        }
+    }
+    probe->complete = true;
+}
+
+static bool verify_timeout(void) {
+    struct timeout_probe probe = {0};
+    scene_thread_id first;
+    scene_thread_id second;
+    return scene_thread_create(waiting_worker, &probe, &first) &&
+        scene_thread_create(busy_worker, &probe, &second) && run_workers(first, second) &&
+        probe.complete && scene_timer_pending() == 0;
+}
+
+struct input_probe {
+    volatile bool spinning;
+    volatile bool received;
+    bool finished;
+};
+
+static void input_worker(void *context) {
+    struct input_probe *probe = context;
+    struct scene_input_event event;
+    const uint64_t deadline = scene_clock_monotonic_ns() + UINT64_C(3000000000);
+    for (unsigned index = 0; index < 2U; ++index) {
+        if (scene_input_wait_until(&event, deadline) != SCENE_WAIT_SATISFIED ||
+            event.type != SCENE_INPUT_EVENT_KEY || event.key.code != SCENE_KEY_A ||
+            event.key.pressed != (index == 0) || !probe->spinning) {
+            return;
+        }
+    }
+    probe->received = true;
+}
+
+static void input_competitor(void *context) {
+    struct input_probe *probe = context;
+    probe->spinning = true;
+    const uint64_t start = scene_timer_ticks();
+    while (!probe->received) {
+        if (scene_timer_ticks() - start > 350U) {
+            return;
+        }
+    }
+    probe->finished = true;
+}
+
+static bool verify_input(void) {
+    struct input_probe probe = {0};
+    scene_thread_id first;
+    scene_thread_id second;
+    if (scene_input_pending() != 0 || !scene_thread_create(input_worker, &probe, &first) ||
+        !scene_thread_create(input_competitor, &probe, &second)) {
+        return false;
+    }
+    const uint64_t start = scene_clock_monotonic_ns();
+    for (;;) {
+        struct scene_thread_info receiver;
+        struct scene_thread_info competitor;
+        if (!scene_thread_yield() || !scene_thread_get_info(first, &receiver) ||
+            !scene_thread_get_info(second, &competitor) ||
+            scene_clock_monotonic_ns() - start > UINT64_C(1000000000)) {
+            return false;
+        }
+        if (receiver.state == SCENE_THREAD_BLOCKED && probe.spinning &&
+            competitor.state == SCENE_THREAD_READY) {
+            break;
+        }
+    }
+    scene_log_line("Waiting for A during preemptive scheduling");
+    return run_workers(first, second) && probe.finished &&
+        scene_input_pending() == 0 && scene_input_dropped() == 0;
+}
+
+bool scene_thread_preempt_self_test(void) {
+    struct scene_preemption_info info;
+    const uint64_t state = scene_arch_interrupts_save();
+    const bool rejected = !scene_thread_preemption_start(1U) &&
+        !scene_thread_preemption_stop() && scene_thread_preemption_get_info(&info) &&
+        info.quantum_ticks == 0 && !scene_arch_interrupts_enabled();
+    scene_arch_interrupts_restore(state);
+    if (!rejected || scene_thread_preemption_get_info(0) || scene_thread_preemption_stop() ||
+        scene_thread_preemption_start(0) || !scene_thread_preempt_disable() ||
+        scene_thread_preemption_start(2U) || !scene_thread_preempt_enable() ||
+        !scene_thread_preemption_start(2U) || scene_thread_preemption_start(1U) ||
+        !verify_spinning_workers()) {
+        return false;
+    }
+    scene_log_line("Non-yielding workers and interrupt register restore: verified");
+    if (!verify_deferred()) {
+        return false;
+    }
+    scene_log_line("Deferred preemption at outermost leave: verified");
+    if (!verify_timeout()) {
+        return false;
+    }
+    scene_log_line("Wait timeout during CPU-bound work: verified");
+    if (!verify_input()) {
+        return false;
+    }
+    scene_log_line("Input IRQ wake with a CPU-bound peer: verified");
+    if (!scene_thread_preemption_stop() || scene_thread_preemption_stop() ||
+        !scene_thread_preemption_get_info(&info) || info.quantum_ticks != 0 ||
+        info.deferred_switches != 1U || !scene_thread_preemption_start(1U) ||
+        !scene_thread_preemption_get_info(&info) || info.quantum_ticks != 1U ||
+        info.timer_switches != 0 || info.deferred_switches != 0 ||
+        !scene_thread_preemption_stop()) {
+        return false;
+    }
+    scene_log_line("PIT preemption stop and restart: verified");
+    return scene_arch_interrupts_enabled() && scene_thread_count() == 1U;
+}

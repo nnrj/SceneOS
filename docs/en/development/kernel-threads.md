@@ -1,11 +1,11 @@
-# Cooperative kernel threads
+# BSP kernel threads
 
 The first M3 stage provides cooperative BSP threads. The boot context becomes
 a permanent thread alongside eight fixed worker slots, all sharing the current
 kernel page tables. Normal boot initializes only the bootstrap thread; it adds
 no background tasks or changes to the framebuffer scene or input consumers.
-Switches occur on explicit yield, blocking waits, or exit. Hardware timer interrupts keep
-running but do not preempt threads.
+Default switches occur on yield, blocking waits or exit. PIT worker preemption
+is opt-in. Ordinary boot remains cooperative.
 
 ## Scheduling and context
 
@@ -36,6 +36,28 @@ ordinary context. Only updates briefly mask interrupts. Nonzero depth rejects
 ordinary scheduling entries that could switch stacks. IRQ-shared data and SMP
 still need separate protection. Keep regions short and balance all levels
 before returning from a worker.
+
+## Optional PIT preemption
+
+With all worker slots empty, bootstrap can set a nonzero slice measured in
+delivered 100 Hz PIT ticks. Each worker dispatch reloads the slice. Bootstrap
+does not count down and still drives idle or yield. Device IRQs mark workers
+ready. Local APIC timer vector 48 does not charge the slice.
+
+After the IRQ0 handler and EOI, the architecture calls the scheduler hook
+only for a Ring 0 return with saved IF set. Interrupts remain masked and
+assembly has saved the GPRs. An expired slice uses the existing continuation
+switch. The interrupted worker keeps its IRQ frame on its own guarded stack.
+When selected again it returns through the same call chain, restores GPRs and
+executes `iretq`. No timer callback or wait predicate runs inside the IRQ.
+In a non-preemptible region the remaining ticks saturate at zero. The outermost
+leave coalesces the deferred ticks into one rotation.
+
+Preemptible code must protect shared mutable objects. Local interrupt exclusion
+covers scheduler mutations and software timer heap operations. Physical
+allocation, paging and the kernel heap still require caller serialization.
+Workers using those modules must cover the whole critical section. Preemption
+is off on ordinary boot and limited to integer context on one BSP in Ring 0.
 
 ## Stacks and lifetime
 
@@ -140,6 +162,8 @@ python tools/scenectl.py smoke --preset release --thread-wait --timeout 15
 python tools/scenectl.py smoke --preset release --thread-wait --pic --tsc-clock --timeout 15
 python tools/scenectl.py smoke --thread-idle --timeout 15
 python tools/scenectl.py smoke --preset release --thread-idle --pic --tsc-clock --timeout 15
+python tools/scenectl.py smoke --thread-preempt --timeout 15
+python tools/scenectl.py smoke --preset release --thread-preempt --pic --tsc-clock --timeout 15
 ```
 
 The thread test runs three rounds of eight workers. It checks circular order,
@@ -177,6 +201,14 @@ smoke run also requires the idle wakeup marker.
 extra leave and IF-clear rejection, scheduling and wait rejection, condition
 side effects, and PIT progress inside a region.
 
-Next integrate timer preemption. Ring 3 also needs full interrupt-state handling, TSS RSP0
-switching, address spaces, and system calls. This stage supplies software stack
-switching and wait/wakeup foundations.
+`--thread-preempt` runs two non-yielding assembly loops waiting for each other
+for 12 rounds with two PIT ticks per slice. It checks GPRs, stack, a carry flag
+probe, thread identity and switch counts. Further checks cover nested deferral
+over several ticks, timeout and software timers with a CPU-bound peer, and PS/2
+press/release. Injection starts only after the receiver blocks and its busy
+peer has been preempted. Stop/restart checks counter reset and restores
+cooperative mode. Guard, exception and page-fault tests remain separate.
+
+Next audit shared resources before priorities, capacity and user space.
+Ring 3 still needs user return frames, TSS RSP0 switching, address spaces and
+system calls.

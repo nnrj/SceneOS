@@ -1,5 +1,6 @@
 #include "apic.h"
 #include "../../core/local_timer_internal.h"
+#include "../../core/thread_internal.h"
 
 #include <scene/arch.h>
 #include <scene/exceptions.h>
@@ -205,10 +206,16 @@ void scene_arch_interrupt_dispatch(
     }
 
     const uint8_t irq = (uint8_t)(frame->vector - SCENE_PIC_IRQ_BASE);
-    (void)scene_irq_dispatch(irq);
+    const bool handled = scene_irq_dispatch(irq);
     if (scene_arch_apic_ready()) {
         scene_arch_apic_eoi();
     } else {
         end_of_interrupt(irq);
+    }
+    /* Complete the device handler and acknowledge the controller before
+     * suspending this interrupt return on its owner's Ring 0 stack. */
+    if (handled && irq == 0 && (frame->code_segment & 3U) == 0 &&
+        (frame->flags & (UINT64_C(1) << 9U)) != 0) {
+        scene_thread_on_timer_return();
     }
 }

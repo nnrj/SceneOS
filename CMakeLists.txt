@@ -21,5 +21,6 @@ option(SCENEOS_THREAD_SELF_TEST "Validate cooperative kernel threads and stack l
 option(SCENEOS_THREAD_GUARD_SELF_TEST "Trigger a worker stack guard page fault" OFF)
 option(SCENEOS_THREAD_WAIT_SELF_TEST "Validate wait queues and IRQ-to-thread input wakeup" OFF)
 option(SCENEOS_THREAD_IDLE_SELF_TEST "Validate interruptible bootstrap idle and timer dispatch" OFF)
+option(SCENEOS_THREAD_PREEMPT_SELF_TEST "Validate optional PIT-driven BSP worker preemption" OFF)
 
 add_subdirectory(kernel)

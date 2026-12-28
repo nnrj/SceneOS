@@ -26,6 +26,9 @@ and APIC spurious vector 255. The common entry saves general registers, aligns t
 call stack for the SysV ABI, invokes the dispatcher, restores state, and
 returns with `iretq`. IRQ0 increments the 64-bit tick count before sending a
 Local APIC or 8259A EOI according to the active controller.
+With [worker preemption](kernel-threads.md) enabled, only a handled IRQ0
+after EOI charges a time slice on Ring 0 interrupt return. Input IRQs and
+vector 48 never trigger switching.
 
 The core owns a fixed 16-entry legacy IRQ registry. Drivers attach a handler
 through `scene_irq_attach()`, and registration becomes visible only after the
@@ -35,7 +38,7 @@ clearing the handler.
 
 Every ISA Interrupt Source Override in MADT is retained as per-line GSI and
 flags instead of handling IRQ0 alone. PIT now attaches IRQ0 through the same
-interface. The common interrupt dispatcher only invokes the registered entry,
+interface. The common interrupt dispatcher invokes the registered entry,
 then sends EOI through the active controller. Shared IRQs are not supported,
 and attach/detach are currently restricted to serial boot; concurrency and
 dynamic vector allocation remain future work.
@@ -122,8 +125,9 @@ hardware. The default PIT and software timer queue retain their existing path.
 The core layer uses a fixed 32-entry min-heap ordered by nanosecond deadline
 and increasing ID. It supports absolute/relative scheduling and cancellation.
 `scene_timer_run_due()` removes due entries and invokes callbacks in ordinary
-kernel context. IRQ0 only updates the tick counter and never runs arbitrary
-callbacks. The queue is BSP-serial, without locking or dynamic growth.
+kernel context. The PIT handler updates the tick count without invoking
+callbacks. Heap operations mask local interrupts. Dispatch uses a single
+ordinary context. SMP and dynamic growth remain unsupported.
 The [idle loop](kernel-threads.md) checks the heap root and dispatches bounded
 batches. Worker wait deadlines occupy no slots in this heap.
 

@@ -1,3 +1,4 @@
+#include <scene/arch.h>
 #include <scene/clock.h>
 #include <scene/timer_queue.h>
 
@@ -95,8 +96,12 @@ bool scene_timer_schedule_at(
     void *context,
     scene_timer_id *timer_id
 ) {
-    if (!scene_clock_ready() || callback == 0 || timer_id == 0 ||
-        timer_count >= SCENE_TIMER_QUEUE_CAPACITY) {
+    if (!scene_clock_ready() || callback == 0 || timer_id == 0) {
+        return false;
+    }
+    const uint64_t state = scene_arch_interrupts_save();
+    if (timer_count >= SCENE_TIMER_QUEUE_CAPACITY) {
+        scene_arch_interrupts_restore(state);
         return false;
     }
 
@@ -115,6 +120,7 @@ bool scene_timer_schedule_at(
     *timer_id = id;
     sift_up(timer_count);
     ++timer_count;
+    scene_arch_interrupts_restore(state);
     return true;
 }
 
@@ -140,23 +146,41 @@ bool scene_timer_cancel(scene_timer_id timer_id) {
     if (timer_id == 0) {
         return false;
     }
+    const uint64_t state = scene_arch_interrupts_save();
     for (size_t index = 0; index < timer_count; ++index) {
         if (timer_heap[index].id == timer_id) {
             (void)remove_at(index);
+            scene_arch_interrupts_restore(state);
             return true;
         }
     }
+    scene_arch_interrupts_restore(state);
     return false;
 }
 
-bool scene_timer_due(void) {
+static bool root_due(void) {
     return timer_count != 0 && timer_heap[0].deadline_ns <= scene_clock_monotonic_ns();
+}
+
+bool scene_timer_due(void) {
+    const uint64_t state = scene_arch_interrupts_save();
+    const bool due = root_due();
+    scene_arch_interrupts_restore(state);
+    return due;
 }
 
 size_t scene_timer_run_due_limit(size_t limit) {
     size_t callbacks_run = 0;
-    while (callbacks_run < limit && scene_timer_due()) {
+    while (callbacks_run < limit) {
+        /* A preempted worker must never leave a partially updated heap for
+         * bootstrap idle. Restore the caller's IF before running any callback. */
+        const uint64_t state = scene_arch_interrupts_save();
+        if (!root_due()) {
+            scene_arch_interrupts_restore(state);
+            break;
+        }
         const struct timer_entry entry = remove_at(0);
+        scene_arch_interrupts_restore(state);
         entry.callback(entry.context);
         ++callbacks_run;
     }
@@ -168,5 +192,8 @@ size_t scene_timer_run_due(void) {
 }
 
 size_t scene_timer_pending(void) {
-    return timer_count;
+    const uint64_t state = scene_arch_interrupts_save();
+    const size_t pending = timer_count;
+    scene_arch_interrupts_restore(state);
+    return pending;
 }

@@ -121,7 +121,10 @@ resumed thread restores interrupts. Wait queues check conditions and enqueue
 under one interrupt-disabled interval, with FIFO single/batch wakeup and
 condition rechecks. Input IRQs mark blocked consumers READY; ordinary context
 later yields to them while bootstrap stays runnable. Normal boot has no
-background workers and PIT does not preempt. Absolute monotonic deadlines and
+background workers and stays cooperative. Opt-in PIT preemption rotates workers
+on IRQ0 return after EOI. The interrupted stack retains its frame until the
+worker resumes through the original return path. Scheduling exclusion defers
+rotation until the outermost leave. Absolute monotonic deadlines and
 cancellation by ID share the same interrupt-disabled unlink path. Bootstrap
 idles until an interrupt when no worker or timer is due, dispatches a bounded
 timer batch and yields. Per-thread scheduling exclusion nests with interrupts

@@ -1,9 +1,9 @@
-# 协作式内核线程
+# BSP 内核线程
 
 M3 首阶段提供 BSP 上的协作式线程。启动上下文成为常驻线程，另有 8 个固定
 工作槽位，所有线程共享当前内核页表。普通启动只初始化启动线程，不创建后台
-任务，现有 framebuffer 场景和输入消费者行为不变。线程在 yield、阻塞等待或
-退出时切换；硬件时钟中断继续运行，但尚未触发抢占。
+任务，现有 framebuffer 场景和输入消费者行为不变。默认只在 yield、阻塞等待或
+退出时切换。另提供显式启用的 PIT 工作线程抢占，普通启动保持协作模式。
 
 ## 调度与上下文
 
@@ -26,6 +26,22 @@ RBP、R12–R15 与栈上的返回地址；调用者保存寄存器依照编译�
 `scene_thread_preempt_disable()` 和 `scene_thread_preempt_enable()`。仅修改计数
 期间短暂关中断。深度非零时所有会切栈的普通调度入口都拒绝调用。它不能覆盖
 中断共享数据或提供 SMP 互斥。保持区间简短，禁止未配平就返回工作线程入口。
+
+## 可选 PIT 抢占
+
+启动线程在没有其他线程记录时设置非零时间片，单位是 100 Hz PIT 已交付的 tick。
+每次选中工作线程重新装入时间片。启动线程不参与倒计时，仍负责主动 idle/yield。
+普通输入 IRQ 只标记就绪，Local APIC timer 向量 48 不计入时间片。
+
+架构层先完成 IRQ0 handler 和 EOI，只在从 IF 开启的 Ring 0 返回时调用调度钩子。
+进入时中断仍关闭，汇编已保存通用寄存器。时间片耗尽时复用原 continuation
+切栈，被打断线程的 IRQ 帧留在自己的保护栈上。下次选中后从同一调用点恢复，
+经汇编恢复通用寄存器并 `iretq` 返回。中断处理期间不调用定时器回调或等待条件。
+若处于不可抢占区，剩余 tick 停在 0，最外层退出时合并为一次轮转。
+
+可抢占代码必须保护共享可变对象。线程状态变更和软件定时器堆操作已用本地
+中断保护。物理分配、页表和内核堆本身仍依赖调用方串行化，工作线程调用它们
+时应覆盖整个临界区。普通启动暂不自动开启抢占，仍限单 BSP、Ring 0 和整数现场。
 
 ## 栈与生命周期
 
@@ -79,7 +95,7 @@ context)` 等待；条件回调在 IF 关闭时运行，必须简短、不阻塞
 调度器在选择下一线程前、通知非空队列前及取消阻塞等待前，关中断扫描最多 8 个
 工作槽位。遇到有限等待才采样一次时间，先摘除所有到期节点，再处理通知或取消。
 摘链通过内嵌双向链接完成，同一节点只转为 READY 一次。不会分配软件定时器或
-在 IRQ 中调用条件。查询不推进超时，只有协作调度能让已就绪线程实际返回。
+在 IRQ 中调用条件。查询不推进超时，已就绪线程必须再次被选中才能返回。
 
 ## 启动线程与空闲循环
 
@@ -110,6 +126,8 @@ python tools/scenectl.py smoke --preset release --thread-wait --timeout 15
 python tools/scenectl.py smoke --preset release --thread-wait --pic --tsc-clock --timeout 15
 python tools/scenectl.py smoke --thread-idle --timeout 15
 python tools/scenectl.py smoke --preset release --thread-idle --pic --tsc-clock --timeout 15
+python tools/scenectl.py smoke --thread-preempt --timeout 15
+python tools/scenectl.py smoke --preset release --thread-preempt --pic --tsc-clock --timeout 15
 ```
 
 线程自测分三轮运行，每轮填满 8 个工作槽位。它检查固定轮转顺序、每线程不同
@@ -138,5 +156,11 @@ python tools/scenectl.py smoke --preset release --thread-idle --pic --tsc-clock 
 `--threads` 在启动线程和每轮第一个工作线程中验证两层保护、过度释放拒绝、
 关中断操作拒绝、禁止调度和等待、条件无副作用及区内 PIT 前进。
 
-后续接入时钟抢占；进入 Ring 3 时还必须
-增加完整中断现场、TSS RSP0 切换、地址空间和系统调用。当前完成软件切栈与等待唤醒基础。
+`--thread-preempt` 以两个 PIT tick 为时间片，让两个不主动 yield 的汇编循环
+互等 12 轮。校验通用寄存器、栈、进位标志探针、线程身份和切换统计。另测
+嵌套区跨多次 tick 后最外层退出、忙线程下的超时及软件定时器、PS/2 按下和释放。
+仅在接收者阻塞且忙线程已被抢占后才注入按键。停止并重启时验证计数重置，
+最后回到协作模式。保护页、异常和缺页专项仍独立运行。
+
+后续审计共享资源保护，再推进优先级、线程容量与用户态。Ring 3 还需用户态返回
+现场、TSS RSP0 切换、地址空间和系统调用。
