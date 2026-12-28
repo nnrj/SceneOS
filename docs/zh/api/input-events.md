@@ -1,7 +1,7 @@
 # 输入事件接口
 
 当前内核内部 API 声明在 `scene/input.h` 中。
-入队、出队和积压快照分别保存并关闭 BSP 中断，完成后恢复原 IF。仍由单个消费者负责顺序和路由。
+入队、出队和积压快照分别保存并关闭 BSP 中断，完成后恢复原 IF。主队列与内核订阅独立。
 
 - `scene_input_init()` 在输入驱动注册前仅调用一次，准备 64 项静态存储。
 - `scene_input_capacity()` 返回当前可容纳的事件总数。
@@ -15,9 +15,9 @@
 - `scene_input_push_pointer(event)`：加入相对移动、滚轮或按键变化；空指针、无变化事件
   或队列溢出时返回 false。
 - `scene_input_pop(event)`：移除最早事件；队列为空或目标为空时返回 false。
-- `scene_input_wait(event)`：单一消费者的阻塞替代接口，只能在已初始化、IF 开启
+- `scene_input_wait(event)` 是主队列的阻塞替代接口，只能在已初始化、IF 开启
   的工作线程中调用；原子尝试 pop 或等待输入 IRQ 唤醒。无效上下文/空目标返回
-  false 且不修改输出，成功返回一个原始事件。取消也返回 false。仍限单消费者。
+  false 且不修改输出，成功返回一个原始事件。取消也返回 false。
 - `scene_input_wait_until(event, deadline_ns)` 使用[线程等待](kernel-threads.md)
   的绝对单调纳秒截止时间和结果。只有 `SCENE_WAIT_SATISFIED` 消费事件并写入
   目标。截止时间 0 仍可取得已有事件，超时或取消后到达的事件留在队列中。
@@ -47,6 +47,22 @@ PS/2 相关头文件暴露初始化接口和诊断用接收计数。应用与未
 `scene_ps2_device_command()` 和 `scene_ps2_device_read(device, value)` 同样要求
 IF 关闭；错误设备、空读取目标或超时会失败，失败读取不修改输出。它们不是可在
 运行期并发调用的事务 API。队列丢失时按钮快照仍更新，变化掩码不补发丢失事件。
+
+## 多消费者订阅
+
+- `scene_input_subscribe(mask, capacity)` 在 IF 开启的 BSP 普通上下文创建独立环形队列，
+  返回非零且不复用的句柄。掩码为 SCENE_INPUT_KEYS、SCENE_INPUT_POINTERS 或
+  SCENE_INPUT_ALL。最多八个订阅，各 1 至 4,096 项。非法参数、满额或分配失败返回 0。
+- `scene_input_read(id, event)` 尝试取最早副本。`scene_input_read_until(id, event, deadline_ns)`
+  在工作线程中等待，截止、取消和输出规则同主队列。共用句柄会竞争该队列，
+  各自订阅才会得到各自的副本。订阅时不回放已有事件。
+- `scene_input_backlog(id, out)` 读取 capacity、pending 和 dropped 快照。
+  `scene_input_unsubscribe(id)` 在 BSP 普通上下文关闭，丢弃未读副本，唤醒等待者。
+  关闭前未取到事件的等待返回 CANCELLED，已超时或取消的保留原结果。失效句柄
+  返回 false，阻塞调用返回 INVALID。
+- 同一次发布的所有副本共用序列号，过滤后可以有间隔。每个队列独立丢弃溢出的
+  新副本。push 返回值和 `scene_input_dropped()` 只反映主队列。至少一个队列接收
+  时才消耗序列号。订阅限内核，不改变用户态桌面权限。
 
 ## 按键到文本
 

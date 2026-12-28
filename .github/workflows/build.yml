@@ -119,7 +119,7 @@ jobs:
       - name: Validate worker stack guard page in Release
         run: python3 tools/scenectl.py smoke --preset release --thread-guard --timeout 15
 
-      - name: Validate deadlines, cancellation, IRQ wakeup and input queue growth
+      - name: Validate deadlines, cancellation, IRQ subscribers and input queue growth
         run: python3 tools/scenectl.py smoke --thread-wait --timeout 15
 
       - name: Validate input thread wakeup through legacy PIC

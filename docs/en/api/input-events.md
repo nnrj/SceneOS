@@ -2,7 +2,7 @@
 
 The current kernel-private API is declared in `scene/input.h`.
 Push, pop and pending snapshots each mask BSP interrupts and restore the
-original IF. One consumer remains responsible for ordering and routing.
+original IF. Kernel subscriptions are independent of the primary queue.
 
 - `scene_input_init()` prepares 64 static slots once before input drivers attach.
 - `scene_input_capacity()` returns the total number of usable slots.
@@ -20,10 +20,10 @@ original IF. One consumer remains responsible for ordering and routing.
   It returns false for null, no-op, or overflowing events.
 - `scene_input_pop(event)` removes the oldest event and returns false when the
   queue is empty or the destination is null.
-- `scene_input_wait(event)` is the blocking alternative for the sole consumer,
+- `scene_input_wait(event)` is the blocking alternative for the primary queue,
   usable only in an initialized worker with IF set. It atomically pops or waits
   for an input IRQ wake. Invalid context/null output return false unchanged;
-  success returns one raw event. Cancellation returns false. Single consumer only.
+  success returns one raw event. Cancellation returns false.
 - `scene_input_wait_until(event, deadline_ns)` follows [thread wait](kernel-threads.md)
   absolute monotonic nanosecond deadlines and results. Only `SCENE_WAIT_SATISFIED`
   consumes an event and writes the output. Deadline 0 can consume buffered
@@ -59,6 +59,26 @@ packets, including unqueued no-change packets. `scene_ps2_device_command()` and
 null read destinations, and timeouts fail; failed reads preserve output. They
 are not concurrent runtime transaction APIs. Button snapshots advance even if
 the queue drops an event; change masks do not replay missing events.
+
+## Multiple consumers
+
+- `scene_input_subscribe(mask, capacity)` creates a ring in ordinary BSP context
+  with IF set. Use SCENE_INPUT_KEYS, SCENE_INPUT_POINTERS or SCENE_INPUT_ALL.
+  Up to eight subscriptions hold 1 to 4,096 events each. Handles are nonzero
+  and never reused. Invalid requests, exhaustion and allocation failure return 0.
+- `scene_input_read(id, event)` polls the oldest copy. Workers can block with
+  `scene_input_read_until(id, event, deadline_ns)` using the same deadline,
+  cancellation and output rules as the primary queue. Readers sharing a handle
+  compete for copies. Subscribe separately for separate copies. No replay.
+- `scene_input_backlog(id, out)` snapshots capacity, pending and dropped.
+  `scene_input_unsubscribe(id)` in ordinary BSP context drops unread copies
+  and wakes outstanding readers with CANCELLED unless timeout or cancellation
+  already won. Stale handles return false or INVALID for the blocking call.
+- All copies of an event share a sequence. Filters can leave gaps. Each queue
+  independently drops new copies on overflow. Push results and
+  `scene_input_dropped()` describe only the primary queue. Sequence advances
+  if any queue accepts the event. Kernel subscriptions leave desktop permissions
+  unchanged.
 
 ## Key-to-text translation
 

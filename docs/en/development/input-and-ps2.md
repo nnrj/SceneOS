@@ -20,12 +20,20 @@ test forces partial growth rollback with a conflicting mapping, fills the queue
 with mixed pointer and key events, checks exactly one excess drop and slot
 reuse, and verifies that heap, page tables and physical pages recover.
 
-This first implementation assumes non-nested maskable interrupt handlers, one
-consumer, one BSP, and x86's ordered memory model. Although two devices publish
-events, the interrupt gate serializes their producer execution. It is not an
-SMP-safe general-purpose queue. A worker serving the desktop's INPUT call
-consumes it with interrupt exclusion. Other CPUs or concurrent producers
-would need explicit atomic ordering. The desktop handles focus routing.
+The primary queue serves the authorized desktop. BSP [kernel subscriptions](../api/input-events.md)
+select keys, pointers or both. IRQs copy once to each matching ring and notify
+and account independently. Subscribe allocates in ordinary context before
+publication with IF clear. Queue addresses are stable. Wait predicates check
+the handle with IF clear to avoid reading a reused slot after closure.
+The desktop consumes the primary queue via INPUT_RAW and routes by focus.
+Publishers still rely on interrupt serialization on the BSP.
+
+`smoke --thread-wait` compares seven event IDs across two workers. Two slow
+readers exercise filtering and overflow. Other checks cover close before and
+after notification, reuse, timeout, exhaustion rollback, delivery under
+primary overflow and memory recovery. `--thread-preempt` checks matching key
+press and release on the primary queue and a keyboard subscription with a
+CPU-bound peer.
 
 The i8042 driver disables the first port while configuring it, flushes stale
 output, enables first-port interrupts and translation, enables scanning, then
@@ -181,7 +189,7 @@ selection, Chinese editing and echo, cancellation and focus isolation.
 A worker can use `scene_input_wait()` or `scene_input_wait_until()` with
 a monotonic deadline. The wait queue
 atomically checks for data or blocks; successful input IRQ enqueue marks the
-waiter READY without switching in the handler. Nonblocking pop and the single
-consumer restriction remain. `smoke --thread-wait --timeout 15` verifies a
+waiter READY without switching in the handler.
+`smoke --thread-wait --timeout 15` verifies a
 BLOCKED worker waking through keyboard/mouse IRQs; see
 [BSP kernel threads](kernel-threads.md).

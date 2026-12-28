@@ -1,6 +1,7 @@
 set(USER_LINKER "${CMAKE_CURRENT_SOURCE_DIR}/x86_64.ld")
 
-add_library(scene-libc OBJECT arch/x86_64/runtime.asm libc/runtime.c libc/string.c)
+add_library(scene-libc OBJECT arch/x86_64/runtime.asm libc/runtime.c libc/string.c
+    ../common/arch/x86_64/memory.asm ../common/memory.c)
 target_include_directories(scene-libc PUBLIC include "${PROJECT_SOURCE_DIR}/include")
 set_target_properties(scene-libc PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
 target_compile_options(scene-libc PUBLIC

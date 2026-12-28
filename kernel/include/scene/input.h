@@ -11,6 +11,20 @@
 /* Boot reserve and allocation granularity. Bound memory held by noisy devices. */
 #define SCENE_INPUT_QUEUE_CAPACITY 64U
 #define SCENE_INPUT_MAX_CAPACITY 4096U
+#define SCENE_INPUT_SUBSCRIBERS 8U
+
+typedef uint64_t scene_input_subscription;
+enum scene_input_mask {
+    SCENE_INPUT_KEYS = 1U,
+    SCENE_INPUT_POINTERS = 2U,
+    SCENE_INPUT_ALL = SCENE_INPUT_KEYS | SCENE_INPUT_POINTERS
+};
+
+struct scene_input_backlog {
+    size_t capacity;
+    size_t pending;
+    uint64_t dropped;
+};
 
 enum scene_input_event_type {
     SCENE_INPUT_EVENT_KEY = 1,
@@ -60,7 +74,7 @@ size_t scene_input_capacity(void);
 bool scene_input_push_key(const struct scene_key_event *event);
 bool scene_input_push_pointer(const struct scene_pointer_event *event);
 bool scene_input_pop(struct scene_input_event *event);
-/* Blocking alternative for the sole consumer, in an initialized worker thread. */
+/* Blocking alternative for the primary consumer, in an initialized worker thread. */
 bool scene_input_wait(struct scene_input_event *event);
 /* Output changes only on SCENE_WAIT_SATISFIED. */
 enum scene_wait_result scene_input_wait_until(
@@ -68,5 +82,17 @@ enum scene_wait_result scene_input_wait_until(
 );
 size_t scene_input_pending(void);
 uint64_t scene_input_dropped(void);
+
+/* Independent filtered FIFOs for kernel consumers. Open and close in BSP
+ * ordinary context with IF set. Zero is never a valid subscription. Closing
+ * discards unread copies and cancels outstanding waits without touching the
+ * primary stream. A successful push still means the primary FIFO accepted it. */
+scene_input_subscription scene_input_subscribe(uint32_t mask, size_t capacity);
+bool scene_input_unsubscribe(scene_input_subscription id);
+bool scene_input_backlog(scene_input_subscription id, struct scene_input_backlog *out);
+bool scene_input_read(scene_input_subscription id, struct scene_input_event *event);
+enum scene_wait_result scene_input_read_until(
+    scene_input_subscription id, struct scene_input_event *event, uint64_t deadline_ns
+);
 
 #endif

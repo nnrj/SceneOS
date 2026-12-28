@@ -3,7 +3,6 @@ default rel
 section .text
 global _start
 global scene_call
-global memcpy
 extern main
 extern _Exit
 _start:
@@ -25,15 +24,4 @@ scene_call:
     xor r8d, r8d
     xor r9d, r9d
     int 0x81
-    ret
-
-; Integer-only copies, including unaligned rows and partial words.
-memcpy:
-    mov rax, rdi
-    mov rcx, rdx
-    shr rcx, 3
-    rep movsq
-    mov ecx, edx
-    and ecx, 7
-    rep movsb
     ret

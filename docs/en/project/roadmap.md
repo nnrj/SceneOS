@@ -76,6 +76,7 @@ observable completion criteria.
 - US, INTL and DE switching, AltGr, Latin dead keys and UTF-8 terminal
   round trips. (initial version complete)
 - Offline Pinyin, keyboard and mouse selection and multi-character commits. (initial version complete)
+- BSP kernel input subscriptions, filtering, slow reader isolation and wakeups. (initial version complete)
 
 ## M3: threads, processes, and user space (in progress)
 

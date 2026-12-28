@@ -11,7 +11,7 @@ PIT is the default.
 | Object | Concurrency boundary |
 | --- | --- |
 | IRQ registry and routing | Mask interrupts across attach, route, rollback, dispatch and detach. Free context after detach |
-| Input | Mask interrupts across record, sequence, index and wakeup. One consumer routes events |
+| Input | Mask interrupts across primary and subscriber updates, event IDs and wakeups. Desktop routes by focus |
 | Software timers | Mask heap operations and restore IF before callbacks. Failed cancellation cannot establish callback completion |
 | Memory and paging | Exclude preemption per operation and pin worker roots through reap. Callers own multi-step references |
 | Processes and IPC | Exclude scheduling on creation and reap. Mask exit, unlink and notification. Retain peer IDs over waits |
@@ -134,8 +134,7 @@ or be reaped, so a runnable return context always exists.
 Removing the final stack mapping also releases empty dynamic intermediate
 tables. Stack data pages are returned each time. Automatic reaping, blocking
 join, sleep, and forced termination remain future work.
-The input queue still permits one consumer; threads do not make it or the heap
-SMP-safe.
+Input routing remains on the BSP. The heap uses the cross-CPU memory lock.
 
 ## Wait queues and input wakeup
 
@@ -156,13 +155,11 @@ availability. Update the condition before waking; state also modified by IRQs
 needs the same interrupt exclusion. NMI and SMP use are outside the contract.
 
 Bootstrap cannot block on a queue. It drives idle and remains runnable even
-when all workers wait. On ordinary boot the desktop consumes input through INPUT.
-`scene_input_wait(event)` is an optional blocking API for the sole input
-consumer. Its condition pops with IF clear, immediately consuming queued data
-or waiting until a successful IRQ1/IRQ12 enqueue wakes it. Nonblocking pop,
-decoders, raw event format, and capacity remain unchanged. Text translation
-stays in the consumer after wait returns, outside IRQs. This is not event
-fan-out to multiple consumers.
+when all workers wait. On ordinary boot the desktop reads via INPUT_RAW.
+`scene_input_wait(event)` checks the primary queue with IF clear, immediately
+consuming queued data or waiting for a successful IRQ1/IRQ12 enqueue.
+[Independent subscriptions](input-and-ps2.md) have separate wait queues.
+Close wakes all remaining readers. Consumers translate text outside IRQs.
 
 ## Deadlines and cancellation
 

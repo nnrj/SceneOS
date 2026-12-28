@@ -236,6 +236,8 @@ static bool verify_group_waits(void) {
 struct input_probe {
     size_t count;
     bool failed;
+    scene_input_subscription id;
+    uint64_t sequence[7];
 };
 
 static void input_worker(void *context) {
@@ -252,7 +254,10 @@ static void input_worker(void *context) {
     uint64_t last_sequence = 0;
     for (size_t index = 0; index < sizeof(expected) / sizeof(expected[0]); ++index) {
         struct scene_input_event event;
-        const bool received = index <= 1U
+        const bool received = probe->id
+            ? scene_input_read_until(probe->id, &event, scene_clock_monotonic_ns() +
+                UINT64_C(2000000000)) == SCENE_WAIT_SATISFIED
+            : index <= 1U
             ? scene_input_wait(&event)
             : scene_input_wait_until(&event, scene_clock_monotonic_ns() +
                 UINT64_C(2000000000)) == SCENE_WAIT_SATISFIED;
@@ -262,6 +267,7 @@ static void input_worker(void *context) {
             return;
         }
         last_sequence = event.sequence;
+        probe->sequence[index] = event.sequence;
         if (event.type == SCENE_INPUT_EVENT_KEY) {
             const struct scene_key_event *key = &expected[index].key;
             if (event.key.code != key->code || event.key.pressed != key->pressed ||
@@ -287,11 +293,15 @@ static void input_worker(void *context) {
 
 static bool verify_input_wait(void) {
     struct input_probe probe = {0};
-    scene_thread_id id;
+    struct input_probe mirror = {.id = scene_input_subscribe(SCENE_INPUT_ALL, 3)};
+    const scene_input_subscription keys = scene_input_subscribe(SCENE_INPUT_KEYS, 2);
+    const scene_input_subscription pointers = scene_input_subscribe(SCENE_INPUT_POINTERS, 2);
+    scene_thread_id id, second;
     struct scene_input_event untouched = {.sequence = UINT64_MAX};
     if (scene_input_wait(&untouched) || untouched.sequence != UINT64_MAX ||
         scene_input_wait(0) || scene_input_pending() != 0 ||
-        !scene_thread_create(input_worker, &probe, &id)) {
+        !mirror.id || !keys || !pointers || !scene_thread_create(input_worker, &probe, &id) ||
+        !scene_thread_create(input_worker, &mirror, &second)) {
         return false;
     }
     const struct scene_pointer_event buffered = {2, -1, 0, 0, 0, 0};
@@ -306,21 +316,42 @@ static bool verify_input_wait(void) {
     static const size_t targets[] = {3U, 4U, 5U, 6U, 7U};
     for (size_t step = 0; step < sizeof(targets) / sizeof(targets[0]); ++step) {
         /* Emit only after the worker is BLOCKED. No root-side wake occurs. */
-        if (!has_state(id, SCENE_THREAD_BLOCKED)) {
+        if (!has_state(id, SCENE_THREAD_BLOCKED) || !has_state(second, SCENE_THREAD_BLOCKED)) {
             return false;
         }
         scene_log_u64("Waiting for thread input step: ", step);
         const uint64_t start = scene_clock_monotonic_ns();
-        while (probe.count < targets[step]) {
-            if (probe.failed || scene_clock_monotonic_ns() - start >
+        while (probe.count < targets[step] || mirror.count < targets[step]) {
+            if (probe.failed || mirror.failed || scene_clock_monotonic_ns() - start >
                 UINT64_C(2000000000) || scene_thread_idle_once() == SCENE_IDLE_INVALID) {
                 return false;
             }
         }
-        if (probe.count != targets[step]) {
+        if (probe.count != targets[step] || mirror.count != targets[step]) {
             return false;
         }
     }
+    for (size_t i = 0; i < 7U; ++i) {
+        if (probe.sequence[i] != mirror.sequence[i]) {
+            return false;
+        }
+    }
+    struct scene_input_backlog info;
+    struct scene_input_event event;
+    if (mirror.failed || !scene_thread_reap(second) ||
+        !scene_input_backlog(mirror.id, &info) || info.pending || info.dropped ||
+        !scene_input_backlog(keys, &info) || info.pending != 2U || info.dropped ||
+        !scene_input_backlog(pointers, &info) || info.pending != 2U || info.dropped != 3U ||
+        !scene_input_read(keys, &event) || event.sequence != probe.sequence[1] ||
+        !scene_input_read(keys, &event) || event.sequence != probe.sequence[2] ||
+        scene_input_read(keys, &event) || !scene_input_read(pointers, &event) ||
+        event.sequence != probe.sequence[0] || !scene_input_read(pointers, &event) ||
+        event.sequence != probe.sequence[3] || scene_input_read(pointers, &event) ||
+        !scene_input_unsubscribe(keys) || !scene_input_unsubscribe(pointers) ||
+        !scene_input_unsubscribe(mirror.id)) {
+        return false;
+    }
+    scene_log_line("IRQ input subscribers, filters and slow reader: verified");
     if (probe.failed || !has_state(id, SCENE_THREAD_EXITED) ||
         !scene_thread_reap(id) || scene_thread_count() != 1U ||
         scene_input_pending() != 0 || scene_input_dropped() != 0 || !scene_input_trim()) {

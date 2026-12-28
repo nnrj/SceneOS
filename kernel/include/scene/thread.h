@@ -54,8 +54,7 @@ struct scene_thread_info {
 };
 
 /* BSP-only threads sharing kernel mappings. Init, create, yield,
- * wait, exit and reap require ordinary context with IF set. No FPU/SIMD,
- * blocking join or concurrent input consumers are provided. */
+ * wait, exit and reap require ordinary context with IF set. */
 bool scene_thread_init(void);
 /* The short form uses NORMAL. Publish the initial priority with the ID. */
 bool scene_thread_create(scene_thread_entry entry, void *context, scene_thread_id *id);

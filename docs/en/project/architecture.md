@@ -120,8 +120,9 @@ enables the second port. The mouse probes IntelliMouse and Explorer during boot.
 IRQ12 reads three or four bytes per packet according to the ID and publishes
 nine-bit motion, five-button changes and both scroll axes. The desktop routes
 these to the client under the pointer. Protocol decoding has independent tests.
-Command polling requires IF clear at boot. Absolute input and multi-consumer
-kernel routing remain pending.
+Command polling requires IF clear at boot. The BSP publishes the same event ID
+to the primary queue and up to eight filtered kernel subscriptions. Slow readers
+drop copies independently. Absolute devices remain pending.
 
 The first M3 stage supplies cooperative BSP threads sharing the kernel address
 space. One permanent boot context starts with eight available worker slots.

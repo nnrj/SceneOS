@@ -283,6 +283,7 @@ struct input_probe {
     volatile bool spinning;
     volatile bool received;
     bool finished;
+    scene_input_subscription keys;
 };
 
 static void input_worker(void *context) {
@@ -293,6 +294,11 @@ static void input_worker(void *context) {
         if (scene_input_wait_until(&event, deadline) != SCENE_WAIT_SATISFIED ||
             event.type != SCENE_INPUT_EVENT_KEY || event.key.code != SCENE_KEY_A ||
             event.key.pressed != (index == 0) || !probe->spinning) {
+            return;
+        }
+        struct scene_input_event copy;
+        if (scene_input_read_until(probe->keys, &copy, 0) != SCENE_WAIT_SATISFIED ||
+            copy.sequence != event.sequence || copy.key.pressed != event.key.pressed) {
             return;
         }
     }
@@ -312,10 +318,11 @@ static void input_competitor(void *context) {
 }
 
 static bool verify_input(void) {
-    struct input_probe probe = {0};
+    struct input_probe probe = {.keys = scene_input_subscribe(SCENE_INPUT_KEYS, 2)};
     scene_thread_id first;
     scene_thread_id second;
-    if (scene_input_pending() != 0 || !scene_thread_create(input_worker, &probe, &first) ||
+    if (!probe.keys || scene_input_pending() != 0 ||
+        !scene_thread_create(input_worker, &probe, &first) ||
         !scene_thread_create(input_competitor, &probe, &second)) {
         return false;
     }
@@ -334,7 +341,7 @@ static bool verify_input(void) {
         }
     }
     scene_log_line("Waiting for A during preemptive scheduling");
-    return run_workers(first, second) && probe.finished &&
+    return run_workers(first, second) && probe.finished && scene_input_unsubscribe(probe.keys) &&
         scene_input_pending() == 0 && scene_input_dropped() == 0;
 }
 

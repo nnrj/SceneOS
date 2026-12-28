@@ -4,6 +4,7 @@
 #include <scene/heap.h>
 #include <scene/input.h>
 #include <scene/log.h>
+#include <scene/memory.h>
 #include <scene/paging.h>
 #include <scene/physical.h>
 #include <scene/thread.h>
@@ -133,11 +134,135 @@ static bool overflow(void) {
         scene_arch_interrupts_enabled() && scene_thread_preempt_depth() == 0;
 }
 
+struct read_probe {
+    scene_input_subscription handle;
+    enum scene_wait_result result;
+    struct scene_input_event event;
+    bool timed_out;
+};
+
+static void wait_for_copy(void *context) {
+    struct read_probe *probe = context;
+    probe->event.sequence = UINT64_MAX;
+    probe->timed_out = scene_input_read_until(probe->handle, &probe->event, 0)
+        == SCENE_WAIT_TIMED_OUT && probe->event.sequence == UINT64_MAX;
+    probe->result = scene_input_read_until(probe->handle, &probe->event, SCENE_WAIT_FOREVER);
+}
+
+static bool subscribers(void) {
+    const size_t bytes = scene_heap_allocated_bytes();
+    struct scene_input_event event = {.sequence = UINT64_MAX};
+    struct scene_input_backlog info;
+    if (scene_input_subscribe(0, 1) || scene_input_subscribe(4U, 1) ||
+        scene_input_subscribe(SCENE_INPUT_KEYS, 0) ||
+        scene_input_subscribe(SCENE_INPUT_KEYS, MAXIMUM + 1U) ||
+        scene_input_subscribe(SCENE_INPUT_ALL, SIZE_MAX) || scene_input_unsubscribe(0) ||
+        scene_input_read(0, &event) || event.sequence != UINT64_MAX ||
+        scene_input_read_until(0, &event, 0) != SCENE_WAIT_INVALID) {
+        return false;
+    }
+    scene_input_subscription ids[SCENE_INPUT_SUBSCRIBERS];
+    for (size_t i = 0; i < SCENE_INPUT_SUBSCRIBERS; ++i) {
+        ids[i] = scene_input_subscribe(SCENE_INPUT_KEYS, 1);
+        if (!ids[i] || !scene_input_backlog(ids[i], &info) || info.capacity != 1U ||
+            info.pending || info.dropped) {
+            return false;
+        }
+    }
+    const size_t used = scene_heap_allocated_bytes();
+    if (scene_input_subscribe(SCENE_INPUT_KEYS, 2) || scene_heap_allocated_bytes() != used) {
+        return false;
+    }
+    const uint64_t state = scene_arch_interrupts_save();
+    const bool rejected = !scene_input_unsubscribe(ids[0]) &&
+        !scene_input_subscribe(SCENE_INPUT_KEYS, 1) && !scene_arch_interrupts_enabled();
+    scene_arch_interrupts_restore(state);
+    if (!rejected) {
+        return false;
+    }
+    struct read_probe probes[3] = {0};
+    scene_thread_id threads[3];
+    for (size_t i = 0; i < 3U; ++i) {
+        probes[i].handle = ids[0];
+        if (!scene_thread_create(wait_for_copy, &probes[i], &threads[i])) {
+            return false;
+        }
+    }
+    /* One waiter is cancelled by ID, one notified by input, one still asleep
+     * at close. Reuse the slot and publish again before any of them resume. */
+    const struct scene_key_event key = {.code = SCENE_KEY_F, .pressed = true};
+    if (!scene_thread_yield() || !scene_thread_cancel_wait(threads[0]) ||
+        !scene_input_push_key(&key) || !scene_input_pop(&event) ||
+        !scene_input_unsubscribe(ids[0]) || scene_input_unsubscribe(ids[0])) {
+        return false;
+    }
+    const scene_input_subscription fresh = scene_input_subscribe(SCENE_INPUT_ALL, 1);
+    if (!fresh || fresh == ids[0] || !scene_input_push_key(&key) || !scene_input_pop(&event) ||
+        !scene_thread_yield() || scene_input_read(ids[0], &event) ||
+        scene_input_backlog(ids[0], &info) || !scene_input_backlog(fresh, &info) ||
+        info.pending != 1U || info.dropped || !scene_input_unsubscribe(fresh)) {
+        return false;
+    }
+    for (size_t i = 0; i < 3U; ++i) {
+        if (!scene_thread_reap(threads[i]) || !probes[i].timed_out ||
+            probes[i].result != SCENE_WAIT_CANCELLED || probes[i].event.sequence != UINT64_MAX) {
+            return false;
+        }
+    }
+    for (size_t i = 1; i < SCENE_INPUT_SUBSCRIBERS; ++i) {
+        if (!scene_input_backlog(ids[i], &info) || info.pending != 1U || info.dropped != 1U ||
+            !scene_input_unsubscribe(ids[i])) {
+            return false;
+        }
+    }
+    return scene_heap_allocated_bytes() == bytes && scene_thread_count() == 1U;
+}
+
+static bool independent_delivery(void) {
+    struct scene_input_event event;
+    struct scene_input_backlog info;
+    const struct scene_key_event key = {.code = SCENE_KEY_Z, .pressed = true};
+    if (!fill(INITIAL)) {
+        return false;
+    }
+    const scene_input_subscription reader = scene_input_subscribe(SCENE_INPUT_KEYS, 1);
+    if (!reader || scene_input_push_key(&key) || scene_input_dropped() != 2U ||
+        !scene_input_read(reader, &event) || event.type != SCENE_INPUT_EVENT_KEY ||
+        event.key.code != key.code || !consume(INITIAL) || event.sequence != sequence + 1U ||
+        !scene_input_push_key(&key) || !scene_input_pop(&event) ||
+        event.sequence != sequence + 2U || !scene_input_backlog(reader, &info) ||
+        info.dropped || info.pending != 1U || !scene_input_unsubscribe(reader)) {
+        return false;
+    }
+    return scene_input_pending() == 0 && scene_input_trim();
+}
+
+static bool memory_ops(void) {
+    uint8_t data[35];
+    const char text[] = "key:42 pointer:1";
+    const size_t n = sizeof(text);
+    return memset(data, 0x1aa, sizeof(data)) == data &&
+        memset(data, 0, 0) == data && data[0] == 0xaa &&
+        memcpy(data + 1, text, n) == data + 1 && data[1 + n] == 0xaa &&
+        memcmp(data + 1, text, n) == 0 && memcmp(data, text, 1) > 0 &&
+        memmove(data + 4, data + 1, n) == data + 4 && memcmp(data + 4, text, n) == 0 &&
+        memmove(data + 1, data + 4, n) == data + 1 && memcmp(data + 1, text, n) == 0 &&
+        data[0] == 0xaa && data[4 + n] == 0xaa;
+}
+
 bool scene_input_queue_self_test(void) {
     const size_t bytes = scene_heap_allocated_bytes();
     const size_t pages = scene_heap_committed_pages();
     const size_t tables = scene_paging_owned_table_count();
     const uint64_t frames = scene_physical_free_pages();
+    if (!memory_ops()) {
+        return false;
+    }
+    scene_log_line("Freestanding byte operations and overlap: verified");
+    if (!subscribers()) {
+        return false;
+    }
+    scene_log_line("Input subscriber deadlines, closure and reuse: verified");
     if (!growth() || scene_heap_allocated_bytes() != bytes) {
         return false;
     }
@@ -147,5 +272,11 @@ bool scene_input_queue_self_test(void) {
         return false;
     }
     scene_log_line("Input bounded overflow and quiet reclamation: verified");
+    if (!independent_delivery() || scene_heap_allocated_bytes() != bytes ||
+        scene_heap_committed_pages() != pages || scene_paging_owned_table_count() != tables ||
+        scene_physical_free_pages() != frames) {
+        return false;
+    }
+    scene_log_line("Input subscriber delivery under primary overflow: verified");
     return true;
 }

@@ -6,7 +6,9 @@ cmake/toolchains/     host-independent cross-toolchain descriptions
 docs/zh, docs/en      peer bilingual documentation
 include/scene         ABI and text interfaces shared with user programs
 common/text           shared key maps, composition and UTF-8 implementation
-user/arch/x86_64      user entry, system calls and integer memory copies
+common/arch/x86_64    integer copy and fill for kernel and user programs
+common/memory.c       byte comparison and overlapping moves
+user/arch/x86_64      user entry and system calls
 user/libc             static user runtime
 user/graphics         user drawing, font, Pinyin, wallpaper and pointer
 user/include          runtime, drawing and window protocol headers
