@@ -142,5 +142,6 @@ protection. Normal boot stays in Ring 0. One or more workers can pin a
 [private address space](../api/paging.md). The scheduler selects the incoming
 root before switching stacks. Each [user process](../api/process.md) owns one
 private root and worker. PIT preemption covers both user execution and system
-calls. The parent waits for and reaps normal and fault exits. FPU/SIMD, TLS
-and SMP remain future work.
+calls. The parent waits for and reaps normal and fault exits. Each process
+owns a bounded mailbox. Parent and child can send directly. Other senders
+need the receiver's grant. FPU/SIMD, TLS and SMP remain future work.

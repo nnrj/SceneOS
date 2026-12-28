@@ -38,6 +38,27 @@ return. The focused `int 0x80` gate is absent in ordinary and process builds.
 | 2 | GETPID | Return the current PID |
 | 3 | YIELD | Rotate voluntarily and return zero on resume |
 | 4 | CLOCK_NS | Return monotonic nanoseconds |
+| 5 | SEND | Target PID, source address, byte count and deadline |
+| 6 | RECEIVE | Output `struct scene_message` address and deadline |
+| 7 | ALLOW_SENDER | Sender PID and 1 to grant or 0 to revoke, return zero on success |
+
+## Interprocess messages
+
+Each process has an eight-entry FIFO mailbox. Messages carry 1 to 128 bytes.
+The kernel records sender PID and length, zeroes unused payload bytes and
+copies out the full 144-byte record. Send and receive return payload size.
+Parents and children can send in both directions. The receiver can grant
+up to eight additional senders. Self-send is invalid. Revocation leaves queued
+messages intact. Blocked sends recheck permission. Exit clears grants for the
+departing sender and wakes senders waiting for the departed receiver.
+Receive waits for any source.
+
+Deadlines use absolute monotonic nanoseconds. Zero polls once and
+`UINT64_MAX` waits indefinitely. Send copies data before attempting enqueue.
+Receive validates and writes the whole destination before consuming a message.
+Sleeping senders retain no pointer to the destination mailbox. Errors include
+-3 gone, -11 would block, -13 access denied, -14 bad address, -22 invalid
+argument, -28 grant table full, -90 too large, -110 timeout and -125 cancelled.
 
 ## Validation
 
@@ -48,3 +69,9 @@ reaping, a code write, stack guard read, divide by zero, forbidden interrupt,
 bad RSP and invalid opcode. A peer must survive and exit normally. Two rounds
 check free pages, heap use and thread count. The focused payloads are built-in
 bytes. Ordinary boot does not yet load external programs.
+
+`--ipc` uses two Ring 3 peers to check empty queues, timeout and denied sends.
+It fills the queue and verifies the ninth send actually blocks before testing
+FIFO wrap, revocation and receiver exit separately. A failed receive is retried
+across a page boundary, checking identity, length, data and padding. Final
+checks cover processes, workers, heap use and free pages.

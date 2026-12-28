@@ -85,7 +85,7 @@ observable completion criteria.
   copying and private table reclamation. (initial version complete)
 - Single-threaded processes, user preemption, exit, wait, fault isolation and
   initial system calls. (initial version complete)
-- IPC, interprocess permissions and further system calls.
+- Bounded IPC mailboxes, sender grants, deadlines and peer exit. (initial version complete)
 - ELF64 user programs, initramfs, and a small libc.
 
 ## M4: storage and Unix command line

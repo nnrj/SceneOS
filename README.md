@@ -35,7 +35,8 @@ shared kernel mappings and checked cross-page copies.
 [User processes](docs/en/api/process.md) have guarded stacks, PIT preemption,
 an integer system call ABI, isolated fault exits and parent-owned wait status.
 Run `python tools/scenectl.py smoke --process --timeout 15` to exercise these
-paths with built-in payloads.
+paths with built-in payloads. `--ipc` exercises bounded process mailboxes,
+explicit sender permissions, deadlines and peer shutdown.
 Individual physical allocation, paging and heap operations exclude BSP
 worker preemption. Callers retain responsibility for object lifetime.
 Normal boot stays cooperative and uses the bootstrap thread for interruptible

@@ -25,5 +25,6 @@ option(SCENEOS_THREAD_PREEMPT_SELF_TEST "Validate optional PIT-driven BSP worker
 option(SCENEOS_RING3_SELF_TEST "Validate a built-in x86-64 user-mode round trip" OFF)
 option(SCENEOS_SPACE_SELF_TEST "Validate private address spaces and user copies" OFF)
 option(SCENEOS_PROCESS_SELF_TEST "Validate user process lifecycle and system calls" OFF)
+option(SCENEOS_IPC_SELF_TEST "Validate user mailbox delivery and revocation" OFF)
 
 add_subdirectory(kernel)

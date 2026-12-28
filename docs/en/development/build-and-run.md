@@ -179,6 +179,11 @@ system calls, wait, fault isolation and cleanup. PIC, TSC and Release work
 with this exclusive mode. `SCENEOS_PROCESS_SELF_TEST` defaults off.
 See the [process API](../api/process.md).
 
+`python tools/scenectl.py smoke --ipc --timeout 15` exercises interprocess
+messages, blocking on full queues, revocation, timeouts, cross-page buffers
+and peer exit. PIC, TSC and Release work with this exclusive mode.
+`SCENEOS_IPC_SELF_TEST` defaults off.
+
 `python tools/scenectl.py smoke --clock-check --timeout 10` validates CPUID
 frequency decoding and diagnostic boundary cases. Add `--tsc-clock` to test
 the TSC fallback with these checks. Actual CPU diagnostics and synthetic edge

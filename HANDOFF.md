@@ -149,6 +149,7 @@
 ## 最近关键提交
 
 ```text
+653fd30 feat: run preemptible user processes and reap isolated syscall and fault exits
 cb25c97 feat: isolate worker address spaces and validate cross-page user copies
 82d51f5 feat: exercise x86-64 Ring 3 transitions and user page protections in QEMU
 2b7e082 feat: switch x86-64 TSS entry stacks with BSP continuations
@@ -558,11 +559,19 @@ python tools/scenectl.py smoke --mouse --timeout 10
 - Dev/Release 共 18 组 QEMU 回归通过，含进程 6 组、Ring 3、抢占、地址空间、
   保护页、异常、等待、页故障和普通启动。普通构建已恢复，未运行远端 CI、ISO 或真机。
 
+## 2026-12-28 进程间消息
+
+- 系统调用 5 至 7 提供收发和接收方授权。每进程 8 项 FIFO，载荷 1 至 128 字节。
+  发送先复制，阻塞期间按 PID 重查目标。接收先验证并写回完整结构再消费消息。
+  父子之间可直接发送，其他发送者需显式授权。撤权和退出唤醒满队列上的发送者。
+- `--ipc` 验证跨页复制与失败重试、身份、顺序、阻塞、超时、撤权、对端退出和回收。
+  Dev/Release 共 12 组 QEMU 通过，含 IPC 6 组、进程、等待、抢占和两组普通启动。
+
 ## 建议下一步
 
 继续沿 M3 进入进程和用户态，不要过早进入完整桌面。
 
-1. 接入进程间通信与权限、ELF64 加载器、initramfs、基础 libc 和普通启动用户程序。
+1. 接入 ELF64 加载器、initramfs、基础 libc 和普通启动用户程序。
    验证真实父子程序运行、等待、收养与资源回收。
    专项测试门不作为正式系统调用 ABI。启用抢占的模块需核对共享对象生命周期。
 2. 正式窗口系统仍按路线图置于用户态；当前不插入内核期可见光标原型。

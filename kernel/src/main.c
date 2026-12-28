@@ -53,6 +53,9 @@
 #if defined(SCENEOS_PROCESS_SELF_TEST)
 #include "tests/process.h"
 #endif
+#if defined(SCENEOS_IPC_SELF_TEST)
+#include "tests/ipc.h"
+#endif
 
 static uint32_t timer_callback_results[2];
 static size_t timer_callback_count;
@@ -596,6 +599,13 @@ void kmain(void) {
         scene_panic("User process self-test failed");
     }
     scene_log_line("User process lifecycle: verified");
+#endif
+
+#if defined(SCENEOS_IPC_SELF_TEST)
+    if (!scene_ipc_self_test()) {
+        scene_panic("User IPC self-test failed");
+    }
+    scene_log_line("User IPC: verified");
 #endif
 
     scene_log_line("Bootstrap complete. Entering BSP idle loop.");

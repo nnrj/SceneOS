@@ -158,6 +158,12 @@ jobs:
       - name: Validate user processes with PIC and TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --process --pic --tsc-clock --timeout 15
 
+      - name: Validate process messaging and permissions
+        run: python3 tools/scenectl.py smoke --ipc --timeout 15
+
+      - name: Validate user IPC with PIC and TSC in Release
+        run: python3 tools/scenectl.py smoke --preset release --ipc --pic --tsc-clock --timeout 15
+
       - name: Build ordinary bootable image
         run: python3 tools/scenectl.py image
 

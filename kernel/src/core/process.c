@@ -7,6 +7,7 @@
 #include <scene/thread.h>
 
 #include "process_internal.h"
+#include "ipc_internal.h"
 #include "thread_internal.h"
 
 struct process {
@@ -19,6 +20,7 @@ struct process {
     bool orphan;
     bool exited;
     struct scene_exit_status status;
+    struct scene_mailbox inbox;
 };
 
 /* BSP list mutations exclude scheduling. IRQ handlers do not walk the list.
@@ -48,6 +50,16 @@ scene_pid scene_process_current(void) {
 
 size_t scene_process_count(void) {
     return count;
+}
+
+struct scene_mailbox *scene_process_mailbox(scene_pid pid, scene_pid *parent) {
+    for (struct process *p = processes; p != 0; p = p->next) {
+        if (p->pid == pid && !p->exited) {
+            *parent = p->parent;
+            return &p->inbox;
+        }
+    }
+    return 0;
 }
 
 static void start(void *context) {
@@ -102,6 +114,7 @@ bool scene_process_spawn(scene_image_loader loader, const void *image, scene_pid
             p->parent = scene_process_current();
             p->orphan = false;
             p->exited = false;
+            scene_mailbox_init(&p->inbox);
             p->next = processes;
             processes = p;
             ++count;
@@ -122,6 +135,7 @@ static _Noreturn void finish(struct scene_exit_status status) {
         scene_panic("Invalid process exit");
     }
     for (struct process *child = processes; child != 0; child = child->next) {
+        scene_mailbox_forget(&child->inbox, p->pid);
         if (child->parent == p->pid) {
             child->parent = SCENE_KERNEL_PID;
             child->orphan = true;
@@ -129,6 +143,7 @@ static _Noreturn void finish(struct scene_exit_status status) {
     }
     p->status = status;
     p->exited = true;
+    scene_ipc_notify_exit();
     (void)scene_wait_queue_wake_all(&exits);
     /* No scheduling gap between the status becoming visible and EXITED. */
     scene_thread_exit_locked();

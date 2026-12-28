@@ -160,6 +160,10 @@ IRQ 唤醒并消费七个事件（含一个预先缓冲的合成事件）。支�
 系统调用、等待、异常隔离与回收。可叠加 PIC、TSC 和 Release，专项互斥。
 `SCENEOS_PROCESS_SELF_TEST` 默认关闭。详见[进程接口](../api/process.md)。
 
+`python tools/scenectl.py smoke --ipc --timeout 15` 运行用户进程间消息测试，
+覆盖满队列等待、撤权、超时、跨页缓冲区和对端退出。支持 PIC、TSC 和 Release。
+`SCENEOS_IPC_SELF_TEST` 默认关闭，与其他专项互斥。
+
 `python tools/scenectl.py smoke --clock-check --timeout 10` 验证 CPUID 频率
 解析和诊断边界；追加 `--tsc-clock` 可验证 TSC 回退与自测共存。日志中的真实
 CPU 诊断与人工输入的边界用例分开报告，详见[中断与时间](interrupts-and-time.md)。

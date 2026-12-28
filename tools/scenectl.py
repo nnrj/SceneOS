@@ -333,6 +333,7 @@ def command_configure(arguments: argparse.Namespace) -> None:
     ring3_test = "ON" if getattr(arguments, "ring3", False) else "OFF"
     space_test = "ON" if getattr(arguments, "address_space", False) else "OFF"
     process_test = "ON" if getattr(arguments, "process", False) else "OFF"
+    ipc_test = "ON" if getattr(arguments, "ipc", False) else "OFF"
     force_tsc_clock = (
         "ON" if getattr(arguments, "tsc_clock", False) else "OFF"
     )
@@ -364,6 +365,7 @@ def command_configure(arguments: argparse.Namespace) -> None:
             f"-DSCENEOS_RING3_SELF_TEST={ring3_test}",
             f"-DSCENEOS_SPACE_SELF_TEST={space_test}",
             f"-DSCENEOS_PROCESS_SELF_TEST={process_test}",
+            f"-DSCENEOS_IPC_SELF_TEST={ipc_test}",
             f"-DSCENEOS_FORCE_TSC_CLOCK={force_tsc_clock}",
             f"-DSCENEOS_CLOCK_SELF_TEST={clock_test}",
             f"-DSCENEOS_LOCAL_TIMER_SELF_TEST={local_timer_test}",
@@ -845,6 +847,12 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                 "Bootstrap complete. Entering BSP idle loop.",
                 "BSP idle interrupt wakeup: verified",
             )
+    if arguments.ipc:
+        expected += (
+            "Mailbox blocking, FIFO wrap and checked user buffers: verified",
+            "Mailbox deadline, permission revocation and peer exit: verified",
+            "User IPC: verified",
+        )
     if arguments.process:
         expected += (
             "Process loader and stack guard rollback: verified",
@@ -1051,6 +1059,11 @@ def parser() -> argparse.ArgumentParser:
     smoke.add_argument("--preset", choices=("dev", "release"), default="dev")
     smoke.add_argument("--timeout", type=int, default=10)
     fault_tests = smoke.add_mutually_exclusive_group()
+    fault_tests.add_argument(
+        "--ipc",
+        action="store_true",
+        help="validate process messages, wait deadlines, permissions and peer exit",
+    )
     fault_tests.add_argument(
         "--process",
         action="store_true",
