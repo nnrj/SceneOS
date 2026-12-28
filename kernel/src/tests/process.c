@@ -22,18 +22,25 @@ struct image {
     scene_space_id *space;
 };
 
-static bool load(scene_space_id space, const void *context, uintptr_t *entry) {
+static bool load(scene_space_id space, const void *context, struct scene_image_start *start) {
     const struct image *image = context;
     *image->space = space;
-    *entry = CODE;
+    start->entry = CODE;
+    start->thread_pointer = DATA + 64U + (space % 16U) * 16U;
     const size_t size = (uintptr_t)scene_process_test_end - (uintptr_t)scene_process_test_begin;
     return scene_space_map(space, CODE, RX, scene_process_test_begin, size) &&
-        scene_space_map(space, DATA, RW, &image->operation, sizeof(image->operation));
+        scene_space_map(space, DATA, RW, &image->operation, sizeof(image->operation)) &&
+        scene_space_write(space, DATA + 56U, &start->thread_pointer, sizeof(uintptr_t)) &&
+        scene_space_write(space, start->thread_pointer, &start->thread_pointer, sizeof(uintptr_t));
 }
 
-static bool rejected(scene_space_id space, const void *context, uintptr_t *entry) {
+static bool rejected(scene_space_id space, const void *context, struct scene_image_start *start) {
     const uint64_t mode = *(const uint64_t *)context;
-    *entry = CODE;
+    start->entry = CODE;
+    if (mode >= 4U) {
+        start->thread_pointer = mode == 4U ? CODE : DATA + (mode == 5U ? 1U : 0U);
+        return scene_space_map(space, CODE, RX, 0, 0) && scene_space_map(space, DATA, RW, 0, 0);
+    }
     if (!scene_space_map(space, CODE, mode == 1U ? RW : RX, 0, 0) || mode == 0) {
         return false;
     }
@@ -166,6 +173,7 @@ static bool exercises(void) {
     }
     scene_log_line("User faults isolated from a surviving peer: verified");
     scene_log_line("x87 MMX XMM0-15 state, preemption, #MF and FXSAVE #GP: verified");
+    scene_log_line("Distinct FS bases and GS selectors across timer preemption: verified");
     return true;
 }
 
@@ -176,7 +184,7 @@ bool scene_process_self_test(void) {
         scene_process_spawn(rejected, &mode, &pid) || !scene_thread_preemption_start(1)) {
         return false;
     }
-    for (uint64_t i = 0; i < 4U; ++i) {
+    for (uint64_t i = 0; i < 7U; ++i) {
         if (scene_process_spawn(rejected, &i, &pid) || pid != UINT64_MAX ||
             scene_process_count() != 0 || scene_thread_count() != 1U) {
             return false;

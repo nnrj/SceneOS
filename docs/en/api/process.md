@@ -12,8 +12,14 @@ pointers and a null pointer. Raw probes use the top directly. Each process has
 one user thread with a private kernel stack. Threads start with an empty x87
 stack, control word 0x037f, MXCSR 0x1f80 and zero data registers. The scheduler
 preserves x87, MMX and SSE through SSE2. System calls take GPR arguments.
-AVX, XGETBV and user TLS remain unavailable. Loader, permission, stack or worker
-failure releases private mappings and leaves the output PID unchanged.
+AVX and XGETBV remain unavailable. Loader, permission, stack or worker failure
+releases private mappings and leaves the output PID unchanged.
+
+The loader returns the entry and thread pointer in `struct scene_image_start`.
+Images without TLS use zero. Nonzero pointers must be 16-byte aligned below
+the stack reservation, refer to writable NX user memory and point to themselves.
+The x86-64 entry loads the pointer in FS base and clears GS base. Reserve FS for
+the runtime. See [static TLS](../development/user-programs.md).
 
 PIDs start at one and never repeat. Kernel threads share parent identity zero.
 Exit status includes a signed 32-bit `code`. Normal exits have zero `fault`.
@@ -29,6 +35,10 @@ through the worker switch. Reaping releases the worker stack and space pin
 before destroying the private root. Bootstrap reaps adopted orphans.
 
 ## User ABI
+
+The runtime's `scene_call` preserves negative returns and records the positive
+error number for -1 through -4095 in thread-local `errno` from `<errno.h>`.
+It starts at zero. Success leaves the previous value intact.
 
 See `include/scene/abi.h` for shared numbers. On x86-64 use `int 0x81` with
 the number in RAX and arguments in RDI, RSI, RDX, R10, R8 and R9. RAX returns

@@ -52,7 +52,11 @@ FNINIT to clear stale x87 state, and FXRSTOR64 to load the next image.
 New threads start from explicitly zeroed data registers even in reused slots.
 See the [Intel SDM](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html) for instruction semantics.
 Kernel C disables x87, MMX and SSE. User C enables SSE2 and disables AVX.
-TLS remains unavailable.
+Kernel code uses neither FS nor GS. The switch saves both selectors and hidden
+bases. Restore selectors first and then the base MSRs so a selector load cannot
+erase the thread pointer. User FSGSBASE stays disabled. See
+[FS and GS](https://docs.kernel.org/arch/x86/x86_64/fsgs.html). `--process` checks different FS bases and GS
+selectors after voluntary yield and timer preemption.
 
 The x86-64 continuation keeps a separate privilege-entry stack top. With IF
 clear, the switch writes this top to TSS RSP0 before assembly saves and restores

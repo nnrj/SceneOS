@@ -57,7 +57,9 @@ run --cpus 4` for a four-CPU QEMU desktop. [APs](docs/en/api/cpu.md) copy
 large rectangles alongside the BSP. User scheduling stays on the BSP.
 `smoke --smp` checks cross-CPU release and TLB invalidation.
 Normal boot enables two-tick preemption and loads [static ELF64 programs](docs/en/development/user-programs.md)
-from an initramfs. The bootstrap thread drives interruptible idle and bounded
+from an initramfs. The loader supports local-exec TLS. User programs can use
+`_Thread_local` and `<errno.h>` alongside the existing negative error returns.
+The bootstrap thread drives interruptible idle and bounded
 timer dispatch. The user process `/bin/init` spawns `/bin/echo` and waits for
 it, then runs the [user-space desktop](docs/en/api/desktop.md).
 The terminal connects the shell's standard streams to pipes. Boot diagnostics

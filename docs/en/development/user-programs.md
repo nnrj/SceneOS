@@ -44,16 +44,34 @@ for little-endian static x86-64 ET_EXEC. Limits are 64 program headers and
 disjoint pages. Read permission is required, W+X forbidden and file and
 virtual page offsets must match. Entry must point into file-backed executable
 bytes. Prefixes, tails and BSS start at zero. Interpreters, dynamic linking,
-TLS, executable stacks, out-of-range data and stack collisions are rejected.
+executable stacks, out-of-range data and stack collisions are rejected.
 Spawn rolls back the unpublished address space after any loading failure.
+
+## Static TLS
+
+User C uses local-exec. The linker places `.tdata` and `.tbss` in a read-only
+PT_TLS header. The writable PT_LOAD starts on a new page even with only zero
+storage. The loader accepts at most one nonempty template of up to 64 KiB
+with alignment up to 4096. Initialized bytes must match the address and file
+range of a non-executable PT_LOAD. Zero-only templates are supported.
+
+The thread pointer sits one page below the lower stack guard. `FS:0` points
+back to it. Following [LLD's x86-64 Variant II layout](https://github.com/llvm/llvm-project/blob/main/lld/ELF/InputSection.cpp), padding
+below the pointer preserves the template address modulo its alignment.
+Private writable NX pages hold the initialized bytes and zero fill. A guard
+below the block excludes image mappings. Images without PT_TLS need no extra
+pages. The runtime uses C17 `_Thread_local` for `errno`. Dynamic TLS remains
+part of the dynamic linking work.
 
 ## Validation
 
 `python tools/scenectl.py smoke --programs --timeout 15` adds a separate
 `/bin/lifecycle`. Two process trees check arguments, data, multi-page BSS,
 parent-child messages, a wait retry after bad output, a read-only code fault
-and orphan adoption. Kernel checks cover malformed archives, 17 ELF field
-mutations, free pages and heap recovery. Tests also check nonblocking wait,
+and orphan adoption. Kernel checks cover malformed archives, 27 ELF field
+mutations, free pages and heap recovery. TLS checks cover a multi-page template
+and zero fill, nonzero alignment residue, errno across sleep, a guard fault,
+legacy images and rollback at eight allocation sites. Tests also check nonblocking wait,
 denied input and display access, bad blit buffers and out-of-bounds rectangles.
 
 ## User shell

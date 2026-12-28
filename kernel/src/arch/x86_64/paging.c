@@ -8,7 +8,7 @@
 #include "../../memory/guard.h"
 #include "../../memory/space_internal.h"
 #include "smp.h"
-#if defined(SCENEOS_SPACE_SELF_TEST)
+#if defined(SCENEOS_SPACE_SELF_TEST) || defined(SCENEOS_PROGRAM_SELF_TEST)
 #include "../../tests/address_space.h"
 #endif
 
@@ -52,7 +52,7 @@ static struct scene_space *spaces;
 static struct scene_space *active;
 static scene_space_id next_space_id = 1;
 
-#if defined(SCENEOS_SPACE_SELF_TEST)
+#if defined(SCENEOS_SPACE_SELF_TEST) || defined(SCENEOS_PROGRAM_SELF_TEST)
 /* Test-only deterministic physical allocation failure, local to new mappings. */
 static size_t allocation_limit = SIZE_MAX;
 
@@ -93,7 +93,7 @@ static void release_frame(uint64_t physical) {
 }
 
 static bool allocate_zeroed(uint64_t *physical) {
-#if defined(SCENEOS_SPACE_SELF_TEST)
+#if defined(SCENEOS_SPACE_SELF_TEST) || defined(SCENEOS_PROGRAM_SELF_TEST)
     if (allocation_limit == 0) {
         return false;
     }

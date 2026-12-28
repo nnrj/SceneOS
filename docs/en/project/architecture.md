@@ -161,7 +161,9 @@ owns a bounded mailbox. Parent and child can send directly. Other senders
 need the receiver's grant. Workers and user programs share monotonic sleep.
 Kernel join claims ordinary workers exclusively. The process layer collects
 process threads. The BSP preserves x87, MMX and SSE2 on every switch.
-TLS and SMP scheduling remain future work.
+The switch also preserves FS and GS. Static ELF64 loads initialize PT_TLS for
+the single user thread in each process. Dynamic TLS and scheduling across CPUs
+remain part of dynamic linking and SMP.
 
 Limine supplies a [boot filesystem](../development/user-programs.md) as a
 separate module. The kernel indexes read-only files, maps static ELF64 segments

@@ -8,7 +8,8 @@ include/scene         内核与用户程序共享的 ABI 及文本接口
 common/text           两侧共享的键位、组合输入和 UTF-8 实现
 common/arch/x86_64    内核与用户程序共享的整数复制和填充
 common/memory.c       字节比较和可重叠移动
-user/arch/x86_64      用户程序入口和系统调用
+user/arch/x86_64      用户程序入口和原始系统调用
+user/x86_64.ld        用户映像布局与静态 TLS 模板
 user/libc             静态用户运行库
 user/graphics         用户态绘图、字体、拼音、壁纸和指针
 user/include          运行库、绘图与窗口协议头文件

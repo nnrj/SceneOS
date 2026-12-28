@@ -6,6 +6,8 @@
 #define ELF_PHDR_LIMIT 64U
 #define ELF_MAX_PAGES 4096U
 #define ELF_LOAD 1U
+#define ELF_TLS 7U
+#define ELF_TLS_LIMIT (64U * 1024U)
 #define ELF_EXEC 1U
 #define ELF_WRITE 2U
 #define ELF_READ 4U
@@ -28,7 +30,50 @@ struct __attribute__((packed)) program_header {
 _Static_assert(sizeof(struct elf_header) == 64U, "ELF64 header layout");
 _Static_assert(sizeof(struct program_header) == 56U, "ELF64 program header layout");
 
-static bool validate(const struct scene_file_image *file, const struct elf_header *h) {
+/* x86-64 local-exec (Variant II): TP addresses a self pointer. The static
+ * block precedes TP and must match p_vaddr modulo p_align, even for a
+ * template starting partway through an alignment unit. */
+static const uintptr_t thread_pointer =
+    SCENE_USER_STACK_TOP - SCENE_USER_STACK_SIZE - 2U * SCENE_PAGE_SIZE;
+
+static uintptr_t tls_begin(const struct program_header *tls) {
+    const uint64_t mask = tls->align > 1U ? tls->align - 1U : 0;
+    const uint64_t padding = (0U - tls->address - tls->memsz) & mask;
+    return thread_pointer - tls->memsz - padding;
+}
+
+static bool valid_tls(const struct scene_file_image *file, const struct program_header *tls,
+        const struct program_header *ph, size_t count, uintptr_t image_end) {
+    if (tls->flags != ELF_READ || tls->memsz == 0 || tls->memsz > ELF_TLS_LIMIT ||
+        tls->filesz > tls->memsz || tls->offset > file->size ||
+        tls->filesz > file->size - tls->offset || tls->address < SCENE_PAGE_SIZE ||
+        tls->address > thread_pointer - tls->memsz || tls->align > SCENE_PAGE_SIZE ||
+        (tls->align > 1U && ((tls->align & (tls->align - 1U)) != 0 ||
+            ((tls->address ^ tls->offset) & (tls->align - 1U)) != 0)) ||
+        image_end > (tls_begin(tls) & ~PAGE_MASK) - SCENE_PAGE_SIZE) {
+        return false;
+    }
+    /* A pure .tbss block needs no file-backed bytes. */
+    if (tls->filesz == 0) {
+        return true;
+    }
+    for (size_t i = 0; i < count; ++i) {
+        const struct program_header *load = &ph[i];
+        if (load->type != ELF_LOAD || (load->flags & ELF_EXEC) != 0 ||
+            tls->address < load->address || tls->offset < load->offset) {
+            continue;
+        }
+        const uint64_t delta = tls->address - load->address;
+        if (delta == tls->offset - load->offset && delta <= load->filesz &&
+            tls->filesz <= load->filesz - delta) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool validate(const struct scene_file_image *file, const struct elf_header *h,
+        const struct program_header **tls) {
     const uint8_t *id = h->ident;
     if (id[0] != 0x7f || id[1] != 'E' || id[2] != 'L' || id[3] != 'F' ||
         id[4] != 2 || id[5] != 1 || id[6] != 1 || h->type != 2 || h->machine != 62 ||
@@ -44,6 +89,13 @@ static bool validate(const struct scene_file_image *file, const struct elf_heade
     bool executable = false;
     for (size_t i = 0; i < h->count; ++i) {
         const struct program_header *s = &ph[i];
+        if (s->type == ELF_TLS) {
+            if (*tls != 0) {
+                return false;
+            }
+            *tls = s;
+            continue;
+        }
         if (s->type == 0 || s->type == 4 || s->type == 6 ||
             (s->type == 0x6474e551U && (s->flags & ELF_EXEC) == 0)) {
             continue; /* NULL, NOTE, PHDR, non-executable GNU_STACK */
@@ -71,16 +123,30 @@ static bool validate(const struct scene_file_image *file, const struct elf_heade
             executable = true;
         }
     }
-    return executable;
+    return executable && (*tls == 0 || valid_tls(file, *tls, ph, h->count, previous));
 }
 
-bool scene_elf_load(scene_space_id space, const void *image, uintptr_t *entry) {
+static bool install_tls(scene_space_id space, const struct scene_file_image *file,
+        const struct program_header *tls) {
+    const uintptr_t begin = tls_begin(tls);
+    for (uintptr_t page = begin & ~PAGE_MASK; page <= thread_pointer; page += SCENE_PAGE_SIZE) {
+        if (!scene_space_map(space, page, SCENE_PAGE_USER | SCENE_PAGE_WRITABLE, 0, 0)) {
+            return false;
+        }
+    }
+    return (tls->filesz == 0 || scene_space_write(space, begin,
+        file->bytes + tls->offset, tls->filesz)) &&
+        scene_space_write(space, thread_pointer, &thread_pointer, sizeof(thread_pointer));
+}
+
+bool scene_elf_load(scene_space_id space, const void *image, struct scene_image_start *start) {
     const struct scene_file_image *file = image;
-    if (entry == 0 || file == 0 || file->bytes == 0 || file->size < sizeof(struct elf_header)) {
+    if (start == 0 || file == 0 || file->bytes == 0 || file->size < sizeof(struct elf_header)) {
         return false;
     }
     const struct elf_header *h = (const void *)file->bytes;
-    if (!validate(file, h)) {
+    const struct program_header *tls = 0;
+    if (!validate(file, h, &tls)) {
         return false;
     }
     const struct program_header *ph = (const void *)(file->bytes + h->phoff);
@@ -115,6 +181,9 @@ bool scene_elf_load(scene_space_id space, const void *image, uintptr_t *entry) {
             }
         }
     }
-    *entry = h->entry;
+    if (tls != 0 && !install_tls(space, file, tls)) {
+        return false;
+    }
+    *start = (struct scene_image_start){h->entry, tls != 0 ? thread_pointer : 0};
     return true;
 }

@@ -1,8 +1,40 @@
 #include <scene.h>
+#include <errno.h>
 #include <string.h>
 
 static volatile unsigned char bss[8193];
 static volatile uint64_t initialized = 0x1020304050607080ULL;
+static _Thread_local _Alignas(64) volatile uint8_t seed[4099] = {
+    [0] = 0x11, [4096] = 0x32, [4098] = 0x55
+};
+static _Thread_local _Alignas(256) volatile uint8_t scratch[8193];
+
+static int init_tls(void) {
+    const uint8_t key = (uint8_t)getpid();
+    if (((uintptr_t)seed & 63U) != 0 || ((uintptr_t)scratch & 255U) != 0 ||
+        seed[0] != 0x11 || seed[4095] || seed[4096] != 0x32 || seed[4098] != 0x55 ||
+        errno != 0 || close(-1) != -SCENE_EBADF || errno != SCENE_EBADF) {
+        return 0;
+    }
+    seed[0] = key;
+    for (size_t i = 0; i < sizeof(scratch); ++i) {
+        if (scratch[i] != 0) {
+            return 0;
+        }
+        scratch[i] = (uint8_t)(key + i);
+    }
+    return scene_call(SCENE_SYS_YIELD, 0, 0, 0, 0) == 0 && errno == SCENE_EBADF;
+}
+
+static int check_tls(void) {
+    const uint8_t key = (uint8_t)getpid();
+    for (size_t i = 0; i < sizeof(scratch); ++i) {
+        if (scratch[i] != (uint8_t)(key + i)) {
+            return 0;
+        }
+    }
+    return seed[0] == key && seed[4098] == 0x55;
+}
 
 static int64_t child(const char *mode) {
     const char *args[] = {"/bin/lifecycle", mode};
@@ -10,6 +42,9 @@ static int64_t child(const char *mode) {
 }
 
 int main(int argc, char **argv) {
+    if (!init_tls()) {
+        return 11;
+    }
     if (argc != 2 || argv[argc] != 0 || initialized != 0x1020304050607080ULL) {
         return 1;
     }
@@ -27,6 +62,9 @@ int main(int argc, char **argv) {
             (uint64_t)scene_call(SCENE_SYS_CLOCK_NS, 0, 0, 0, 0) < end) {
             return 10;
         }
+        if (errno != SCENE_EINVAL || !check_tls()) {
+            return 12;
+        }
         puts("User monotonic sleep: verified");
         const uint64_t parent = (uint64_t)getppid();
         if (parent == 0 || waitpid(parent, 0) != -SCENE_ECHILD ||
@@ -39,9 +77,16 @@ int main(int argc, char **argv) {
         *(volatile uint8_t *)(uintptr_t)0x400000 = 0;
         return 4;
     }
+    if (strcmp(argv[1], "tls-guard") == 0) {
+        const uintptr_t below = ((uintptr_t)seed & ~(uintptr_t)4095U) - 1U;
+        return *(volatile uint8_t *)below;
+    }
     if (strcmp(argv[1], "orphan") == 0) {
         while (getppid() != 0) {
             (void)scene_call(SCENE_SYS_YIELD, 0, 0, 0, 0);
+        }
+        if (!check_tls()) {
+            return 13;
         }
         puts("Adopted user child completed");
         return 0;
@@ -78,6 +123,17 @@ int main(int argc, char **argv) {
         initialized != (uint64_t)getpid() || bss[8192] != 0x5a) {
         return 7;
     }
+    if (!check_tls() || errno != SCENE_ECHILD) {
+        return 14;
+    }
+    puts("User TLS template, zero fill, errno and peer isolation: verified");
+    const int64_t guard = child("tls-guard");
+    if (guard <= bad || waitpid((uint64_t)guard, &status) != guard ||
+        status.fault != 15 || status.address != ((uintptr_t)seed & ~(uintptr_t)4095U) - 1U ||
+        (status.error & 7U) != 4U || !check_tls()) {
+        return 15;
+    }
+    puts("User TLS lower guard fault: verified");
     puts("User parent received child IPC and recovered fault status");
     const int64_t orphan = child("orphan");
     return orphan > 0 && scene_call(SCENE_SYS_TRY_WAIT, (uint64_t)orphan, 0, 0, 0) == 0 ? 0 : 8;

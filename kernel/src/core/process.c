@@ -17,7 +17,7 @@ struct process {
     scene_pid parent;
     scene_space_id space;
     scene_thread_id thread;
-    uintptr_t entry;
+    struct scene_image_start image;
     uintptr_t stack;
     bool orphan;
     bool exited;
@@ -86,14 +86,22 @@ static void start(void *context) {
     if (scene_space_current() != p->space || scene_process_current() != p->pid) {
         scene_panic("Wrong user process context");
     }
-    scene_arch_enter_user(p->entry, p->stack, p->pid);
+    scene_arch_enter_user(p->image.entry, p->stack, p->pid, p->image.thread_pointer);
 }
 
 static bool prepare_stack(const struct process *p) {
     uint64_t physical;
     uint64_t flags;
     const uintptr_t bottom = SCENE_USER_STACK_TOP - SCENE_USER_STACK_SIZE;
-    if (!scene_space_query(p->space, p->entry, &physical, &flags) ||
+    const uintptr_t tp = p->image.thread_pointer;
+    uintptr_t self;
+    if (tp != 0 && ((tp & 15U) != 0 || tp >= bottom - SCENE_PAGE_SIZE ||
+        !scene_space_query(p->space, tp, &physical, &flags) ||
+        flags != (SCENE_PAGE_USER | SCENE_PAGE_WRITABLE) ||
+        !scene_space_read(p->space, tp, &self, sizeof(self)) || self != tp)) {
+        return false;
+    }
+    if (!scene_space_query(p->space, p->image.entry, &physical, &flags) ||
         flags != (SCENE_PAGE_USER | SCENE_PAGE_EXECUTABLE) ||
         scene_space_query(p->space, bottom - SCENE_PAGE_SIZE, &physical, &flags) ||
         scene_space_query(p->space, SCENE_USER_STACK_TOP, &physical, &flags)) {
@@ -165,11 +173,11 @@ bool scene_process_spawn_streams(scene_image_loader loader, const void *image,
     struct process *p = scene_slab_allocate(&process_cache);
     if (p != 0) {
         p->space = SCENE_KERNEL_SPACE;
-        p->entry = 0;
+        p->image = (struct scene_image_start){0};
         scene_files_init(&p->files, scene_process_files());
         if ((streams == 0 || scene_files_redirect(&p->files, streams->input, streams->output)) &&
             next_pid <= INT64_MAX && scene_space_create(&p->space) &&
-            loader(p->space, image, &p->entry) && prepare_stack(p) &&
+            loader(p->space, image, &p->image) && prepare_stack(p) &&
             arguments(p, argc, argv) &&
             scene_thread_create_process(p->space, start, p, &p->thread)) {
             p->pid = next_pid++;

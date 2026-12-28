@@ -79,7 +79,7 @@ observable completion criteria.
 - Offline Pinyin, keyboard and mouse selection and multi-character commits. (initial version complete)
 - BSP kernel input subscriptions, filtering, slow reader isolation and wakeups. (initial version complete)
 
-## M3: threads, processes, and user space (in progress)
+## M3: threads, processes, and user space (initial BSP version complete)
 
 - Cooperative BSP threads, software context switching, guarded stacks, exit,
   explicit reaping, and register/stack/lifecycle/guard-page QEMU acceptance.
@@ -110,6 +110,7 @@ observable completion criteria.
 - Bounded IPC mailboxes, sender grants, deadlines and peer exit. (initial version complete)
 - Static ELF64 programs, read-only initramfs, a small libc and user child
   processes on ordinary boot. (initial version complete)
+- Static TLS, FS/GS state, thread-local errno, rollback and guard pages. (initial version complete)
 
 ## M4: storage and Unix command line (in progress)
 

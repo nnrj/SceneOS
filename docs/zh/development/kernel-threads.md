@@ -41,7 +41,12 @@ OSXSAVE 和 FSGSBASE，回读控制位。每条线程有 16 字节对齐的 512 
 关中断切换时用 FXSAVE64 保存，FNINIT 清除遗留 x87 状态，再以 FXRSTOR64
 装入下一个现场。新线程从显式清零的模板恢复寄存器，避免复用旧槽中的数据。
 指令语义见 [Intel SDM](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html)。内核 C 关闭 x87、MMX 与 SSE，
-用户 C 允许 SSE2，禁用 AVX。当前无 TLS。
+用户 C 允许 SSE2，禁用 AVX。
+
+内核代码不依赖 FS 和 GS。切换时保存两个选择子和各自的隐藏基址。先加载选择子，
+随后写基址 MSR，避免覆盖用户线程指针。用户态 FSGSBASE 保持禁用。
+参考 [FS 与 GS](https://docs.kernel.org/arch/x86/x86_64/fsgs.html)。`--process` 让两个用户线程使用
+不同的 FS 基址和 GS 选择子，在主动让出与定时抢占后校验。
 
 x86-64 continuation 单独记录特权级切换所需的内核栈顶。每次关中断切换时，
 先将目标栈顶写到 TSS RSP0，再由汇编保存和恢复实际 RSP。工作线程使用独占栈的

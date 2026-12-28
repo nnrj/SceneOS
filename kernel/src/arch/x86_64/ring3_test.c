@@ -88,7 +88,7 @@ static void enter_user(void *context) {
         scene_panic("Wrong Ring 3 worker");
     }
     active = probe;
-    scene_arch_enter_user(USER_CODE, probe->user_top, probe->id);
+    scene_arch_enter_user(USER_CODE, probe->user_top, probe->id, 0);
 }
 
 static struct probe *check_frame(const struct scene_interrupt_frame *frame) {

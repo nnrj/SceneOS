@@ -16,6 +16,10 @@ struct scene_arch_context {
     uintptr_t saved_stack;
     uintptr_t kernel_stack_top; /* Zero selects the boot CPU's entry stack. */
     _Alignas(16) uint8_t fx[512];
+    uintptr_t fs_base;
+    uintptr_t gs_base;
+    uint16_t fs_selector;
+    uint16_t gs_selector;
 };
 
 /* Called with IF clear before the first dispatch on a scheduling CPU. */
@@ -32,7 +36,9 @@ void scene_arch_context_switch(
     struct scene_arch_context *previous, const struct scene_arch_context *next
 );
 /* Discard the initial kernel continuation. The next trap uses TSS.RSP0. */
-_Noreturn void scene_arch_enter_user(uintptr_t code, uintptr_t top, uint64_t argument);
+_Noreturn void scene_arch_enter_user(
+    uintptr_t code, uintptr_t top, uint64_t argument, uintptr_t thread_pointer
+);
 
 bool scene_arch_irq_enable(uint32_t irq);
 bool scene_arch_irq_disable(uint32_t irq);

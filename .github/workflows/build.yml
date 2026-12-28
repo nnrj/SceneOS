@@ -216,6 +216,7 @@ jobs:
         run: |
           if test -r /dev/kvm && test -w /dev/kvm; then
             python3 tools/scenectl.py smoke --process --accel kvm --timeout 20
+            python3 tools/scenectl.py smoke --programs --accel kvm --timeout 20
           else
             echo "::notice::KVM unavailable. SIMD trap delivery needs a hardware-backed run."
           fi
@@ -229,8 +230,11 @@ jobs:
       - name: Validate user IPC with PIC and TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --ipc --pic --tsc-clock --timeout 15
 
-      - name: Validate ELF64 images, user processes and orphan reaping
+      - name: Validate ELF64 images, TLS, rollback, user processes and orphan reaping
         run: python3 tools/scenectl.py smoke --programs --timeout 15
+
+      - name: Check TLS across local timer preemption and user sleep
+        run: python3 tools/scenectl.py smoke --programs --lapic-scheduler --cpus 2 --timeout 25
 
       - name: Validate user images with PIC and TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --programs --pic --tsc-clock --timeout 15

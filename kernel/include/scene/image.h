@@ -25,6 +25,7 @@ bool scene_initramfs_mount(struct scene_initramfs *fs, const uint8_t *bytes, siz
 const struct scene_file_image *scene_initramfs_open(
     const struct scene_initramfs *fs, const char *path, bool executable
 );
-bool scene_elf_load(scene_space_id space, const void *image, uintptr_t *entry);
+struct scene_image_start;
+bool scene_elf_load(scene_space_id space, const void *image, struct scene_image_start *start);
 
 #endif

@@ -3,7 +3,7 @@ default rel
 
 section .text
 global scene_arch_enter_user
-; RDI = entry, RSI = initial RSP, RDX = first argument.
+; RDI = entry, RSI = initial RSP, RDX = first argument, RCX = user thread pointer.
 ; The worker's kernel stack is reused from the top on every user trap.
 scene_arch_enter_user:
     cli
@@ -21,14 +21,17 @@ scene_arch_enter_user:
     mov fs, ax
     mov gs, ax
     ; A null selector alone need not reset the hidden base.
-    xor edx, edx
+    mov rax, rcx
+    mov rdx, rcx
+    shr rdx, 32
     mov ecx, 0xc0000100
     wrmsr
+    xor eax, eax
+    xor edx, edx
     inc ecx
     wrmsr
     xor ebx, ebx
     xor ecx, ecx
-    xor edx, edx
     xor ebp, ebp
     xor esi, esi
     xor r8d, r8d

@@ -90,7 +90,7 @@ scene_interrupt_common:
     push r14
     push r15
 
-    ; Kernel code uses flat data selectors. This ABI does not expose TLS.
+    ; Kernel code uses flat data selectors and leaves user FS/GS untouched.
     test byte [rsp + 18 * 8], 3
     jz .kernel
     mov ax, 0x10

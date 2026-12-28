@@ -663,8 +663,8 @@ def ata_options(image: Path, serial: str) -> list[str]:
 
 
 def command_smoke(arguments: argparse.Namespace) -> None:
-    if arguments.accel != "tcg" and not arguments.process:
-        raise SceneCtlError("hardware acceleration is for --process validation")
+    if arguments.accel != "tcg" and not (arguments.process or arguments.programs):
+        raise SceneCtlError("hardware acceleration requires --process or --programs")
     if arguments.cpus is None:
         arguments.cpus = 4 if arguments.smp else 1
     if arguments.smp and (arguments.cpus < 2 or arguments.pic):
@@ -1023,7 +1023,10 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     if arguments.programs:
         expected += (
             "Rejected malformed initramfs and ELF64 images",
+            "ELF64 TLS guard pages, legacy image and allocation rollback: verified",
             "User monotonic sleep: verified",
+            "User TLS template, zero fill, errno and peer isolation: verified",
+            "User TLS lower guard fault: verified",
             "User parent received child IPC and recovered fault status",
             "Adopted user child completed",
             "ELF64 process trees and orphan reclamation: verified",
@@ -1054,6 +1057,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "Blocking wait and single-consumer exit: verified",
             "User faults isolated from a surviving peer: verified",
             "x87 MMX XMM0-15 state, preemption, #MF and FXSAVE #GP: verified",
+            "Distinct FS bases and GS selectors across timer preemption: verified",
             "Process stack, root and heap reclamation: verified",
             "User process lifecycle: verified",
         )
@@ -1316,7 +1320,7 @@ def parser() -> argparse.ArgumentParser:
                        help="prefer local APIC slices and one-shot idle wakeups, with PIT fallback")
     smoke.add_argument("--timeout", type=int, help="seconds per boot (10, 25 for multiple CPUs, 60 for --desktop)")
     smoke.add_argument("--accel", choices=("tcg", "whpx", "kvm"), default="tcg",
-                       help="hardware-backed --process checks require all SIMD traps")
+                       help="use hardware for --process (all SIMD traps required) or --programs")
     fault_tests = smoke.add_mutually_exclusive_group()
     fault_tests.add_argument(
         "--desktop",

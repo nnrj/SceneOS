@@ -8,7 +8,8 @@ call these operations.
 
 BSP initialization requires x87, MMX, FXSR, SSE and SSE2. Each thread owns its
 floating-point state. Kernel C, IRQ handlers and synchronous AP jobs use only
-GPRs so they preserve interrupted user state.
+GPRs so they preserve interrupted user state. Switches also preserve the FS
+and GS selectors and bases. Kernel code must not depend on user TLS.
 
 | Interface | Contract |
 | --- | --- |

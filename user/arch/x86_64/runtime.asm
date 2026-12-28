@@ -2,7 +2,7 @@ bits 64
 default rel
 section .text
 global _start
-global scene_call
+global scene_raw_call
 extern main
 extern _Exit
 _start:
@@ -15,7 +15,7 @@ _start:
     ud2
 
 ; C passes (number, a, b, c, d) in RDI, RSI, RDX, RCX, R8.
-scene_call:
+scene_raw_call:
     mov rax, rdi
     mov rdi, rsi
     mov rsi, rdx

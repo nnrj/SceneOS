@@ -1,5 +1,21 @@
 #include <scene.h>
+#include <errno.h>
 #include <string.h>
+
+extern int64_t scene_raw_call(uint64_t number, uint64_t a, uint64_t b, uint64_t c, uint64_t d);
+static _Thread_local int last_error;
+
+int *scene_errno_location(void) {
+    return &last_error;
+}
+
+int64_t scene_call(uint64_t number, uint64_t a, uint64_t b, uint64_t c, uint64_t d) {
+    const int64_t result = scene_raw_call(number, a, b, c, d);
+    if (result < 0 && result >= -4095) {
+        last_error = (int)-result;
+    }
+    return result;
+}
 
 _Noreturn void _Exit(int code) {
     (void)scene_call(SCENE_SYS_EXIT, (uint32_t)code, 0, 0, 0);

@@ -9,9 +9,16 @@ typedef uint64_t scene_pid;
 #define SCENE_USER_STACK_TOP (SCENE_USER_LIMIT - UINT64_C(4096))
 #define SCENE_USER_STACK_SIZE (64U * 1024U)
 
+struct scene_image_start {
+    uintptr_t entry;
+    uintptr_t thread_pointer; /* Zero when no static TLS block is present. */
+};
+
 /* Synchronous trusted loader, no retained pointers or extra space pins.
- * Maps the image into a fresh space. The process layer owns the stack. */
-typedef bool (*scene_image_loader)(scene_space_id space, const void *image, uintptr_t *entry);
+ * Maps the image and optional TLS into a fresh space. The process owns the stack. */
+typedef bool (*scene_image_loader)(
+    scene_space_id space, const void *image, struct scene_image_start *start
+);
 
 /* Requires IF enabled and active worker preemption. PID zero represents
  * all kernel workers. Only the parent may consume a child's exit once. */

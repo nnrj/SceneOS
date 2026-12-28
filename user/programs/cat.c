@@ -1,4 +1,5 @@
 #include <scene.h>
+#include <errno.h>
 #include <string.h>
 
 static int copy(int fd) {
@@ -22,7 +23,9 @@ int main(int argc, char **argv) {
     for (int i = 1; i < argc; ++i) {
         const int fd = open(argv[i], SCENE_O_RDONLY);
         if (fd < 0) {
-            (void)write_all(2, "cat: cannot open ", 17);
+            const char *reason = errno == SCENE_ENOENT ? "cat: no such file " :
+                errno == SCENE_EISDIR ? "cat: is a directory " : "cat: cannot open ";
+            (void)write_all(2, reason, strlen(reason));
             (void)write_all(2, argv[i], strlen(argv[i]));
             (void)write_all(2, "\n", 1);
             result = 1;

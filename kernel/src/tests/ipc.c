@@ -17,10 +17,10 @@ extern const uint8_t scene_ipc_test_begin[];
 extern const uint8_t scene_ipc_test_end[];
 extern size_t scene_test_ipc_blocked_senders(void);
 
-static bool load(scene_space_id space, const void *context, uintptr_t *entry) {
+static bool load(scene_space_id space, const void *context, struct scene_image_start *start) {
     scene_space_id *const *output = context;
     **output = space;
-    *entry = CODE;
+    start->entry = CODE;
     const size_t size = (uintptr_t)scene_ipc_test_end - (uintptr_t)scene_ipc_test_begin;
     return scene_space_map(space, CODE, RX, scene_ipc_test_begin, size) &&
         scene_space_map(space, DATA, RW, 0, 0) &&

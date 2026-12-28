@@ -11,6 +11,18 @@ scene_process_test_begin:
     add rbx, 4096
     mov r12, rdi
     push r12
+    mov rax, [fs:0]
+    cmp rax, [rbx + 56]
+    jne .failure
+    mov [fs:8], r12
+    ; A non-null GS selector on alternating workers must also survive.
+    xor eax, eax
+    test r12b, 1
+    jz .set_gs
+    mov ax, 0x2b
+.set_gs:
+    mov gs, ax
+    mov [rbx + 44], ax
     ; No register contents from a prior owner, including empty x87/MMX
     ; data slots and both halves of XMM0..15. Ignore reserved image bytes.
     fxsave64 [rbx + 512]
@@ -190,6 +202,14 @@ scene_process_test_begin:
     fxsave64 [rbx + 513]
     jmp .failure
 .check_fx:
+    mov rax, [fs:0]
+    cmp rax, [rbx + 56]
+    jne .failure
+    cmp [fs:8], r12
+    jne .failure
+    mov ax, gs
+    cmp ax, [rbx + 44]
+    jne .failure
     fxsave64 [rbx + 512]
     cmp [rbx + 512], r14w
     jne .failure

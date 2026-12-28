@@ -8,6 +8,10 @@ _Static_assert(offsetof(struct scene_arch_context, saved_stack) == 0,
     "context.asm expects saved_stack first");
 _Static_assert(offsetof(struct scene_arch_context, fx) == 16 &&
     _Alignof(struct scene_arch_context) >= 16, "FXSAVE64 alignment and offset");
+_Static_assert(offsetof(struct scene_arch_context, fs_base) == 528 &&
+    offsetof(struct scene_arch_context, gs_base) == 536 &&
+    offsetof(struct scene_arch_context, fs_selector) == 544 &&
+    offsetof(struct scene_arch_context, gs_selector) == 546, "FS/GS switch offsets");
 
 /* Empty x87 stack, round to nearest, exceptions masked. Seed all actual
  * registers too. FNINIT alone leaves the underlying data registers intact. */
@@ -61,6 +65,10 @@ bool scene_arch_context_prepare(
     context->saved_stack = (uintptr_t)frame;
     context->kernel_stack_top = stack_bottom + stack_size;
     memcpy(context->fx, initial_fx, sizeof(context->fx));
+    context->fs_base = 0;
+    context->gs_base = 0;
+    context->fs_selector = 0;
+    context->gs_selector = 0;
     return true;
 }
 
