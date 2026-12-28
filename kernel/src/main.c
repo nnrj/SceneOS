@@ -692,6 +692,7 @@ void kmain(void) {
     bool reported_wakeup = false;
     bool using_local_timer = scene_thread_uses_local_timer();
     for (;;) {
+        scene_input_maintain();
         scene_program_collect();
         scene_process_reap_orphans();
         const enum scene_idle_result result = scene_thread_idle_once();

@@ -297,7 +297,9 @@ static bool verify_input_wait(void) {
     const uint64_t state = scene_arch_interrupts_save();
     const bool queued = scene_input_push_pointer(&buffered);
     scene_arch_interrupts_restore(state);
-    if (!queued || !scene_thread_yield() || probe.failed || probe.count != 1U) {
+    if (!queued || !scene_thread_yield() || probe.failed || probe.count != 1U ||
+        !has_state(id, SCENE_THREAD_BLOCKED) || !scene_input_reserve(257U) ||
+        scene_input_capacity() < 257U || !has_state(id, SCENE_THREAD_BLOCKED)) {
         return false;
     }
     static const size_t targets[] = {3U, 4U, 5U, 6U, 7U};
@@ -320,7 +322,7 @@ static bool verify_input_wait(void) {
     }
     if (probe.failed || !has_state(id, SCENE_THREAD_EXITED) ||
         !scene_thread_reap(id) || scene_thread_count() != 1U ||
-        scene_input_pending() != 0 || scene_input_dropped() != 0) {
+        scene_input_pending() != 0 || scene_input_dropped() != 0 || !scene_input_trim()) {
         return false;
     }
     scene_log_line("Input worker blocked before IRQ injection: verified");
@@ -332,5 +334,6 @@ static bool verify_input_wait(void) {
 
 bool scene_thread_wait_self_test(void) {
     return verify_wait_queue() && verify_group_waits() &&
-        scene_thread_deadline_self_test() && verify_input_wait();
+        scene_thread_deadline_self_test() && verify_input_wait() &&
+        scene_input_queue_self_test();
 }

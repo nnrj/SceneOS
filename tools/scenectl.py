@@ -1103,6 +1103,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "Blocking input events consumed: 7",
             "Input events dropped: 0",
             "IRQ-to-thread input wakeups: verified",
+            "Input reserve rollback and FIFO growth: verified",
+            "Input bounded overflow and quiet reclamation: verified",
             "Thread wait and input wakeup: verified",
         )
     if arguments.text_input:

@@ -7,7 +7,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* Boot reserve and allocation granularity. Bound memory held by noisy devices. */
 #define SCENE_INPUT_QUEUE_CAPACITY 64U
+#define SCENE_INPUT_MAX_CAPACITY 4096U
 
 enum scene_input_event_type {
     SCENE_INPUT_EVENT_KEY = 1,
@@ -138,6 +140,12 @@ struct scene_input_event {
 };
 
 void scene_input_init(void);
+/* BSP ordinary context only. Growth preserves queued events and waiters.
+ * Trim succeeds only with an empty queue. Bootstrap services pressure. */
+bool scene_input_reserve(size_t minimum);
+bool scene_input_trim(void);
+void scene_input_maintain(void);
+size_t scene_input_capacity(void);
 bool scene_input_push_key(const struct scene_key_event *event);
 bool scene_input_push_pointer(const struct scene_pointer_event *event);
 bool scene_input_pop(struct scene_input_event *event);

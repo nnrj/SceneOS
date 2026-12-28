@@ -69,8 +69,9 @@ observable completion criteria.
   and UTF-8 encoding. (initial version complete, on the input consumer side)
 - IntelliMouse wheel negotiation, three/four-byte packets, nine-bit motion
   correction, and APIC/PIC input acceptance. (initial version complete)
-- More layouts, input methods/composition, extended mouse protocols, and
-  dynamic input capacity.
+- Input FIFO growth under pressure, partial rollback, overflow accounting and
+  idle reclamation. (initial BSP version complete)
+- More layouts, input methods/composition and extended mouse protocols.
 
 ## M3: threads, processes, and user space (in progress)
 

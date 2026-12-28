@@ -1,42 +1,187 @@
 #include <scene/arch.h>
+#include <scene/heap.h>
 #include <scene/input.h>
+#include <scene/log.h>
 #include <scene/thread.h>
+#include <scene/timer.h>
 
-#include <stdbool.h>
-#include <stddef.h>
-#include <stdint.h>
+#define BLOCK_SIZE SCENE_INPUT_QUEUE_CAPACITY
+#define QUIET_TICKS 100U
+_Static_assert(SCENE_INPUT_MAX_CAPACITY % BLOCK_SIZE == 0, "Input block alignment");
 
-static struct scene_input_event event_queue[SCENE_INPUT_QUEUE_CAPACITY];
-static volatile size_t read_index;
-static volatile size_t write_index;
+struct event_slot {
+    struct scene_input_event event;
+    struct event_slot *next;
+};
+
+struct event_block {
+    struct event_block *next;
+    struct event_slot slots[BLOCK_SIZE];
+};
+
+/* BSP only. The IRQ path manipulates individual slots in constant time.
+ * Splicing a prepared chain never moves buffered events or waiter links. */
+static struct event_block initial;
+static struct event_block *extras;
+static struct event_slot *available;
+static struct event_slot *head;
+static struct event_slot *tail;
+static size_t capacity;
+static size_t pending;
 static uint64_t next_sequence;
-static volatile uint64_t dropped_events;
+static uint64_t dropped_events;
 static struct scene_wait_queue input_waiters;
+static bool resizing;
+static bool pressure;
+static uint64_t last_activity;
 
-static bool push_event(const struct scene_input_event *event) {
-    const uint64_t state = scene_arch_interrupts_save();
-    const size_t current_write = write_index;
-    const size_t next_write =
-        (current_write + 1U) % SCENE_INPUT_QUEUE_CAPACITY;
-    if (next_write == read_index) {
-        ++dropped_events;
-        scene_arch_interrupts_restore(state);
+static struct event_slot *link_slots(struct event_block *block, struct event_slot *rest) {
+    for (size_t i = 0; i < BLOCK_SIZE; ++i) {
+        block->slots[i].next = rest;
+        rest = &block->slots[i];
+    }
+    return rest;
+}
+
+static void release_blocks(struct event_block *block) {
+    while (block != 0) {
+        struct event_block *next = block->next;
+        if (!scene_heap_free(block)) {
+            scene_panic("Input storage ownership lost");
+        }
+        block = next;
+    }
+}
+
+void scene_input_init(void) {
+    if (capacity != 0) {
+        scene_panic("Input queue already initialized");
+    }
+    available = link_slots(&initial, 0);
+    capacity = BLOCK_SIZE;
+    next_sequence = 1;
+}
+
+bool scene_input_reserve(size_t minimum) {
+    if (!scene_arch_interrupts_enabled() || minimum > SCENE_INPUT_MAX_CAPACITY) {
         return false;
     }
-    event_queue[current_write] = *event;
-    event_queue[current_write].sequence = next_sequence;
-    ++next_sequence;
-    write_index = next_write;
-    (void)scene_wait_queue_wake_one(&input_waiters);
+    uint64_t state = scene_arch_interrupts_save();
+    if (resizing || capacity == 0 || minimum <= capacity) {
+        const bool ready = capacity != 0 && minimum <= capacity;
+        scene_arch_interrupts_restore(state);
+        return ready;
+    }
+    resizing = true;
+    size_t total = capacity;
+    scene_arch_interrupts_restore(state);
+
+    struct event_block *blocks = 0;
+    struct event_block *last = 0;
+    struct event_slot *slots = 0;
+    while (total < minimum) {
+        struct event_block *block = scene_heap_allocate(
+            sizeof(*block), _Alignof(struct event_block)
+        );
+        if (block == 0) {
+            release_blocks(blocks);
+            state = scene_arch_interrupts_save();
+            resizing = false;
+            scene_arch_interrupts_restore(state);
+            return false;
+        }
+        if (last == 0) {
+            last = block;
+        }
+        block->next = blocks;
+        blocks = block;
+        slots = link_slots(block, slots);
+        total += BLOCK_SIZE;
+    }
+
+    state = scene_arch_interrupts_save();
+    /* IRQs and the consumer may have changed both lists during allocation.
+     * Attach to their current heads only once the entire request is ready. */
+    last->next = extras;
+    extras = blocks;
+    last->slots[0].next = available;
+    available = slots;
+    capacity = total;
+    pressure = pending * 4U >= capacity * 3U;
+    last_activity = scene_timer_ticks();
+    resizing = false;
     scene_arch_interrupts_restore(state);
     return true;
 }
 
-void scene_input_init(void) {
-    read_index = 0;
-    write_index = 0;
-    next_sequence = 1;
-    dropped_events = 0;
+bool scene_input_trim(void) {
+    if (!scene_arch_interrupts_enabled()) {
+        return false;
+    }
+    uint64_t state = scene_arch_interrupts_save();
+    if (pending != 0 || resizing || capacity == 0) {
+        scene_arch_interrupts_restore(state);
+        return false;
+    }
+    struct event_block *blocks = extras;
+    if (blocks != 0) {
+        extras = 0;
+        available = link_slots(&initial, 0);
+        capacity = BLOCK_SIZE;
+    }
+    pressure = false;
+    scene_arch_interrupts_restore(state);
+    release_blocks(blocks);
+    return true;
+}
+
+void scene_input_maintain(void) {
+    if (!scene_arch_interrupts_enabled()) {
+        return;
+    }
+    const uint64_t state = scene_arch_interrupts_save();
+    const size_t size = capacity;
+    const bool grow = pressure && size < SCENE_INPUT_MAX_CAPACITY;
+    const bool idle = !pressure && size > BLOCK_SIZE && pending == 0 &&
+        scene_timer_ticks() - last_activity >= QUIET_TICKS;
+    /* Retry failed growth on further demand, never spin on an empty queue. */
+    pressure = false;
+    scene_arch_interrupts_restore(state);
+    if (grow) {
+        const size_t target = size > SCENE_INPUT_MAX_CAPACITY / 2U
+            ? SCENE_INPUT_MAX_CAPACITY : 2U * size;
+        (void)scene_input_reserve(target);
+    } else if (idle) {
+        (void)scene_input_trim();
+    }
+}
+
+static bool push_event(const struct scene_input_event *event) {
+    const uint64_t state = scene_arch_interrupts_save();
+    if (available == 0) {
+        ++dropped_events;
+        pressure = true;
+        scene_arch_interrupts_restore(state);
+        return false;
+    }
+    struct event_slot *slot = available;
+    available = slot->next;
+    slot->next = 0;
+    slot->event = *event;
+    slot->event.sequence = next_sequence++;
+    if (tail == 0) {
+        head = slot;
+    } else {
+        tail->next = slot;
+    }
+    tail = slot;
+    ++pending;
+    if (pending * 4U >= capacity * 3U) {
+        pressure = true;
+    }
+    (void)scene_wait_queue_wake_one(&input_waiters);
+    scene_arch_interrupts_restore(state);
+    return true;
 }
 
 bool scene_input_push_key(const struct scene_key_event *event) {
@@ -45,7 +190,6 @@ bool scene_input_push_key(const struct scene_key_event *event) {
         return false;
     }
     const struct scene_input_event input_event = {
-        .sequence = 0,
         .type = SCENE_INPUT_EVENT_KEY,
         .key = *event
     };
@@ -59,7 +203,6 @@ bool scene_input_push_pointer(const struct scene_pointer_event *event) {
         return false;
     }
     const struct scene_input_event input_event = {
-        .sequence = 0,
         .type = SCENE_INPUT_EVENT_POINTER,
         .pointer = *event
     };
@@ -68,13 +211,20 @@ bool scene_input_push_pointer(const struct scene_pointer_event *event) {
 
 bool scene_input_pop(struct scene_input_event *event) {
     const uint64_t state = scene_arch_interrupts_save();
-    if (event == 0 || read_index == write_index) {
+    if (event == 0 || head == 0) {
         scene_arch_interrupts_restore(state);
         return false;
     }
-    const size_t current_read = read_index;
-    *event = event_queue[current_read];
-    read_index = (current_read + 1U) % SCENE_INPUT_QUEUE_CAPACITY;
+    struct event_slot *slot = head;
+    *event = slot->event;
+    head = slot->next;
+    if (head == 0) {
+        tail = 0;
+        last_activity = scene_timer_ticks();
+    }
+    slot->next = available;
+    available = slot;
+    --pending;
     scene_arch_interrupts_restore(state);
     return true;
 }
@@ -98,14 +248,21 @@ enum scene_wait_result scene_input_wait_until(
 
 size_t scene_input_pending(void) {
     const uint64_t state = scene_arch_interrupts_save();
-    const size_t current_read = read_index;
-    const size_t current_write = write_index;
+    const size_t count = pending;
     scene_arch_interrupts_restore(state);
-    return current_write >= current_read
-        ? current_write - current_read
-        : SCENE_INPUT_QUEUE_CAPACITY - current_read + current_write;
+    return count;
+}
+
+size_t scene_input_capacity(void) {
+    const uint64_t state = scene_arch_interrupts_save();
+    const size_t count = capacity;
+    scene_arch_interrupts_restore(state);
+    return count;
 }
 
 uint64_t scene_input_dropped(void) {
-    return dropped_events;
+    const uint64_t state = scene_arch_interrupts_save();
+    const uint64_t count = dropped_events;
+    scene_arch_interrupts_restore(state);
+    return count;
 }

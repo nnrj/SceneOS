@@ -164,7 +164,8 @@ See [kernel threads](kernel-threads.md).
 `python tools/scenectl.py smoke --thread-wait --timeout 15` checks wait queues,
 timeouts, cancellation and blocking input. Keyboard, motion, wheel, and button injections
 start only after the worker is BLOCKED; IRQ wakeup must deliver seven events,
-including one pre-buffered synthetic event. PIC/TSC/Release are supported, and
+including one pre-buffered synthetic event. A separate phase checks queue growth,
+rollback, overflow and idle reclamation. PIC/TSC/Release are supported, and
 the mode excludes other focused tests. `SCENEOS_THREAD_WAIT_SELF_TEST` defaults
 to OFF. This does not enable preemptive scheduling.
 

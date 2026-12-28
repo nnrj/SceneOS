@@ -4,8 +4,16 @@ The current kernel-private API is declared in `scene/input.h`.
 Push, pop and pending snapshots each mask BSP interrupts and restore the
 original IF. One consumer remains responsible for ordering and routing.
 
-- `scene_input_init()` resets queue state and sequence numbering. Call it once
-  before input drivers attach.
+- `scene_input_init()` prepares 64 static slots once before input drivers attach.
+- `scene_input_capacity()` returns the total number of usable slots.
+- `scene_input_reserve(minimum)` rounds up to blocks of 64 in ordinary BSP
+  context with IF set. Requests above `SCENE_INPUT_MAX_CAPACITY` (4,096),
+  concurrent growth or allocation failure can fail. Failed growth publishes no
+  new slots. Queued events and blocked waiters stay valid.
+- `scene_input_trim()` restores static capacity in ordinary context only when
+  the queue is empty and no growth is underway.
+- `scene_input_maintain()` lets bootstrap handle pressure and idle reclamation.
+  A reservation does not set a permanent floor.
 - `scene_input_push_key(event)` validates and queues a semantic key event. It
   returns false for invalid input or overflow.
 - `scene_input_push_pointer(event)` queues relative motion, scrolling, or button changes.

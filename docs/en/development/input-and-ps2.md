@@ -1,11 +1,24 @@
 # Input core and PS/2 devices
 
-The input core separates device bytes from consumers. `input.c` owns a
-64-slot circular queue of `scene_input_event` values. Keyboard IRQ1 and mouse
-IRQ12 run as one serialized interrupt-producer context on the BSP; bootstrap
-code or a dedicated worker is the sole consumer. One slot is reserved to
-distinguish full from empty, so at most 63 events are pending. Overflow drops the new event and
-increments a visible counter.
+The input core separates device bytes from consumers. `input.c` starts with
+64 static slots, a FIFO of events and a free list. Keyboard IRQ1 and mouse
+IRQ12 serialize on the BSP. Each pop returns one reusable slot. Overflow drops
+the new event, increments a counter and preserves queued events and their IDs.
+
+At 75% occupancy the queue records pressure. Bootstrap attempts to double
+capacity on its next maintenance pass even if a consumer has drained the burst.
+A 4,096-event ceiling bounds heap usage under sustained traffic. Allocation and
+slot linking run in ordinary context. Only when the entire batch is ready does
+the caller mask interrupts to splice it into the current free list. Events never
+move. Failure frees all private blocks. IRQs never allocate, so a burst can
+still overflow before maintenance. An empty queue releases additional storage
+after 100 quiet PIT ticks.
+
+`smoke --thread-wait` grows the queue while the consumer is blocked, then
+checks IRQ wakeups and lossless delivery of seven events. A separate stress
+test forces partial growth rollback with a conflicting mapping, fills the queue
+with mixed pointer and key events, checks exactly one excess drop and slot
+reuse, and verifies that heap, page tables and physical pages recover.
 
 This first implementation assumes non-nested maskable interrupt handlers, one
 consumer, one BSP, and x86's ordered memory model. Although two devices publish
@@ -28,7 +41,7 @@ producing `scene_text_event` with the source sequence and repeat flag. Letters
 use Shift XOR Caps; only Shift affects digits/punctuation. Ctrl/Alt chords,
 releases, and editing/navigation keys produce no text. Translation reads the
 event's modifier snapshot without maintaining a second key-state tracker,
-running inside IRQs, or adding a producer to the raw ring queue. The consumer
+running inside IRQs, or adding a producer to the raw queue. The consumer
 owns the resulting text.
 
 The initial layout covers 26 letters, ten digits, US punctuation, and space,

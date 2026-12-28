@@ -104,7 +104,9 @@ restore direct 8259A delivery. Optional local scheduling uses periodic slices
 and one-shot idle deadlines. PIT takes over on counter stall. Cross-CPU clock
 synchronization, hardware power-state validation and shared IRQ handlers
 remain pending. The
-input core adds a hardware-neutral semantic key-event queue. The initial i8042
+input core provides a device-independent FIFO. Bootstrap grows it from 64 to
+at most 4,096 events under pressure and reclaims it after idle. IRQs only use
+prepared slots. The initial i8042
 driver configures PS/2 translation, consumes Set 1 bytes on IRQ1, tracks key
 state and modifiers, and publishes press/release/repeat events. Above the device
 layer, a stateless consumer-side module applies a minimal US layout, retains

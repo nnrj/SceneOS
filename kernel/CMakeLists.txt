@@ -140,7 +140,8 @@ endif()
 
 if(SCENEOS_THREAD_WAIT_SELF_TEST)
     target_compile_definitions(scene-kernel PRIVATE SCENEOS_THREAD_WAIT_SELF_TEST=1)
-    target_sources(scene-kernel PRIVATE src/tests/thread_wait.c src/tests/thread_deadline.c)
+    target_sources(scene-kernel PRIVATE src/tests/thread_wait.c src/tests/thread_deadline.c
+        src/tests/input_queue.c)
 endif()
 
 if(SCENEOS_THREAD_IDLE_SELF_TEST)

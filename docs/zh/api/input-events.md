@@ -3,7 +3,13 @@
 当前内核内部 API 声明在 `scene/input.h` 中。
 入队、出队和积压快照分别保存并关闭 BSP 中断，完成后恢复原 IF。仍由单个消费者负责顺序和路由。
 
-- `scene_input_init()`：重置队列状态和序列号；输入驱动注册前调用一次。
+- `scene_input_init()` 在输入驱动注册前仅调用一次，准备 64 项静态存储。
+- `scene_input_capacity()` 返回当前可容纳的事件总数。
+- `scene_input_reserve(minimum)` 在 BSP 普通上下文开启中断时按 64 项向上取整。
+  请求超过 `SCENE_INPUT_MAX_CAPACITY`（4,096）、扩容忙或内存不足时可失败，
+  未成功的扩容不发布任何新槽位。已排队事件和阻塞等待者保持有效。
+- `scene_input_trim()` 仅在普通上下文、队列为空且无扩容时恢复静态容量。
+- `scene_input_maintain()` 由启动线程处理积压和空闲回收。预留容量不是永久下限。
 - `scene_input_push_key(event)`：校验并加入语义按键事件；参数无效或溢出时返回
   false。
 - `scene_input_push_pointer(event)`：加入相对移动、滚轮或按键变化；空指针、无变化事件

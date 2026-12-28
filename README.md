@@ -19,7 +19,8 @@ PIT hardware timer through Local APIC/IOAPIC, selects an HPET monotonic clock
 with a calibrated-TSC fallback and CPUID frequency diagnostics, offers an
 optional BSP Local APIC scheduler with one-shot idle wakeups, dispatches
 hardware lines through a fixed IRQ registry, grows a segmented timer queue
-on demand, buffers input, decodes a PS/2 keyboard through IRQ1 and a PS/2 mouse through
+on demand, adjusts input queue capacity under pressure, decodes a PS/2 keyboard
+through IRQ1 and a PS/2 mouse through
 IRQ12 with IntelliMouse wheel negotiation and three-byte fallback, translates
 semantic keys through a minimal US layout into Unicode text
 with UTF-8 encoding, and draws a simple framebuffer scene. Initial cooperative

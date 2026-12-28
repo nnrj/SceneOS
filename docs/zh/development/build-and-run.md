@@ -148,7 +148,8 @@ TSS RSP0 随线程切换及恢复。
 
 `python tools/scenectl.py smoke --thread-wait --timeout 15` 检查等待队列、超时、
 取消和阻塞输入。脚本只在消费者 BLOCKED 后注入键盘、鼠标、滚轮和按键，要求通过
-IRQ 唤醒并消费七个事件（含一个预先缓冲的合成事件）。支持 PIC/TSC/Release，
+IRQ 唤醒并消费七个事件（含一个预先缓冲的合成事件）。随后单独检查扩容、失败回滚、
+上限丢弃和空闲回收。支持 PIC/TSC/Release，
 与其他专项互斥；`SCENEOS_THREAD_WAIT_SELF_TEST` 默认 OFF。它不启用抢占调度。
 
 `python tools/scenectl.py smoke --thread-idle --timeout 15` 验证空闲等待、限时唤醒
