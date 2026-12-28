@@ -65,7 +65,11 @@ Bare command names resolve in `/bin`. Builtins are `help`, `cd` and `exit`.
 Programs include `echo`, `cat`, `ls`, `pwd`, `upper` and `wc`. Variable expansion,
 globs, background commands and job control remain pending.
 
-Terminal uses a US layout and ASCII font. Use Left, Right, Home, End,
+F8 or the taskbar layout button cycles US, INTL and DE. In INTL type apostrophe
+then E for é. In DE press right Alt with E for €. Terminal edits Unicode
+scalars, sends up to 511 UTF-8 bytes plus newline and recalls the previous
+command. Each program argument is still limited to 127 bytes plus terminator.
+Use Left, Right, Home, End,
 Backspace and Delete for editing, Up to recall the previous command and
 Esc, Down or Ctrl+C to clear the edit line. Ctrl+C does not signal programs
 yet. Ctrl+D closes session input. Use the taskbar to launch graphical clients.

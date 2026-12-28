@@ -58,6 +58,10 @@ static inline void window_text(uint32_t x, uint32_t y, const char *text, uint32_
     size_t n = strlen(text);
     if (n >= sizeof(packet.text)) {
         n = sizeof(packet.text) - 1;
+        /* Leave a truncated UTF-8 scalar entirely for the next packet. */
+        while (n > 0 && ((unsigned char)text[n] & 0xc0U) == 0x80U) {
+            --n;
+        }
     }
     memcpy(packet.text, text, n);
     window_send(&packet);

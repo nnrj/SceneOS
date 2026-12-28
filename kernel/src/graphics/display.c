@@ -8,7 +8,7 @@ static const struct scene_framebuffer *screen;
 static scene_pid owner;
 static bool pending;
 static bool parallel_reported;
-static struct scene_event next;
+static struct scene_input_event buffered;
 
 void scene_display_init(const struct scene_framebuffer *fb) {
     if (fb != 0 && fb->address != 0 && fb->bits_per_pixel == 32U && fb->width > 0 &&
@@ -127,38 +127,49 @@ static uint32_t key_value(const struct scene_input_event *raw) {
     }
 }
 
-static int64_t input(uintptr_t address, uint64_t deadline) {
-    while (!pending) {
-        struct scene_input_event raw;
-        const enum scene_wait_result result = scene_input_wait_until(&raw, deadline);
-        if (result != SCENE_WAIT_SATISFIED) {
-            return result == SCENE_WAIT_TIMED_OUT ? 0 : -SCENE_ECANCELED;
+static int64_t input(uintptr_t address, uint64_t deadline, bool raw_keys) {
+    for (;;) {
+        if (!pending) {
+            const enum scene_wait_result result = scene_input_wait_until(&buffered, deadline);
+            if (result != SCENE_WAIT_SATISFIED) {
+                return result == SCENE_WAIT_TIMED_OUT ? 0 : -SCENE_ECANCELED;
+            }
+            pending = true;
         }
-        if (raw.type == SCENE_INPUT_EVENT_POINTER) {
-            next = (struct scene_event){
-                .type = SCENE_EVENT_POINTER, .dx = raw.pointer.delta_x,
-                .dy = raw.pointer.delta_y, .wheel = raw.pointer.wheel_delta,
-                .horizontal = raw.pointer.horizontal_delta,
-                .buttons = raw.pointer.buttons, .changed = raw.pointer.changed_buttons
+        struct scene_raw_event out = {
+            .sequence = buffered.sequence, .dropped = scene_input_dropped()
+        };
+        if (buffered.type == SCENE_INPUT_EVENT_POINTER) {
+            out.event = (struct scene_event){
+                .type = SCENE_EVENT_POINTER, .dx = buffered.pointer.delta_x,
+                .dy = buffered.pointer.delta_y, .wheel = buffered.pointer.wheel_delta,
+                .horizontal = buffered.pointer.horizontal_delta,
+                .buttons = buffered.pointer.buttons, .changed = buffered.pointer.changed_buttons
             };
-        } else if (raw.type == SCENE_INPUT_EVENT_KEY && raw.key.pressed) {
-            const uint32_t key = key_value(&raw);
+        } else if (raw_keys) {
+            out.event = (struct scene_event){
+                .type = SCENE_EVENT_KEYCODE, .key = (uint32_t)buffered.key.code,
+                .modifiers = buffered.key.modifiers
+            };
+            out.flags = (buffered.key.pressed ? SCENE_RAW_PRESSED : 0U) |
+                (buffered.key.repeat ? SCENE_RAW_REPEAT : 0U);
+        } else {
+            const uint32_t key = buffered.key.pressed ? key_value(&buffered) : 0;
             if (key == 0) {
+                pending = false;
                 continue;
             }
-            next = (struct scene_event){
-                .type = SCENE_EVENT_KEY, .key = key, .modifiers = raw.key.modifiers
+            out.event = (struct scene_event){
+                .type = SCENE_EVENT_KEY, .key = key, .modifiers = buffered.key.modifiers
             };
-        } else {
-            continue;
         }
-        pending = true;
+        const size_t size = raw_keys ? sizeof(out) : sizeof(out.event);
+        if (!scene_space_write(scene_space_current(), address, &out, size)) {
+            return -SCENE_EFAULT;
+        }
+        pending = false;
+        return 1;
     }
-    if (!scene_space_write(scene_space_current(), address, &next, sizeof(next))) {
-        return -SCENE_EFAULT;
-    }
-    pending = false;
-    return 1;
 }
 
 int64_t scene_display_call(uint64_t number, uintptr_t address, uint64_t deadline) {
@@ -174,8 +185,8 @@ int64_t scene_display_call(uint64_t number, uintptr_t address, uint64_t deadline
     if (number == SCENE_SYS_PRESENT) {
         return present(address);
     }
-    if (number == SCENE_SYS_INPUT) {
-        return input(address, deadline);
+    if (number == SCENE_SYS_INPUT || number == SCENE_SYS_INPUT_RAW) {
+        return input(address, deadline, number == SCENE_SYS_INPUT_RAW);
     }
     const struct scene_display_mode mode = {(uint32_t)screen->width, (uint32_t)screen->height};
     return scene_space_write(scene_space_current(), address, &mode, sizeof(mode))

@@ -73,7 +73,9 @@ observable completion criteria.
   idle reclamation. (initial BSP version complete)
 - Explorer five-button and two-axis scrolling, desktop routing and Counter
   screen checks. (initial version complete)
-- More layouts, input methods and composition.
+- US, INTL and DE switching, AltGr, Latin dead keys and UTF-8 terminal
+  round trips. (initial version complete)
+- Input methods, candidate selection and multi-character composition.
 
 ## M3: threads, processes, and user space (in progress)
 

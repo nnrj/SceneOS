@@ -1,6 +1,7 @@
 #include "program.h"
 
 #include <scene/heap.h>
+#include <scene/input.h>
 #include <scene/log.h>
 #include <scene/physical.h>
 #include <scene/process.h>
@@ -94,5 +95,11 @@ bool scene_program_self_test(const struct scene_boot_info *info,
         return false;
     }
     scene_log_line("ELF64 process trees and orphan reclamation: verified");
-    return true;
+    const struct scene_key_event pressed = {
+        .code = SCENE_KEY_A, .modifiers = SCENE_KEY_MODIFIER_SHIFT, .pressed = true
+    };
+    const struct scene_key_event released = {.code = SCENE_KEY_A};
+    const struct scene_key_event next = {.code = SCENE_KEY_B, .pressed = true};
+    return scene_input_pending() == 0 && scene_input_push_key(&pressed) &&
+        scene_input_push_key(&released) && scene_input_push_key(&next);
 }

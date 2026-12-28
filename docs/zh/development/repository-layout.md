@@ -4,7 +4,8 @@
 boot/                 Limine 配置和以后使用的启动资源
 cmake/toolchains/     主机无关的交叉编译工具链描述
 docs/zh, docs/en      同级维护的双语文档
-include/scene         内核与用户程序共享的 ABI
+include/scene         内核与用户程序共享的 ABI 及文本接口
+common/text           两侧共享的键位、组合输入和 UTF-8 实现
 user/arch/x86_64      用户程序入口、系统调用和整数内存复制
 user/libc             静态用户运行库
 user/graphics         用户态绘图、字体、壁纸和指针

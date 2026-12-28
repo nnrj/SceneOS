@@ -1,5 +1,6 @@
 # 进程与系统调用
 
+| 28 | INPUT_RAW | 受权桌面读取[语义键位和指针](desktop.md) |
 ## 内核契约
 
 `scene/process.h` 的 `scene_process_spawn` 需要普通上下文和已启用的 PIT 抢占。

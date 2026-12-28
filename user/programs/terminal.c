@@ -1,25 +1,34 @@
 #include <window.h>
+#include <scene/utf8.h>
 
 #define ROWS 17U
 #define COLS 48U
 #define BG 0xff102536U
 #define TEXT 0xffe3edf0U
 #define MINT 0xff79e1c2U
+#define LINE_BYTES 512U
 
-static char lines[ROWS][COLS + 1U];
+/* Keep editing coordinates in Unicode scalars. Only IPC and pipes carry
+ * UTF-8 bytes. A partial scalar from a pipe can span multiple reads. */
+static uint32_t lines[ROWS][COLS + 1U];
 static uint32_t line_color[ROWS];
 static unsigned row;
 static unsigned column;
 static unsigned changed;
-static char edit[256];
-static char history[256];
+static uint32_t edit[LINE_BYTES];
+static uint32_t history[LINE_BYTES];
+static size_t history_size;
+static size_t history_bytes;
 static size_t length;
 static size_t cursor;
+static size_t line_bytes;
+static uint8_t command[LINE_BYTES];
 static size_t queued;
 static size_t sent;
 static int input;
 static int output;
 static uint64_t shell;
+static struct scene_utf8_stream decoder;
 
 static void newline(void) {
     if (row + 1U == ROWS) {
@@ -34,14 +43,14 @@ static void newline(void) {
     column = 0;
 }
 
-static void append(char c) {
-    if (c == '\n') {
+static void append(uint32_t scalar) {
+    if (scalar == '\n') {
         newline();
-    } else if (c != '\r') {
+    } else if (scalar != '\r') {
         if (column == COLS) {
             newline();
         }
-        lines[row][column++] = c >= ' ' && c <= '~' ? c : '?';
+        lines[row][column++] = scalar >= 32 && scalar != 127 ? scalar : SCENE_UTF8_INVALID;
         lines[row][column] = 0;
     }
 }
@@ -49,75 +58,105 @@ static void append(char c) {
 static void banner(const char *text, uint32_t color) {
     line_color[row] = color;
     while (*text != 0) {
-        append(*text++);
+        append((uint8_t)*text++);
     }
     newline();
+}
+
+static void paint_text(unsigned col, unsigned line, const uint32_t *scalars, size_t count,
+        uint32_t color) {
+    while (count > 0 && *scalars != 0) {
+        struct window_packet packet = {
+            .operation = WINDOW_TEXT, .x = 18U + col * 12U,
+            .y = 14U + line * 20U, .width = 2, .color = color
+        };
+        size_t offset = 0;
+        while (count > 0 && *scalars != 0) {
+            size_t n = scene_text_input_encode_utf8(*scalars, (uint8_t *)packet.text + offset,
+                sizeof(packet.text) - 1U - offset);
+            if (n == 0) {
+                break;
+            }
+            offset += n;
+            ++col;
+            ++scalars;
+            --count;
+        }
+        if (offset == 0) {
+            return;
+        }
+        window_send(&packet);
+    }
 }
 
 static void paint(void) {
     const unsigned top = 14U + changed * 20U;
     window_fill(0, top, TERMINAL_W, (row - changed + 1U) * 20U, BG);
     for (unsigned i = changed; i <= row; ++i) {
-        if (lines[i][0] != 0) {
-            window_text(18, 14U + i * 20U, lines[i], 2, line_color[i]);
-        }
+        paint_text(0, i, lines[i], COLS, line_color[i]);
     }
     const unsigned available = COLS - column;
-    const size_t start = cursor >= available ? cursor - available + 1U : 0;
-    char visible[COLS + 1U];
-    size_t n = 0;
-    while (n < available && start + n < length) {
-        visible[n] = edit[start + n];
-        ++n;
-    }
-    visible[n] = 0;
-    if (n > 0) {
-        window_text(18U + column * 12U, 14U + row * 20U, visible, 2, MINT);
-    }
+    const size_t start = available && cursor >= available ? cursor - available + 1U : 0;
+    const size_t visible = length - start < available ? length - start : available;
+    paint_text(column, row, edit + start, visible, MINT);
     window_fill(18U + (column + (uint32_t)(cursor - start)) * 12U,
         29U + row * 20U, 10, 2, MINT);
     window_control(WINDOW_COMMIT);
     changed = row;
 }
 
+static size_t encoded_size(uint32_t scalar) {
+    uint8_t bytes[4];
+    return scene_text_input_encode_utf8(scalar, bytes, sizeof(bytes));
+}
+
 static void edit_key(uint32_t key) {
     if (key == '\n') {
         if (length != 0) {
-            memcpy(history, edit, length);
-            history[length] = 0;
+            memcpy(history, edit, length * sizeof(*edit));
+            history_size = length;
+            history_bytes = line_bytes;
         }
         for (size_t i = 0; i < length; ++i) {
             append(edit[i]);
+            queued += scene_text_input_encode_utf8(edit[i], command + queued,
+                sizeof(command) - queued - 1U);
         }
         newline();
-        edit[length++] = '\n';
-        queued = length;
+        command[queued++] = '\n';
         sent = 0;
-        length = cursor = 0;
-    } else if (key == '\b' && cursor != 0) {
-        --cursor;
+        line_bytes = length = cursor = 0;
+    } else if ((key == '\b' && cursor != 0) ||
+               (key == SCENE_SPECIAL_DELETE && cursor < length)) {
+        if (key == '\b') {
+            --cursor;
+        }
+        line_bytes -= encoded_size(edit[cursor]);
         --length;
-        memmove(edit + cursor, edit + cursor + 1U, length - cursor);
-    } else if (key == SCENE_SPECIAL_DELETE && cursor < length) {
-        --length;
-        memmove(edit + cursor, edit + cursor + 1U, length - cursor);
+        memmove(edit + cursor, edit + cursor + 1U, (length - cursor) * sizeof(*edit));
     } else if (key == SCENE_SPECIAL_LEFT && cursor != 0) {
         --cursor;
     } else if (key == SCENE_SPECIAL_RIGHT && cursor < length) {
         ++cursor;
     } else if (key == SCENE_SPECIAL_UP) {
-        cursor = length = strlen(history);
-        memcpy(edit, history, length);
+        cursor = length = history_size;
+        line_bytes = history_bytes;
+        memcpy(edit, history, length * sizeof(*edit));
     } else if (key == SCENE_SPECIAL_HOME) {
         cursor = 0;
     } else if (key == SCENE_SPECIAL_END) {
         cursor = length;
     } else if (key == 3 || key == 27 || key == SCENE_SPECIAL_DOWN) {
-        cursor = length = 0;
-    } else if (key >= 32 && key < 127 && length < sizeof(edit) - 1U) {
-        memmove(edit + cursor + 1U, edit + cursor, length - cursor);
-        edit[cursor++] = (char)key;
+        length = cursor = line_bytes = 0;
+    } else if (key >= 32 && key != 127) {
+        const size_t size = encoded_size(key);
+        if (size == 0 || line_bytes + size >= sizeof(command)) {
+            return;
+        }
+        memmove(edit + cursor + 1U, edit + cursor, (length - cursor) * sizeof(*edit));
+        edit[cursor++] = key;
         ++length;
+        line_bytes += size;
     }
 }
 
@@ -181,7 +220,7 @@ int main(void) {
             if (state < 0 || (state & (int)SCENE_POLL_HUP) != 0) {
                 queued = 0;
             } else if ((state & (int)SCENE_POLL_WRITE) != 0) {
-                const int64_t n = write(input, edit + sent, queued);
+                const int64_t n = write(input, command + sent, queued);
                 if (n <= 0) {
                     queued = 0;
                 } else {
@@ -201,7 +240,11 @@ int main(void) {
                 break;
             }
             for (int64_t i = 0; i < n; ++i) {
-                append(bytes[i]);
+                uint32_t scalars[2];
+                const size_t count = scene_utf8_feed(&decoder, (uint8_t)bytes[i], scalars);
+                for (size_t j = 0; j < count; ++j) {
+                    append(scalars[j]);
+                }
             }
             if (column == COLS) {
                 newline();
@@ -210,6 +253,14 @@ int main(void) {
             flags = pollfd(output);
         }
         if ((flags & (int)(SCENE_POLL_HUP | SCENE_POLL_READ)) == (int)SCENE_POLL_HUP) {
+            uint32_t last[2];
+            if (scene_utf8_finish(&decoder, last) != 0) {
+                append(last[0]);
+                if (column == COLS) {
+                    newline();
+                }
+                paint();
+            }
             struct scene_exit_status status;
             if (waitpid(shell, &status) == (int64_t)shell && status.fault == 0) {
                 puts("Terminal reaped shell");

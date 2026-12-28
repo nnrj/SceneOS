@@ -86,7 +86,7 @@ jobs:
       - name: Validate IntelliMouse in Release
         run: python3 tools/scenectl.py smoke --preset release --mouse-wheel --timeout 15
 
-      - name: Validate keyboard text and UTF-8
+      - name: Validate layouts, composition and full UTF-8 scalar round trips
         run: python3 tools/scenectl.py smoke --text-input --timeout 15
 
       - name: Validate keyboard text through legacy PIC
@@ -236,7 +236,7 @@ jobs:
       - name: Validate shell with PIC and TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --shell --pic --tsc-clock --timeout 15
 
-      - name: Verify ordinary desktop keyboard, pointer, pixels and process reaping
+      - name: Verify desktop pointer, UTF-8 editing, layout switching and process reaping
         run: python3 tools/scenectl.py smoke --desktop
 
       - name: Verify the desktop with PIC and TSC in Release

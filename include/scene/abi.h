@@ -32,6 +32,7 @@
 #define SCENE_SYS_INPUT 25
 #define SCENE_SYS_TRY_WAIT 26
 #define SCENE_SYS_WINDOW_PARENT 27
+#define SCENE_SYS_INPUT_RAW 28
 
 struct scene_display_mode {
     uint32_t width;
@@ -50,6 +51,9 @@ struct scene_blit {
 
 #define SCENE_EVENT_KEY 1U
 #define SCENE_EVENT_POINTER 2U
+#define SCENE_EVENT_KEYCODE 3U
+#define SCENE_RAW_PRESSED 1U
+#define SCENE_RAW_REPEAT 2U
 #define SCENE_BUTTON_LEFT 1U
 #define SCENE_BUTTON_RIGHT 2U
 #define SCENE_BUTTON_MIDDLE 4U
@@ -77,6 +81,17 @@ struct scene_event {
     uint32_t modifiers;
 };
 _Static_assert(sizeof(struct scene_event) == 32U, "INPUT event ABI changed");
+
+/* The event key is a position from scene/keys.h for KEYCODE events.
+ * No kernel-private padding, pointer or enum representation crosses here. */
+struct scene_raw_event {
+    struct scene_event event;
+    uint64_t sequence;
+    uint64_t dropped;
+    uint32_t flags;
+    uint32_t reserved;
+};
+_Static_assert(sizeof(struct scene_raw_event) == 56U, "Raw input event ABI changed");
 
 #define SCENE_POLL_READ 1U
 #define SCENE_POLL_WRITE 2U

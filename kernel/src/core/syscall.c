@@ -38,6 +38,7 @@ int64_t scene_syscall(uint64_t number, uint64_t a, uint64_t b, uint64_t c,
         case SCENE_SYS_DISPLAY:
         case SCENE_SYS_PRESENT:
         case SCENE_SYS_INPUT:
+        case SCENE_SYS_INPUT_RAW:
         case SCENE_SYS_WINDOW_PARENT:
             return scene_display_call(number, a, b);
         case SCENE_SYS_WRITE:

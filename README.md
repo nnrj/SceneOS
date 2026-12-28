@@ -23,7 +23,7 @@ on demand, adjusts input queue capacity under pressure, decodes a PS/2 keyboard
 through IRQ1 and a PS/2 mouse through
 IRQ12 with Explorer five-button and two-axis scrolling, IntelliMouse and
 three-byte compatibility, translates
-semantic keys through a minimal US layout into Unicode text
+semantic keys through selectable US, International and German layouts into Unicode text
 with UTF-8 encoding, and draws a simple framebuffer scene. Initial cooperative
 BSP threads add guarded kernel stacks, context switching, exit, and explicit
 reaping. Worker records grow in groups of eight up to 32, releasing empty
@@ -59,7 +59,9 @@ from an initramfs. The bootstrap thread drives interruptible idle and bounded
 timer dispatch. The user process `/bin/init` spawns `/bin/echo` and waits for
 it, then runs the [user-space desktop](docs/en/api/desktop.md).
 The terminal connects the shell's standard streams to pipes. Boot diagnostics
-still go to serial. The current UI supports a US keyboard and ASCII text.
+still go to serial. Press F8 or click the taskbar layout button to cycle US, INTL and DE.
+The terminal edits Unicode scalars and sends UTF-8. Try apostrophe then E in
+INTL for é, or right Alt plus E in DE for €.
 The [block layer](docs/en/api/storage.md) has an ATA PIO validation driver.
 Run `python tools/scenectl.py smoke --block --timeout 15` for isolated disk I/O.
 QEMU runs keep a project-local 64 MiB FAT32 disk at `build/<preset>/data.raw`,

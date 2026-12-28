@@ -130,7 +130,7 @@ ID 0。三种模式先测试协商与解码边界，再分步注入事件。支�
 `--desktop` 还会经 QMP 注入滚轮和可用侧键，通过屏幕字形核对计数变化。
 
 文本转换验收使用 `python tools/scenectl.py smoke --text-input --timeout 15`。
-它先验证 US 布局和 UTF-8 边界，再逐组注入按键，要求文本为 `aAAa!b Z` 且队列
+它先验证三种布局、死键和全量 UTF-8 标量，再逐组注入按键，要求文本为 `aAAa!b Z` 且队列
 无丢失。可追加 `--pic`、`--tsc-clock` 或 `--preset release` 验证兼容/优化路径。
 `--text-input` 与其他专项自测互斥；`SCENEOS_TEXT_INPUT_SELF_TEST` 默认 OFF。
 输入注入按串口就绪标记推进，异常或等待失败会清理本次 QEMU。普通 `build` 或

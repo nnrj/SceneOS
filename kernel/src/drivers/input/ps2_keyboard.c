@@ -90,6 +90,7 @@ static enum scene_key_code decode_standard(uint8_t code) {
         case 0x42: return SCENE_KEY_F8;
         case 0x43: return SCENE_KEY_F9;
         case 0x44: return SCENE_KEY_F10;
+        case 0x56: return SCENE_KEY_ISO_102;
         case 0x57: return SCENE_KEY_F11;
         case 0x58: return SCENE_KEY_F12;
         default: return SCENE_KEY_UNKNOWN;
@@ -125,6 +126,9 @@ static uint8_t current_modifiers(void) {
     }
     if (left_alt || right_alt) {
         modifiers |= SCENE_KEY_MODIFIER_ALT;
+    }
+    if (right_alt && !left_alt) {
+        modifiers |= SCENE_KEY_MODIFIER_ALTGR;
     }
     if (caps_lock) {
         modifiers |= SCENE_KEY_MODIFIER_CAPS_LOCK;

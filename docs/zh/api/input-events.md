@@ -50,37 +50,26 @@ IF 关闭；错误设备、空读取目标或超时会失败，失败读取不�
 
 ## 按键到文本
 
-`scene/text_input.h` 定义消费者侧的转换接口。调用方先取得原始输入事件，处理
-快捷键/编辑动作，再按需要派生文本。PS/2 驱动和 `scene_input_event` 的类型及
-队列容量均不变；文本由调用方持有，不回写原始队列，也不占用新的队列槽位。
+内核的 `scene_text_input_translate(layout, input, text)` 把按下事件转换为至多
+一个 `scene_text_event`，复制 `source_sequence` 和 `repeat`，写入 `codepoint`。
+释放、控制键、空参数、无效布局或无法生成符号时返回 false，输出保持不变。
+消费者按需转换，不向队列回写。带组合状态的桌面使用以下共享接口。
 
-- `scene_text_input_translate(layout, input, text)`：按显式布局将一个按下事件
-  转换为至多一个文本事件，成功返回 `true`。当前仅支持
-  `SCENE_KEYBOARD_LAYOUT_US`。没有可生成文本、参数无效或布局不支持时返回
-  `false`，不修改输出。函数不消费队列、不改变输入、不保存修饰键状态。
-- `scene_text_input_encode_utf8(codepoint, buffer, capacity)`：将一个 Unicode
-  标量编码成最短的 1–4 字节 UTF-8，并返回字节数。无效标量、空缓冲区或容量
-  不足返回零，整个缓冲区保持原样。不会自动添加 NUL 终止符。
+- `scene/keys.h` 保存物理键位和修饰键位。单独按右 Alt 时同时设置 ALT 和
+  ALTGR。左右 Alt 同时按住只设置 ALT。Ctrl、普通 Alt 和未知修饰位抑制文本。
+- `scene/keymap.h` 的 `scene_key_symbol(layout, key, modifiers)` 返回单个符号
+  或 0。布局有 US、INTL 和 DE，字母大小写使用 Shift 与 Caps Lock 异或。
+- `scene_compose_key(state, key, modifiers, repeat, output)` 接受按下事件，
+  返回写入的标量个数 0 至 2。调用方初始化 layout 和零值 accent，准备两个
+  `uint32_t` 槽位。死键等待后继，空格或再次按同一键提交字面重音。无法合成时
+  保留两个符号。Esc 或退格取消，焦点或布局变化由调用者清空状态。
+- `scene/utf8.h` 的 `scene_text_input_encode_utf8(codepoint, buffer, capacity)`
+  写入最短 UTF-8 编码，返回 1 至 4。无效标量、空指针或空间不足返回 0 且不写入。
+  不追加终止字节。U+0000 编码为一个零字节。
+- `scene_utf8_feed(stream, byte, out)` 向零初始化的解码器输入一个字节，返回
+  0 至 2 个标量。非法前缀产生 U+FFFD，当前字节重新按起始字节处理。
+  `scene_utf8_finish(stream, out)` 在流结束时为截断的前缀补一个 U+FFFD。
+  解码器和两个输出槽位须有效，跨读取保留状态。
 
-`scene_text_event` 包含：
-
-| 字段 | 含义 |
-| --- | --- |
-| `source_sequence` | 原始输入事件的 `sequence` 原样复制，用于关联，不是另一个事件序列 |
-| `codepoint` | 一个 Unicode 标量；首版 US 布局只产生 ASCII 可打印字符 |
-| `repeat` | 原始按下事件的重复标志，不另行产生重复计时 |
-
-布局规则：字母的大小写由 Shift 与 Caps Lock 异或决定；数字、标点只受 Shift
-影响，空格始终为空格。重复按下可生成文本；释放、修饰键、功能键、方向键、
-Escape、Enter、Tab、Backspace 和 Delete 均保留为原始按键动作。含 Ctrl 或 Alt
-的组合不生成文本，也不转换成控制字符；未知修饰键位同样不生成文本。
-左右修饰键由驱动合并后的事件快照决定，转换不重新读取全局按键状态。
-
-编码器按 [RFC 3629 §3](https://www.rfc-editor.org/rfc/rfc3629#section-3) 接受
-U+0000–U+10FFFF，排除 U+D800–U+DFFF 代理码点。U+0000 会输出一个零字节；
-调用方必须使用返回长度，不能把所有输出都视为 NUL 结尾字符串。编码器可处理
-中文或补充平面标量，不表示已具备中文输入法、字体显示、UTF-8 解码或组合文本。
-
-普通启动的[桌面输入接口](desktop.md)调用转换器，另行处理编辑键及 Ctrl+C/D。
-桌面按焦点把按键分发给客户端，终端显示可打印 ASCII。布局选择、死键、
-AltGr 和输入法仍待实现。
+编码范围见 [RFC 3629 §3](https://www.rfc-editor.org/rfc/rfc3629#section-3)。
+[桌面](desktop.md)管理布局和焦点，终端按标量编辑。尚无通用规范化和字素簇分段。

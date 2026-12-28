@@ -35,22 +35,27 @@ initialization instead of hanging forever. The interrupt handler drains up to
 extended keys, tracks left/right modifiers and Caps Lock, and publishes key
 press, release, and repeat events.
 
-The driver deliberately does not produce characters. In ordinary consumer
-context, `core/text_input.c` applies an explicit US layout to semantic presses,
-producing `scene_text_event` with the source sequence and repeat flag. Letters
-use Shift XOR Caps; only Shift affects digits/punctuation. Ctrl/Alt chords,
-releases, and editing/navigation keys produce no text. Translation reads the
-event's modifier snapshot without maintaining a second key-state tracker,
-running inside IRQs, or adding a producer to the raw queue. The consumer
-owns the resulting text.
+Key events carry positions and a modifier snapshot. Right Alt has an AltGr flag.
+The ISO extra key has its own code. `common/text` provides stateless symbol lookup
+and an optional composition state. Default US retains the original behavior.
+F8 or a click on the layout button cycles US, INTL and DE. INTL uses apostrophe,
+double quote, grave, tilde and circumflex as dead keys. DE maps QWERTZ, umlauts
+and an AltGr layer. INTL apostrophe followed by E yields é. German right Alt
+plus E yields €. The taskbar shows the pending accent. Changes in focus, layout
+or drop count clear it. The key tables define the exact mappings. See
+[German](https://learn.microsoft.com/en-us/globalization/keyboards/kbdgr) and
+[US International](https://learn.microsoft.com/en-us/globalization/keyboards/kbdusx).
 
-The initial layout covers 26 letters, ten digits, US punctuation, and space,
-emitting the printable ASCII subset of Unicode scalars. A separate UTF-8
-encoder supports 1–4 byte scalar encoding and rejects surrogates, out-of-range
-values, and insufficient buffers without partial writes. It follows
-[RFC 3629](https://www.rfc-editor.org/rfc/rfc3629) and performs no normalization,
-UTF-8 decoding, or input-method processing. Unicode composition, dead keys,
-AltGr, more layouts, and input methods remain future text-service work. PS/2
+Kernel callers can use `scene_text_input_translate` to query a symbol with
+its source sequence and repeat flag. Ordinary desktop receives INPUT_RAW and
+composes in user space before routing by focus. Terminal edits Unicode scalars
+and uses [UTF-8](https://www.rfc-editor.org/rfc/rfc3629) for pipes and windows.
+A streaming decoder carries prefixes across reads and replaces malformed or
+truncated input. The font covers ASCII, Latin letters and symbols from these
+layouts. Missing glyphs use a box. Normalization, grapheme clusters, more
+scripts and input methods remain pending.
+
+PS/2
 still lacks Pause/Print Screen sequences, LEDs, hot-plug recovery, and multiple
 keyboards.
 
@@ -134,9 +139,10 @@ python tools/scenectl.py smoke --preset release --text-input --timeout 15
 A separate self-test unit first checks every letter/modifier combination,
 symbols/Caps, repeat, non-text keys, and unchanged output on invalid arguments.
 UTF-8 checks cover length boundaries, Chinese/supplementary-plane values,
-surrogates, and short buffers. The runner then injects 15 key groups through
+surrogates and short buffers. All scalar values round-trip. Tests also cover
+malformed prefixes, dead keys and AltGr. The runner injects 16 key groups through
 [QEMU Monitor](https://www.qemu.org/docs/master/system/monitor.html), including
-left/right Shift, Caps toggles, Ctrl/Alt chords, space, Enter, Backspace, and an
+right Alt, left/right Shift, Caps toggles, Ctrl/Alt chords, space, Enter, Backspace, and an
 extended arrow key. Each group must finish all presses/releases before the
 guest emits the next readiness marker. The runner matches whole serial lines
 before sending each command, so steps 1 and 10 cannot be confused.
@@ -146,7 +152,8 @@ ordered raw events, and no queue loss. IRQ/device drivers still publish only
 raw events; the test consumes them and calls the translator. Missing markers,
 kernel faults, early process exit, or timeout fail the test and clean up its
 QEMU process. Ordinary builds use the [desktop input interface](../api/desktop.md).
-Run `smoke --desktop` for the visible pointer and terminal checks.
+Run `smoke --desktop` to check the pointer, layout switcher, accent editing,
+pipe round trips and actual German `zyü€` glyphs.
 
 A worker can use `scene_input_wait()` or `scene_input_wait_until()` with
 a monotonic deadline. The wait queue

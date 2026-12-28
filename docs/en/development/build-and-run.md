@@ -141,7 +141,7 @@ capabilities. `--desktop` also injects wheel and available side buttons over
 QMP and checks the resulting digits on screen.
 
 Run `python tools/scenectl.py smoke --text-input --timeout 15` for text
-translation. It checks US layout/UTF-8 boundaries, injects key groups, and
+translation. It checks three layouts, dead keys and all UTF-8 scalars, injects key groups and
 requires `aAAa!b Z` with no queue loss. Add `--pic`, `--tsc-clock`, or
 `--preset release` for compatibility/optimized paths. `--text-input` is mutually
 exclusive with other focused self-tests; `SCENEOS_TEXT_INPUT_SELF_TEST` defaults

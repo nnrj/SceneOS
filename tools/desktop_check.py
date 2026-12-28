@@ -16,6 +16,17 @@ else:
 GLYPHS = {
     "0": (14, 17, 19, 21, 25, 17, 14),
     "1": (4, 12, 4, 4, 4, 4, 14),
+    "é": (2, 4, 14, 17, 31, 16, 14),
+    "€": (7, 8, 30, 8, 30, 8, 7),
+    "z": (0, 0, 31, 2, 4, 8, 31),
+    "y": (0, 0, 17, 17, 15, 1, 14),
+    "ü": (10, 0, 17, 17, 17, 17, 15),
+    "U": (17, 17, 17, 17, 17, 17, 14),
+    "S": (15, 16, 16, 14, 1, 1, 30),
+    "I": (14, 4, 4, 4, 4, 4, 14),
+    "N": (17, 25, 25, 21, 19, 19, 17),
+    "T": (31, 4, 4, 4, 4, 4, 4),
+    "D": (30, 17, 17, 17, 17, 17, 30),
     "H": (17, 17, 17, 31, 17, 17, 17),
     "E": (31, 16, 16, 30, 16, 16, 31),
     "L": (16, 16, 16, 16, 16, 16, 31),
@@ -110,6 +121,10 @@ def verify(command: list[str], serial: Path, timeout: int) -> None:
         for key in sequence.split():
             send(f"sendkey {key} 30", 0.09)
 
+    def layout(name):
+        expect(f"keyboard layout {name}", lambda f: text_at(
+            f, 922, 732, name, 2, 0xEAF3F3, 0x183448))
+
     x, y = 512, 384
 
     def move(tx, ty):
@@ -191,6 +206,25 @@ def verify(command: list[str], serial: Path, timeout: int) -> None:
         expect("new shell prompt", lambda f: prompt(f, 3) and not prompt(f, 5))
         keys("c o u n t e r ret")
         expect("shell survived direct GUI command", lambda f: prompt(f, 5))
+        layout("US")
+        keys("f8")
+        layout("INTL")
+        keys("e c h o spc apostrophe e alt_r-e left backspace right")
+        expect("scalar editing retained one accented letter", lambda f:
+               text_at(f, 172, 261, "é", 2, 0x79E1C2, TERM)
+               and pixel(f, 184, 276) == 0x79E1C2)
+        keys("apostrophe e left delete ret")
+        expect("UTF-8 echo through pipes", lambda f: prompt(f, 7)
+               and text_at(f, 64, 281, "é", 2, 0xE3EDF0, TERM))
+        keys("f8")
+        layout("DE")
+        keys("e c h o spc y z bracket_left alt_r-e ret")
+        expect("German QWERTZ, umlaut and AltGr", lambda f: prompt(f, 9)
+               and text_at(f, 64, 321, "zyü€", 2, 0xE3EDF0, TERM))
+        move(937, 736)
+        click()
+        move(760, 616)
+        layout("US")
     finally:
         if process.poll() is None:
             process.kill()

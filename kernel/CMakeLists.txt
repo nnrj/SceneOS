@@ -16,6 +16,8 @@ set(SCENEOS_KERNEL_SOURCES
     src/core/syscall.c
     src/core/local_timer.c
     src/core/text_input.c
+    ../common/text/keymap.c
+    ../common/text/utf8.c
     src/core/thread.c
     src/core/timer_queue.c
     src/memory/heap.c

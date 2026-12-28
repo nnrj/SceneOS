@@ -62,45 +62,34 @@ the queue drops an event; change masks do not replay missing events.
 
 ## Key-to-text translation
 
-`scene/text_input.h` defines a consumer-side translator. The caller obtains a
-raw input event, handles shortcuts/editing actions, then derives text as needed.
-The PS/2 driver, `scene_input_event` types, and queue capacity stay unchanged.
-The caller owns derived text; it is never written back into the raw queue and
-consumes no additional queue slot.
+Kernel `scene_text_input_translate(layout, input, text)` maps one press to at
+most one `scene_text_event`, copying `source_sequence` and `repeat` and writing
+`codepoint`. Releases, control keys, invalid pointers or layouts and missing
+symbols return false without changing output. Translation never writes back
+to the raw queue. The desktop uses the following shared interfaces.
 
-- `scene_text_input_translate(layout, input, text)` translates one press into
-  at most one text event and returns `true` on success. Only
-  `SCENE_KEYBOARD_LAYOUT_US` is supported. No text, invalid arguments, or an
-  unsupported layout return `false` without modifying output. The function
-  neither consumes the queue nor changes input nor retains modifier state.
-- `scene_text_input_encode_utf8(codepoint, buffer, capacity)` encodes one
-  Unicode scalar as the shortest 1–4 byte UTF-8 sequence and returns its byte
-  count. An invalid scalar, null buffer, or insufficient capacity returns zero
-  and leaves the entire buffer unchanged. No NUL terminator is appended.
+- `scene/keys.h` defines physical positions and modifiers. Right Alt alone
+  sets ALT and ALTGR. Both Alt keys together set only ALT. Ctrl, ordinary Alt
+  and unknown modifier bits suppress text.
+- `scene_key_symbol(layout, key, modifiers)` in `scene/keymap.h` returns one
+  symbol or zero. Layouts are US, INTL and DE. Letter case uses Shift XOR Caps.
+- `scene_compose_key(state, key, modifiers, repeat, output)` accepts presses and
+  writes zero to two scalars. Initialize layout and a zero accent and provide
+  two `uint32_t` slots. Dead keys await the next symbol. Space or a second press
+  of the same key commits a literal accent. Unsupported pairs retain both
+  symbols. Escape and Backspace cancel. The caller resets state on layout or
+  focus changes.
+- `scene_text_input_encode_utf8(codepoint, buffer, capacity)` in `scene/utf8.h`
+  writes the shortest encoding and returns 1 to 4. Invalid scalars, null buffers
+  or insufficient space return zero without writing. No terminator is added.
+  U+0000 encodes as a single zero byte.
+- `scene_utf8_feed(stream, byte, out)` feeds one byte into a zero-initialized
+  decoder and returns zero to two scalars. An invalid prefix produces U+FFFD,
+  then the current byte is reconsidered as a leading byte.
+  `scene_utf8_finish(stream, out)` produces one U+FFFD for a truncated prefix
+  at end of stream. Keep state across reads and provide valid state and two
+  output slots.
 
-`scene_text_event` contains:
-
-| Field | Meaning |
-| --- | --- |
-| `source_sequence` | Exact copy of the raw input `sequence`, for association rather than a new event sequence |
-| `codepoint` | One Unicode scalar; the initial US layout emits only printable ASCII |
-| `repeat` | The original press's repeat flag; no separate repeat timer is created |
-
-Letter case uses Shift XOR Caps Lock. Only Shift affects digits/punctuation;
-space remains space. Repeated presses can produce text. Releases, modifiers,
-function/navigation keys, Escape, Enter, Tab, Backspace, and Delete remain raw
-key actions. Ctrl or Alt suppress text instead of producing control characters;
-unknown modifier bits also suppress it. The translator uses the event's
-combined left/right modifier snapshot, not current global key state.
-
-Following [RFC 3629 §3](https://www.rfc-editor.org/rfc/rfc3629#section-3), the
-encoder accepts U+0000–U+10FFFF except surrogate values U+D800–U+DFFF. U+0000
-produces one zero byte; callers must use the returned length instead of treating
-all output as NUL-terminated strings. Chinese and supplementary-plane scalars
-can be encoded, but this does not provide an input method, fonts, UTF-8 decoding,
-or text composition.
-
-On normal boot the [desktop input interface](desktop.md) uses this translator
-and handles editing keys and Ctrl+C/D separately. The desktop routes presses
-by focus. The terminal displays printable ASCII. Layout selection, dead keys,
-AltGr and input methods remain future work.
+See [RFC 3629 §3](https://www.rfc-editor.org/rfc/rfc3629#section-3) for the
+encoding range. The [desktop](desktop.md) owns layout and focus. Terminal edits
+scalars. General normalization and grapheme segmentation remain pending.

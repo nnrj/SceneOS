@@ -1,5 +1,6 @@
 # Processes and system calls
 
+| 28 | INPUT_RAW | Desktop-only [key positions and pointer events](desktop.md) |
 ## Kernel contract
 
 `scene_process_spawn` in `scene/process.h` requires ordinary context and active PIT

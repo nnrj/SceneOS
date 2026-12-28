@@ -9,7 +9,7 @@ A single process consumes global input. Terminal and Counter each have a private
 address space and send drawing commands through [mailboxes](process.md).
 Clients have no direct access to the input queue or framebuffer.
 
-`include/scene/abi.h` defines these calls. Only the desktop can use 23–25.
+`include/scene/abi.h` defines these calls. Only the desktop can use 23–25 and 28.
 Missing permission returns `-EACCES`, an unavailable 32-bit RGB display returns
 `-ENOENT`, and invalid user memory returns `-EFAULT`.
 
@@ -20,6 +20,13 @@ Missing permission returns `-EACCES`, an unavailable 32-bit RGB display returns
 | 25 | INPUT | Output `scene_event` pointer and absolute monotonic nanosecond deadline. Return 1 for an event, 0 on timeout or `-ECANCELED` on cancellation |
 | 26 | TRY_WAIT | Available to all parents with WAIT arguments. Return 0 for a live child or the PID on reap |
 | 27 | WINDOW_PARENT | Return the server PID to direct children of the desktop, otherwise `-EACCES` |
+| 28 | INPUT_RAW | Output a 56-byte `scene_raw_event`. Same deadline and results as INPUT |
+
+Ordinary desktop reads pointers and KEYCODE presses, releases and repeats via
+INPUT_RAW. Key positions come from `scene/keys.h`. Flag bits 0 and 1 indicate
+press and repeat. Other fields carry the source sequence, cumulative drops at
+read time and a reserved zero. INPUT and INPUT_RAW share a single read position
+and pending event. Failed output copies retain the original raw event.
 
 `scene_blit.pixels` addresses the first source pixel in user memory. The stride
 in pixels is at least the width and at most 4096. The destination rectangle
@@ -45,7 +52,7 @@ focus and event routing.
 `user/include/window.h` defines a 124-byte `window_packet`. Each client owns
 one window. The desktop checks the kernel-supplied sender PID and packet
 length. Clients send OPEN, FILL, TEXT and COMMIT. Coordinates are local and
-drawing is clipped to the client area. TEXT accepts up to 95 ASCII bytes at
+drawing is clipped to the client area. TEXT accepts up to 95 UTF-8 bytes at
 scales 1 through 8. Drawing goes to staging buffers. COMMIT publishes changed
 rows to the compositor. A separate pointer overlay restores its previous
 region from the composed image. Moving, switching or closing windows triggers
@@ -64,5 +71,5 @@ exiting. The taskbar can launch a fresh instance after collection.
 
 The desktop supports 640×480 through 1280×800, using the top left on larger
 screens. The default is 1024×768. Two fixed-size window slots are available.
-General window registration, scaling, Unicode fonts and input methods remain on
+Extended Latin glyphs are available. Registration, scaling, more fonts and input methods remain on
 the roadmap. See [build and run](../development/build-and-run.md) for screen checks.

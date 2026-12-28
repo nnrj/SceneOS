@@ -108,12 +108,11 @@ input core provides a device-independent FIFO. Bootstrap grows it from 64 to
 at most 4,096 events under pressure and reclaims it after idle. IRQs only use
 prepared slots. The initial i8042
 driver configures PS/2 translation, consumes Set 1 bytes on IRQ1, tracks key
-state and modifiers, and publishes press/release/repeat events. Above the device
-layer, a stateless consumer-side module applies a minimal US layout, retains
-raw key events and source sequence numbers, handles Shift/Caps, repeat, and
-Ctrl/Alt suppression, and encodes Unicode scalars as UTF-8. It generates no
-characters inside IRQ handlers and never writes text back into the raw input
-queue. More layouts, dead keys, input methods, and composition remain pending.
+state and modifiers, and publishes press/release/repeat events. INPUT_RAW delivers key positions only to the authorized desktop. INPUT retains
+US translation. Key maps and UTF-8 codecs are shared across kernel and user space.
+The desktop manages US, INTL and DE layouts, AltGr and dead keys. Focus changes
+cancel pending accents. Terminal edits scalars and sends UTF-8 through pipes.
+More scripts and input methods remain pending.
 A shared i8042 controller layer also
 enables the second port. The mouse probes IntelliMouse and Explorer during boot.
 IRQ12 reads three or four bytes per packet according to the ID and publishes

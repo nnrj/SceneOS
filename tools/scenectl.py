@@ -733,7 +733,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             keys = (
                 "a", "shift-a", "caps_lock", "a", "shift-a", "shift-1",
                 "ctrl-a", "alt-a", "caps_lock", "b", "spc", "ret",
-                "backspace", "up", "shift_r-z",
+                "backspace", "up", "shift_r-z", "alt_r-e",
             )
             injections = tuple(
                 (f"Waiting for text input step: {index}", f"sendkey {key} 30\n")
@@ -1011,6 +1011,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "Adopted user child completed",
             "ELF64 process trees and orphan reclamation: verified",
             "Desktop checked invalid mode and blit buffers",
+            "Desktop raw and legacy input retry: verified",
         )
     if arguments.ipc:
         expected += (
@@ -1131,6 +1132,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         expected += (
             "Text layout edge cases: verified",
             "UTF-8 scalar boundaries: verified",
+            "AltGr and Latin dead keys: verified",
+            "Streaming UTF-8 scalar range and recovery: verified",
             "PS/2 text sequence: aAAa!b Z",
             "PS/2 text event count: 8",
             "Input events dropped: 0",

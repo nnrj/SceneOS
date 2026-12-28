@@ -4,7 +4,8 @@
 boot/                 Limine configuration and future boot resources
 cmake/toolchains/     host-independent cross-toolchain descriptions
 docs/zh, docs/en      peer bilingual documentation
-include/scene         ABI shared by the kernel and user programs
+include/scene         ABI and text interfaces shared with user programs
+common/text           shared key maps, composition and UTF-8 implementation
 user/arch/x86_64      user entry, system calls and integer memory copies
 user/libc             static user runtime
 user/graphics         user drawing, font, wallpaper and pointer

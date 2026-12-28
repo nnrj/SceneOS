@@ -43,6 +43,7 @@ int main(int argc, char **argv) {
     const char *invalid[] = {(const char *)UINTPTR_MAX};
     if (scene_call(SCENE_SYS_DISPLAY, 0, 0, 0, 0) != -SCENE_EACCES ||
         scene_call(SCENE_SYS_INPUT, 0, 0, 0, 0) != -SCENE_EACCES ||
+        scene_call(SCENE_SYS_INPUT_RAW, 0, 0, 0, 0) != -SCENE_EACCES ||
         scene_call(SCENE_SYS_PRESENT, 0, 0, 0, 0) != -SCENE_EACCES ||
         scene_call(SCENE_SYS_WINDOW_PARENT, 0, 0, 0, 0) != -SCENE_EACCES) {
         return 9;

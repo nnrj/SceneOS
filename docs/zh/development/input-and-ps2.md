@@ -24,17 +24,21 @@ i8042 驱动在配置期间禁用第一端口、清理陈旧输出，启用第�
 设备数据，解码常用 Set 1 与扩展键，维护左右修饰键和 Caps Lock，并发布按下、
 释放与重复事件。
 
-驱动刻意不生成字符。`core/text_input.c` 在普通消费者上下文按显式 US 布局把
-语义按下事件转换成 `scene_text_event`，复制来源序列号和重复标志。字母使用
-Shift/Caps 异或规则，数字及标点只受 Shift 影响；Ctrl/Alt 组合、释放和编辑/
-导航键不生成文本。转换只读事件自带的修饰键快照，不维护另一份按键状态，
-不在 IRQ 中运行，也不向原始队列增加生产者。文本结果归消费者持有。
+按键事件只保存物理键位与当时的修饰键。右 Alt 独立标记为 AltGr，支持 ISO 额外键。
+`common/text` 提供内核与桌面共用的无状态符号查询及可选组合器。默认 US 保留
+原行为。F8 或点击任务栏布局按钮循环切换 US、INTL 和 DE。INTL 支持单引号、
+双引号、反引号、波浪号和抑扬符死键。DE 使用 QWERTZ、变音字母及 AltGr 层。
+例如 INTL 单引号再按 E 得到 é，DE 右 Alt 加 E 得到 €。组合中的重音会在任务栏
+显示。切换焦点、布局或发现队列丢失会清空状态。具体键位以表为准，可参考
+[德语布局](https://learn.microsoft.com/en-us/globalization/keyboards/kbdgr)和
+[美式国际布局](https://learn.microsoft.com/en-us/globalization/keyboards/kbdusx)。
 
-当前布局覆盖 26 个字母、10 个数字、US 标点和空格，输出为 Unicode 标量中的
-ASCII 可打印子集。独立的 UTF-8 编码器支持 1–4 字节标量编码，拒绝代理码点、
-越界值和容量不足且不部分写入。它遵循
-[RFC 3629](https://www.rfc-editor.org/rfc/rfc3629)，不进行规范化、UTF-8 解码或
-输入法处理。Unicode 组合、死键、AltGr、更多布局和输入法仍属于后续文本服务。
+`scene_text_input_translate` 供内核调用者逐键查询，保留序列号与重复标志。
+普通桌面从受权 INPUT_RAW 取得按键，用户态组合后向焦点窗口路由。终端按 Unicode
+标量编辑，使用 [UTF-8](https://www.rfc-editor.org/rfc/rfc3629) 与管道和窗口通信。
+流式解码器跨读取保留前缀，非法或截断序列显示替代符。字体覆盖 ASCII 和布局产生的
+拉丁字母与符号，缺字显示方框。通用规范化、字素簇、更多文字和输入法仍需推进。
+
 PS/2 当前仍不支持 Pause/Print Screen 特殊序列、LED、热插拔恢复或多键盘。
 
 共享控制器层启用 i8042 双端口，并校验命令响应是否来自指定设备。命令及数据
@@ -101,8 +105,8 @@ python tools/scenectl.py smoke --preset release --text-input --timeout 15
 
 独立自测编译单元先检查全部字母与修饰键组合、符号/Caps、重复、非文本按键及
 无效参数不修改输出，再检查 UTF-8 的长度边界、中文/补充平面值、代理码点和
-短缓冲区。随后通过 [QEMU Monitor](https://www.qemu.org/docs/master/system/monitor.html)
-依次注入 15 组按键，包括左右 Shift、Caps Lock 开关、Ctrl/Alt 组合、空格、
+短缓冲区。全量往返 Unicode 标量，检查非法前缀恢复、死键和 AltGr。随后通过 [QEMU Monitor](https://www.qemu.org/docs/master/system/monitor.html)
+依次注入 16 组按键，包括右 Alt、左右 Shift、Caps Lock 开关、Ctrl/Alt 组合、空格、
 回车、退格和扩展方向键。每组必须完成全部按下/释放，再发布下一组等待标记；
 脚本按完整串口行匹配标记后发送下一条命令，避免步骤 1 与 10 误匹配。
 
@@ -110,7 +114,7 @@ python tools/scenectl.py smoke --preset release --text-input --timeout 15
 有序且无丢失。IRQ/设备驱动仍只发布原始事件；测试作为消费者调用转换器。
 未达到标记、内核故障、进程提前退出或超时均失败，并清理本次启动的 QEMU。
 普通构建使用[桌面输入接口](../api/desktop.md)。用 `smoke --desktop` 验证
-可见指针和终端输入。
+可见指针、任务栏切换、重音编辑、管道回显及德语 `zyü€` 的字形。
 
 工作线程可用 `scene_input_wait()` 或带单调截止时间的 `scene_input_wait_until()`。
 两者通过等待队列原子检查队列

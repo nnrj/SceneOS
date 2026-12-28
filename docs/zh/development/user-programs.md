@@ -56,7 +56,9 @@ x86-64 静态 ET_EXEC。最多 64 个程序头和 4096 个映像页。PT_LOAD �
 内建命令有 `help`、`cd`、`exit`。工具包括 `echo`、`cat`、`ls`、`pwd`、
 `upper` 和 `wc`。当前没有变量展开、通配符、后台任务和作业控制。
 
-终端使用 US 布局和 ASCII 字体。左右键、Home、End、退格和 Delete 编辑行，
+F8 或任务栏布局按钮切换 US、INTL 和 DE。INTL 下单引号再按 E 得到 é，
+DE 下右 Alt 加 E 得到 €。终端按 Unicode 标量编辑，最多提交 511 个 UTF-8 字节
+和换行。程序每个参数仍限 127 字节加终止符。左右键、Home、End、退格和 Delete 编辑行，
 上键取回上一条，Esc、下键或 Ctrl+C 清空编辑行。Ctrl+C 暂不向程序发信号。
 Ctrl+D 关闭整个会话的输入。用任务栏启动图形程序，直接输入 `counter`
 或 `terminal` 会返回操作提示。

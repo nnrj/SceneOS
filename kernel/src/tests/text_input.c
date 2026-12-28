@@ -168,6 +168,92 @@ static bool verify_utf8(void) {
     return scene_text_input_encode_utf8('a', 0, 4U) == 0;
 }
 
+static bool verify_decoder(void) {
+    struct scene_utf8_stream stream = {0};
+    uint32_t out[2];
+    /* Walk the entire scalar range. Every valid encoding must produce the
+     * original scalar only on its final byte, even across read boundaries. */
+    for (uint32_t value = 0; value <= 0x10ffff; ++value) {
+        uint8_t bytes[4];
+        const size_t length = scene_text_input_encode_utf8(value, bytes, sizeof(bytes));
+        if (value >= 0xd800 && value <= 0xdfff) {
+            if (length != 0) {
+                return false;
+            }
+            continue;
+        }
+        if (length == 0) {
+            return false;
+        }
+        for (size_t i = 0; i < length; ++i) {
+            if (scene_utf8_feed(&stream, bytes[i], out) != (i + 1U == length ? 1U : 0U)) {
+                return false;
+            }
+        }
+        if (out[0] != value || scene_utf8_finish(&stream, out) != 0) {
+            return false;
+        }
+    }
+    /* Malformed prefixes must not swallow the following command delimiter. */
+    const uint8_t bad[] = {0x80, 0xbf, 0xc0, 0xc1, 0xf5, 0xff};
+    for (size_t i = 0; i < sizeof(bad); ++i) {
+        if (scene_utf8_feed(&stream, bad[i], out) != 1U || out[0] != SCENE_UTF8_INVALID) {
+            return false;
+        }
+    }
+    const uint8_t pairs[][2] = {{0xe0, 0x9f}, {0xed, 0xa0}, {0xf0, 0x8f}, {0xf4, 0x90}};
+    for (size_t i = 0; i < sizeof(pairs) / sizeof(pairs[0]); ++i) {
+        if (scene_utf8_feed(&stream, pairs[i][0], out) != 0 ||
+            scene_utf8_feed(&stream, pairs[i][1], out) != 2U ||
+            out[0] != SCENE_UTF8_INVALID || out[1] != SCENE_UTF8_INVALID) {
+            return false;
+        }
+    }
+    return scene_utf8_feed(&stream, 0xe2, out) == 0 &&
+        scene_utf8_feed(&stream, 0x82, out) == 0 &&
+        scene_utf8_feed(&stream, '\n', out) == 2U && out[0] == SCENE_UTF8_INVALID &&
+        out[1] == '\n' && scene_utf8_feed(&stream, 0xc3, out) == 0 &&
+        scene_utf8_finish(&stream, out) == 1U && out[0] == SCENE_UTF8_INVALID &&
+        scene_utf8_finish(&stream, out) == 0;
+}
+
+static bool verify_composition(void) {
+    const uint32_t altgr = SCENE_KEY_MODIFIER_ALT | SCENE_KEY_MODIFIER_ALTGR;
+    const uint32_t caps = SCENE_KEY_MODIFIER_CAPS_LOCK;
+    const uint32_t shift = SCENE_KEY_MODIFIER_SHIFT;
+    struct scene_composition state = {.layout = SCENE_KEYBOARD_LAYOUT_INTL};
+    uint32_t out[2];
+    if (scene_key_symbol(state.layout, SCENE_KEY_E, altgr) != 0xe9 ||
+        scene_key_symbol(state.layout, SCENE_KEY_E, altgr | caps) != 0xc9 ||
+        scene_key_symbol(state.layout, SCENE_KEY_E, altgr | SCENE_KEY_MODIFIER_CONTROL) != 0 ||
+        scene_compose_key(&state, SCENE_KEY_APOSTROPHE, 0, false, out) != 0 ||
+        scene_compose_key(&state, SCENE_KEY_APOSTROPHE, 0, true, out) != 0 ||
+        scene_compose_key(&state, SCENE_KEY_LEFT_SHIFT, shift, false, out) != 0 ||
+        scene_compose_key(&state, SCENE_KEY_E, shift, false, out) != 1U ||
+        out[0] != 0xc9 || state.accent != 0 ||
+        scene_compose_key(&state, SCENE_KEY_GRAVE, shift, false, out) != 0 ||
+        scene_compose_key(&state, SCENE_KEY_N, 0, false, out) != 1U || out[0] != 0xf1 ||
+        scene_compose_key(&state, SCENE_KEY_6, shift, false, out) != 0 ||
+        scene_compose_key(&state, SCENE_KEY_SPACE, 0, false, out) != 1U || out[0] != '^' ||
+        scene_compose_key(&state, SCENE_KEY_APOSTROPHE, shift, false, out) != 0 ||
+        scene_compose_key(&state, SCENE_KEY_Q, 0, false, out) != 2U ||
+        out[0] != '"' || out[1] != 'q' ||
+        scene_compose_key(&state, SCENE_KEY_GRAVE, 0, false, out) != 0 ||
+        scene_compose_key(&state, SCENE_KEY_BACKSPACE, 0, false, out) != 0 || state.accent != 0) {
+        return false;
+    }
+    state.layout = SCENE_KEYBOARD_LAYOUT_DE;
+    return scene_key_symbol(state.layout, SCENE_KEY_Y, 0) == 'z' &&
+        scene_key_symbol(state.layout, SCENE_KEY_Z, shift) == 'Y' &&
+        scene_key_symbol(state.layout, SCENE_KEY_LEFT_BRACKET, caps) == 0xdc &&
+        scene_key_symbol(state.layout, SCENE_KEY_SEMICOLON, shift | caps) == 0xf6 &&
+        scene_key_symbol(state.layout, SCENE_KEY_Q, altgr) == '@' &&
+        scene_key_symbol(state.layout, SCENE_KEY_E, altgr) == 0x20ac &&
+        scene_key_symbol(state.layout, SCENE_KEY_ISO_102, altgr) == '|' &&
+        scene_compose_key(&state, SCENE_KEY_EQUAL, 0, false, out) == 0 &&
+        scene_compose_key(&state, SCENE_KEY_A, 0, false, out) == 1U && out[0] == 0xe1;
+}
+
 static bool verify_injected_text(void) {
     /* Keep order in sync with the monitor script in scenectl.py. Each step
      * completes only after its primary key and all modifiers are released. */
@@ -190,7 +276,8 @@ static bool verify_injected_text(void) {
         {SCENE_KEY_ENTER, 0, 0},
         {SCENE_KEY_BACKSPACE, 0, 0},
         {SCENE_KEY_UP, 0, 0},
-        {SCENE_KEY_Z, SCENE_KEY_MODIFIER_SHIFT, 'Z'}
+        {SCENE_KEY_Z, SCENE_KEY_MODIFIER_SHIFT, 'Z'},
+        {SCENE_KEY_E, SCENE_KEY_MODIFIER_ALT | SCENE_KEY_MODIFIER_ALTGR, 0}
     };
     bool down[SCENE_KEY_COUNT] = {false};
     size_t held = 0;
@@ -282,6 +369,11 @@ bool scene_text_input_self_test(void) {
         return false;
     }
     scene_log_line("UTF-8 scalar boundaries: verified");
+    if (!verify_composition() || !verify_decoder()) {
+        return false;
+    }
+    scene_log_line("AltGr and Latin dead keys: verified");
+    scene_log_line("Streaming UTF-8 scalar range and recovery: verified");
     if (!verify_injected_text()) {
         return false;
     }

@@ -1,4 +1,6 @@
 #include <draw.h>
+#include <scene/keymap.h>
+#include <scene/utf8.h>
 
 /* Five columns, seven rows, MSB at the left. Lowercase has a five-row body. */
 static const uint8_t glyphs[128][7] = {
@@ -85,18 +87,90 @@ void round_box(struct surface s, int x, int y, int w, int h, int radius, uint32_
     }
 }
 
-void label(struct surface s, int x, int y, const char *text, int scale, uint32_t color) {
-    for (; *text != 0; ++text) {
-        const uint8_t c = (uint8_t)*text;
-        const uint8_t *glyph = glyphs[c < 128U ? c : '?'];
-        for (int row = 0; row < 7; ++row) {
-            for (int bit = 0; bit < 5; ++bit) {
-                if ((glyph[row] & (16U >> bit)) != 0) {
-                    box(s, x + bit * scale, y + row * scale, scale, scale, color);
-                }
+/* The fixed-cell terminal needs one glyph per decoded scalar. Decompose
+ * accented Latin letters into a base and a two-row mark at draw time. */
+static const struct {
+    uint32_t scalar;
+    uint8_t rows[7];
+} symbols[] = {
+    {0xa1,{4,0,4,4,4,4,4}}, {0xa2,{4,15,20,20,20,15,4}},
+    {0xa3,{6,9,8,28,8,8,31}}, {0xa4,{0,17,14,10,14,17}},
+    {0xa5,{17,10,4,31,4,31,4}}, {0xa6,{4,4,4,0,4,4,4}},
+    {0xa7,{14,16,28,18,14,2,28}}, {0xa8,{10}}, {0xa9,{14,17,21,25,21,17,14}},
+    {0xab,{0,5,10,20,10,5}}, {0xac,{0,0,0,31,1,1}},
+    {0xae,{14,17,29,25,21,17,14}}, {0xb0,{4,10,4}},
+    {0xb2,{12,2,4,14}}, {0xb3,{14,4,2,12}}, {0xb4,{2,4}},
+    {0xb5,{0,0,17,17,19,29,16}}, {0xb6,{15,29,29,13,5,5,5}},
+    {0xb9,{4,12,4,14}}, {0xbb,{0,20,10,5,10,20}},
+    {0xbc,{16,16,17,2,5,11,1}}, {0xbd,{16,16,17,2,7,9,7}},
+    {0xbe,{24,8,25,2,5,11,1}}, {0xbf,{4,0,4,8,16,17,14}},
+    {0xc6,{15,20,20,31,20,20,23}}, {0xd0,{28,18,17,29,17,18,28}},
+    {0xd7,{0,17,10,4,10,17}}, {0xd8,{15,19,21,21,21,25,30}},
+    {0xde,{16,30,17,17,30,16,16}}, {0xdf,{12,18,18,22,17,17,22}},
+    {0xe6,{0,0,26,5,15,20,15}}, {0xf0,{10,4,10,1,15,17,14}},
+    {0xf7,{0,4,0,31,0,4}}, {0xf8,{0,0,15,19,21,25,30}},
+    {0xfe,{16,16,30,17,17,30,16}}, {0x1e9e,{14,17,18,22,17,17,22}},
+    {0x2018,{4,8,8}}, {0x2019,{4,4,8}}, {0x20ac,{7,8,30,8,30,8,7}}
+};
+
+static const uint8_t *glyph_for(uint32_t scalar, uint8_t scratch[7]) {
+    if (scalar < 128U) {
+        return glyphs[scalar];
+    }
+    for (size_t i = 0; i < sizeof(symbols) / sizeof(symbols[0]); ++i) {
+        if (symbols[i].scalar == scalar) {
+            return symbols[i].rows;
+        }
+    }
+    uint32_t base;
+    uint32_t accent;
+    if (!scene_latin_parts(scalar, &base, &accent)) {
+        static const uint8_t missing[] = {31,17,21,17,21,17,31};
+        return missing;
+    }
+    const uint8_t *letter = glyphs[base];
+    if (accent == 0xb8) {
+        for (int i = 0; i < 6; ++i) {
+            scratch[i] = letter[i + (i > 3)];
+        }
+        scratch[6] = 8;
+        return scratch;
+    }
+    scratch[0] = accent == 0x27 ? 2 : accent == 0x60 ? 8 : accent == '"' ? 10 :
+        accent == '~' ? 9 : accent == 0xb0 ? 6 : 4;
+    scratch[1] = accent == 0x27 || accent == 0x60 ? 4 : accent == '"' ? 0 :
+        accent == '~' ? 22 : accent == 0xb0 ? 6 : 10;
+    static const int upper_rows[] = {0, 1, 3, 5, 6};
+    for (int i = 0; i < 5; ++i) {
+        scratch[i + 2] = letter[base < 'a' ? upper_rows[i] : i + 2];
+    }
+    return scratch;
+}
+
+static void glyph_at(struct surface s, int x, int y, uint32_t scalar, int scale, uint32_t color) {
+    uint8_t scratch[7];
+    const uint8_t *glyph = glyph_for(scalar, scratch);
+    for (int row = 0; row < 7; ++row) {
+        for (int bit = 0; bit < 5; ++bit) {
+            if ((glyph[row] & (16U >> bit)) != 0) {
+                box(s, x + bit * scale, y + row * scale, scale, scale, color);
             }
         }
-        x += 6 * scale;
+    }
+}
+
+void label(struct surface s, int x, int y, const char *text, int scale, uint32_t color) {
+    struct scene_utf8_stream stream = {0};
+    uint32_t scalars[2];
+    while (*text != 0) {
+        const size_t count = scene_utf8_feed(&stream, (uint8_t)*text++, scalars);
+        for (size_t i = 0; i < count; ++i) {
+            glyph_at(s, x, y, scalars[i], scale, color);
+            x += 6 * scale;
+        }
+    }
+    if (scene_utf8_finish(&stream, scalars) != 0) {
+        glyph_at(s, x, y, scalars[0], scale, color);
     }
 }
 

@@ -1,4 +1,5 @@
 #include <draw.h>
+#include <scene/keymap.h>
 #include <window.h>
 
 #define MAX_WIDTH 1280
@@ -44,6 +45,15 @@ static int redraw;
 static int dirty = -1;
 static int dirty_top, dirty_end;
 static int ready;
+static struct scene_composition composition = {.layout = SCENE_KEYBOARD_LAYOUT_US};
+static uint64_t last_drop_count;
+
+static void cancel_composition(void) {
+    if (composition.accent != 0) {
+        composition.accent = 0;
+        redraw = 1;
+    }
+}
 
 static int clamp(int value, int lo, int hi) {
     return value < lo ? lo : (value > hi ? hi : value);
@@ -133,8 +143,18 @@ static void panel(void) {
             box(screen, x + 50, y + 46, 48, 3, active ? 0xff7fe5c4 : 0xff7095a7);
         }
     }
-    if (screen.width >= 800) {
-        label(screen, screen.width - 198, y + 22, "Tab  switch app", 2, 0xffabc9d5);
+    const char *layout = composition.layout == SCENE_KEYBOARD_LAYOUT_US ? "US" :
+        composition.layout == SCENE_KEYBOARD_LAYOUT_INTL ? "INTL" : "DE";
+    const int lx = screen.width - 136;
+    round_box(screen, lx, y + 10, 116, 38, 8, 0xff183448);
+    label(screen, lx + 10, y + 23, "F8", 1, 0xffabc9d5);
+    label(screen, lx + 34, y + 22, layout, 2, 0xffeaf3f3);
+    if (composition.accent) {
+        char preview[2] = {(char)(composition.accent == 0xb4 ? 0x27 : composition.accent), 0};
+        label(screen, lx + 92, y + 22, preview, 2, 0xff7fe5c4);
+    }
+    if (screen.width >= 880) {
+        label(screen, lx - 206, y + 22, "Tab  switch app", 2, 0xffabc9d5);
     }
 }
 
@@ -177,6 +197,7 @@ static int launch(int id) {
 
 static void activate(int id) {
     if (launch(id)) {
+        cancel_composition();
         focus = id;
         windows[id].minimized = 0;
         redraw = 1;
@@ -209,6 +230,7 @@ static void service(int id) {
             drag = -1;
         }
         if (focus == id) {
+            cancel_composition();
             focus = 1 - id;
         }
         redraw = 1;
@@ -294,10 +316,22 @@ static void receive(void) {
     }
 }
 
+static void change_layout(void) {
+    cancel_composition();
+    composition.layout = composition.layout == SCENE_KEYBOARD_LAYOUT_DE
+        ? SCENE_KEYBOARD_LAYOUT_US : composition.layout + 1;
+    redraw = 1;
+}
+
 static void route_pointer(const struct scene_event *event) {
     const int press = (event->changed & event->buttons & SCENE_BUTTON_LEFT) != 0;
     if (my >= screen.height - BAR) {
         if (!press) {
+            return;
+        }
+        if (mx >= screen.width - 136 && mx < screen.width - 20 &&
+            my >= screen.height - BAR + 10 && my < screen.height - BAR + 48) {
+            change_layout();
             return;
         }
         for (int id = 0; id < WINDOWS; ++id) {
@@ -337,6 +371,7 @@ static void route_pointer(const struct scene_event *event) {
         } else if (x >= w->client.width - 42) {
             enqueue(id, WINDOW_CLOSE, 0, 0, 0);
         } else if (x >= w->client.width - 82) {
+            cancel_composition();
             w->minimized = 1;
             focus = 1 - id;
             redraw = 1;
@@ -349,13 +384,75 @@ static void route_pointer(const struct scene_event *event) {
     }
 }
 
-static void input(struct scene_event *event) {
-    if (event->type == SCENE_EVENT_KEY) {
-        if (event->key == '\t') {
-            activate(1 - focus);
-        } else {
-            enqueue(focus, WINDOW_KEY, event->key, 0, 0);
+static uint32_t edit_action(uint32_t code, uint32_t modifiers) {
+    if (modifiers & SCENE_KEY_MODIFIER_CONTROL) {
+        if (code == SCENE_KEY_D) {
+            return 4;
         }
+        if (code == SCENE_KEY_C) {
+            return 3;
+        }
+    }
+    switch (code) {
+        case SCENE_KEY_ESCAPE: return 27;
+        case SCENE_KEY_ENTER: return '\n';
+        case SCENE_KEY_BACKSPACE: return '\b';
+        case SCENE_KEY_LEFT: return SCENE_SPECIAL_LEFT;
+        case SCENE_KEY_RIGHT: return SCENE_SPECIAL_RIGHT;
+        case SCENE_KEY_UP: return SCENE_SPECIAL_UP;
+        case SCENE_KEY_DOWN: return SCENE_SPECIAL_DOWN;
+        case SCENE_KEY_DELETE: return SCENE_SPECIAL_DELETE;
+        case SCENE_KEY_HOME: return SCENE_SPECIAL_HOME;
+        case SCENE_KEY_END: return SCENE_SPECIAL_END;
+        default: return 0;
+    }
+}
+
+static void keyboard(const struct scene_raw_event *raw) {
+    const uint32_t code = raw->event.key;
+    const uint32_t modifiers = raw->event.modifiers;
+    const bool repeat = (raw->flags & SCENE_RAW_REPEAT) != 0;
+    if (!(raw->flags & SCENE_RAW_PRESSED)) {
+        return;
+    }
+    if (code == SCENE_KEY_F8 || code == SCENE_KEY_TAB) {
+        if (!repeat && code == SCENE_KEY_F8) {
+            change_layout();
+        } else if (!repeat) {
+            activate(1 - focus);
+        }
+        return;
+    }
+    const uint32_t action = edit_action(code, modifiers);
+    if (action != 0) {
+        const int cancel = composition.accent && (action == 27 || action == '\b');
+        cancel_composition();
+        if (!cancel) {
+            enqueue(focus, WINDOW_KEY, action, 0, 0);
+        }
+        return;
+    }
+    const uint32_t previous = composition.accent;
+    uint32_t scalars[2];
+    const size_t count = scene_compose_key(&composition, code, modifiers, repeat, scalars);
+    if (composition.accent != previous) {
+        redraw = 1;
+    }
+    if (count <= (size_t)(QUEUE - windows[focus].count)) {
+        for (size_t i = 0; i < count; ++i) {
+            enqueue(focus, WINDOW_KEY, scalars[i], 0, 0);
+        }
+    }
+}
+
+static void input(const struct scene_raw_event *raw) {
+    const struct scene_event *event = &raw->event;
+    if (last_drop_count != raw->dropped) {
+        cancel_composition();
+        last_drop_count = raw->dropped;
+    }
+    if (event->type == SCENE_EVENT_KEYCODE) {
+        keyboard(raw);
         return;
     }
     restore_cursor();
@@ -397,6 +494,24 @@ int main(void) {
         return 4;
     }
     puts("Desktop checked invalid mode and blit buffers");
+    struct scene_raw_event first;
+    struct scene_raw_event release;
+    struct scene_event legacy;
+    if (scene_call(SCENE_SYS_INPUT_RAW, UINTPTR_MAX, 0, 0, 0) != -SCENE_EFAULT ||
+        scene_call(SCENE_SYS_INPUT_RAW, (uintptr_t)&first, 0, 0, 0) != 1 ||
+        first.event.type != SCENE_EVENT_KEYCODE || first.event.key != SCENE_KEY_A ||
+        first.event.modifiers != SCENE_KEY_MODIFIER_SHIFT || first.flags != SCENE_RAW_PRESSED ||
+        first.reserved || first.dropped || !first.sequence ||
+        scene_call(SCENE_SYS_INPUT_RAW, (uintptr_t)&release, 0, 0, 0) != 1 ||
+        release.flags || release.event.key != SCENE_KEY_A ||
+        release.sequence != first.sequence + 1U ||
+        scene_call(SCENE_SYS_INPUT, UINTPTR_MAX, 0, 0, 0) != -SCENE_EFAULT ||
+        scene_call(SCENE_SYS_INPUT, (uintptr_t)&legacy, 0, 0, 0) != 1 ||
+        legacy.type != SCENE_EVENT_KEY || legacy.key != 'b' ||
+        scene_call(SCENE_SYS_INPUT_RAW, (uintptr_t)&first, 0, 0, 0) != 0) {
+        return 5;
+    }
+    puts("Desktop raw and legacy input retry: verified");
 #endif
     struct surface wall = {background, screen.width, screen.height};
     wallpaper(wall);
@@ -428,10 +543,10 @@ int main(void) {
             (void)scene_call(SCENE_SYS_YIELD, 0, 0, 0, 0);
             continue;
         }
-        struct scene_event event;
+        struct scene_raw_event event;
         for (int i = 0; i < 64; ++i) {
             const uint64_t deadline = i == 0 ? now_ns() + 8000000U : 0;
-            const int64_t got = scene_call(SCENE_SYS_INPUT, (uintptr_t)&event, deadline, 0, 0);
+            const int64_t got = scene_call(SCENE_SYS_INPUT_RAW, (uintptr_t)&event, deadline, 0, 0);
             if (got <= 0) {
                 break;
             }
