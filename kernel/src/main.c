@@ -538,6 +538,9 @@ void kmain(void) {
     if (!scene_thread_self_test()) {
         scene_panic("Kernel thread self-test failed");
     }
+    if (!scene_thread_priority_self_test()) {
+        scene_panic("Worker priority self-test failed");
+    }
     scene_log_line("Cooperative kernel threads: verified");
 #endif
 #if defined(SCENEOS_THREAD_GUARD_SELF_TEST)

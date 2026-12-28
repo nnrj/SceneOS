@@ -30,6 +30,13 @@ enum scene_thread_state {
     SCENE_THREAD_BLOCKED
 };
 
+/* Dispatch opportunities per four passes, independent of PIT slice length. */
+enum scene_thread_priority {
+    SCENE_THREAD_PRIORITY_LOW = 1,
+    SCENE_THREAD_PRIORITY_NORMAL,
+    SCENE_THREAD_PRIORITY_HIGH
+};
+
 enum scene_idle_result {
     SCENE_IDLE_INVALID = 0,
     SCENE_IDLE_ACTIVE, /* work pending, skipped the hardware wait */
@@ -39,6 +46,7 @@ enum scene_idle_result {
 struct scene_thread_info {
     scene_thread_id id;
     enum scene_thread_state state;
+    enum scene_thread_priority priority;
     uintptr_t stack_bottom;
     uintptr_t stack_top; /* Exclusive; both bounds are zero for bootstrap. */
 };
@@ -47,7 +55,14 @@ struct scene_thread_info {
  * wait, exit and reap require ordinary context with IF set. No FPU/SIMD,
  * blocking join or concurrent input consumers are provided. */
 bool scene_thread_init(void);
+/* The short form uses NORMAL. Publish the initial priority with the ID. */
 bool scene_thread_create(scene_thread_entry entry, void *context, scene_thread_id *id);
+bool scene_thread_create_with_priority(
+    scene_thread_entry entry, void *context, enum scene_thread_priority priority,
+    scene_thread_id *id
+);
+/* Live workers only. No implicit switch, wakeup or queue reordering. */
+bool scene_thread_set_priority(scene_thread_id id, enum scene_thread_priority priority);
 /* Nestable BSP scheduling exclusion. Interrupts remain enabled in the region.
  * Balance on the same thread before yielding, blocking, returning or exiting. */
 bool scene_thread_preempt_disable(void);

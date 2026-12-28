@@ -111,6 +111,7 @@ endif()
 
 if(SCENEOS_THREAD_SELF_TEST)
     target_compile_definitions(scene-kernel PRIVATE SCENEOS_THREAD_SELF_TEST=1)
+    target_sources(scene-kernel PRIVATE src/tests/thread_priority.c)
 endif()
 
 if(SCENEOS_THREAD_GUARD_SELF_TEST)

@@ -128,12 +128,15 @@
 - 启动线程在初始化后驱动空闲循环，IRQ 唤醒后限量处理定时器回调并让出 CPU。
 - 逐线程不可抢占区支持嵌套，深度非零时拒绝调度，区内保留中断交付。
 - 可选 PIT 抢占限 Ring 0 工作线程，嵌套保护区内时间片用完会推迟到最外层退出。
+- 工作线程低、普通、高三级调度机会比为 1∶2∶4，默认普通。每轮返回启动线程，
+  FIFO 通知顺序独立于调度等级。
 - 普通启动保持协作模式，仅登记启动线程，不创建后台任务。无 sleep/join、
   FPU/SIMD/TLS、SMP 或用户态；输入队列仍是单消费者。空中间页表尚不回收。
 
 ## 最近关键提交
 
 ```text
+1092be8 feat: protect BSP memory operations across worker preemption
 ff2dbfd fix: anchor bootstrap timer checks to one monotonic sample
 dfb97c7 feat: add opt-in PIT preemption of BSP workers on interrupt return
 4d8d6bb feat: enforce nested non-preemptible regions for BSP threads
@@ -465,13 +468,23 @@ python tools/scenectl.py smoke --mouse --timeout 10
   保护页和普通启动。两种普通构建已恢复 16 个选项 OFF。Python 语法、91 对
   互斥参数、双语文件对应、文档链接和 Git 空白检查通过。
 
+## 2026-12-28 工作线程优先级
+
+- 普通创建默认 NORMAL。新增带等级创建和按 ID 调级，快照包含等级。协作、
+  阻塞、退出与 PIT 抢占共用四轮选择。每周期至少一轮允许全部就绪线程，
+  轮末回到启动线程，跳过空轮。仅约束调度机会，不承诺实际 CPU 时间比例。
+- 默认 Dev 基线与修改后的 Dev `--threads` 均通过（15 秒）。另 10 组 QEMU
+  测试通过，见 `build/verify/scheduling-20261228/priority/`。包含协作逐轮计数、
+  运行及阻塞时调级、跨等级 FIFO、PIT 忙线程轮转、空闲、保护页和普通启动。
+  Dev/Release、APIC/PIC、HPET/TSC 均有覆盖。并行本地测试沿用 35 秒主机时限，
+  普通构建已恢复，未改默认或 CI 时限。
+
 ## 建议下一步
 
 继续进入 M3 的内核线程基础，不要过早进入完整桌面：
 
-1. 默认保留协作模式，继续 M3 的优先级和动态线程容量、用户态前置工作。
-   启用抢占的模块需核对共享资源的多步事务与生命周期；优先级策略需保证
-   启动线程能够分派定时器并避免工作线程饥饿。
+1. 默认保留协作模式，继续 M3 的动态线程容量、用户态前置工作。
+   启用抢占的模块需核对共享资源的多步事务与生命周期。
 2. 正式窗口系统仍按路线图置于用户态；当前不插入内核期可见光标原型。
 3. 文本消费者/终端形成时，再按交互需要选择布局、焦点和编辑动作策略；不把
    输入法、组合文本或布局规则放入 PS/2 驱动。

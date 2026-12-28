@@ -129,7 +129,8 @@ QEMU 串口应输出 `SceneOS kernel bootstrap`、GDT/TSS/IDT、bootloader、内
 真实工作线程写入保护页后出现预期缺页异常。两者与其他专项自测互斥，支持
 `--pic`、`--tsc-clock` 和 `--preset release`。`SCENEOS_THREAD_SELF_TEST` 与
 `SCENEOS_THREAD_GUARD_SELF_TEST` 默认 OFF；普通启动只初始化启动线程。
-`--threads` 还检查嵌套不可抢占区和区内 PIT 进度。详见[内核线程](kernel-threads.md)。
+`--threads` 还检查三级加权调度、运行时调级、定时器进度与嵌套不可抢占区。
+详见[内核线程](kernel-threads.md)。
 
 `python tools/scenectl.py smoke --thread-wait --timeout 15` 检查等待队列、超时、
 取消和阻塞输入。脚本只在消费者 BLOCKED 后注入键盘、鼠标、滚轮和按键，要求通过
@@ -142,7 +143,7 @@ IRQ 唤醒并消费七个事件（含一个预先缓冲的合成事件）。支�
 `BSP idle interrupt wakeup: verified`，画面仍静止。
 
 `python tools/scenectl.py smoke --thread-preempt --timeout 15` 验证可选的 PIT
-工作线程抢占、延迟调度、超时、键盘 IRQ 与内存隔离。支持 PIC/TSC/Release，与其他专项
+工作线程抢占、忙线程加权轮转、延迟调度、超时、键盘 IRQ 与内存隔离。支持 PIC/TSC/Release，与其他专项
 互斥。`SCENEOS_THREAD_PREEMPT_SELF_TEST` 默认 OFF，普通启动不自动开启抢占。
 
 `python tools/scenectl.py smoke --clock-check --timeout 10` 验证 CPUID 频率

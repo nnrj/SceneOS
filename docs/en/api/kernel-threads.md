@@ -10,6 +10,8 @@ call these operations.
 | --- | --- |
 | `scene_thread_init()` | Call once after owning page tables and enabling interrupts; bootstrap receives ID 1 with no worker stack allocation; repeat calls fail |
 | `scene_thread_create(entry, context, id)` | Create a READY worker, up to eight; null entry/output, capacity, or allocation failure return false without changing the output ID; context may be null and remains caller-owned |
+| `scene_thread_create_with_priority(entry, context, priority, id)` | Same contract as create. Set priority before publishing the ID. Invalid levels also fail without changing the output |
+| `scene_thread_set_priority(id, priority)` | Ordinary context with IF set. Accept READY, RUNNING or BLOCKED workers. Invalid targets or levels return false. No scheduling, notification or wait queue reordering |
 | `scene_thread_yield()` | Select the next READY thread; resume at the original call when scheduled again; no other candidate still returns true; before init or with IF clear returns false |
 | `scene_thread_idle_once()` | Initialized bootstrap only, IF set, no recursion. Returns `SCENE_IDLE_INVALID` for invalid context, `SCENE_IDLE_ACTIVE` when skipping the hardware wait or `SCENE_IDLE_WOKE` upon return from that wait |
 | `scene_thread_exit()` | Never returns; workers only; returning from entry exits automatically; mark EXITED while retaining stack and slot |
@@ -32,11 +34,18 @@ call these operations.
 
 `scene_thread_id` is a monotonically increasing 64-bit ID; 0 is invalid. Slot
 reuse never reuses an old ID; exhaustion rejects further creation.
-`scene_thread_info` contains `id`, READY/RUNNING/BLOCKED/EXITED `state`, `stack_bottom`,
+`scene_thread_info` contains `id`, READY/RUNNING/BLOCKED/EXITED `state`, `priority`, `stack_bottom`,
 and exclusive `stack_top`. Worker stacks are 32 KiB with unmapped guards on
 both sides. Both bounds are 0 for bootstrap, whose stack is externally owned.
 A snapshot does not extend lifetime. Callers must not use its addresses to
 modify another thread's stack or treat it as a stable user-space ABI.
+
+`scene_thread_priority` accepts `SCENE_THREAD_PRIORITY_LOW`, `SCENE_THREAD_PRIORITY_NORMAL`
+and `SCENE_THREAD_PRIORITY_HIGH`. Plain create defaults to NORMAL. Bootstrap
+reports NORMAL and runs separately from weighted rotation. Changes apply at
+the next selection and leave the current slice intact. Continuously runnable
+workers get dispatch opportunities in a 1:2:4 ratio. CPU time also depends on
+yields, blocking and the length of non-preemptible regions.
 
 Preemption defaults off. Start and stop require bootstrap outside idle with all
 workers reaped, IF set and depth zero. `scene_preemption_info` holds
@@ -77,5 +86,5 @@ Entry code and context must remain valid until the worker finishes. Preemptible
 workers must protect shared mutable state. Individual [memory operations](../development/early-exceptions-and-memory.md)
 provide internal exclusion. Multi-step operations and object lifetimes still
 require caller coordination. Yield provides no SMP memory
-barrier. Floating-point/SIMD, TLS, address-space switching, sleep/join and priorities are
+barrier. Floating-point/SIMD, TLS, address-space switching and sleep/join are
 unsupported. See [implementation and validation](../development/kernel-threads.md).

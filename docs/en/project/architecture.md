@@ -122,7 +122,10 @@ resumed thread restores interrupts. Wait queues check conditions and enqueue
 under one interrupt-disabled interval, with FIFO single/batch wakeup and
 condition rechecks. Input IRQs mark blocked consumers READY; ordinary context
 later yields to them while bootstrap stays runnable. Normal boot has no
-background workers and stays cooperative. Opt-in PIT preemption rotates workers
+background workers and stays cooperative. Cooperative and preemptive scheduling
+share three weighted priority levels. Each pass visits eligible workers once at
+most before returning to bootstrap. Wakeups retain FIFO order.
+Opt-in PIT preemption rotates workers
 on IRQ0 return after EOI. The interrupted stack retains its frame until the
 worker resumes through the original return path. Scheduling exclusion defers
 rotation until the outermost leave. Absolute monotonic deadlines and

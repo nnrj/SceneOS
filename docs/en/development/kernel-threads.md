@@ -9,8 +9,9 @@ is opt-in. Ordinary boot remains cooperative.
 
 ## Scheduling and context
 
-`core/thread.c` manages READY, RUNNING, BLOCKED, and EXITED states and selects the next
-READY slot in circular order. Yield succeeds immediately if none is available.
+`core/thread.c` manages READY, RUNNING, BLOCKED, and EXITED states. Each pass
+visits eligible READY workers in increasing slot order and returns to bootstrap.
+Yield succeeds immediately if none is available.
 Scheduling mutations and stack switches run with local interrupts disabled.
 A resumed yield restores its saved IF; a new thread restores the IF captured
 at creation before calling its entry. Create, yield, exit, and reap require
@@ -27,6 +28,22 @@ registers normally. RET enters the new C trampoline with `RSP + 8` aligned to
 [x86-64 psABI](https://gitlab.com/x86-psABIs/x86-64-ABI/-/blob/master/x86-64-ABI/low-level-sys-info.tex).
 FPU/SIMD, TLS, CR3, and user-mode state are not switched. Threads must not use
 floating-point or SIMD operations.
+
+## Worker priorities
+
+Yield, wait, exit and PIT slice expiry use the same four-pass cycle. Passes
+admit all workers, high only, normal and high, then high only. Each slot can
+run once per pass. Continuously READY workers at fixed low, normal and high
+levels get 1, 2 and 4 turns per cycle respectively. All-normal workers keep
+their previous rotation order. Bootstrap can dispatch bounded timer batches
+after every pass. Empty passes are skipped so even a lone low-priority worker
+runs immediately. Idle probes consume no turn. Reaping the last worker resets
+the cycle.
+
+Priority changes affect later selections and leave slots and FIFO notification
+order intact. Progress requires continuing yields or completed slices. A
+non-yielding cooperative worker, long exclusion region or blocking callback
+can still delay other workers. There is no real-time bound or priority inheritance.
 
 ## Non-preemptible regions
 
@@ -83,7 +100,7 @@ or be reaped, so a runnable return context always exists.
 The paging layer still retains empty intermediate tables. First use may consume
 table pages; subsequent create/reap cycles must stop reducing the physical free
 count. Stack data pages are returned each time. Automatic reaping, blocking
-join, sleep, priorities, and forced termination remain future work.
+join, sleep, and forced termination remain future work.
 The input queue still permits one consumer; threads do not make it or the heap
 SMP-safe.
 
@@ -199,17 +216,21 @@ smoke run also requires the idle wakeup marker.
 
 `--threads` tests two levels on bootstrap and the first worker of each round,
 extra leave and IF-clear rejection, scheduling and wait rejection, condition
-side effects, and PIT progress inside a region.
+side effects, and PIT progress inside a region. Eight passes before and after
+priority changes check each level's dispatch count and bootstrap timers. Other
+cases cover changes while blocked, low-only readiness and invalid operations.
+`--thread-wait` verifies FIFO notification across priority levels.
 
 `--thread-preempt` runs two non-yielding assembly loops waiting for each other
 for 12 rounds with two PIT ticks per slice. It checks GPRs, stack, a carry flag
-probe, thread identity and switch counts. Further checks cover nested deferral
+probe, thread identity and switch counts. Two busy high/low workers check
+preemptions per pass over eight passes. Further checks cover nested deferral
 over several ticks, timeout and software timers with a CPU-bound peer, and PS/2
 press/release. Injection starts only after the receiver blocks and its busy
 peer has been preempted. Stop/restart checks counter reset and runs a two-worker
 memory test with a one-tick slice before restoring cooperative mode. Guard,
 exception and page-fault tests remain separate.
 
-Next audit shared resources before priorities, capacity and user space.
+Further work covers shared resources, capacity and user space.
 Ring 3 still needs user return frames, TSS RSP0 switching, address spaces and
 system calls.

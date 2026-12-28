@@ -73,7 +73,9 @@ observable completion criteria.
 - Nested per-thread non-preemptible regions and scheduling checks. (initial version complete)
 - Optional PIT worker preemption, deferred switching at outermost leave,
   and input under CPU load. (initial version complete)
-- Preemption audit of shared resources, priorities, and dynamic thread capacity.
+- Three weighted priority levels with progress for bootstrap and low-priority
+  workers. (Initial version complete.)
+- Preemption audit of shared resources and dynamic thread capacity.
 - Ring 3, per-process address spaces, system calls, and IPC.
 - ELF64 user programs, initramfs, and a small libc.
 

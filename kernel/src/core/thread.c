@@ -43,6 +43,15 @@ static size_t thread_count;
 static scene_thread_id next_id;
 static struct scene_preemption_info preemption;
 
+/* One pass visits each eligible slot at most once, then returns to bootstrap.
+ * Phase zero admits every READY worker, even under continuous high load. */
+static const enum scene_thread_priority minimum_priority[] = {
+    SCENE_THREAD_PRIORITY_LOW, SCENE_THREAD_PRIORITY_HIGH,
+    SCENE_THREAD_PRIORITY_NORMAL, SCENE_THREAD_PRIORITY_HIGH
+};
+#define PHASE_COUNT (sizeof(minimum_priority) / sizeof(minimum_priority[0]))
+static size_t phase;
+
 static uintptr_t stack_guard(size_t slot) {
     return (uintptr_t)(SCENE_THREAD_STACK_REGION +
         (slot - 1U) * SCENE_THREAD_STACK_STRIDE);
@@ -102,15 +111,30 @@ static void expire_waits(void) {
     }
 }
 
-static size_t next_ready(void) {
-    expire_waits();
-    for (size_t offset = 1; offset < SCENE_THREAD_SLOTS; ++offset) {
-        const size_t slot = (current_slot + offset) % SCENE_THREAD_SLOTS;
-        if (threads[slot].info.state == SCENE_THREAD_READY) {
+static size_t first_ready(size_t start, enum scene_thread_priority minimum) {
+    for (size_t slot = start; slot < SCENE_THREAD_SLOTS; ++slot) {
+        if (threads[slot].info.state == SCENE_THREAD_READY &&
+            threads[slot].info.priority >= minimum) {
             return slot;
         }
     }
-    return current_slot;
+    return 0;
+}
+
+/* Only a dispatch may advance the phase. Idle probes must not consume it. */
+static size_t next_ready(void) {
+    expire_waits();
+    size_t next = first_ready(current_slot + 1U, minimum_priority[phase]);
+    if (current_slot == 0) {
+        /* Skip empty passes instead of sleeping with runnable workers. */
+        while (next == 0 && phase != 0) {
+            phase = (phase + 1U) % PHASE_COUNT;
+            next = first_ready(1, minimum_priority[phase]);
+        }
+    } else if (next == 0) {
+        phase = (phase + 1U) % PHASE_COUNT;
+    }
+    return next;
 }
 
 /* IF stays clear across this call. It returns only when this continuation is
@@ -163,7 +187,7 @@ bool scene_thread_init(void) {
         }
     }
     threads[0].info = (struct scene_thread_info){
-        .id = 1, .state = SCENE_THREAD_RUNNING
+        .id = 1, .state = SCENE_THREAD_RUNNING, .priority = SCENE_THREAD_PRIORITY_NORMAL
     };
     current_slot = 0;
     next_id = 2;
@@ -174,7 +198,19 @@ bool scene_thread_init(void) {
 }
 
 bool scene_thread_create(scene_thread_entry entry, void *context, scene_thread_id *id) {
-    if (!initialized || entry == 0 || id == 0 || !scene_arch_interrupts_enabled()) {
+    return scene_thread_create_with_priority(entry, context, SCENE_THREAD_PRIORITY_NORMAL, id);
+}
+
+static bool valid_priority(enum scene_thread_priority priority) {
+    return priority >= SCENE_THREAD_PRIORITY_LOW && priority <= SCENE_THREAD_PRIORITY_HIGH;
+}
+
+bool scene_thread_create_with_priority(
+    scene_thread_entry entry, void *context, enum scene_thread_priority priority,
+    scene_thread_id *id
+) {
+    if (!initialized || entry == 0 || id == 0 || !valid_priority(priority) ||
+        !scene_arch_interrupts_enabled()) {
         return false;
     }
     const uint64_t state = scene_arch_interrupts_save();
@@ -206,6 +242,7 @@ bool scene_thread_create(scene_thread_entry entry, void *context, scene_thread_i
     created->info = (struct scene_thread_info){
         .id = next_id,
         .state = SCENE_THREAD_READY,
+        .priority = priority,
         .stack_bottom = bottom,
         .stack_top = bottom + SCENE_THREAD_STACK_SIZE
     };
@@ -220,6 +257,21 @@ bool scene_thread_create(scene_thread_entry entry, void *context, scene_thread_i
     ++thread_count;
     scene_arch_interrupts_restore(state);
     return true;
+}
+
+bool scene_thread_set_priority(scene_thread_id id, enum scene_thread_priority priority) {
+    if (!initialized || !valid_priority(priority) || !scene_arch_interrupts_enabled()) {
+        return false;
+    }
+    const uint64_t state = scene_arch_interrupts_save();
+    const size_t slot = find_slot(id);
+    const bool valid = slot != 0 && slot != SCENE_THREAD_SLOTS &&
+        threads[slot].info.state != SCENE_THREAD_EXITED;
+    if (valid) {
+        threads[slot].info.priority = priority;
+    }
+    scene_arch_interrupts_restore(state);
+    return valid;
 }
 
 static bool can_schedule(void) {
@@ -347,7 +399,8 @@ enum scene_idle_result scene_thread_idle_once(void) {
     }
     in_idle = true;
     const uint64_t state = scene_arch_interrupts_save();
-    const bool wait = next_ready() == current_slot && !scene_timer_due();
+    expire_waits();
+    const bool wait = first_ready(1, SCENE_THREAD_PRIORITY_LOW) == 0 && !scene_timer_due();
     if (wait) {
         /* No IF-enabled gap between observing empty queues and sleeping. */
         scene_arch_enable_and_wait();
@@ -395,6 +448,9 @@ bool scene_thread_reap(scene_thread_id id) {
      * remaining private continuation fields before publishing a fresh ID. */
     threads[slot].info = (struct scene_thread_info){0};
     --thread_count;
+    if (thread_count == 1U) {
+        phase = 0;
+    }
     scene_arch_interrupts_restore(state);
     return true;
 }

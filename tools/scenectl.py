@@ -842,6 +842,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     if arguments.thread_preempt:
         expected += (
             "Non-yielding workers and interrupt register restore: verified",
+            "Weighted PIT dispatch with busy workers: verified",
             "Deferred preemption at outermost leave: verified",
             "Wait timeout during CPU-bound work: verified",
             "Input IRQ wake with a CPU-bound peer: verified",
@@ -867,6 +868,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "Thread IRQ exclusion and PIT progress: verified",
             "Nested scheduling exclusion with PIT enabled: verified",
             "Thread workers completed: 24",
+            "Weighted dispatch and bootstrap timer progress: verified",
+            "Worker priority updates and low-only idle: verified",
             "Cooperative kernel threads: verified",
         )
     if arguments.thread_wait:
@@ -1028,7 +1031,7 @@ def parser() -> argparse.ArgumentParser:
     fault_tests.add_argument(
         "--threads",
         action="store_true",
-        help="validate cooperative threads, context switching and stack reclamation",
+        help="validate cooperative threads, priorities, switching and stack reclamation",
     )
     fault_tests.add_argument(
         "--thread-guard",

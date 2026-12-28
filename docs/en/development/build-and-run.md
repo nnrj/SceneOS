@@ -139,8 +139,8 @@ requires an expected page fault after a real worker writes its guard page.
 Both modes are mutually exclusive with other focused tests and support `--pic`,
 `--tsc-clock`, and `--preset release`. `SCENEOS_THREAD_SELF_TEST` and
 `SCENEOS_THREAD_GUARD_SELF_TEST` default to OFF; normal boot initializes only
-the boot thread. `--threads` also checks nested scheduling exclusion and PIT
-progress inside a region. See [kernel threads](kernel-threads.md).
+the boot thread. `--threads` also checks weighted dispatch, priority changes,
+timer progress and nested scheduling exclusion. See [kernel threads](kernel-threads.md).
 
 `python tools/scenectl.py smoke --thread-wait --timeout 15` checks wait queues,
 timeouts, cancellation and blocking input. Keyboard, motion, wheel, and button injections
@@ -156,7 +156,8 @@ and reports `BSP idle interrupt wakeup: verified` on a wake with PIT progress.
 The framebuffer stays static.
 
 `python tools/scenectl.py smoke --thread-preempt --timeout 15` checks optional
-PIT worker preemption, deferral, timeout, keyboard IRQs and memory isolation. PIC/TSC/Release
+PIT worker preemption, weighted busy workers, deferral, timeout, keyboard IRQs
+and memory isolation. PIC/TSC/Release
 are supported. Other focused tests are mutually exclusive.
 `SCENEOS_THREAD_PREEMPT_SELF_TEST` defaults to OFF. Ordinary boot stays cooperative.
 

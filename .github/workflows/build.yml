@@ -92,7 +92,7 @@ jobs:
       - name: Validate keyboard text in Release
         run: python3 tools/scenectl.py smoke --preset release --text-input --timeout 15
 
-      - name: Validate cooperative threads and nested scheduling exclusion
+      - name: Validate cooperative priorities and nested scheduling exclusion
         run: python3 tools/scenectl.py smoke --threads --timeout 15
 
       - name: Validate threads with the legacy PIC
@@ -131,7 +131,7 @@ jobs:
       - name: Validate BSP idle with legacy PIC and TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --thread-idle --pic --tsc-clock --timeout 15
 
-      - name: Validate PIT preemption, IRQ return and memory isolation
+      - name: Validate PIT preemption, weighted dispatch, IRQ return and memory isolation
         run: python3 tools/scenectl.py smoke --thread-preempt --timeout 15
 
       - name: Validate PIT preemption through legacy PIC

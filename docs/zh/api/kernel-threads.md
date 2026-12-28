@@ -8,6 +8,8 @@
 | --- | --- |
 | `scene_thread_init()` | 页表已由内核接管、已启用中断后调用一次；启动线程 ID 为 1，不分配工作栈；重复调用失败 |
 | `scene_thread_create(entry, context, id)` | 创建 READY 工作线程，最多 8 个；空入口/输出、满容量或分配失败返回 false 且不修改输出 ID；context 可为空，由调用方持有 |
+| `scene_thread_create_with_priority(entry, context, priority, id)` | 与 create 相同，发布 ID 前设好优先级。非法等级也会失败且保留原输出 |
+| `scene_thread_set_priority(id, priority)` | IF 开启的普通上下文可设置 READY、RUNNING、BLOCKED 工作线程。无效等级或目标返回 false，不触发调度、唤醒或等待队列重排 |
 | `scene_thread_yield()` | 主动轮转到下一个 READY 线程，返回时继续原调用；没有其他候选者也返回 true；初始化前或 IF 关闭时返回 false |
 | `scene_thread_idle_once()` | 仅初始化后、IF 开启的启动线程可调用，不可递归。无效上下文返回 `SCENE_IDLE_INVALID`。跳过硬件等待时返回 `SCENE_IDLE_ACTIVE`，中断等待返回时为 `SCENE_IDLE_WOKE` |
 | `scene_thread_exit()` | 不返回；只允许工作线程调用，入口自然返回也会退出；标记 EXITED 并保留栈和槽位 |
@@ -30,9 +32,14 @@
 
 `scene_thread_id` 为 64 位单调 ID，0 无效；复用槽位不会复用旧 ID，计数耗尽后
 拒绝继续创建。`scene_thread_info` 包含 `id`、READY/RUNNING/BLOCKED/EXITED `state`、
-`stack_bottom` 和不包含的 `stack_top`。工作栈为 32 KiB，前后保护页不映射；
+`priority`、`stack_bottom` 和不包含的 `stack_top`。工作栈为 32 KiB，前后保护页不映射；
 启动栈不归此模块管理，因此快照的两个界限均为 0。快照不会延长线程生命周期，
 调用方不得借其地址修改其他线程栈或把它当作稳定用户态 ABI。
+
+`scene_thread_priority` 有 `SCENE_THREAD_PRIORITY_LOW`、`SCENE_THREAD_PRIORITY_NORMAL`
+和 `SCENE_THREAD_PRIORITY_HIGH` 三级。普通 create 默认 NORMAL，启动线程固定显示 NORMAL，
+独立于加权轮转。修改从下一次选择起生效，不更改本次时间片。持续 READY 的工作线程
+按 1∶2∶4 分配调度机会。实际占用时间还取决于让出、阻塞和不可抢占区长度。
 
 抢占默认关闭。启停仅允许启动线程在所有工作槽位已回收、IF 开启、保护深度为零、
 空闲调用之外执行。`scene_preemption_info` 提供 `quantum_ticks`（停用时为 0）、
@@ -63,6 +70,6 @@
 入口函数与 context 指向的内容必须保持有效直至线程结束。可抢占的工作线程
 访问共享可变状态需要保护。单次[内存操作](../development/early-exceptions-and-memory.md)
 内部已保护，多步事务和对象生命周期仍由调用方协调。不要依赖
-yield 提供 SMP 内存屏障。浮点/SIMD、TLS、用户地址空间切换、sleep/join 和
-优先级尚无支持。详见
+yield 提供 SMP 内存屏障。浮点/SIMD、TLS、用户地址空间切换和 sleep/join
+尚无支持。详见
 [实现与验收](../development/kernel-threads.md)。

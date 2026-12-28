@@ -165,10 +165,14 @@ bool scene_thread_self_test(void) {
         !scene_thread_yield() || scene_thread_current() != bootstrap) {
         return false;
     }
-    const struct scene_thread_info sentinel = {UINT64_MAX, SCENE_THREAD_EXITED, 1, 2};
+    const struct scene_thread_info sentinel = {
+        .id = UINT64_MAX, .state = SCENE_THREAD_EXITED, .priority = SCENE_THREAD_PRIORITY_HIGH,
+        .stack_bottom = 1, .stack_top = 2
+    };
     info = sentinel;
     if (scene_thread_get_info(0, &info) || info.id != sentinel.id ||
-        info.state != sentinel.state || info.stack_bottom != 1 || info.stack_top != 2) {
+        info.state != sentinel.state || info.priority != sentinel.priority ||
+        info.stack_bottom != 1 || info.stack_top != 2) {
         return false;
     }
     scene_log_line("Thread API rejection and bootstrap yield: verified");
@@ -191,6 +195,7 @@ bool scene_thread_self_test(void) {
             if (!scene_thread_create(worker, &probes[index], &probes[index].id) ||
                 !scene_thread_get_info(probes[index].id, &snapshots[index]) ||
                 snapshots[index].state != SCENE_THREAD_READY ||
+                snapshots[index].priority != SCENE_THREAD_PRIORITY_NORMAL ||
                 !verify_stack(&snapshots[index], true) ||
                 *(const uint64_t *)(snapshots[index].stack_bottom + 64U) != 0 ||
                 scene_thread_reap(probes[index].id)) {

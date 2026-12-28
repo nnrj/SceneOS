@@ -77,6 +77,43 @@ static bool verify_spinning_workers(void) {
     return true;
 }
 
+struct busy_probe {
+    volatile bool started;
+    volatile bool stop;
+};
+
+static void spin_until_stopped(void *context) {
+    struct busy_probe *probe = context;
+    probe->started = true;
+    while (!probe->stop) {
+        /* Only IRQ return can give another thread a turn. */
+    }
+}
+
+static bool verify_weighted_preemption(void) {
+    struct busy_probe high = {0};
+    struct busy_probe low = {0};
+    scene_thread_id first;
+    scene_thread_id second;
+    struct scene_preemption_info info;
+    if (!scene_thread_create_with_priority(spin_until_stopped, &high,
+            SCENE_THREAD_PRIORITY_HIGH, &first) ||
+        !scene_thread_create_with_priority(spin_until_stopped, &low,
+            SCENE_THREAD_PRIORITY_LOW, &second) || !scene_thread_preemption_get_info(&info)) {
+        return false;
+    }
+    const uint64_t before = info.timer_switches;
+    for (unsigned pass = 1; pass <= 8U; ++pass) {
+        if (scene_thread_idle_once() != SCENE_IDLE_ACTIVE ||
+            !scene_thread_preemption_get_info(&info) ||
+            info.timer_switches - before != pass + (pass + 3U) / 4U) {
+            return false;
+        }
+    }
+    high.stop = low.stop = true;
+    return high.started && low.started && run_workers(first, second);
+}
+
 struct deferred_probe {
     volatile bool inside;
     volatile bool observed;
@@ -251,6 +288,10 @@ bool scene_thread_preempt_self_test(void) {
         return false;
     }
     scene_log_line("Non-yielding workers and interrupt register restore: verified");
+    if (!verify_weighted_preemption()) {
+        return false;
+    }
+    scene_log_line("Weighted PIT dispatch with busy workers: verified");
     if (!verify_deferred()) {
         return false;
     }

@@ -81,6 +81,11 @@ static bool verify_wait_queue(void) {
             return false;
         }
     }
+    /* Raising a later waiter's priority must not bypass the FIFO head. */
+    if (!scene_thread_set_priority(probes[2].id, SCENE_THREAD_PRIORITY_HIGH) ||
+        !scene_thread_set_priority(probes[0].id, SCENE_THREAD_PRIORITY_LOW)) {
+        return false;
+    }
     /* Simulate the IRQ critical section: wake preserves IF and cannot run the
      * waiter inline. A false condition must send it to the queue's tail. */
     const uint64_t state = scene_arch_interrupts_save();
@@ -104,7 +109,9 @@ static bool verify_wait_queue(void) {
     }
     probes[0].ready = true;
     probes[2].ready = true;
-    if (scene_wait_queue_wake_all(&queue) != 2U || scene_wait_queue_pending(&queue) != 0 ||
+    if (!scene_thread_set_priority(probes[0].id, SCENE_THREAD_PRIORITY_NORMAL) ||
+        !scene_thread_set_priority(probes[2].id, SCENE_THREAD_PRIORITY_NORMAL) ||
+        scene_wait_queue_wake_all(&queue) != 2U || scene_wait_queue_pending(&queue) != 0 ||
         !scene_thread_yield()) {
         return false;
     }

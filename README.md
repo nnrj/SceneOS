@@ -19,7 +19,9 @@ IRQ12 with IntelliMouse wheel negotiation and three-byte fallback, translates
 semantic keys through a minimal US layout into Unicode text
 with UTF-8 encoding, and draws a simple framebuffer scene. Initial cooperative
 BSP threads add guarded kernel stacks, context switching, exit, and explicit
-reaping. Wait queues support IRQ-driven blocking input, monotonic deadlines
+reaping. Worker priorities weight dispatch opportunities 1:2:4 while preserving
+equal-priority rotation and a bootstrap turn on each pass.
+Wait queues support IRQ-driven blocking input, monotonic deadlines
 and cancellation. Nested non-preemptible regions reject scheduling while
 allowing hardware interrupts. PIT-driven worker preemption is opt-in and
 tested by `python tools/scenectl.py smoke --thread-preempt --timeout 15`.
