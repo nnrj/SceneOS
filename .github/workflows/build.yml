@@ -110,7 +110,7 @@ jobs:
       - name: Validate worker stack guard page in Release
         run: python3 tools/scenectl.py smoke --preset release --thread-guard --timeout 15
 
-      - name: Validate wait queues and input IRQ wakeup
+      - name: Validate wait deadlines, cancellation and input IRQ wakeup
         run: python3 tools/scenectl.py smoke --thread-wait --timeout 15
 
       - name: Validate input thread wakeup through legacy PIC
@@ -121,6 +121,9 @@ jobs:
 
       - name: Validate input thread wakeup in Release
         run: python3 tools/scenectl.py smoke --preset release --thread-wait --timeout 15
+
+      - name: Validate wait races with legacy PIC and TSC in Release
+        run: python3 tools/scenectl.py smoke --preset release --thread-wait --pic --tsc-clock --timeout 15
 
       - name: Build ordinary bootable image
         run: python3 tools/scenectl.py image

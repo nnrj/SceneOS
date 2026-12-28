@@ -1,6 +1,8 @@
 #ifndef SCENE_THREAD_H
 #define SCENE_THREAD_H
 
+#include <scene/wait.h>
+
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -52,6 +54,14 @@ size_t scene_thread_count(void); /* Includes bootstrap and unreaped exits. */
 bool scene_thread_wait(
     struct scene_wait_queue *queue, scene_thread_condition condition, void *context
 );
+/* Check before blocking, even for deadline 0. An ordinary wake retries the
+ * condition with the original deadline. Terminal wakes skip that retry. */
+enum scene_wait_result scene_thread_wait_until(
+    struct scene_wait_queue *queue, scene_thread_condition condition,
+    void *context, uint64_t deadline_ns
+);
+/* Cancel the currently BLOCKED wait only. IRQ safe, never switches stacks. */
+bool scene_thread_cancel_wait(scene_thread_id id);
 /* Wakers may run in maskable IRQ context; they mark READY without switching. */
 bool scene_wait_queue_wake_one(struct scene_wait_queue *queue);
 size_t scene_wait_queue_wake_all(struct scene_wait_queue *queue);

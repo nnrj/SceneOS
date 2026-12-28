@@ -141,8 +141,8 @@ Both modes are mutually exclusive with other focused tests and support `--pic`,
 `SCENEOS_THREAD_GUARD_SELF_TEST` default to OFF; normal boot initializes only
 the boot thread. See [cooperative kernel threads](kernel-threads.md).
 
-`python tools/scenectl.py smoke --thread-wait --timeout 15` checks wait queues
-and a blocking input consumer. Keyboard, motion, wheel, and button injections
+`python tools/scenectl.py smoke --thread-wait --timeout 15` checks wait queues,
+timeouts, cancellation and blocking input. Keyboard, motion, wheel, and button injections
 start only after the worker is BLOCKED; IRQ wakeup must deliver seven events,
 including one pre-buffered synthetic event. PIC/TSC/Release are supported, and
 the mode excludes other focused tests. `SCENEOS_THREAD_WAIT_SELF_TEST` defaults

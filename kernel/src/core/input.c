@@ -77,7 +77,16 @@ static bool input_available(void *context) {
 }
 
 bool scene_input_wait(struct scene_input_event *event) {
-    return event != 0 && scene_thread_wait(&input_waiters, input_available, event);
+    return scene_input_wait_until(event, SCENE_WAIT_FOREVER) == SCENE_WAIT_SATISFIED;
+}
+
+enum scene_wait_result scene_input_wait_until(
+    struct scene_input_event *event, uint64_t deadline_ns
+) {
+    if (event == 0) {
+        return SCENE_WAIT_INVALID;
+    }
+    return scene_thread_wait_until(&input_waiters, input_available, event, deadline_ns);
 }
 
 size_t scene_input_pending(void) {

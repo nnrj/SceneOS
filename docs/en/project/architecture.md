@@ -121,5 +121,6 @@ resumed thread restores interrupts. Wait queues check conditions and enqueue
 under one interrupt-disabled interval, with FIFO single/batch wakeup and
 condition rechecks. Input IRQs mark blocked consumers READY; ordinary context
 later yields to them while bootstrap stays runnable. Normal boot has no
-background workers and PIT does not preempt. Wait timeouts/cancellation, an
-idle loop, private address spaces, FPU/SIMD, TLS, SMP, and Ring 3 remain future work.
+background workers and PIT does not preempt. Absolute monotonic deadlines and
+cancellation by ID share the same interrupt-disabled unlink path. An idle loop,
+private address spaces, FPU/SIMD, TLS, SMP, and Ring 3 remain future work.

@@ -1,4 +1,5 @@
 #include <scene/arch.h>
+#include <scene/clock.h>
 #include <scene/log.h>
 #include <scene/paging.h>
 #include <scene/physical.h>
@@ -9,6 +10,12 @@
 #define SCENE_THREAD_STACK_PAGES (SCENE_THREAD_STACK_SIZE / SCENE_PAGE_SIZE)
 #define SCENE_THREAD_STACK_STRIDE (SCENE_THREAD_STACK_SIZE + 2U * SCENE_PAGE_SIZE)
 
+enum wake_reason {
+    WAKE_RECHECK,
+    WAKE_TIMEOUT,
+    WAKE_CANCEL
+};
+
 struct thread {
     struct scene_arch_context continuation;
     struct scene_thread_info info;
@@ -16,7 +23,10 @@ struct thread {
     void *context;
     uint64_t initial_interrupt_state;
     struct scene_wait_queue *wait_queue;
+    size_t wait_previous;
     size_t wait_next;
+    uint64_t deadline_ns;
+    enum wake_reason wake_reason;
 };
 
 static struct thread threads[SCENE_THREAD_SLOTS];
@@ -41,7 +51,51 @@ static size_t find_slot(scene_thread_id id) {
     return SCENE_THREAD_SLOTS;
 }
 
+/* All transitions out of BLOCKED share this IF-clear path. Detach before
+ * publishing READY. Deadlines need no callbacks or external wait nodes. */
+static void unblock(size_t slot, enum wake_reason reason) {
+    struct thread *thread = &threads[slot];
+    struct scene_wait_queue *queue = thread->wait_queue;
+    if (thread->wait_previous != 0) {
+        threads[thread->wait_previous].wait_next = thread->wait_next;
+    } else {
+        queue->head = thread->wait_next;
+    }
+    if (thread->wait_next != 0) {
+        threads[thread->wait_next].wait_previous = thread->wait_previous;
+    } else {
+        queue->tail = thread->wait_previous;
+    }
+    thread->wait_queue = 0;
+    thread->wait_previous = 0;
+    thread->wait_next = 0;
+    thread->wake_reason = reason;
+    thread->info.state = SCENE_THREAD_READY;
+}
+
+/* Bounded by the eight worker slots. Sample once, and only for finite waits.
+ * Expire before notification so a late IRQ cannot spend a wake on a timeout. */
+static void expire_waits(void) {
+    bool sampled = false;
+    uint64_t now = 0;
+    for (size_t slot = 1; slot < SCENE_THREAD_SLOTS; ++slot) {
+        const struct thread *thread = &threads[slot];
+        if (thread->info.state != SCENE_THREAD_BLOCKED ||
+            thread->deadline_ns == SCENE_WAIT_FOREVER) {
+            continue;
+        }
+        if (!sampled) {
+            now = scene_clock_monotonic_ns();
+            sampled = true;
+        }
+        if (thread->deadline_ns <= now) {
+            unblock(slot, WAKE_TIMEOUT);
+        }
+    }
+}
+
 static size_t next_ready(void) {
+    expire_waits();
     for (size_t offset = 1; offset < SCENE_THREAD_SLOTS; ++offset) {
         const size_t slot = (current_slot + offset) % SCENE_THREAD_SLOTS;
         if (threads[slot].info.state == SCENE_THREAD_READY) {
@@ -150,6 +204,7 @@ bool scene_thread_create(scene_thread_entry entry, void *context, scene_thread_i
     created->context = context;
     created->initial_interrupt_state = state;
     created->wait_queue = 0;
+    created->wait_previous = 0;
     created->wait_next = 0;
     *id = next_id++;
     ++thread_count;
@@ -235,7 +290,7 @@ static bool queue_valid(const struct scene_wait_queue *queue, size_t *count) {
     while (slot != 0) {
         if (slot >= SCENE_THREAD_SLOTS || *count >= SCENE_THREAD_CAPACITY ||
             threads[slot].info.state != SCENE_THREAD_BLOCKED ||
-            threads[slot].wait_queue != queue) {
+            threads[slot].wait_queue != queue || threads[slot].wait_previous != last) {
             return false;
         }
         ++*count;
@@ -248,23 +303,39 @@ static bool queue_valid(const struct scene_wait_queue *queue, size_t *count) {
 bool scene_thread_wait(
     struct scene_wait_queue *queue, scene_thread_condition condition, void *context
 ) {
+    return scene_thread_wait_until(queue, condition, context, SCENE_WAIT_FOREVER)
+        == SCENE_WAIT_SATISFIED;
+}
+
+enum scene_wait_result scene_thread_wait_until(
+    struct scene_wait_queue *queue, scene_thread_condition condition,
+    void *context, uint64_t deadline_ns
+) {
     if (!initialized || current_slot == 0 || condition == 0 ||
+        (deadline_ns != SCENE_WAIT_FOREVER && !scene_clock_ready()) ||
         !scene_arch_interrupts_enabled()) {
-        return false;
+        return SCENE_WAIT_INVALID;
     }
     const uint64_t state = scene_arch_interrupts_save();
     size_t count;
     if (!queue_valid(queue, &count)) {
         scene_arch_interrupts_restore(state);
-        return false;
+        return SCENE_WAIT_INVALID;
     }
+    struct thread *thread = &threads[current_slot];
+    enum scene_wait_result result = SCENE_WAIT_SATISFIED;
     while (!condition(context)) {
+        if (deadline_ns != SCENE_WAIT_FOREVER && scene_clock_monotonic_ns() >= deadline_ns) {
+            result = SCENE_WAIT_TIMED_OUT;
+            break;
+        }
         const size_t next = next_ready();
         if (next == current_slot) {
             scene_panic("Thread wait has no runnable bootstrap context");
         }
-        struct thread *thread = &threads[current_slot];
+        thread->deadline_ns = deadline_ns;
         thread->wait_queue = queue;
+        thread->wait_previous = queue->tail;
         thread->wait_next = 0;
         if (queue->tail != 0) {
             threads[queue->tail].wait_next = current_slot;
@@ -273,53 +344,63 @@ bool scene_thread_wait(
         }
         queue->tail = current_slot;
         switch_to(next, SCENE_THREAD_BLOCKED);
-        /* A wake removes our node before marking READY. Do not treat the wake
-         * itself as evidence that the caller's condition became true. */
+        /* Cancellation and expiry must never consume a later resource. */
+        if (thread->wake_reason != WAKE_RECHECK) {
+            result = thread->wake_reason == WAKE_TIMEOUT
+                ? SCENE_WAIT_TIMED_OUT : SCENE_WAIT_CANCELLED;
+            break;
+        }
     }
     scene_arch_interrupts_restore(state);
-    return true;
+    return result;
 }
 
-static void wake_head(struct scene_wait_queue *queue) {
-    struct thread *thread = &threads[queue->head];
-    queue->head = thread->wait_next;
-    if (queue->head == 0) {
-        queue->tail = 0;
-    }
-    thread->wait_next = 0;
-    thread->wait_queue = 0;
-    thread->info.state = SCENE_THREAD_READY;
-}
-
-bool scene_wait_queue_wake_one(struct scene_wait_queue *queue) {
+bool scene_thread_cancel_wait(scene_thread_id id) {
     if (!initialized) {
         return false;
     }
     const uint64_t state = scene_arch_interrupts_save();
-    size_t count;
-    const bool wake = queue_valid(queue, &count) && count != 0;
-    if (wake) {
-        wake_head(queue);
+    const size_t slot = find_slot(id);
+    if (slot == SCENE_THREAD_SLOTS || threads[slot].info.state != SCENE_THREAD_BLOCKED) {
+        scene_arch_interrupts_restore(state);
+        return false;
+    }
+    expire_waits();
+    const bool cancelled = threads[slot].info.state == SCENE_THREAD_BLOCKED;
+    if (cancelled) {
+        unblock(slot, WAKE_CANCEL);
     }
     scene_arch_interrupts_restore(state);
-    return wake;
+    return cancelled;
 }
 
-size_t scene_wait_queue_wake_all(struct scene_wait_queue *queue) {
+static size_t notify_waiters(struct scene_wait_queue *queue, bool all) {
     if (!initialized) {
         return 0;
     }
     const uint64_t state = scene_arch_interrupts_save();
     size_t count;
-    if (!queue_valid(queue, &count)) {
-        scene_arch_interrupts_restore(state);
-        return 0;
-    }
-    for (size_t index = 0; index < count; ++index) {
-        wake_head(queue);
+    size_t notified = 0;
+    if (queue_valid(queue, &count) && count != 0) {
+        expire_waits();
+        while (queue->head != 0) {
+            unblock(queue->head, WAKE_RECHECK);
+            ++notified;
+            if (!all) {
+                break;
+            }
+        }
     }
     scene_arch_interrupts_restore(state);
-    return count;
+    return notified;
+}
+
+bool scene_wait_queue_wake_one(struct scene_wait_queue *queue) {
+    return notify_waiters(queue, false) != 0;
+}
+
+size_t scene_wait_queue_wake_all(struct scene_wait_queue *queue) {
+    return notify_waiters(queue, true);
 }
 
 size_t scene_wait_queue_pending(const struct scene_wait_queue *queue) {

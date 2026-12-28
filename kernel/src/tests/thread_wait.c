@@ -149,7 +149,11 @@ static void input_worker(void *context) {
     uint64_t last_sequence = 0;
     for (size_t index = 0; index < sizeof(expected) / sizeof(expected[0]); ++index) {
         struct scene_input_event event;
-        if (!scene_input_wait(&event) || event.type != expected[index].type ||
+        const bool received = index <= 1U
+            ? scene_input_wait(&event)
+            : scene_input_wait_until(&event, scene_clock_monotonic_ns() +
+                UINT64_C(2000000000)) == SCENE_WAIT_SATISFIED;
+        if (!received || event.type != expected[index].type ||
             event.sequence <= last_sequence || !scene_arch_interrupts_enabled()) {
             probe->failed = true;
             return;
@@ -224,5 +228,5 @@ static bool verify_input_wait(void) {
 }
 
 bool scene_thread_wait_self_test(void) {
-    return verify_wait_queue() && verify_input_wait();
+    return verify_wait_queue() && scene_thread_deadline_self_test() && verify_input_wait();
 }

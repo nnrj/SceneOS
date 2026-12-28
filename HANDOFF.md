@@ -1,6 +1,6 @@
 # SceneOS 会话交接
 
-> 更新时间：2026-10-31
+> 更新时间：2026-12-28
 > 新工作区：`E:\WORKSPACE\AgentWork\OSWork`  
 > SceneOS 仓库：`E:\WORKSPACE\AgentWork\OSWork\SceneOS`
 
@@ -16,15 +16,15 @@
    git log -5 --oneline
    ```
 
-3. 预期分支为 `master`，本次等待/唤醒开发的基准提交为（最新 HEAD 以 Git 为准）：
+3. 预期分支为 `master`，本次 M3 续开发的基准提交为（最新 HEAD 以 Git 为准）：
 
    ```text
-   b45b86f feat: add cooperative BSP threads with guarded kernel stacks
+   9cb3458 feat: add wait queues and IRQ-driven blocking input
    ```
 
    用户已推送此前的迁移恢复、时钟诊断和 Git 忽略规则改动（`f094ef3`）。
    Local APIC timer 与 PIC/PIT 修复为 `7e3c674`，文本输入为 `777c1bd`，
-   滚轮为 `5fa99c6`，协作线程为 `b45b86f`；等待/唤醒实现、验证见下文。
+   滚轮为 `5fa99c6`，协作线程为 `b45b86f`，等待/唤醒为 `9cb3458`。
    用户已授权完成验证后执行 `git add .` 和 `git commit`
    保存阶段性成果，不推送远端。提交与工作树状态以实际 Git 为准。
 
@@ -123,12 +123,14 @@
 - 零初始化等待队列、关中断条件检查/入队、FIFO 单个与批量唤醒、醒后条件重检；
   启动线程保持可运行。`scene_input_wait()` 支持单一工作线程阻塞消费输入，
   由 IRQ1/IRQ12 的成功入队标记 READY，不在 IRQ 中调度。
-- 普通启动仅登记启动线程，不创建后台任务。无时钟抢占、sleep/join、等待超时/取消、
+- 等待与阻塞输入支持绝对单调纳秒截止时间、按 ID 取消当前阻塞和四种结果。
+- 普通启动仅登记启动线程，不创建后台任务。无时钟抢占、sleep/join、
   FPU/SIMD/TLS、SMP 或用户态；输入队列仍是单消费者。空中间页表尚不回收。
 
 ## 最近关键提交
 
 ```text
+9cb3458 feat: add wait queues and IRQ-driven blocking input
 b45b86f feat: add cooperative BSP threads with guarded kernel stacks
 5fa99c6 feat: add IntelliMouse wheel negotiation and correct PS/2 motion
 777c1bd feat: add US keyboard text translation and UTF-8
@@ -380,12 +382,22 @@ python tools/scenectl.py smoke --mouse --timeout 10
 - 尚无等待超时、取消、独立 idle 线程、抢占、SMP 或用户态；普通启动不会自动
   提供终端或可见交互。远端 CI、ISO 与真机本轮未运行。
 
+### 2026-12-28 等待截止时间和取消
+
+- 用户要求按原路线继续，确有必要调整时再讨论。未引入内核桌面或提前改动 AI 服务。
+- `scene_thread_wait_until` 和 `scene_input_wait_until` 使用单调绝对纳秒，
+  `SCENE_WAIT_FOREVER` 兼容旧接口。每次选择线程、通知非空队列或取消阻塞前
+  检查到期，最多 8 个工作槽位。超时、普通唤醒和取消使用同一关中断摘链路径。
+  `scene_thread_cancel_wait(id)` 仅作用于当前 BLOCKED 调用，不终止线程。
+- 已扩展 `--thread-wait`、CI、双语开发与 API 文档。9 组 QEMU 回归通过，见
+  `build/verify/m3-20261228/deadlines/`。Dev 等待（默认/PIC/TSC）、线程和普通
+  启动，Release 等待（默认/PIC+TSC）、保护页和普通启动。未运行远端 CI、ISO 或真机。
+
 ## 建议下一步
 
 继续进入 M3 的内核线程基础，不要过早进入完整桌面：
 
-1. 在已验证的协作式切栈与等待队列基础上增加超时/取消，明确启动/空闲上下文
-   角色及不可抢占区后，再接入时钟抢占与用户态。
+1. 在已验证的限时等待基础上明确启动/空闲上下文角色及不可抢占区，再接入时钟抢占与用户态。
 2. 正式窗口系统仍按路线图置于用户态；当前不插入内核期可见光标原型。
 3. 文本消费者/终端形成时，再按交互需要选择布局、焦点和编辑动作策略；不把
    输入法、组合文本或布局规则放入 PS/2 驱动。

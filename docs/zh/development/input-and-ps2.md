@@ -94,7 +94,8 @@ python tools/scenectl.py smoke --preset release --text-input --timeout 15
 未达到标记、内核故障、进程提前退出或超时均失败，并清理本次启动的 QEMU。
 普通构建不启用该测试，也尚未提供文本框或终端的可见输入反馈。
 
-消费者也可在工作线程中使用 `scene_input_wait()`。它通过等待队列原子检查队列
+工作线程可用 `scene_input_wait()` 或带单调截止时间的 `scene_input_wait_until()`。
+两者通过等待队列原子检查队列
 或阻塞，成功的输入 IRQ 入队将等待者标记 READY；中断本身不切栈。原有 pop 及
 单消费者限制保留。`smoke --thread-wait --timeout 15` 验证线程先 BLOCKED 再
 由键盘/鼠标 IRQ 唤醒，详见[协作式内核线程](kernel-threads.md)。

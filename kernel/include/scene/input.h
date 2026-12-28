@@ -1,6 +1,8 @@
 #ifndef SCENE_INPUT_H
 #define SCENE_INPUT_H
 
+#include <scene/wait.h>
+
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -141,6 +143,10 @@ bool scene_input_push_pointer(const struct scene_pointer_event *event);
 bool scene_input_pop(struct scene_input_event *event);
 /* Blocking alternative for the sole consumer, in an initialized worker thread. */
 bool scene_input_wait(struct scene_input_event *event);
+/* Output changes only on SCENE_WAIT_SATISFIED. */
+enum scene_wait_result scene_input_wait_until(
+    struct scene_input_event *event, uint64_t deadline_ns
+);
 size_t scene_input_pending(void);
 uint64_t scene_input_dropped(void);
 

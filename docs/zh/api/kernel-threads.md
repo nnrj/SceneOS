@@ -2,7 +2,7 @@
 
 `scene/thread.h` 提供尚未稳定的内核内部 API，仅用于单 BSP、同一内核地址空间
 的协作式线程。创建、yield、wait、exit、reap 和初始化必须在普通上下文且 IF 开启时
-调用；其他状态返回 false，exit 的无效调用则 panic。NMI/异常处理器不得调用。
+调用。无效调用返回 false 或 `SCENE_WAIT_INVALID`，无效 exit 则 panic。禁止在 NMI/异常中调用。
 
 | 接口 | 契约 |
 | --- | --- |
@@ -15,6 +15,8 @@
 | `scene_thread_current()` | 当前线程 ID，初始化前为 0 |
 | `scene_thread_count()` | 已分配记录数，包含启动线程和退出未回收线程，初始化前为 0 |
 | `scene_thread_wait(queue, condition, context)` | 仅工作线程可等待；条件检查与入队在 IF 关闭时原子完成，条件为真才返回 true；唤醒后会重检，条件仍为假就再次 BLOCKED |
+| `scene_thread_wait_until(queue, condition, context, deadline_ns)` | 工作线程按绝对单调纳秒截止时间等待，返回 `enum scene_wait_result` |
+| `scene_thread_cancel_wait(id)` | 仅取消目标 ID 当前的 BLOCKED 等待。成功返回 true，失效 ID、已到期、未阻塞或重复取消返回 false。保留 IF，可在可屏蔽 IRQ 调用 |
 | `scene_wait_queue_wake_one(queue)` | FIFO 解除一个等待，标记 READY；成功返回 true，空/无效队列或未初始化返回 false；可在可屏蔽 IRQ 中调用，不立即切换线程 |
 | `scene_wait_queue_wake_all(queue)` | 解除所有当前等待并返回数量；无效/空队列返回 0；与 wake-one 相同的上下文规则 |
 | `scene_wait_queue_pending(queue)` | 返回队列中的 BLOCKED 数量，未初始化或无效队列为 0；已经 READY 的等待者不计入 |
@@ -25,12 +27,21 @@
 启动栈不归此模块管理，因此快照的两个界限均为 0。快照不会延长线程生命周期，
 调用方不得借其地址修改其他线程栈或把它当作稳定用户态 ABI。
 
-查询与唤醒不会调度，可在 IF 关闭时调用，保留原 IF；其他修改接口要求 IF 开启。
+查询、唤醒与取消不会调度，可在 IF 关闭时调用，保留原 IF；其他修改接口要求 IF 开启。
 `scene_wait_queue` 用 `{0}` 初始化，内部字段不可修改，活动队列不可复制或重置。
 队列、条件函数及上下文在所有等待调用返回前必须保持有效，即使 pending 已为 0。
 条件函数在关中断时执行，不得阻塞或开启中断；可在返回 true 时原子取得资源。
 条件状态应先更新再唤醒；条件与 IRQ 共享时需用同一中断保护。启动线程不能 wait，
-必须继续运行/yield，以便被唤醒的工作线程获得执行机会。没有超时或取消 API。
+必须继续运行/yield，以便被唤醒的工作线程获得执行机会。
+
+`scene/wait.h` 定义四种结果，前缀均为 `SCENE_WAIT_`。条件成立为 `SATISFIED`，
+超时为 `TIMED_OUT`，被取消为 `CANCELLED`，无效调用或有限等待缺少时钟为
+`INVALID`。首次先尝试条件，截止时间 0 可用来尝试一次。`SCENE_WAIT_FOREVER`
+保留值为 `UINT64_MAX`。原 wait 使用无限等待，仅 `SATISFIED` 返回 true。
+通知前排除已到期节点，wake 返回值只计普通通知。普通通知先到则允许重检一次，
+仍为假时沿用原截止时间。超时或取消摘链后不再执行条件，后续等待不继承取消。
+仅在调度或处理有效唤醒/取消时裁决到期，pending 只作快照，返回时间受调度延迟影响。
+
 入口函数与 context 指向的内容必须保持有效直至线程结束。数据共享只适用于
 当前 BSP 协作模型，不能把 yield 当作 SMP 内存屏障。浮点/SIMD、TLS、用户
 地址空间切换、抢占、sleep/join 和优先级尚无支持。详见

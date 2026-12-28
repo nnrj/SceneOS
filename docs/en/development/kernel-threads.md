@@ -4,7 +4,7 @@ The first M3 stage provides cooperative BSP threads. The boot context becomes
 a permanent thread alongside eight fixed worker slots, all sharing the current
 kernel page tables. Normal boot initializes only the bootstrap thread; it adds
 no background tasks or changes to the framebuffer scene or input consumers.
-Switches occur only on explicit yield or exit. Hardware timer interrupts keep
+Switches occur on explicit yield, blocking waits, or exit. Hardware timer interrupts keep
 running but do not preempt threads.
 
 ## Scheduling and context
@@ -75,7 +75,7 @@ availability. Update the condition before waking; state also modified by IRQs
 needs the same interrupt exclusion. NMI and SMP use are outside the contract.
 
 Bootstrap cannot block and must keep yielding, leaving a runnable context even
-when all workers wait. Timeouts, cancellation, sleep, and a dedicated idle
+when all workers wait. Sleep and a dedicated idle
 thread are not provided; normal boot still creates no background consumer.
 `scene_input_wait(event)` is an optional blocking API for the sole input
 consumer. Its condition pops with IF clear, immediately consuming queued data
@@ -83,6 +83,22 @@ or waiting until a successful IRQ1/IRQ12 enqueue wakes it. Nonblocking pop,
 decoders, raw event format, and capacity remain unchanged. Text translation
 stays in the consumer after wait returns, outside IRQs. This is not event
 fan-out to multiple consumers.
+
+## Deadlines and cancellation
+
+`scene_thread_wait_until` and `scene_input_wait_until` share absolute monotonic
+nanosecond deadlines. An initial check may acquire a resource immediately.
+Ordinary notifications retry under the original deadline. Timed-out or cancelled
+waiters skip that check on resumption, leaving late input queued. ID-based
+cancellation affects only the current BLOCKED call. Callers must coordinate
+successive waits by the same worker.
+
+Before choosing the next thread, notifying a nonempty queue, or cancelling
+a blocked wait, the scheduler scans up to eight worker slots with IF clear.
+It samples time once if any wait is finite and unlinks all expired nodes
+before notification or cancellation. Embedded bidirectional links allow one
+transition to READY per node. No software timer slots or IRQ-side condition
+calls are needed. Queries leave expiry alone. Actual return requires scheduling.
 
 ## Validation
 
@@ -96,6 +112,7 @@ python tools/scenectl.py smoke --preset release --thread-guard --timeout 15
 python tools/scenectl.py smoke --thread-wait --timeout 15
 python tools/scenectl.py smoke --thread-wait --pic --timeout 15
 python tools/scenectl.py smoke --preset release --thread-wait --timeout 15
+python tools/scenectl.py smoke --preset release --thread-wait --pic --tsc-clock --timeout 15
 ```
 
 The thread test runs three rounds of eight workers. It checks circular order,
@@ -115,13 +132,16 @@ focused modes are mutually exclusive and disabled in ordinary builds.
 
 `--thread-wait` checks FIFO order, spurious wake rechecks, an already satisfied
 condition, wake-all, IF preservation, invalid queues, and bootstrap rejection.
+It covers zero deadlines, simultaneous expiry, skipping expired heads,
+deadlines across spurious wakes, head/middle/tail cancellation, expiry racing
+cancellation, stale IDs, and late input after cancellation.
 A real input worker then consumes one buffered synthetic event. Bootstrap
 emits each Monitor injection marker only after observing the worker BLOCKED.
 Five hardware groups cover key press/release, motion, scrolling, and buttons,
 for seven ordered events including the buffered one, with no loss. Bootstrap
 never wakes that consumer directly; delivery must pass through input IRQs.
 
-Next add wait timeouts/cancellation, an idle loop, and explicit non-preemptible regions before integrating
+Next add an idle loop and explicit non-preemptible regions before integrating
 timer preemption. Ring 3 also needs full interrupt-state handling, TSS RSP0
 switching, address spaces, and system calls. This stage supplies software stack
 switching and wait/wakeup foundations.

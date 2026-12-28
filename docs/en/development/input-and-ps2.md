@@ -124,7 +124,8 @@ kernel faults, early process exit, or timeout fail the test and clean up its
 QEMU process. Normal builds do not enable this test and still offer no visible
 text-box or terminal input feedback.
 
-A worker may instead consume through `scene_input_wait()`. Its wait queue
+A worker can use `scene_input_wait()` or `scene_input_wait_until()` with
+a monotonic deadline. The wait queue
 atomically checks for data or blocks; successful input IRQ enqueue marks the
 waiter READY without switching in the handler. Nonblocking pop and the single
 consumer restriction remain. `smoke --thread-wait --timeout 15` verifies a

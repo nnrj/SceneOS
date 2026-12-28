@@ -2,7 +2,8 @@
 
 `scene/thread.h` provides pre-stable kernel-internal APIs for cooperative BSP
 threads sharing one kernel address space. Initialization, create, yield, wait, exit,
-and reap require ordinary context with IF set. Invalid calls return false;
+and reap require ordinary context with IF set. Invalid calls return false or
+`SCENE_WAIT_INVALID`;
 invalid exit calls panic. NMI/exception handlers must not call these operations.
 
 | Interface | Contract |
@@ -16,6 +17,8 @@ invalid exit calls panic. NMI/exception handlers must not call these operations.
 | `scene_thread_current()` | Current thread ID, or 0 before initialization |
 | `scene_thread_count()` | Allocated records, including bootstrap and unreaped exits; 0 before initialization |
 | `scene_thread_wait(queue, condition, context)` | Workers only; check/enqueue atomically with IF clear and return true only when the condition succeeds; recheck after waking and block again if false |
+| `scene_thread_wait_until(queue, condition, context, deadline_ns)` | Worker wait with an absolute monotonic nanosecond deadline. Returns `enum scene_wait_result` |
+| `scene_thread_cancel_wait(id)` | Cancel only the current BLOCKED wait for that ID. Returns false for stale IDs, expired or non-blocked waits and repeated cancellation. Preserves IF and permits maskable IRQ calls |
 | `scene_wait_queue_wake_one(queue)` | Unblock the FIFO head as READY; return true on success, false for empty/invalid queues or missing init; maskable IRQ calls are allowed and never switch inline |
 | `scene_wait_queue_wake_all(queue)` | Unblock all current waiters and return the count, or 0 for invalid/empty queues; same context rules as wake-one |
 | `scene_wait_queue_pending(queue)` | Count BLOCKED waiters, or 0 before init/for invalid queues; already READY waiters are excluded |
@@ -28,7 +31,7 @@ both sides. Both bounds are 0 for bootstrap, whose stack is externally owned.
 A snapshot does not extend lifetime. Callers must not use its addresses to
 modify another thread's stack or treat it as a stable user-space ABI.
 
-Queries and wake operations never schedule, may run with IF clear, and preserve
+Queries, wake and cancellation never schedule, may run with IF clear, and preserve
 IF. Other mutations require IF set. Initialize `scene_wait_queue` with `{0}`;
 never modify its private fields or copy/reset a live queue. Keep the queue,
 condition function, and context valid until every wait call returns, even when
@@ -36,7 +39,19 @@ pending reaches 0. Conditions run with interrupts disabled, must not block or
 enable interrupts, and may atomically acquire a resource on true. Update state
 before waking; IRQ-shared conditions need the same interrupt exclusion.
 Bootstrap cannot wait and must keep running/yielding to let READY workers run.
-Timeouts and cancellation are not provided. Entry code and context contents must
+
+`scene/wait.h` defines results with the `SCENE_WAIT_` prefix. `SATISFIED` means
+the condition succeeded. Other results are `TIMED_OUT`, `CANCELLED`, and
+`INVALID` (including finite waits without a clock). The initial condition
+check comes first, so deadline 0 tries once. `SCENE_WAIT_FOREVER` reserves
+`UINT64_MAX`. The original wait uses that value and returns true only for
+`SATISFIED`. Wake counts exclude already expired nodes. Earlier notifications
+get one recheck, then retain the original deadline on failure. Timeout and
+cancellation skip rechecks, with no effect on future waits. Scheduling and
+valid wake/cancel operations process expiry. Pending counts are snapshots.
+Actual return time depends on scheduling latency.
+
+Entry code and context contents must
 remain valid until the thread finishes. Shared data relies on the cooperative
 BSP model; yield is not an SMP memory barrier. Floating-point/SIMD, TLS,
 user address-space switching, preemption, sleep/join, and priorities are

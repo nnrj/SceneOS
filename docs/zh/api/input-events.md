@@ -10,7 +10,10 @@
 - `scene_input_pop(event)`：移除最早事件；队列为空或目标为空时返回 false。
 - `scene_input_wait(event)`：单一消费者的阻塞替代接口，只能在已初始化、IF 开启
   的工作线程中调用；原子尝试 pop 或等待输入 IRQ 唤醒。无效上下文/空目标返回
-  false 且不修改输出，成功返回一个原始事件；无超时、取消或多消费者分发。
+  false 且不修改输出，成功返回一个原始事件。取消也返回 false。仍限单消费者。
+- `scene_input_wait_until(event, deadline_ns)` 使用[线程等待](kernel-threads.md)
+  的绝对单调纳秒截止时间和结果。只有 `SCENE_WAIT_SATISFIED` 消费事件并写入
+  目标。截止时间 0 仍可取得已有事件，超时或取消后到达的事件留在队列中。
 - `scene_input_pending()`：返回当前积压事件数。
 - `scene_input_dropped()`：返回初始化以来因溢出丢弃的累计数量。
 

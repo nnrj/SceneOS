@@ -844,6 +844,9 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         expected += (
             "Wait queue FIFO and predicate recheck: verified",
             "Wait queue atomic condition and IRQ-safe wake: verified",
+            "Wait deadlines and FIFO across expiry: verified",
+            "Wait cancellation and slot reuse: verified",
+            "Input timeout and cancellation preserve events: verified",
             "Input worker blocked before IRQ injection: verified",
             "Blocking input events consumed: 7",
             "Input events dropped: 0",
@@ -981,7 +984,7 @@ def parser() -> argparse.ArgumentParser:
     fault_tests.add_argument(
         "--thread-wait",
         action="store_true",
-        help="validate wait queues and wake a blocked input worker through PS/2 IRQs",
+        help="validate waits, deadlines, cancellation, and PS/2 IRQ wakeups",
     )
     fault_tests.add_argument(
         "--threads",

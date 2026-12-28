@@ -131,8 +131,8 @@ QEMU 串口应输出 `SceneOS kernel bootstrap`、GDT/TSS/IDT、bootloader、内
 `SCENEOS_THREAD_GUARD_SELF_TEST` 默认 OFF；普通启动只初始化启动线程。
 说明与限制见[协作式内核线程](kernel-threads.md)。
 
-`python tools/scenectl.py smoke --thread-wait --timeout 15` 检查等待队列和阻塞
-输入消费者。脚本只在消费者 BLOCKED 后注入键盘、鼠标、滚轮和按键，要求通过
+`python tools/scenectl.py smoke --thread-wait --timeout 15` 检查等待队列、超时、
+取消和阻塞输入。脚本只在消费者 BLOCKED 后注入键盘、鼠标、滚轮和按键，要求通过
 IRQ 唤醒并消费七个事件（含一个预先缓冲的合成事件）。支持 PIC/TSC/Release，
 与其他专项互斥；`SCENEOS_THREAD_WAIT_SELF_TEST` 默认 OFF。它不启用抢占调度。
 

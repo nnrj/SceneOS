@@ -65,8 +65,10 @@ observable completion criteria.
   (initial version complete)
 - Atomic condition check/enqueue, FIFO single/batch wakeup, blocking input
   consumers, and real IRQ wakeup. (initial version complete)
-- Wait timeouts/cancellation, an idle loop, non-preemptible regions, timer
-  preemption, priorities, and dynamic thread capacity.
+- Monotonic deadlines, wait cancellation by thread ID, and timed blocking
+  input. (initial version complete)
+- An idle loop, non-preemptible regions, timer preemption, priorities, and
+  dynamic thread capacity.
 - Ring 3, per-process address spaces, system calls, and IPC.
 - ELF64 user programs, initramfs, and a small libc.
 

@@ -13,7 +13,11 @@ The current kernel-private API is declared in `scene/input.h`.
 - `scene_input_wait(event)` is the blocking alternative for the sole consumer,
   usable only in an initialized worker with IF set. It atomically pops or waits
   for an input IRQ wake. Invalid context/null output return false unchanged;
-  success returns one raw event. No timeout, cancellation, or fan-out is provided.
+  success returns one raw event. Cancellation returns false. Single consumer only.
+- `scene_input_wait_until(event, deadline_ns)` follows [thread wait](kernel-threads.md)
+  absolute monotonic nanosecond deadlines and results. Only `SCENE_WAIT_SATISFIED`
+  consumes an event and writes the output. Deadline 0 can consume buffered
+  input. Events arriving after timeout or cancellation remain queued.
 - `scene_input_pending()` returns the current queued count.
 - `scene_input_dropped()` returns the cumulative overflow count since init.
 
