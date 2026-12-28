@@ -1,6 +1,7 @@
 set(SCENEOS_KERNEL_SOURCES
     src/main.c
     src/boot/limine_boot.c
+    src/core/block.c
     src/core/clock.c
     src/core/elf.c
     src/core/initramfs.c
@@ -26,6 +27,7 @@ set(SCENEOS_KERNEL_SOURCES
     src/arch/x86_64/context.c
     src/arch/x86_64/exceptions.c
     src/arch/x86_64/acpi.c
+    src/arch/x86_64/ata.c
     src/arch/x86_64/apic.c
     src/arch/x86_64/hpet.c
     src/arch/x86_64/interrupts.c
@@ -140,6 +142,11 @@ if(SCENEOS_THREAD_PREEMPT_SELF_TEST)
     target_compile_definitions(scene-kernel PRIVATE SCENEOS_THREAD_PREEMPT_SELF_TEST=1)
     target_sources(scene-kernel PRIVATE src/tests/thread_preempt.c
         src/tests/preempt_memory.c src/arch/x86_64/preempt_test.asm)
+endif()
+
+if(SCENEOS_BLOCK_SELF_TEST)
+    target_compile_definitions(scene-kernel PRIVATE SCENEOS_BLOCK_SELF_TEST=1)
+    target_sources(scene-kernel PRIVATE src/tests/block.c)
 endif()
 
 if(SCENEOS_PROGRAM_SELF_TEST)

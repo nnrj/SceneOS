@@ -8,6 +8,7 @@ API 文档面向驱动、系统服务和应用开发者。现有契约包含启�
 - [内核线程接口](kernel-threads.md)
 - [分页与权限查询](paging.md)
 - [进程与系统调用](process.md)
+- [块设备与存储](storage.md)
 - [AI 操作协议草案](ai-operation-protocol.md)
 - [运行库与动态依赖策略](runtime-linking.md)
 

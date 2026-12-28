@@ -43,6 +43,8 @@ Normal boot enables two-tick preemption and loads [static ELF64 programs](docs/e
 from an initramfs. The bootstrap thread drives interruptible idle and bounded
 timer dispatch. The user process `/bin/init` spawns `/bin/echo` and waits for
 it. Output currently goes to serial. The framebuffer scene stays static.
+The [block layer](docs/en/api/storage.md) has an ATA PIO validation driver.
+Run `python tools/scenectl.py smoke --block --timeout 15` for isolated disk I/O.
 
 ## Quick start
 

@@ -27,6 +27,7 @@ option(SCENEOS_SPACE_SELF_TEST "Validate private address spaces and user copies"
 option(SCENEOS_PROCESS_SELF_TEST "Validate user process lifecycle and system calls" OFF)
 option(SCENEOS_IPC_SELF_TEST "Validate user mailbox delivery and revocation" OFF)
 option(SCENEOS_PROGRAM_SELF_TEST "Validate image rejection and user child lifetimes" OFF)
+option(SCENEOS_BLOCK_SELF_TEST "Validate ATA PIO on a disposable disk" OFF)
 
 add_subdirectory(kernel)
 add_subdirectory(user)

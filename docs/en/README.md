@@ -29,5 +29,6 @@
 - [Kernel thread interfaces](api/kernel-threads.md)
 - [Paging and permission queries](api/paging.md)
 - [Processes and system calls](api/process.md)
+- [Block devices and storage](api/storage.md)
 - [AI operation protocol draft](api/ai-operation-protocol.md)
 - [Runtime linking and dependency policy](api/runtime-linking.md)

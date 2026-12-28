@@ -150,6 +150,7 @@
 ## 最近关键提交
 
 ```text
+b1af09e fix: serialize BSP IRQ registration and input publication under preemption
 45bf998 feat: boot static ELF64 programs from initramfs with user runtime and child wait
 be0c805 feat: deliver bounded user IPC with sender grants and interruptible waits
 653fd30 feat: run preemptible user processes and reap isolated syscall and fault exits
@@ -590,11 +591,19 @@ python tools/scenectl.py smoke --mouse --timeout 10
 - `--thread-preempt` 加入持有 IRQ15 的忙线程与竞争者，验证排他、分派和 IF 恢复。
   Dev/Release 共 14 组 QEMU 通过，含抢占 4 组及输入、进程、IPC、用户程序、普通启动。
 
+## 2026-12-28 M4 块设备和 ATA PIO 验证
+
+- `scene/block.h` 提供有范围检查和 BSP 抢占保护的同步读写及刷新。x86-64 层
+  识别传统主通道设备、核对序列号、执行 LBA28 轮询传输并限制等待时间。
+- `--block` 仅挂接独立测试盘 `build/<preset>/block-test.raw`。核对容量与标记
+  后由两个工作线程分别读写，宿主核对全部 4 MiB。Dev/Release 共 10 组 QEMU 通过，
+  含块设备 6 组及用户程序、抢占和两组普通启动。未验证真机。
+
 ## 建议下一步
 
 接续 M4 存储和命令行。单 BSP 抢占审计随新模块持续更新。
 
-1. 按路线实现块设备、ATA PIO 验证、VFS、FAT32、文件描述符和路径语义。
+1. 按路线实现 VFS、FAT32、文件描述符和路径语义。
    继续用户态 Shell、管道、重定向和基础工具。
    专项测试门不作为正式系统调用 ABI。启用抢占的模块需核对共享对象生命周期。
 2. 正式窗口系统仍按路线图置于用户态；当前不插入内核期可见光标原型。

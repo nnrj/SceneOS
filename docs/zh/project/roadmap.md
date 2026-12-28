@@ -63,9 +63,9 @@
 - 有界邮箱 IPC、发送授权、截止时间和对端退出处理。（已完成初版）
 - 静态 ELF64 用户程序、只读 initramfs、基础 libc 与普通启动父子程序。（已完成初版）
 
-## M4：存储与 Unix 命令行
+## M4：存储与 Unix 命令行（进行中）
 
-- 块设备、ATA PIO 验证驱动，后续 AHCI/virtio。
+- 同步块设备与 ATA PIO 验证驱动。（已完成初版，后续 AHCI/virtio）
 - VFS、FAT32 读写、文件描述符和路径语义。
 - Shell、管道、重定向和基础 Unix 工具。
 

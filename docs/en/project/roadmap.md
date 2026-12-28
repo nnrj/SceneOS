@@ -90,9 +90,10 @@ observable completion criteria.
 - Static ELF64 programs, read-only initramfs, a small libc and user child
   processes on ordinary boot. (initial version complete)
 
-## M4: storage and Unix command line
+## M4: storage and Unix command line (in progress)
 
-- Block layer, ATA PIO validation driver, then AHCI or virtio.
+- Synchronous block layer and ATA PIO validation driver. (initial version complete,
+  AHCI or virtio to follow)
 - VFS, FAT32 read/write, file descriptors, and native path semantics.
 - Shell, pipelines, redirection, and foundational Unix tools.
 

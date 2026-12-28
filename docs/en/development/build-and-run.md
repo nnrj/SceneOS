@@ -191,6 +191,11 @@ also checks image rejection, user child IPC, fault exits and orphan reaping.
 PIC, TSC and Release work with this exclusive mode. `SCENEOS_PROGRAM_SELF_TEST`
 defaults off. See [user programs](user-programs.md).
 
+`python tools/scenectl.py smoke --block --timeout 15` recreates the dedicated
+`build/<preset>/block-test.raw` disk, replacing that test file. PIC, TSC and
+Release are supported. `SCENEOS_BLOCK_SELF_TEST` defaults off and excludes
+other focused modes. See [storage](../api/storage.md).
+
 `python tools/scenectl.py smoke --clock-check --timeout 10` validates CPUID
 frequency decoding and diagnostic boundary cases. Add `--tsc-clock` to test
 the TSC fallback with these checks. Actual CPU diagnostics and synthetic edge

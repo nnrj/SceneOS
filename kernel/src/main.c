@@ -57,6 +57,9 @@
 #if defined(SCENEOS_IPC_SELF_TEST)
 #include "tests/ipc.h"
 #endif
+#if defined(SCENEOS_BLOCK_SELF_TEST)
+#include "tests/block.h"
+#endif
 
 static uint32_t timer_callback_results[2];
 static size_t timer_callback_count;
@@ -609,6 +612,11 @@ void kmain(void) {
     scene_log_line("User IPC: verified");
 #endif
 
+#if defined(SCENEOS_BLOCK_SELF_TEST)
+    if (!scene_block_self_test()) {
+        scene_panic("Block device self-test failed");
+    }
+#endif
     if (!scene_program_boot(&boot_info)) {
         scene_panic("Unable to start /bin/init");
     }

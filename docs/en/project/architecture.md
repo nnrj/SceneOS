@@ -151,3 +151,7 @@ separate module. The kernel indexes read-only files, maps static ELF64 segments
 and builds the argument stack. The runtime calls `main` from `_start`.
 Ordinary boot runs `/bin/init`, which spawns and waits for `/bin/echo`.
 Standard output and error currently use serial.
+
+The M4 [block layer](../api/storage.md) checks requests and serializes
+synchronous transfers on the BSP. The x86-64 layer owns legacy ATA ports,
+identification and PIO commands. The validation disk is separate from boot media.

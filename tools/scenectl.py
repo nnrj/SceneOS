@@ -335,6 +335,7 @@ def command_configure(arguments: argparse.Namespace) -> None:
     process_test = "ON" if getattr(arguments, "process", False) else "OFF"
     ipc_test = "ON" if getattr(arguments, "ipc", False) else "OFF"
     program_test = "ON" if getattr(arguments, "programs", False) else "OFF"
+    block_test = "ON" if getattr(arguments, "block", False) else "OFF"
     force_tsc_clock = (
         "ON" if getattr(arguments, "tsc_clock", False) else "OFF"
     )
@@ -368,6 +369,7 @@ def command_configure(arguments: argparse.Namespace) -> None:
             f"-DSCENEOS_PROCESS_SELF_TEST={process_test}",
             f"-DSCENEOS_IPC_SELF_TEST={ipc_test}",
             f"-DSCENEOS_PROGRAM_SELF_TEST={program_test}",
+            f"-DSCENEOS_BLOCK_SELF_TEST={block_test}",
             f"-DSCENEOS_FORCE_TSC_CLOCK={force_tsc_clock}",
             f"-DSCENEOS_CLOCK_SELF_TEST={clock_test}",
             f"-DSCENEOS_LOCAL_TIMER_SELF_TEST={local_timer_test}",
@@ -620,6 +622,14 @@ def command_run(arguments: argparse.Namespace) -> None:
     run([emulator, "-q", "-f", str(configuration)])
 
 
+def ata_options(image: Path, serial: str) -> list[str]:
+    return [
+        "-device", "isa-ide,id=sceneide",
+        "-drive", f"if=none,id=scenedata,format=raw,file={image.as_posix()}",
+        "-device", f"ide-hd,bus=sceneide.0,unit=0,drive=scenedata,serial={serial}",
+    ]
+
+
 def command_smoke(arguments: argparse.Namespace) -> None:
     emulator = find_tool("qemu")
     if emulator is None:
@@ -641,6 +651,15 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         "-no-shutdown",
         "-drive", f"format=raw,file=fat:rw:{image_root.as_posix()}",
     ]
+    if arguments.block:
+        disk = build_directory / "block-test.raw"
+        expected_disk = bytearray(8192 * 512)
+        signature = b"SceneOS disposable block test"
+        expected_disk[:len(signature)] = signature
+        disk.unlink(missing_ok=True)
+        with disk.open("xb") as file:
+            file.write(expected_disk)
+        command.extend(ata_options(disk, "SCENEOS-TEST-0001"))
     interactive_input_test = (
         arguments.keyboard or arguments.mouse or arguments.text_input
         or arguments.mouse_wheel or arguments.mouse_basic
@@ -878,6 +897,18 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                 "Bootstrap complete. Entering BSP idle loop.",
                 "BSP idle interrupt wakeup: verified",
             )
+    if arguments.block:
+        expected += (
+            "ATA PIO test device and sector signature: verified",
+            "Block range and device identity rejection: verified",
+            "ATA PIO worker writes, cache flush and readback: verified",
+        )
+        for lba in (63, 8190):
+            expected_disk[lba * 512:(lba + 2) * 512] = bytes(
+                (i * 17 + lba) & 255 for i in range(1024)
+            )
+        if disk.read_bytes() != expected_disk:
+            raise SceneCtlError("ATA test disk differs from expected sector contents")
     if arguments.programs:
         expected += (
             "Rejected malformed initramfs and ELF64 images",
@@ -1098,6 +1129,11 @@ def parser() -> argparse.ArgumentParser:
     smoke.add_argument("--preset", choices=("dev", "release"), default="dev")
     smoke.add_argument("--timeout", type=int, default=10)
     fault_tests = smoke.add_mutually_exclusive_group()
+    fault_tests.add_argument(
+        "--block",
+        action="store_true",
+        help="exercise ATA PIO on an isolated disposable virtual disk",
+    )
     fault_tests.add_argument(
         "--programs",
         action="store_true",

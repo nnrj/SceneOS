@@ -170,6 +170,12 @@ jobs:
       - name: Validate user images with PIC and TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --programs --pic --tsc-clock --timeout 15
 
+      - name: Validate ATA PIO on a disposable disk
+        run: python3 tools/scenectl.py smoke --block --timeout 15
+
+      - name: Validate ATA PIO with PIC and TSC in Release
+        run: python3 tools/scenectl.py smoke --preset release --block --pic --tsc-clock --timeout 15
+
       - name: Build ordinary bootable image
         run: python3 tools/scenectl.py image
 
