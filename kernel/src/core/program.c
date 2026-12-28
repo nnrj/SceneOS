@@ -3,6 +3,7 @@
 #include <scene/log.h>
 #include <scene/process.h>
 #include <scene/program.h>
+#include <scene/slab.h>
 #include <scene/thread.h>
 #include <scene/vfs.h>
 #if defined(SCENEOS_PROGRAM_SELF_TEST)
@@ -101,6 +102,13 @@ void scene_program_collect(void) {
             scene_log_hex("Init fault address: ", status.address);
             scene_panic("Init failed");
         }
+#if defined(SCENEOS_CHECK_PROGRAM_SLABS)
+        const struct scene_slab_stats stats = scene_slab_stats();
+        if (stats.pages != 0 || stats.objects != 0) {
+            scene_panic("Leaked objects after user program exit");
+        }
+        scene_log_line("Process and file slab reclamation: verified");
+#endif
         scene_log_line("Init process reaped");
     }
 }

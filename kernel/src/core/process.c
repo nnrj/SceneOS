@@ -1,9 +1,9 @@
 #include <scene/arch.h>
-#include <scene/heap.h>
 #include <scene/log.h>
 #include <scene/paging.h>
 #include <scene/physical.h>
 #include <scene/process.h>
+#include <scene/slab.h>
 #include <scene/thread.h>
 #include <scene/vfs.h>
 
@@ -28,6 +28,7 @@ struct process {
 
 /* BSP list mutations exclude scheduling. IRQ handlers do not walk the list.
  * Waiters retain a PID, never a child pointer, across a blocking operation. */
+static struct scene_slab_cache process_cache = SCENE_SLAB_CACHE(struct process);
 static struct process *processes;
 static struct scene_wait_queue exits;
 static scene_pid next_pid = 1;
@@ -138,7 +139,7 @@ static bool arguments(struct process *p, size_t argc, const char *const *argv) {
 
 static void release(struct process *p) {
     if ((p->space != SCENE_KERNEL_SPACE && !scene_space_destroy(p->space)) ||
-        !scene_heap_free(p)) {
+        !scene_slab_free(&process_cache, p)) {
         scene_panic("Process teardown failed");
     }
 }
@@ -161,7 +162,7 @@ bool scene_process_spawn_streams(scene_image_loader loader, const void *image,
         return false;
     }
     bool created = false;
-    struct process *p = scene_heap_allocate(sizeof(*p), _Alignof(struct process));
+    struct process *p = scene_slab_allocate(&process_cache);
     if (p != 0) {
         p->space = SCENE_KERNEL_SPACE;
         p->entry = 0;

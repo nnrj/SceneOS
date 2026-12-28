@@ -3,6 +3,7 @@
 #include <scene/heap.h>
 #include <scene/log.h>
 #include <scene/serial.h>
+#include <scene/slab.h>
 #include <scene/thread.h>
 #include <scene/vfs.h>
 
@@ -33,6 +34,7 @@ struct pipe {
     uint8_t bytes[CHUNK];
 };
 
+static struct scene_slab_cache file_cache = SCENE_SLAB_CACHE(struct scene_open_file);
 static struct scene_open_file console_in = {.kind = CONSOLE, .flags = SCENE_O_RDONLY};
 static struct scene_open_file console_out = {.kind = CONSOLE, .flags = SCENE_O_WRONLY};
 static const struct scene_initramfs *archive;
@@ -155,7 +157,6 @@ static void drop(struct scene_open_file *file) {
     if (--file->references != 0) {
         return;
     }
-    void *allocation = file;
     if (file->kind == PIPE) {
         struct pipe *pipe = file->pipe;
         (void)scene_wait_queue_wake_all(&pipe->readable);
@@ -163,9 +164,10 @@ static void drop(struct scene_open_file *file) {
         if (pipe->reader.references != 0 || pipe->writer.references != 0) {
             return;
         }
-        allocation = pipe;
-    }
-    if (!scene_heap_free(allocation)) {
+        if (!scene_heap_free(pipe)) {
+            scene_panic("Cannot release pipe");
+        }
+    } else if (!scene_slab_free(&file_cache, file)) {
         scene_panic("Cannot release open file");
     }
 }
@@ -329,8 +331,7 @@ static int64_t open_file(struct scene_files *files, uintptr_t address, uint64_t 
     if (slot == SCENE_FD_MAX) {
         return -SCENE_EMFILE;
     }
-    struct scene_open_file *file =
-        scene_heap_allocate(sizeof(*file), _Alignof(struct scene_open_file));
+    struct scene_open_file *file = scene_slab_allocate(&file_cache);
     if (file == 0) {
         return -SCENE_ENOMEM;
     }

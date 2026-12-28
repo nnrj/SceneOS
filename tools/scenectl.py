@@ -930,6 +930,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             )
     if arguments.desktop:
         expected += ("Desktop reaped counter", "Terminal reaped shell", "Desktop reaped terminal")
+    if arguments.files or arguments.shell:
+        expected += ("Process and file slab reclamation: verified",)
     if arguments.shell:
         expected += (
             "Shell multi-stage pipeline and FAT32 redirection verified",
@@ -984,6 +986,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "Heap coalescing and exact tail reclamation: verified",
             "Heap capacity and rejection without leaks: verified",
             "Kernel heap self-test: verified",
+            "Slab alignment, reuse and ownership: verified",
+            "Slab allocation and page reclamation: verified",
         )
     if arguments.physical:
         expected += (
@@ -1021,6 +1025,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "Input IRQ wake with a CPU-bound peer: verified",
             "Preempted IRQ owner and exclusive dispatch: verified",
             "Preemptible physical pages, mappings and heap: verified",
+            "Preemptible shared slab cache: verified",
             "PIT preemption stop and restart: verified",
             "PIT worker preemption: verified",
         )
@@ -1238,7 +1243,7 @@ def parser() -> argparse.ArgumentParser:
     fault_tests.add_argument(
         "--heap",
         action="store_true",
-        help="validate kernel heap growth rollback, capacity and tail reclamation",
+        help="validate heap rollback, capacity, slab ownership and page reclamation",
     )
     fault_tests.add_argument(
         "--physical",

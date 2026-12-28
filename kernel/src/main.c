@@ -576,6 +576,10 @@ void kmain(void) {
         scene_panic("Kernel heap self-test failed");
     }
     scene_log_line("Kernel heap self-test: verified");
+    if (!scene_test_slab()) {
+        scene_panic("Slab self-test failed");
+    }
+    scene_log_line("Slab allocation and page reclamation: verified");
 #endif
 #if defined(SCENEOS_PHYSICAL_SELF_TEST)
     if (!scene_test_physical(&boot_info)) {

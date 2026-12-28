@@ -3,6 +3,7 @@
 #include <scene/arch.h>
 #include <scene/log.h>
 #include <scene/physical.h>
+#include <scene/slab.h>
 #include <scene/thread.h>
 
 #define RUN 512U
@@ -61,7 +62,9 @@ static bool drain(uint64_t count, uint64_t *head) {
         }
     }
     frame = CANARY;
-    return scene_physical_free_pages() == 0 && !scene_physical_allocate(&frame) &&
+    struct scene_slab_cache cache = SCENE_SLAB_CACHE(uint64_t);
+    return scene_physical_free_pages() == 0 && scene_slab_allocate(&cache) == 0 &&
+        scene_slab_stats().pages == 0 && !scene_physical_allocate(&frame) &&
         !scene_physical_allocate_contiguous(2U, 1U, &frame) && frame == CANARY;
 }
 

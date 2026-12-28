@@ -187,8 +187,10 @@ PIC, TSC and Release are supported. Other focused tests are excluded.
 `SCENEOS_PHYSICAL_SELF_TEST` defaults off.
 
 `python tools/scenectl.py smoke --heap --timeout 20` checks [heap](../api/heap.md)
-rollback across page tables, tail reclamation, invalid releases and the 16 MiB
-boundary. PIC, TSC and Release are supported. Other focused tests are excluded.
+rollback across page tables, tail reclamation, invalid releases, the 16 MiB
+boundary, multi-page slab growth and empty-page release. File and shell tests
+also check process and file caches after init is reaped.
+PIC, TSC and Release are supported. Other focused tests are excluded.
 `SCENEOS_HEAP_SELF_TEST` defaults off.
 
 `python tools/scenectl.py smoke --address-space --timeout 15` checks private

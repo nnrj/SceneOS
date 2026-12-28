@@ -33,7 +33,9 @@ observable completion criteria.
 - Boot and runtime physical reservations, aligned contiguous allocation, exact release,
   exhaustion and recovery. (initial BSP version complete)
 - Heap growth rollback, tail reclamation and capacity checks. (initial BSP version complete)
-- Slab allocation and SMP heap concurrency.
+- Single-page slabs for process and open file records, including empty-page
+  reclamation. (initial BSP version complete)
+- SMP heap concurrency.
 
 ## M2: time, interrupts, and input (in progress)
 

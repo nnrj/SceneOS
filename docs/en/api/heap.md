@@ -24,3 +24,20 @@ The minimum is `SCENE_HEAP_INITIAL_PAGES` pages. Each operation excludes BSP
 worker preemption and preserves the caller's protection depth and interrupt
 state. Callers coordinate shared object lifetimes. Interrupt, NMI and exception
 handlers must not call this allocator.
+
+## Fixed-size objects
+
+Header `<scene/slab.h>`. Initialize a cache at a stable address, for example
+`static struct scene_slab_cache tasks = SCENE_SLAB_CACHE(struct task);`.
+Use one type per cache. Do not copy a live cache, modify its fields or destroy
+it before releasing every object.
+
+- `scene_slab_allocate(&tasks)` returns a zeroed object with its type alignment.
+  The object and page header must fit a 4 KiB page. Invalid size or alignment,
+  insufficient space and frame exhaustion return null.
+- `scene_slab_free(&tasks, object)` checks the exact start, cache membership and
+  live bit. Success returns `true`. Releasing the last object returns the entire
+  page immediately. The cache can be used again.
+- `scene_slab_stats()` snapshots active `pages` and live `objects` across all
+  caches. These counts are separate from heap usage. Call context and
+  concurrency limits are the same as for the heap.

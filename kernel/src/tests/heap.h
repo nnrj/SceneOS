@@ -4,5 +4,6 @@
 #include <stdbool.h>
 
 bool scene_test_heap(void);
+bool scene_test_slab(void);
 
 #endif

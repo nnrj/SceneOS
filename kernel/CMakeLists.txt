@@ -20,6 +20,7 @@ set(SCENEOS_KERNEL_SOURCES
     src/core/timer_queue.c
     src/memory/heap.c
     src/memory/physical.c
+    src/memory/slab.c
     src/graphics/framebuffer.c
     src/graphics/display.c
     src/drivers/input/ps2_keyboard.c
@@ -167,9 +168,13 @@ if(SCENEOS_PROCESS_SELF_TEST)
     target_sources(scene-kernel PRIVATE src/tests/process.c src/arch/x86_64/process_test.asm)
 endif()
 
+if(SCENEOS_FILES_SELF_TEST OR SCENEOS_SHELL_SELF_TEST)
+    target_compile_definitions(scene-kernel PRIVATE SCENEOS_CHECK_PROGRAM_SLABS=1)
+endif()
+
 if(SCENEOS_HEAP_SELF_TEST)
     target_compile_definitions(scene-kernel PRIVATE SCENEOS_HEAP_SELF_TEST=1)
-    target_sources(scene-kernel PRIVATE src/tests/heap.c)
+    target_sources(scene-kernel PRIVATE src/tests/heap.c src/tests/slab.c)
 endif()
 
 if(SCENEOS_PHYSICAL_SELF_TEST)

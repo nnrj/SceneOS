@@ -106,6 +106,21 @@ bytes. SMP locking and memory poisoning remain future work.
 Page-fault diagnostics report the error code, RIP, RFLAGS, CR2, access type,
 and user/supervisor privilege.
 
+## Slab caches
+
+Process records and regular open file descriptions use separate typed caches.
+Each slab uses a dedicated frame state and the kernel direct map. Its header
+contains a slot bitmap. Allocation prefers partially occupied pages and zeros
+each object on reuse. Release finds the page through the cache's own lists
+and validates the slot before modifying state. Full pages rejoin the partial
+list on release. Empty pages return immediately. Console objects stay static.
+Both endpoints of a pipe remain embedded in the same heap allocation.
+
+`--heap` exercises 1050 small objects across three pages, multiple bitmap
+words, full-page reuse and out-of-order frees. `--physical` checks exhaustion.
+`--thread-preempt` shares a cache between two preempted workers. `--files`
+and `--shell` check that no process or file objects remain after reaping init.
+
 ## BSP scheduling exclusion
 
 After thread initialization, physical page allocation and release, 4 KiB

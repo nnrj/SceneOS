@@ -1,6 +1,7 @@
 #include <scene/physical.h>
 
 #include "guard.h"
+#include "slab_internal.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -19,7 +20,8 @@ enum page_state {
     PAGE_SINGLE,
     PAGE_HEAD,
     PAGE_BODY,
-    PAGE_TAIL
+    PAGE_TAIL,
+    PAGE_SLAB
 };
 
 struct allocator_region {
@@ -41,6 +43,7 @@ static size_t region_hint;
 static uint64_t free_pages;
 static uint64_t metadata_pages;
 static uint64_t reserved_pages;
+static uint64_t hhdm_offset;
 
 static bool intersects(struct frame_range a, struct frame_range b) {
     return a.first < b.end && b.first < a.end;
@@ -211,6 +214,7 @@ bool scene_physical_init(const struct scene_boot_info *boot_info) {
         metadata_pages += pages;
     }
     region_count = count;
+    hhdm_offset = boot_info->hhdm_offset;
     for (size_t i = 0; i < early_count; ++i) {
         if (!visit_reservation(early[i], true)) {
             return false;
@@ -219,9 +223,9 @@ bool scene_physical_init(const struct scene_boot_info *boot_info) {
     return free_pages != 0;
 }
 
-static enum page_state extent_state(size_t offset, size_t count) {
+static enum page_state extent_state(size_t offset, size_t count, enum page_state single) {
     if (count == 1U) {
-        return PAGE_SINGLE;
+        return single;
     }
     if (offset == 0) {
         return PAGE_HEAD;
@@ -254,7 +258,8 @@ static bool find_run(const struct allocator_region *r, size_t start, size_t stop
     return false;
 }
 
-static bool allocate_run(size_t count, size_t alignment, uint64_t *address) {
+static bool allocate_run(size_t count, size_t alignment, uint64_t *address,
+        enum page_state single) {
     if (address == 0 || count == 0 || count > free_pages || alignment == 0 ||
         (alignment & (alignment - 1U)) != 0 || alignment > UINT64_MAX / SCENE_PAGE_SIZE) {
         return false;
@@ -269,7 +274,7 @@ static bool allocate_run(size_t count, size_t alignment, uint64_t *address) {
             continue;
         }
         for (size_t j = 0; j < count; ++j) {
-            set_state(r, page + j, extent_state(j, count));
+            set_state(r, page + j, extent_state(j, count, single));
         }
         r->hint = (page + count) % pages;
         region_hint = index;
@@ -280,7 +285,7 @@ static bool allocate_run(size_t count, size_t alignment, uint64_t *address) {
     return false;
 }
 
-static bool free_run(uint64_t address, size_t count) {
+static bool free_run(uint64_t address, size_t count, enum page_state single) {
     if (count == 0 || address % SCENE_PAGE_SIZE != 0) {
         return false;
     }
@@ -295,7 +300,7 @@ static bool free_run(uint64_t address, size_t count) {
         }
         const size_t page = frame - r->frames.first;
         for (size_t j = 0; j < count; ++j) {
-            if (state_at(r, page + j) != extent_state(j, count)) {
+            if (state_at(r, page + j) != extent_state(j, count, single)) {
                 return false;
             }
         }
@@ -312,17 +317,30 @@ static bool free_run(uint64_t address, size_t count) {
     return false;
 }
 
+void *scene_slab_page_acquire(void) {
+    uint64_t address;
+    if (hhdm_offset % SCENE_PAGE_SIZE != 0 || !allocate_run(1U, 1U, &address, PAGE_SLAB)) {
+        return 0;
+    }
+    return (void *)(uintptr_t)(hhdm_offset + address);
+}
+
+bool scene_slab_page_release(void *page) {
+    const uintptr_t mapped = (uintptr_t)page;
+    return mapped >= hhdm_offset && free_run(mapped - hhdm_offset, 1U, PAGE_SLAB);
+}
+
 bool scene_physical_allocate_contiguous(size_t count, size_t alignment_pages,
         uint64_t *physical_address) {
     const bool acquired = scene_memory_guard_enter();
-    const bool allocated = allocate_run(count, alignment_pages, physical_address);
+    const bool allocated = allocate_run(count, alignment_pages, physical_address, PAGE_SINGLE);
     scene_memory_guard_leave(acquired);
     return allocated;
 }
 
 bool scene_physical_free_contiguous(uint64_t physical_address, size_t count) {
     const bool acquired = scene_memory_guard_enter();
-    const bool released = free_run(physical_address, count);
+    const bool released = free_run(physical_address, count, PAGE_SINGLE);
     scene_memory_guard_leave(acquired);
     return released;
 }

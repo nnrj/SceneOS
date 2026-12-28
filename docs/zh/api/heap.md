@@ -18,3 +18,16 @@
 不得占用。总容量 16 MiB，包含元数据。保留 `SCENE_HEAP_INITIAL_PAGES` 页。
 单 BSP 下每次操作禁止工作线程抢占，保持调用者已有的保护深度和中断状态。
 调用方负责跨线程使用期间的所有权。禁止在中断、NMI 或异常处理器中调用。
+
+## 固定大小对象
+
+头文件 `<scene/slab.h>`。在稳定地址初始化一个缓存，例如
+`static struct scene_slab_cache tasks = SCENE_SLAB_CACHE(struct task);`。
+每个缓存只保存一种类型。禁止复制正在使用的缓存、修改其字段或提前销毁。
+
+- `scene_slab_allocate(&tasks)` 返回按类型对齐且已清零的对象。对象和页头
+  必须能装入一个 4 KiB 页。大小或对齐无效、放不下或无可用页时返回空指针。
+- `scene_slab_free(&tasks, object)` 验证对象起点、所属缓存和存活位。释放成功
+  返回 `true`。最后一个对象释放后整页立即归还，缓存本身仍可再次使用。
+- `scene_slab_stats()` 一次读取所有缓存的活动页数 `pages` 和存活对象数
+  `objects`。这部分用量单独统计，不计入内核堆。并发和调用上下文限制同堆。

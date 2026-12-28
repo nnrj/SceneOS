@@ -77,7 +77,8 @@ physical allocation, mapping and heap operations exclude preemption.
 The last unmap reclaims dynamic intermediate tables and synchronizes shared
 top-level entries in all private roots. Failed heap growth rolls back new
 mappings. Freeing the tail returns whole pages above a four-page minimum.
-SMP allocation and slab/object caches remain future work.
+Process records and regular open files have separate slab caches. Pipes with
+4 KiB buffers remain on the heap. SMP allocation remains future work.
 M2 now performs 8259A-compatible initialization, discovers the Local APIC,
 IOAPIC, and IRQ overrides from ACPI MADT, and routes the 100 Hz PIT IRQ to the
 BSP Local APIC on the default Q35 path. A shared ACPI lookup layer validates
