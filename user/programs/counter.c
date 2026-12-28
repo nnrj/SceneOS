@@ -46,6 +46,14 @@ int main(void) {
             } else {
                 continue;
             }
+        } else if (event.operation == WINDOW_POINTER) {
+            const uint32_t pressed = event.pointer.changed & event.pointer.buttons;
+            const int64_t step = (int64_t)event.pointer.wheel + event.pointer.horizontal +
+                ((pressed & SCENE_BUTTON_EXTRA) != 0) - ((pressed & SCENE_BUTTON_SIDE) != 0);
+            if (step == 0) {
+                continue;
+            }
+            count = (unsigned)((count + step % 10000 + 10000) % 10000);
         } else if (event.operation == WINDOW_KEY && (event.key == ' ' || event.key == '\n')) {
             count = (count + 1U) % 10000U;
         } else {

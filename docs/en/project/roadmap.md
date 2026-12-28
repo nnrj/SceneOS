@@ -71,7 +71,9 @@ observable completion criteria.
   correction, and APIC/PIC input acceptance. (initial version complete)
 - Input FIFO growth under pressure, partial rollback, overflow accounting and
   idle reclamation. (initial BSP version complete)
-- More layouts, input methods/composition and extended mouse protocols.
+- Explorer five-button and two-axis scrolling, desktop routing and Counter
+  screen checks. (initial version complete)
+- More layouts, input methods and composition.
 
 ## M3: threads, processes, and user space (in progress)
 

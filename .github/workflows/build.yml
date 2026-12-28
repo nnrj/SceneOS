@@ -71,6 +71,12 @@ jobs:
       - name: Validate wheel through cascaded legacy PIC
         run: python3 tools/scenectl.py smoke --mouse-wheel --pic --timeout 15
 
+      - name: Validate Explorer side buttons and horizontal scroll
+        run: python3 tools/scenectl.py smoke --mouse-explorer --timeout 15
+
+      - name: Validate Explorer input through legacy PIC in Release
+        run: python3 tools/scenectl.py smoke --preset release --pic --mouse-explorer --timeout 15
+
       - name: Validate three-byte mouse compatibility
         run: python3 tools/scenectl.py smoke --mouse-basic --timeout 15
 

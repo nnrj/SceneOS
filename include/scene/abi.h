@@ -50,6 +50,11 @@ struct scene_blit {
 
 #define SCENE_EVENT_KEY 1U
 #define SCENE_EVENT_POINTER 2U
+#define SCENE_BUTTON_LEFT 1U
+#define SCENE_BUTTON_RIGHT 2U
+#define SCENE_BUTTON_MIDDLE 4U
+#define SCENE_BUTTON_SIDE 8U
+#define SCENE_BUTTON_EXTRA 16U
 #define SCENE_SPECIAL_LEFT 0x110000U
 #define SCENE_SPECIAL_RIGHT 0x110001U
 #define SCENE_SPECIAL_UP 0x110002U
@@ -60,7 +65,10 @@ struct scene_blit {
 
 struct scene_event {
     uint32_t type;
-    uint32_t key;
+    union {
+        uint32_t key;
+        int32_t horizontal; /* Pointer event, positive to the right. */
+    };
     int32_t dx;
     int32_t dy;
     int32_t wheel;
@@ -68,6 +76,7 @@ struct scene_event {
     uint32_t changed;
     uint32_t modifiers;
 };
+_Static_assert(sizeof(struct scene_event) == 32U, "INPUT event ABI changed");
 
 #define SCENE_POLL_READ 1U
 #define SCENE_POLL_WRITE 2U

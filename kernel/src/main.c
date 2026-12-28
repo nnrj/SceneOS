@@ -299,7 +299,9 @@ void kmain(void) {
         scene_panic("PS/2 mouse initialization failed");
     }
     scene_log_line("PS/2 mouse: ready");
-    scene_log_line(scene_ps2_mouse_has_wheel()
+    scene_log_line(scene_ps2_mouse_has_extra_buttons()
+        ? "PS/2 mouse protocol: Explorer (4 bytes, 5 buttons)"
+        : scene_ps2_mouse_has_wheel()
         ? "PS/2 mouse protocol: IntelliMouse (4 bytes)"
         : "PS/2 mouse protocol: standard (3 bytes)");
     scene_log_u64(

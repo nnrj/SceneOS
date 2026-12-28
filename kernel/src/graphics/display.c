@@ -138,6 +138,7 @@ static int64_t input(uintptr_t address, uint64_t deadline) {
             next = (struct scene_event){
                 .type = SCENE_EVENT_POINTER, .dx = raw.pointer.delta_x,
                 .dy = raw.pointer.delta_y, .wheel = raw.pointer.wheel_delta,
+                .horizontal = raw.pointer.horizontal_delta,
                 .buttons = raw.pointer.buttons, .changed = raw.pointer.changed_buttons
             };
         } else if (raw.type == SCENE_INPUT_EVENT_KEY && raw.key.pressed) {

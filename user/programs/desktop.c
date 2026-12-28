@@ -183,17 +183,17 @@ static void activate(int id) {
     }
 }
 
-static void enqueue(int id, uint32_t operation, uint32_t key, int x, int y) {
+static struct window_packet *enqueue(int id, uint32_t operation, uint32_t key, int x, int y) {
     struct window *w = &windows[id];
     if (!w->ready || w->minimized || w->count >= QUEUE) {
-        return;
+        return 0;
     }
     struct window_packet *event = &w->events[(w->head + w->count) % QUEUE];
-    event->operation = operation;
-    event->key = key;
-    event->x = (uint32_t)x;
-    event->y = (uint32_t)y;
+    *event = (struct window_packet){
+        .operation = operation, .key = key, .x = (uint32_t)x, .y = (uint32_t)y
+    };
     ++w->count;
+    return event;
 }
 
 static void service(int id) {
@@ -294,8 +294,12 @@ static void receive(void) {
     }
 }
 
-static void press(void) {
+static void route_pointer(const struct scene_event *event) {
+    const int press = (event->changed & event->buttons & SCENE_BUTTON_LEFT) != 0;
     if (my >= screen.height - BAR) {
+        if (!press) {
+            return;
+        }
         for (int id = 0; id < WINDOWS; ++id) {
             if (mx >= 164 + 158 * id && mx < 312 + 158 * id) {
                 activate(id);
@@ -311,6 +315,19 @@ static void press(void) {
         if (!w->ready || w->minimized || x < 0 || y < 0 || x >= w->client.width ||
             y >= w->client.height + TITLE) {
             continue;
+        }
+        if (y >= TITLE && (event->wheel || event->horizontal ||
+            (event->changed & ~SCENE_BUTTON_LEFT))) {
+            struct window_packet *packet = enqueue(id, WINDOW_POINTER, 0, x, y - TITLE);
+            if (packet) {
+                packet->pointer.wheel = event->wheel;
+                packet->pointer.horizontal = event->horizontal;
+                packet->pointer.buttons = event->buttons;
+                packet->pointer.changed = event->changed;
+            }
+        }
+        if (!press) {
+            return;
         }
         if (id != focus) {
             activate(id);
@@ -344,18 +361,17 @@ static void input(struct scene_event *event) {
     restore_cursor();
     mx = clamp(mx + event->dx, 0, screen.width - 1);
     my = clamp(my + event->dy, 0, screen.height - 1);
-    if (drag >= 0 && (event->buttons & 1U) != 0) {
+    if (drag >= 0 && (event->buttons & SCENE_BUTTON_LEFT) != 0) {
         struct window *w = &windows[drag];
         w->x = clamp(mx - drag_x, 2, screen.width - w->client.width - 2);
         w->y = clamp(my - drag_y, 2, screen.height - BAR - TITLE - w->client.height - 4);
         redraw = 1;
     }
-    if ((event->changed & 1U) != 0) {
-        if ((event->buttons & 1U) != 0) {
-            press();
-        } else {
-            drag = -1;
-        }
+    if ((event->buttons & SCENE_BUTTON_LEFT) == 0) {
+        drag = -1;
+    }
+    if (drag < 0 && (event->changed || event->wheel || event->horizontal)) {
+        route_pointer(event);
     }
     paint_cursor();
 }

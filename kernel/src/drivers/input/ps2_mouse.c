@@ -11,7 +11,6 @@
 
 static struct scene_ps2_mouse_decoder decoder;
 static bool initialized;
-static bool has_wheel;
 static volatile uint64_t received_packets;
 
 static bool mouse_command(void *context, uint8_t value) {
@@ -51,12 +50,14 @@ bool scene_ps2_mouse_init(void) {
         .context = 0
     };
 #if defined(SCENEOS_FORCE_BASIC_MOUSE)
-    const bool probe_wheel = false;
+    const uint8_t requested_id = SCENE_PS2_MOUSE_ID_BASIC;
+#elif defined(SCENEOS_FORCE_WHEEL_MOUSE)
+    const uint8_t requested_id = SCENE_PS2_MOUSE_ID_WHEEL;
 #else
-    const bool probe_wheel = true;
+    const uint8_t requested_id = SCENE_PS2_MOUSE_ID_EXPLORER;
 #endif
     uint8_t device_id;
-    if (!scene_ps2_mouse_negotiate(&transport, probe_wheel, &device_id) ||
+    if (!scene_ps2_mouse_negotiate(&transport, requested_id, &device_id) ||
         !scene_ps2_mouse_decoder_init(&decoder, device_id) ||
         !scene_irq_attach(SCENE_PS2_MOUSE_IRQ, mouse_irq, 0)) {
         return false;
@@ -66,13 +67,16 @@ bool scene_ps2_mouse_init(void) {
         return false;
     }
     received_packets = 0;
-    has_wheel = device_id == SCENE_PS2_MOUSE_ID_WHEEL;
     initialized = true;
     return true;
 }
 
 bool scene_ps2_mouse_has_wheel(void) {
-    return has_wheel;
+    return initialized && decoder.length == 4U;
+}
+
+bool scene_ps2_mouse_has_extra_buttons(void) {
+    return initialized && decoder.device_id == SCENE_PS2_MOUSE_ID_EXPLORER;
 }
 
 uint64_t scene_ps2_mouse_packets(void) {

@@ -199,7 +199,8 @@ bool scene_input_push_key(const struct scene_key_event *event) {
 bool scene_input_push_pointer(const struct scene_pointer_event *event) {
     if (event == 0 ||
         (event->delta_x == 0 && event->delta_y == 0 &&
-        event->wheel_delta == 0 && event->changed_buttons == 0)) {
+        event->wheel_delta == 0 && event->horizontal_delta == 0 &&
+        event->changed_buttons == 0)) {
         return false;
     }
     const struct scene_input_event input_event = {

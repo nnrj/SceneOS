@@ -6,6 +6,11 @@ from pathlib import Path
 import subprocess
 import time
 
+if __package__:
+    from .qemu_monitor import Monitor
+else:
+    from qemu_monitor import Monitor
+
 
 # Sample the centres of character cells, including the background between strokes.
 GLYPHS = {
@@ -60,7 +65,7 @@ def verify(command: list[str], serial: Path, timeout: int) -> None:
     preview.unlink(missing_ok=True)
     deadline = time.monotonic() + timeout
     process = subprocess.Popen(command, cwd=directory, stdin=subprocess.PIPE,
-                               stdout=subprocess.DEVNULL, text=True)
+                               stdout=subprocess.PIPE, text=True)
 
     def check(stage):
         log = serial.read_text(encoding="utf-8", errors="replace") if serial.exists() else ""
@@ -73,8 +78,7 @@ def verify(command: list[str], serial: Path, timeout: int) -> None:
 
     def send(line, delay=0.08):
         check(line)
-        process.stdin.write(line + "\n")
-        process.stdin.flush()
+        monitor.hmp(line)
         time.sleep(delay)
 
     def expect(stage, predicate, marker=None):
@@ -123,6 +127,7 @@ def verify(command: list[str], serial: Path, timeout: int) -> None:
         send("mouse_button 0")
 
     try:
+        monitor = Monitor(process, deadline)
         expect("shell prompt, pointer and zero", lambda f: prompt(f, 3)
                and pointer(f, x, y) and digit(f, "0"), "Desktop ready")
         keys("e c h o spc h e l l o x backspace spc shift-backslash spc u p p e r ret")
@@ -138,7 +143,25 @@ def verify(command: list[str], serial: Path, timeout: int) -> None:
         click()
         expect("click incremented counter", lambda f: digit(f, "1") and pointer(f, x, y))
         # Optional human-readable copy. Assertions only use the raw PPM.
-        send(f"screendump {preview.name} -f png")
+        try:
+            send(f"screendump {preview.name} -f png")
+        except ValueError as error:
+            print(f"Optional preview unavailable: {error}")
+        monitor.wheel("down")
+        expect("vertical wheel down", lambda f: digit(f, "0"))
+        monitor.wheel("up")
+        expect("vertical wheel up", lambda f: digit(f, "1"))
+        if "PS/2 mouse protocol: Explorer" in check("mouse protocol"):
+            monitor.button("side", True)
+            expect("side button decrement", lambda f: digit(f, "0"))
+            monitor.wheel("right")
+            expect("horizontal right while side held", lambda f: digit(f, "1"))
+            monitor.wheel("left")
+            expect("horizontal left while side held", lambda f: digit(f, "0"))
+            monitor.button("side", False)
+            monitor.button("extra", True)
+            monitor.button("extra", False)
+            expect("extra button increment", lambda f: digit(f, "1"))
         move(780, 442)
         click()
         expect("reset restored zero", lambda f: digit(f, "0"))

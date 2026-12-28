@@ -115,12 +115,12 @@ Ctrl/Alt suppression, and encodes Unicode scalars as UTF-8. It generates no
 characters inside IRQ handlers and never writes text back into the raw input
 queue. More layouts, dead keys, input methods, and composition remain pending.
 A shared i8042 controller layer also
-enables the second port. The mouse probes IntelliMouse during boot and consumes
-three/four-byte packets on IRQ12 according to the actual ID, publishing nine-bit
-relative motion, three-button changes, and positive-up scrolling. Protocol
-decoding can be tested independently; command polling is boot-only with IF
-clear. Five buttons, horizontal scrolling, absolute input, and multi-consumer
-routing remain unsupported.
+enables the second port. The mouse probes IntelliMouse and Explorer during boot.
+IRQ12 reads three or four bytes per packet according to the ID and publishes
+nine-bit motion, five-button changes and both scroll axes. The desktop routes
+these to the client under the pointer. Protocol decoding has independent tests.
+Command polling requires IF clear at boot. Absolute input and multi-consumer
+kernel routing remain pending.
 
 The first M3 stage supplies cooperative BSP threads sharing the kernel address
 space. One permanent boot context starts with eight available worker slots.

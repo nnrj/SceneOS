@@ -43,17 +43,23 @@ PS/2 当前仍不支持 Pause/Print Screen 特殊序列、LED、热插拔恢复�
 启动期仍会丢弃来自另一端口的陈旧输出，不提供并发事务或热插拔恢复。
 
 鼠标先恢复默认配置并停流，再按 200、100、80 的采样率序列探测 IntelliMouse，
-最后查询设备 ID：0 使用三字节，3 使用四字节。流程及字段依据
+查询设备 ID。若返回 3，普通启动再发送 200、200、80 并重新查询。按最后的
+ID 选择包长，0 使用三字节，3 和 4 使用四字节。流程及字段依据
 [Microsoft 的 PS/2 鼠标协议说明](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/keyboard-and-mouse-hid-client-drivers#activating-buttons-4-5-and-wheel-on-ps2-mice)。
 每个命令和参数都要求 ACK；控制器保留最多三次 RESEND 尝试。未知 ID、超时或
 命令失败会使初始化失败，不猜测包长。只在协议确定、IRQ12 注册后开启流模式。
 
 独立协议解码器跨 IRQ 保存部分包，只在包头检查同步位，丢弃溢出包并保留之前的
 按键状态。X/Y 按包头符号位和数据字节组成的九位值解析，Y 转为向下为正。
-第四字节为完整八位有符号滚轮值，转换后 `wheel_delta` 正值向上、负值向下，
-单位为设备滚轮步数。左、右、中键当前值和变化掩码保持原契约。无变化包计入
-接收包数但不入队；队列满仍更新设备当前按钮状态，消费者应结合丢失计数恢复。
-五键 Explorer ID 4、水平滚轮、绝对坐标和丢字节后的完整重同步仍未实现。
+ID 3 的第四字节是完整八位有符号滚轮值。ID 4 的普通包使用有符号低四位表示
+纵向步数，位 4、5 表示两个侧键。第四字节高两位为 01 或 10 时，低六位分别表示
+有符号水平或纵向步数，此时保留上次侧键状态。高两位为 11 的保留包整包丢弃。
+滚轮事件向上或向右为正。水平滚动和侧键同时变化时，设备可能未上报侧键变化，
+下一个普通包才能校正。见 [QEMU PS/2 实现](https://github.com/qemu/qemu/blob/master/hw/input/ps2.c)
+和 [Linux Explorer 报文解码](https://github.com/torvalds/linux/blob/master/drivers/input/mouse/psmouse-base.c)。
+
+无变化包计入接收包数但不入队。队列满仍更新设备当前按钮状态，消费者应结合丢失计数恢复。
+绝对坐标和丢字节后的完整重同步仍未实现。
 
 执行 `python tools/scenectl.py smoke --keyboard --timeout 10` 会构建自测内核，
 并通过 QEMU Monitor 注入 `A`。测试通过表示模拟设备、IRQ1 路由、解码器和队列
@@ -62,9 +68,10 @@ PS/2 当前仍不支持 Pause/Print Screen 特殊序列、LED、热插拔恢复�
 执行 `python tools/scenectl.py smoke --mouse --timeout 10` 可注入相对移动，验证
 控制器第二端口、IRQ12 路由、数据包解码和指针事件整条链路。
 
-滚轮和三字节兼容验收：
+以下命令覆盖五键、滚轮及三字节兼容路径。
 
 ```powershell
+python tools/scenectl.py smoke --mouse-explorer --timeout 15
 python tools/scenectl.py smoke --mouse-wheel --timeout 15
 python tools/scenectl.py smoke --mouse-wheel --pic --timeout 15
 python tools/scenectl.py smoke --mouse-basic --timeout 15
@@ -72,9 +79,11 @@ python tools/scenectl.py smoke --mouse-basic --pic --timeout 15
 python tools/scenectl.py smoke --preset release --mouse-wheel --timeout 15
 ```
 
-两种自测都验证协商成功/失败、ID 0 回退、未知 ID、全部九位 X/Y 和八位滚轮值、
-按键转换、部分包及溢出包。随后按就绪标记注入双向移动、三键按下/释放；滚轮
-模式再注入双向滚动，分别要求 7 / 9 个事件、正确字段和零丢失。HMP `mouse_move`
+三种自测都验证逐步协商失败、ID 回退、未知 ID、九位 X/Y 和第四字节全值域、
+五键转换、部分包及溢出。按就绪标记注入移动和三键按下/释放。基础模式要求 7 项，
+仅探测 ID 3 的 `--mouse-wheel` 再检查双向滚动，共 9 项。默认探测的
+`--mouse-explorer` 要求 ID 4，经 [QMP](https://github.com/qemu/qemu/blob/master/qapi/ui.json)
+加入两侧键按下/释放及按住侧键的左右滚动，共 15 项，逐项核对且零丢失。HMP `mouse_move`
 的 dz 正值表示向上，与 PS/2 线上的滚轮字节方向相反，参见
 [QEMU HMP 实现](https://github.com/qemu/qemu/blob/master/ui/ui-hmp-cmds.c)。
 `--mouse-basic` 跳过协商且要求查询结果为 ID 0，用于全新 QEMU 的兼容路径，

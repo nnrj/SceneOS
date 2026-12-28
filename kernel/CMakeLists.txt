@@ -123,6 +123,8 @@ endif()
 
 if(SCENEOS_FORCE_BASIC_MOUSE)
     target_compile_definitions(scene-kernel PRIVATE SCENEOS_FORCE_BASIC_MOUSE=1)
+elseif(SCENEOS_FORCE_WHEEL_MOUSE)
+    target_compile_definitions(scene-kernel PRIVATE SCENEOS_FORCE_WHEEL_MOUSE=1)
 endif()
 
 if(SCENEOS_THREAD_SELF_TEST OR SCENEOS_THREAD_GUARD_SELF_TEST)

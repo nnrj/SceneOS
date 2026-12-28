@@ -19,7 +19,9 @@ enum scene_input_event_type {
 enum scene_pointer_buttons {
     SCENE_POINTER_BUTTON_LEFT = 1U << 0,
     SCENE_POINTER_BUTTON_RIGHT = 1U << 1,
-    SCENE_POINTER_BUTTON_MIDDLE = 1U << 2
+    SCENE_POINTER_BUTTON_MIDDLE = 1U << 2,
+    SCENE_POINTER_BUTTON_SIDE = 1U << 3,
+    SCENE_POINTER_BUTTON_EXTRA = 1U << 4
 };
 
 enum scene_key_code {
@@ -128,6 +130,7 @@ struct scene_pointer_event {
     int32_t wheel_delta; /* Relative detents: positive up, negative down. */
     uint8_t buttons;
     uint8_t changed_buttons;
+    int32_t horizontal_delta; /* Relative detents: positive right. */
 };
 
 struct scene_input_event {

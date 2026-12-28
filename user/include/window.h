@@ -8,7 +8,7 @@
  * The desktop binds the sender PID to the window it launched. */
 enum window_operation {
     WINDOW_OPEN = 1, WINDOW_FILL, WINDOW_TEXT, WINDOW_COMMIT,
-    WINDOW_KEY, WINDOW_CLICK, WINDOW_CLOSE
+    WINDOW_KEY, WINDOW_CLICK, WINDOW_CLOSE, WINDOW_POINTER
 };
 
 struct window_packet {
@@ -16,10 +16,17 @@ struct window_packet {
     uint32_t x, y, width, height;
     uint32_t color;
     uint32_t key;
-    char text[96];
+    union {
+        char text[96];
+        struct {
+            int32_t wheel, horizontal;
+            uint32_t buttons, changed;
+        } pointer;
+    };
 };
 
 _Static_assert(sizeof(struct window_packet) <= SCENE_MESSAGE_MAX, "Window packet too large");
+_Static_assert(sizeof(struct window_packet) == 124U, "Window wire size changed");
 
 #define TERMINAL_W 616U
 #define TERMINAL_H 374U

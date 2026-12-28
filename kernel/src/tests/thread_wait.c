@@ -241,13 +241,13 @@ struct input_probe {
 static void input_worker(void *context) {
     struct input_probe *probe = context;
     static const struct scene_input_event expected[] = {
-        {.type = SCENE_INPUT_EVENT_POINTER, .pointer = {2, -1, 0, 0, 0}},
+        {.type = SCENE_INPUT_EVENT_POINTER, .pointer = {2, -1, 0, 0, 0, 0}},
         {.type = SCENE_INPUT_EVENT_KEY, .key = {SCENE_KEY_A, 0, true, false}},
         {.type = SCENE_INPUT_EVENT_KEY, .key = {SCENE_KEY_A, 0, false, false}},
-        {.type = SCENE_INPUT_EVENT_POINTER, .pointer = {12, -7, 0, 0, 0}},
-        {.type = SCENE_INPUT_EVENT_POINTER, .pointer = {0, 0, 1, 0, 0}},
-        {.type = SCENE_INPUT_EVENT_POINTER, .pointer = {0, 0, 0, 1, 1}},
-        {.type = SCENE_INPUT_EVENT_POINTER, .pointer = {0, 0, 0, 0, 1}}
+        {.type = SCENE_INPUT_EVENT_POINTER, .pointer = {12, -7, 0, 0, 0, 0}},
+        {.type = SCENE_INPUT_EVENT_POINTER, .pointer = {0, 0, 1, 0, 0, 0}},
+        {.type = SCENE_INPUT_EVENT_POINTER, .pointer = {0, 0, 0, 1, 1, 0}},
+        {.type = SCENE_INPUT_EVENT_POINTER, .pointer = {0, 0, 0, 0, 1, 0}}
     };
     uint64_t last_sequence = 0;
     for (size_t index = 0; index < sizeof(expected) / sizeof(expected[0]); ++index) {
@@ -274,6 +274,7 @@ static void input_worker(void *context) {
             if (event.pointer.delta_x != pointer->delta_x ||
                 event.pointer.delta_y != pointer->delta_y ||
                 event.pointer.wheel_delta != pointer->wheel_delta ||
+                event.pointer.horizontal_delta != pointer->horizontal_delta ||
                 event.pointer.buttons != pointer->buttons ||
                 event.pointer.changed_buttons != pointer->changed_buttons) {
                 probe->failed = true;
@@ -293,7 +294,7 @@ static bool verify_input_wait(void) {
         !scene_thread_create(input_worker, &probe, &id)) {
         return false;
     }
-    const struct scene_pointer_event buffered = {2, -1, 0, 0, 0};
+    const struct scene_pointer_event buffered = {2, -1, 0, 0, 0, 0};
     const uint64_t state = scene_arch_interrupts_save();
     const bool queued = scene_input_push_pointer(&buffered);
     scene_arch_interrupts_restore(state);

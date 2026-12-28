@@ -62,8 +62,9 @@ output from the other port; concurrent transactions and hot-plug recovery are
 not provided.
 
 The mouse restores defaults with streaming disabled, probes IntelliMouse with
-sample rates 200, 100, 80, then queries its ID: 0 selects three-byte packets,
-3 selects four. The sequence and fields follow
+sample rates 200, 100, 80 and queries its ID. On ID 3, ordinary boot sends
+200, 200, 80 and queries again. The last ID determines length. ID 0 selects
+three bytes and IDs 3 and 4 select four. The sequence and fields follow
 [Microsoft's PS/2 protocol description](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/keyboard-and-mouse-hid-client-drivers#activating-buttons-4-5-and-wheel-on-ps2-mice).
 Every command/argument needs an ACK; the controller retains up to three RESEND
 attempts. Unknown IDs, timeouts, and command errors fail initialization without
@@ -73,12 +74,18 @@ registration.
 A separate decoder retains partial packets across IRQs, checks the tag only at
 packet start, and rejects overflow packets without changing prior button state.
 X/Y use the header sign and data byte as a nine-bit value, with Y converted to
-positive-down. The fourth byte is a full signed eight-bit wheel value, converted
-to positive-up/negative-down device detents in `wheel_delta`. Current/changed
-left, right, and middle button masks retain their contract. No-change packets
-count as received but are not queued. A full queue still advances device button
-state; consumers must account for the drop counter. Explorer ID 4, horizontal
-scrolling, absolute input, and full recovery after lost bytes remain unsupported.
+positive-down. ID 3 uses a signed eight-bit wheel value. In an ordinary ID 4
+packet the low nibble carries signed vertical motion and bits 4 and 5 carry
+side buttons. High bits 01 and 10 indicate signed six-bit horizontal and
+vertical motion respectively. They preserve the previous side-button state.
+High bits 11 reject the reserved packet. Up and right give positive detents.
+A side-button transition coincident with horizontal scrolling may have to wait
+until the next ordinary snapshot. See the [QEMU PS/2 device](https://github.com/qemu/qemu/blob/master/hw/input/ps2.c)
+and [Linux Explorer decoder](https://github.com/torvalds/linux/blob/master/drivers/input/mouse/psmouse-base.c).
+
+No-change packets count as received but are not queued. A full queue still
+advances device button state. Consumers should account for the drop counter.
+Absolute input and full recovery after lost bytes remain unsupported.
 
 Use `python tools/scenectl.py smoke --keyboard --timeout 10` to build the
 self-test kernel and inject `A` with QEMU Monitor. Success proves the emulator
@@ -88,9 +95,10 @@ Use `python tools/scenectl.py smoke --mouse --timeout 10` to inject relative
 motion and prove the second controller port, IRQ12 route, packet decoder, and
 pointer-event path.
 
-Wheel and three-byte compatibility acceptance:
+The following commands exercise five buttons, the wheel and three-byte compatibility.
 
 ```powershell
+python tools/scenectl.py smoke --mouse-explorer --timeout 15
 python tools/scenectl.py smoke --mouse-wheel --timeout 15
 python tools/scenectl.py smoke --mouse-wheel --pic --timeout 15
 python tools/scenectl.py smoke --mouse-basic --timeout 15
@@ -98,11 +106,14 @@ python tools/scenectl.py smoke --mouse-basic --pic --timeout 15
 python tools/scenectl.py smoke --preset release --mouse-wheel --timeout 15
 ```
 
-Both tests cover negotiation success/failure, ID 0 fallback, unknown IDs, all
-nine-bit X/Y and eight-bit wheel values, button transitions, partial packets,
-and overflow. Readiness markers then gate bidirectional motion and three-button
-press/release injection. Wheel mode also injects both scroll directions. The
-tests require 7 / 9 events respectively, exact fields, and no loss. HMP
+All three tests cover failure at every negotiation step, fallback, unknown IDs,
+nine-bit X/Y and all fourth-byte values, five-button transitions, partial packets
+and overflow. Readiness markers gate motion and three-button transitions. Basic
+mode requires seven events. `--mouse-wheel` stops at ID 3 and checks both scroll
+directions for nine events. `--mouse-explorer` uses default probing, requires
+ID 4 and adds two side buttons and both horizontal directions while held through
+[QMP](https://github.com/qemu/qemu/blob/master/qapi/ui.json), totaling 15 events.
+Each test checks exact fields and no loss. HMP
 `mouse_move` uses positive dz for up, opposite to the PS/2 wire byte; see the
 [QEMU HMP implementation](https://github.com/qemu/qemu/blob/master/ui/ui-hmp-cmds.c).
 `--mouse-basic` skips probing and requires reported ID 0 for compatibility tests

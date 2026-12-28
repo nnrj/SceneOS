@@ -20,9 +20,9 @@ import urllib.request
 import zipfile
 
 if __package__:
-    from . import data_disk, desktop_check
+    from . import data_disk, desktop_check, qemu_monitor
 else:
-    import data_disk, desktop_check
+    import data_disk, desktop_check, qemu_monitor
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -328,8 +328,10 @@ def command_configure(arguments: argparse.Namespace) -> None:
     mouse_test = "ON" if getattr(arguments, "mouse", False) else "OFF"
     mouse_protocol_test = "ON" if (
         getattr(arguments, "mouse_wheel", False) or getattr(arguments, "mouse_basic", False)
+        or getattr(arguments, "mouse_explorer", False)
     ) else "OFF"
     force_basic_mouse = "ON" if getattr(arguments, "mouse_basic", False) else "OFF"
+    force_wheel_mouse = "ON" if getattr(arguments, "mouse_wheel", False) else "OFF"
     thread_test = "ON" if getattr(arguments, "threads", False) else "OFF"
     thread_guard_test = "ON" if getattr(arguments, "thread_guard", False) else "OFF"
     thread_wait_test = "ON" if getattr(arguments, "thread_wait", False) else "OFF"
@@ -370,6 +372,7 @@ def command_configure(arguments: argparse.Namespace) -> None:
             f"-DSCENEOS_MOUSE_SELF_TEST={mouse_test}",
             f"-DSCENEOS_MOUSE_PROTOCOL_SELF_TEST={mouse_protocol_test}",
             f"-DSCENEOS_FORCE_BASIC_MOUSE={force_basic_mouse}",
+            f"-DSCENEOS_FORCE_WHEEL_MOUSE={force_wheel_mouse}",
             f"-DSCENEOS_THREAD_SELF_TEST={thread_test}",
             f"-DSCENEOS_THREAD_GUARD_SELF_TEST={thread_guard_test}",
             f"-DSCENEOS_THREAD_WAIT_SELF_TEST={thread_wait_test}",
@@ -703,10 +706,13 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         command.extend(ata_options(data_path, data_disk.SERIAL))
     interactive_input_test = (
         arguments.keyboard or arguments.mouse or arguments.text_input
-        or arguments.mouse_wheel or arguments.mouse_basic
+        or arguments.mouse_wheel or arguments.mouse_basic or arguments.mouse_explorer
         or arguments.thread_wait or arguments.thread_preempt
     )
-    if interactive_input_test or arguments.desktop:
+    use_qmp = arguments.mouse_explorer or arguments.desktop
+    if use_qmp:
+        command.extend(["-qmp", "stdio"])
+    elif interactive_input_test:
         command.extend(["-monitor", "stdio"])
     print("+", " ".join(command))
     if arguments.desktop:
@@ -716,7 +722,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             command,
             cwd=ROOT,
             stdin=subprocess.PIPE,
-            stdout=subprocess.DEVNULL,
+            stdout=subprocess.PIPE if use_qmp else subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             text=True,
         )
@@ -744,15 +750,20 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                 (f"Waiting for thread input step: {index}", f"{command}\n")
                 for index, command in enumerate(commands)
             )
-        elif arguments.mouse_wheel or arguments.mouse_basic:
+        elif arguments.mouse_wheel or arguments.mouse_basic or arguments.mouse_explorer:
             commands = (
                 "mouse_move 12 7", "mouse_move -9 -4",
                 "mouse_button 1", "mouse_button 3", "mouse_button 7", "mouse_button 0",
                 "mouse_move 6 -3",
             )
-            if arguments.mouse_wheel:
+            if arguments.mouse_wheel or arguments.mouse_explorer:
                 # HMP dz uses positive for wheel-up, unlike the PS/2 wire byte.
                 commands += ("mouse_move 0 0 1", "mouse_move 0 0 -1")
+            if arguments.mouse_explorer:
+                commands += (
+                    "down side", "down extra", "scroll right", "scroll left",
+                    "up side", "up extra",
+                )
             injections = tuple(
                 (f"Waiting for mouse protocol step: {index}", f"{command}\n")
                 for index, command in enumerate(commands)
@@ -762,6 +773,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         else:
             injections = (("Waiting for injected PS/2 mouse motion", "mouse_move 12 7\n"),)
         try:
+            monitor = qemu_monitor.Monitor(process, deadline) if use_qmp else None
             for marker, monitor_command in injections:
                 ready = False
                 while process.poll() is None and time.monotonic() < deadline:
@@ -777,8 +789,16 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                     time.sleep(0.05)
                 if not ready or process.stdin is None:
                     raise SceneCtlError(f"kernel did not reach input marker: {marker}")
-                process.stdin.write(monitor_command)
-                process.stdin.flush()
+                if monitor is None:
+                    process.stdin.write(monitor_command)
+                    process.stdin.flush()
+                elif monitor_command.startswith(("up ", "down ")):
+                    action, button = monitor_command.split()
+                    monitor.button(button, action == "down")
+                elif monitor_command.startswith("scroll "):
+                    monitor.wheel(monitor_command.split()[1])
+                else:
+                    monitor.hmp(monitor_command)
             remaining = max(0.1, deadline - time.monotonic())
             process.wait(timeout=remaining)
         except subprocess.TimeoutExpired:
@@ -1117,9 +1137,13 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "Text key presses/releases and shortcuts: verified",
             "PS/2 text input: verified",
         )
-    if arguments.mouse_wheel or arguments.mouse_basic:
+    if arguments.mouse_wheel or arguments.mouse_basic or arguments.mouse_explorer:
         protocol = "standard (3 bytes)" if arguments.mouse_basic else "IntelliMouse (4 bytes)"
         count = 7 if arguments.mouse_basic else 9
+        if arguments.mouse_explorer:
+            protocol = "Explorer (4 bytes, 5 buttons)"
+            count = 15
+            expected += ("PS/2 side buttons and horizontal scroll: verified",)
         verification = "basic motion/buttons" if arguments.mouse_basic else "wheel/motion/buttons"
         expected += (
             f"PS/2 mouse protocol: {protocol}",
@@ -1378,6 +1402,11 @@ def parser() -> argparse.ArgumentParser:
         "--mouse-wheel",
         action="store_true",
         help="validate IntelliMouse negotiation, packet boundaries, buttons and scrolling",
+    )
+    fault_tests.add_argument(
+        "--mouse-explorer",
+        action="store_true",
+        help="verify five-button Explorer input and both scroll axes through QMP",
     )
     fault_tests.add_argument(
         "--mouse-basic",

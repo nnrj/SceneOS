@@ -29,11 +29,11 @@
 `pressed` 为 false；`repeat` 只对按下事件有意义。键码表示物理按键语义，不是
 文本或 Unicode。
 
-指针 payload 包含有符号 `delta_x`、`delta_y`、`wheel_delta`，以及当前
-`buttons` 和 `changed_buttons` 位掩码。X 正值表示向右，Y 正值表示向下；消费
-者结合当前值和变化位即可区分按下与释放。`wheel_delta` 的单位为设备滚轮步数，
-正值向上、负值向下，不是像素或文本行数；三字节鼠标始终为零，IntelliMouse
-ID 3 发布四字节包中的滚轮增量。缩放、加速度和滚动策略由消费者决定。
+指针事件含相对位移 `delta_x` 和 `delta_y`（向右、向下为正），以及按设备步数
+计的 `wheel_delta`（向上为正）和 `horizontal_delta`（向右为正）。`buttons` 和
+`changed_buttons` 的位 0 至 4 分别对应左键、右键、中键、侧键和附加键。
+ID 0 无滚轮，ID 3 提供纵向滚动，ID 4 支持双轴滚动和全部五键。缩放、加速度和
+滚动策略由消费者决定。
 
 PS/2 相关头文件暴露初始化接口和诊断用接收计数。应用与未来驱动应消费输入
 事件，而不是依赖 PS/2 扫描码或数据包。这些接口尚未稳定，可与仓库内所有调用
@@ -41,7 +41,8 @@ PS/2 相关头文件暴露初始化接口和诊断用接收计数。应用与未
 
 `scene_ps2_mouse_init()` 仅用于 IF 关闭的启动阶段，重复初始化或已启用中断时
 返回 false。它探测滚轮并选择实际包长；未知 ID 或通信失败不降级猜测。
-`scene_ps2_mouse_has_wheel()` 在成功初始化后说明是否为 ID 3，初始化前为 false。
+`scene_ps2_mouse_has_wheel()` 表示 ID 为 3 或 4，`scene_ps2_mouse_has_extra_buttons()`
+表示 ID 为 4。两者在成功初始化前均为 false。
 `scene_ps2_mouse_packets()` 统计完整且未溢出的包，包括未入队的无变化包。
 `scene_ps2_device_command()` 和 `scene_ps2_device_read(device, value)` 同样要求
 IF 关闭；错误设备、空读取目标或超时会失败，失败读取不修改输出。它们不是可在

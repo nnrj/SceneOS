@@ -33,7 +33,9 @@ Presentation has no frame atomicity guarantee.
 
 A deadline of zero polls INPUT. `UINT64_MAX` waits indefinitely. Keys carry
 a printable US code point, an editing action or Ctrl+C or Ctrl+D, along with
-modifiers. Pointer events carry relative motion, wheel, buttons and transitions.
+modifiers. The 32-byte event uses a union for key and pointer `horizontal`.
+Pointer events carry motion, positive-up `wheel`, positive-right `horizontal`,
+five button bits and transitions.
 Failed output copies preserve the pending event. Drivers and IRQs publish
 [raw input](input-events.md). The desktop owns pointer position, hit testing,
 focus and event routing.
@@ -50,7 +52,11 @@ region from the composed image. Moving, switching or closing windows triggers
 recomposition.
 
 The desktop routes KEY by focus. Left presses produce a client CLICK or a title
-bar action. CLOSE requests client exit. Each window holds up to 64 pending
+bar action. Off-drag wheel and non-left button changes produce WINDOW_POINTER
+for the client under the cursor without switching focus. Its pointer payload
+shares the text storage and contains wheel, horizontal, buttons and changed.
+Counter increments on up/right or extra press and decrements on down/left or
+side press, wrapping at 10,000. CLOSE requests exit. Each window holds up to 64 pending
 events and drops new ones on overflow. The desktop uses nonblocking sends,
 nonblocking child collection and short input deadlines to avoid waiting on a
 blocked client. Terminal closes input, drains output and reaps the shell before
