@@ -259,9 +259,13 @@ QEMU run creates a 64 MiB FAT32 disk at `build/<preset>/data.raw` on first use
 and reuses it. Back up this file before removing the build directory. Smoke
 uses independent disposable media. `python tools/scenectl.py smoke --files --timeout 15`
 boots twice on `files-test.raw`, allowing 15 seconds per boot. User code checks
-descriptors, directories, truncation, append and inheritance. The host checks both
-FATs and the data. The first log is `files-first-boot.log`. This focused mode
-defaults off and supports PIC, TSC and Release.
+descriptors, directory growth and slot reuse, deletion, truncation, append,
+inheritance and busy references. After each boot the host checks the tree,
+dot entries, both FATs, file contents, cross-links and unreachable clusters.
+The first log is `files-first-boot.log`. This focused mode defaults off and
+supports PIC, TSC and Release. `--block` adds in-memory checks for a failed
+directory write, disk-full rollback, damaged parent entries and mirror mismatch.
+Run `python tools/scenectl.py smoke --block --slow-disk --timeout 20` for delayed writes.
 
 `python tools/scenectl.py smoke --shell --timeout 15` checks the user shell,
 command streams, three-stage pipes and FAT32 redirection. PIC, TSC and Release

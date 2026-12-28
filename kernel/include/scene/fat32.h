@@ -18,16 +18,29 @@ struct scene_fat_file {
     uint32_t offset;
 };
 
-/* Callers serialize whole file operations on the BSP. Locations refer to
- * persistent short entries and survive close. No deletion or renaming yet. */
+struct scene_fat_info {
+    struct scene_fat_file file;
+    uint32_t cluster;
+    uint32_t size;
+    bool directory;
+    bool read_only;
+    bool long_name;
+};
+
+/* The VFS serializes operations and pins directory entries of live files.
+ * A directory is identified by its first cluster, a name by one component. */
 bool scene_fat_mount(struct scene_fat32 *fs, const struct scene_block_device *disk);
-int scene_fat_open(struct scene_fat32 *fs, const char *name,
+int scene_fat_lookup(struct scene_fat32 *fs, uint32_t parent, const char *name,
+    struct scene_fat_info *info);
+int scene_fat_mkdir(struct scene_fat32 *fs, uint32_t parent, const char *name);
+int scene_fat_remove(struct scene_fat32 *fs, uint32_t parent, const struct scene_fat_info *info);
+int scene_fat_open(struct scene_fat32 *fs, uint32_t parent, const char *name,
     bool writable, bool create, bool truncate, struct scene_fat_file *file);
 int64_t scene_fat_size(struct scene_fat32 *fs, const struct scene_fat_file *file);
 int64_t scene_fat_read(struct scene_fat32 *fs, const struct scene_fat_file *file,
     uint64_t pos, void *buffer, size_t size);
 int64_t scene_fat_write(struct scene_fat32 *fs, const struct scene_fat_file *file,
     uint64_t pos, const void *buffer, size_t size);
-int scene_fat_list(struct scene_fat32 *fs, size_t index, char name[13]);
+int scene_fat_list(struct scene_fat32 *fs, uint32_t directory, size_t index, char name[13]);
 
 #endif

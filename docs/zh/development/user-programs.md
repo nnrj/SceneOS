@@ -98,5 +98,17 @@ wc -c < msg.txt
 ls /bin
 ```
 
+在空的数据目录下，`ls -p` 给子目录附加斜杠。创建与删除命令接受多个路径，
+逐一报告失败。以下例子先建目录，再读写文件，最后清理本例创建的内容。
+
+```sh
+mkdir /data/work
+echo note > /data/work/a.txt
+ls -p /data
+cat /data/work/a.txt
+rm /data/work/a.txt
+rmdir /data/work
+```
+
 `--shell` 从管道输入连续多行并检查提示符，也检查错误命令清理、读端关闭、
 8193 字节通过 4096 字节管道、重定向文件内容和返回状态。

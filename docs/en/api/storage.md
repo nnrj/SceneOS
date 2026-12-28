@@ -16,7 +16,9 @@ and recovery.
 
 `scene_ata_probe` identifies the first device on the primary legacy channel,
 checking serial, LBA support, capacity and logical sector size. The driver
-uses 28-bit LBA, polling PIO and cache flush with a 250 ms limit per status wait.
+uses 28-bit LBA, polling PIO and cache flush. Limits per status wait are
+250 ms during probe and two seconds during ordinary commands. Interrupts stay
+enabled, though synchronous polling on slow hardware can delay the desktop.
 Results distinguish absent devices, invalid requests, range, read-only, timeout
 and I/O failures. See the [ATA PIO programming reference](https://wiki.osdev.org/ATA_PIO_Mode)
 for ports and commands. Validation covers QEMU only. DMA, hotplug and channel
@@ -26,7 +28,9 @@ reset remain pending.
 disposable image. Writes require matching serial, capacity and a sector-zero
 marker. Two workers write sectors 63 and 64 and the last two sectors, flush,
 switch and read back. The host compares every image byte, including untouched
-sectors. Ordinary boot never runs this write test.
+sectors. Ordinary boot never runs this write test. `--block --slow-disk` uses
+[QEMU throttling](https://www.qemu.org/docs/master/system/invocation.html) to limit the disposable disk to two write requests
+per second. The transfer must take at least 500 ms and every byte must match.
 
 ## Descriptors and paths
 
@@ -51,6 +55,10 @@ counts. A bad read destination preserves the offset. Errors are negative.
 | 20 | PIPE(ends) | Store two 32-bit descriptors, read end followed by write end |
 | 21 | SPAWN_IO(argc, argv, in, out) | Keep only selected input, output and inherited error in the child |
 | 22 | POLL(fd) | Query READ, WRITE and HUP bits on one pipe endpoint |
+| 30 | MKDIR(path) | Create one directory under an existing parent, -17 for duplicates |
+| 31 | UNLINK(path) | Remove a regular file, -21 for a directory |
+| 32 | RMDIR(path) | Remove an empty directory, -39 if nonempty, -20 for a file |
+| 33 | STAT(path, info) | Fill a 16-byte `struct scene_stat`, zero on success |
 
 Anonymous pipes hold 4096 bytes. Empty reads and full writes use thread wait
 queues. After the last writer closes, readers drain available data then get
@@ -65,9 +73,21 @@ Read-only `/bin` and `/share` are case-sensitive. The latter holds bitmap,
 width and Pinyin data and two notices. Listing and reading are allowed.
 Execution and writing are denied. Optional `/data` mounts a project-created
 [FAT32 volume](https://elm-chan.org/docs/fat_e.html) with one 512-byte sector
-per cluster, mirrored FATs and an extensible root. Short names accept ASCII
+per cluster, mirrored FATs and extensible directories. Short names accept ASCII
 letters, digits, underscores and hyphens, stored and listed as uppercase 8.3.
 Files grow across clusters. Truncation frees the old chain. Writes flush the
-device cache. Subdirectories, long names, deletion, rename, sparse files
-and power-loss recovery remain pending. A missing or unsupported disk leaves
+device cache. Following the [FAT32 directory format](https://www.cs.uni.edu/~diesburg/courses/cs3430_sp15/recitations/r07/fatspec.pdf#page=25),
+subdirectories have dot and parent entries. The parent cluster is zero for
+children of the root. LIST hides both entries. The limit is 65536 slots.
+Every component before a slash must be a directory, including before a parent
+step. MKDIR may create a directory with a trailing slash.
+
+STAT returns a 64-bit size, 32-bit type (1 file, 2 directory with size zero)
+and 32-bit flags (bit 0 read-only, bit 1 executable). FAT files cannot execute.
+Deletion returns -16 while any process holds a file or uses a directory as
+its working directory. This checks the disk entry or directory cluster across
+aliases and inheritance. Mount points and final dot or parent components are
+protected. Removal validates the chain and flushes the deletion marker before
+freeing clusters. Inconsistent FAT mirrors cause an error. Long names, rename,
+sparse files and power-loss recovery remain pending. A missing or unsupported disk leaves
 the archive available. The kernel never auto-formats media.

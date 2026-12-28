@@ -223,8 +223,11 @@ QEMU 11.0.50 未交付这两种异常。只有两轮都得到除零标志加正�
 普通 QEMU 运行在 `build/<preset>/data.raw` 首次创建 64 MiB FAT32 数据盘。
 后续运行复用它。删除构建目录前请备份该文件。自动 smoke 使用独立的临时盘。
 `python tools/scenectl.py smoke --files --timeout 15` 使用专用的 `files-test.raw`
-启动两次，每次限时 15 秒。用户程序验证描述符、目录、截断、追加和继承，宿主另查
-两份 FAT 和数据。首轮日志保存为 `files-first-boot.log`。专项默认关闭，支持 PIC、TSC 和 Release。
+启动两次，每次限时 15 秒。用户程序验证描述符、目录增长与复用、删除、截断、追加、
+继承和跨进程占用。每轮宿主另查目录树、点与双点、两份 FAT、文件内容、簇链交叉
+和未回收的簇。首轮日志保存为 `files-first-boot.log`。专项默认关闭，支持 PIC、TSC 和 Release。
+`--block` 另用内存盘覆盖目录写入失败、空间不足回滚、父目录损坏和双 FAT 不一致。
+`python tools/scenectl.py smoke --block --slow-disk --timeout 20` 复验延迟写入。
 
 `python tools/scenectl.py smoke --shell --timeout 15` 验证用户态 Shell、命令流、
 三段管道和 FAT32 重定向。专项互斥，支持 PIC、TSC 和 Release。详见[用户程序](user-programs.md)。

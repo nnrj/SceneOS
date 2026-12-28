@@ -6,6 +6,8 @@
 
 struct scene_open_file;
 struct scene_files {
+    struct scene_files *next;
+    uint32_t cwd_cluster;
     struct scene_open_file *entries[SCENE_FD_MAX];
     char cwd[SCENE_PATH_MAX];
 };

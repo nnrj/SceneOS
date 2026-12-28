@@ -1,4 +1,5 @@
 #include <scene/block.h>
+#include <scene/log.h>
 #include <scene/thread.h>
 
 static enum scene_block_result transfer(const struct scene_block_device *device,
@@ -21,6 +22,11 @@ static enum scene_block_result transfer(const struct scene_block_device *device,
         const size_t offset = i * SCENE_BLOCK_SIZE;
         result = in != 0 ? device->write(device->context, lba + i, in + offset)
                          : device->read(device->context, lba + i, out + offset);
+        if (result != SCENE_BLOCK_OK) {
+            scene_log_u64(in != 0 ? "Block write failed at LBA: " : "Block read failed at LBA: ",
+                lba + i);
+            scene_log_u64("Block device error: ", result);
+        }
     }
     (void)scene_thread_preempt_enable();
     return result;
@@ -41,6 +47,9 @@ enum scene_block_result scene_block_flush(const struct scene_block_device *devic
         return SCENE_BLOCK_INVALID;
     }
     const enum scene_block_result result = device->flush(device->context);
+    if (result != SCENE_BLOCK_OK) {
+        scene_log_u64("Block flush failed: ", result);
+    }
     (void)scene_thread_preempt_enable();
     return result;
 }

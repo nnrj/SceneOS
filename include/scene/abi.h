@@ -34,6 +34,21 @@
 #define SCENE_SYS_WINDOW_PARENT 27
 #define SCENE_SYS_INPUT_RAW 28
 #define SCENE_SYS_SLEEP_UNTIL 29
+#define SCENE_SYS_MKDIR 30
+#define SCENE_SYS_UNLINK 31
+#define SCENE_SYS_RMDIR 32
+#define SCENE_SYS_STAT 33
+
+#define SCENE_FILE_REGULAR 1U
+#define SCENE_FILE_DIRECTORY 2U
+#define SCENE_FILE_READ_ONLY 1U
+#define SCENE_FILE_EXECUTABLE 2U
+struct scene_stat {
+    uint64_t size;
+    uint32_t type;
+    uint32_t flags;
+};
+_Static_assert(sizeof(struct scene_stat) == 16U, "File metadata ABI changed");
 
 struct scene_display_mode {
     uint32_t width;
@@ -137,6 +152,7 @@ struct scene_message {
 #define SCENE_ENOMEM 12
 #define SCENE_EACCES 13
 #define SCENE_EFAULT 14
+#define SCENE_EBUSY 16
 #define SCENE_EEXIST 17
 #define SCENE_ENOTDIR 20
 #define SCENE_EISDIR 21
@@ -149,6 +165,7 @@ struct scene_message {
 #define SCENE_EPIPE 32
 #define SCENE_ENAMETOOLONG 36
 #define SCENE_ENOSYS 38
+#define SCENE_ENOTEMPTY 39
 #define SCENE_EMSGSIZE 90
 #define SCENE_ETIMEDOUT 110
 #define SCENE_ECANCELED 125

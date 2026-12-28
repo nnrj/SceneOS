@@ -19,7 +19,7 @@ kernel/src/arch       architecture-specific implementation
 kernel/src/boot       boot protocol adapters
 kernel/src/core       kernel foundations
 kernel/src/graphics   early boot scene, restricted display and input calls
-kernel/src/fs         VFS, FAT32, pipes and descriptors
+kernel/src/fs         VFS paths and references, FAT32 directories and data, pipes and descriptors
 kernel/src/tests      kernel edge cases enabled by self-test build options
 kernel/linker         architecture linker scripts
 third_party/          pinned third-party sources and provenance

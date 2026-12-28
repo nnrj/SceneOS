@@ -55,27 +55,76 @@ def persistent(directory: Path) -> Path:
 
 
 def verify_test_file(path: Path) -> None:
-    """Independent host-side check of the guest directory entry and FAT chain."""
+    """Read the isolated test volume independently after each VM exits."""
     with path.open("rb") as disk:
         disk.seek(RESERVED * SECTOR)
         fat = disk.read(FAT_SECTORS * SECTOR)
         if fat != disk.read(FAT_SECTORS * SECTOR):
             raise ValueError("FAT mirrors disagree")
-        root = disk.read(SECTOR)
-        entry = next((root[i:i + 32] for i in range(0, SECTOR, 32)
-                      if root[i:i + 11] == b"ROUND   TXT"), None)
-        if entry is None or struct.unpack_from("<I", entry, 28)[0] != 1301:
-            raise ValueError("Missing or truncated ROUND.TXT")
-        cluster = struct.unpack_from("<H", entry, 26)[0]
-        cluster |= struct.unpack_from("<H", entry, 20)[0] << 16
-        payload = bytearray()
-        visited = set()
-        for _ in range(3):
-            if cluster in visited or not 3 <= cluster < SECTORS - DATA + 2:
-                raise ValueError("Invalid FAT chain")
-            visited.add(cluster)
-            disk.seek((DATA + cluster - 2) * SECTOR)
-            payload.extend(disk.read(SECTOR))
-            cluster = struct.unpack_from("<I", fat, cluster * 4)[0] & 0x0fffffff
-        if cluster < 0x0ffffff8 or payload[:1301] != bytes((i * 37 + 9) & 255 for i in range(1301)):
-            raise ValueError("Unexpected stored content or chain length")
+        limit = SECTORS - DATA + 2
+        reached = set()
+
+        def link(cluster: int) -> int:
+            return struct.unpack_from("<I", fat, cluster * 4)[0] & 0x0fffffff
+
+        def chain(cluster: int) -> bytes:
+            payload = bytearray()
+            while cluster < 0x0ffffff8:
+                if cluster in reached or not 2 <= cluster < limit:
+                    raise ValueError(f"Loop, cross-link or invalid cluster {cluster}")
+                reached.add(cluster)
+                disk.seek((DATA + cluster - 2) * SECTOR)
+                payload.extend(disk.read(SECTOR))
+                cluster = link(cluster)
+            return bytes(payload)
+
+        def first(entry: bytes) -> int:
+            high = struct.unpack_from("<H", entry, 20)[0]
+            return high << 16 | struct.unpack_from("<H", entry, 26)[0]
+
+        def directory(start: int, parent: int, prefix: str) -> dict[str, bytes]:
+            data = chain(start)
+            files = {}
+            if start != 2:
+                for offset, name, expected in ((0, b".          ", start),
+                                               (32, b"..         ", 0 if parent == 2 else parent)):
+                    entry = data[offset:offset + 32]
+                    if (entry[:11] != name or entry[11] != 16 or first(entry) != expected
+                            or any(entry[28:])):
+                        raise ValueError(f"Bad dot entry in {prefix}")
+            for i in range(0 if start == 2 else 64, len(data), 32):
+                entry = data[i:i + 32]
+                if entry[0] == 0:
+                    break
+                if entry[0] == 0xe5 or entry[11] == 8:
+                    continue
+                name = entry[:8].rstrip().decode("ascii")
+                ext = entry[8:11].rstrip().decode("ascii")
+                key = prefix + name + ("." + ext if ext else "")
+                size = struct.unpack_from("<I", entry, 28)[0]
+                child = first(entry)
+                if key in files or not name or entry[11] not in (16, 32):
+                    raise ValueError(f"Bad or duplicate directory entry {key}")
+                if entry[11] == 16:
+                    if size or prefix.count("/") >= 8:
+                        raise ValueError(f"Bad directory {key}")
+                    files[key] = b""
+                    files.update(directory(child, start, key + "/"))
+                else:
+                    raw = chain(child) if child else b""
+                    if len(raw) != (size + SECTOR - 1) // SECTOR * SECTOR:
+                        raise ValueError(f"Wrong chain length for {key}")
+                    files[key] = raw[:size]
+            return files
+
+        contents = directory(2, 0, "")
+        pattern = bytes((i * 37 + 9) & 255 for i in range(1301))
+        expected = {"ROUND.TXT": pattern, "TEST.DAT": b"child", "NOTES": b"",
+                    "NOTES/SUB": b"", "NOTES/SUB/KEEP.TXT": pattern}
+        expected.update({"FILE" + chr(65 + i): b"" for i in range(17)})
+        if contents != expected:
+            raise ValueError("Unexpected FAT32 tree or payload after guest file operations")
+        allocated = {i for i in range(2, limit) if link(i)}
+        if allocated != reached:
+            raise ValueError("FAT32 clusters leaked or freed while still reachable")
+        print(f"Verified {len(contents)} entries, {len(reached)} clusters and both FAT copies")

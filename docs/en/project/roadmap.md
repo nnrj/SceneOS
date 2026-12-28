@@ -116,8 +116,11 @@ observable completion criteria.
 
 - Synchronous block layer and ATA PIO validation driver. (initial version complete,
   AHCI or virtio to follow)
-- VFS, FAT32 read/write, file descriptors and native paths. (initial version
-  complete, FAT32 short names in the root directory)
+- VFS, FAT32 read/write, file descriptors and native paths. (initial version complete)
+- FAT32 subdirectories, deletion, metadata, busy references, reboot and
+  on-disk verification. (initial short-name version complete)
+- Continue with rename and cross-directory moves, long filenames, Unicode
+  paths and recovery from failed writes.
 - User shell, pipelines, redirection and basic Unix tools. (initial version
   complete, on-screen terminal in M5)
 

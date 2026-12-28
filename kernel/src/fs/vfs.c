@@ -2,6 +2,7 @@
 #include <scene/fat32.h>
 #include <scene/heap.h>
 #include <scene/log.h>
+#include <scene/memory.h>
 #include <scene/serial.h>
 #include <scene/slab.h>
 #include <scene/thread.h>
@@ -41,6 +42,7 @@ static const struct scene_initramfs *archive;
 static struct scene_block_device disk;
 static struct scene_fat32 volume;
 static bool mounted;
+static struct scene_files *active_files;
 
 void scene_vfs_init(const struct scene_initramfs *root) {
     archive = root;
@@ -76,67 +78,169 @@ static bool prefix(const char *path, const char *part) {
     return true;
 }
 
-static bool directory(const char *path) {
+struct resolved {
+    char path[SCENE_PATH_MAX];
+    const char *leaf;
+    uint32_t parent;
+    struct scene_stat status;
+    struct scene_fat_info fat;
+    bool special; /* A mount point or a final dot/dotdot. */
+    bool missing;
+};
+
+static bool mount_point(const char *path) {
     return same(path, "/") || same(path, "/bin") || same(path, "/share") ||
         (mounted && same(path, "/data"));
 }
 
-static int resolve(const struct scene_files *files, const char *path, char *out) {
+static int identify(struct resolved *node) {
+    node->special = mount_point(node->path);
+    if (node->special) {
+        const bool data = same(node->path, "/data");
+        node->status = (struct scene_stat){0, SCENE_FILE_DIRECTORY,
+            data ? 0 : SCENE_FILE_READ_ONLY};
+        node->fat.cluster = data ? volume.root : 0;
+        return 0;
+    }
+    if (node->parent != 0) {
+        const int error = scene_fat_lookup(&volume, node->parent, node->leaf, &node->fat);
+        if (error != 0) {
+            return error;
+        }
+        node->status = (struct scene_stat){node->fat.size,
+            node->fat.directory ? SCENE_FILE_DIRECTORY : SCENE_FILE_REGULAR,
+            node->fat.read_only ? SCENE_FILE_READ_ONLY : 0};
+        return 0;
+    }
+    const struct scene_file_image *file = scene_initramfs_open(archive, node->path, false);
+    if (file == 0) {
+        return -SCENE_ENOENT;
+    }
+    const uint32_t executable = scene_initramfs_open(archive, node->path, true) != 0
+        ? SCENE_FILE_EXECUTABLE : 0;
+    node->status = (struct scene_stat){file->size, SCENE_FILE_REGULAR,
+        SCENE_FILE_READ_ONLY | executable};
+    node->fat.cluster = 0;
+    return 0;
+}
+
+enum walk_mode { EXISTING, FILE_TARGET, DIRECTORY_TARGET };
+
+/* Every component before a slash must exist as a directory, including the
+ * one preceding "..". The stack contains only verified ancestors. Each
+ * additional level occupies at least two bytes of the canonical path. */
+static int resolve(const struct scene_files *files, const char *path, enum walk_mode mode,
+        struct resolved *node) {
     if (path[0] == 0) {
         return -SCENE_ENOENT;
     }
-    size_t n = copy_name(out, path[0] == '/' || files == 0 ? "/" : files->cwd);
-    while (*path != 0) {
-        if (!directory(out)) {
-            return -SCENE_ENOTDIR;
+    struct ancestor {
+        uint32_t cluster;
+        uint32_t length;
+        uint32_t flags;
+    } stack[SCENE_PATH_MAX / 2U + 1U] = {{0, 1, SCENE_FILE_READ_ONLY}};
+    size_t depth = 0;
+    node->missing = false;
+    node->path[0] = '/';
+    node->path[1] = 0;
+    const char *part = files != 0 && path[0] != '/' ? files->cwd : path;
+    const char *relative = part == path ? 0 : path;
+    for (;;) {
+        while (*part == '/') {
+            ++part;
         }
-        if (*path == '/') {
-            ++path;
-            continue;
-        }
-        const char *part = path;
-        while (*path != 0 && *path != '/') {
-            ++path;
-        }
-        const size_t length = (size_t)(path - part);
-        if (length == 1U && *part == '.') {
-            continue;
-        }
-        if (length == 2U && part[0] == '.' && part[1] == '.') {
-            while (n > 1U && out[--n] != '/') {
-                /* Discard the last component without going above root. */
+        if (*part == 0) {
+            if (relative != 0) {
+                part = relative;
+                relative = 0;
+                continue;
             }
-            out[n] = 0;
+            node->special = true;
+            node->parent = 0;
+            node->leaf = 0;
+            node->fat.cluster = stack[depth].cluster;
+            node->status = (struct scene_stat){0, SCENE_FILE_DIRECTORY, stack[depth].flags};
+            return 0;
+        }
+        const char *begin = part;
+        while (*part && *part != '/') {
+            ++part;
+        }
+        const size_t length = (size_t)(part - begin);
+        if (length == 1U && *begin == '.') {
             continue;
         }
+        if (length == 2U && begin[0] == '.' && begin[1] == '.') {
+            if (depth > 0) {
+                --depth;
+                node->path[stack[depth].length] = 0;
+            }
+            continue;
+        }
+        size_t n = stack[depth].length;
         if (n > 1U) {
-            out[n++] = '/';
+            node->path[n++] = '/';
         }
         if (length >= SCENE_PATH_MAX - n) {
             return -SCENE_ENAMETOOLONG;
         }
-        for (size_t i = 0; i < length; ++i) {
-            out[n++] = part[i];
+        node->parent = stack[depth].cluster;
+        node->leaf = node->path + n;
+        memcpy(node->path + n, begin, length);
+        n += length;
+        node->path[n] = 0;
+        const char *tail = part;
+        while (*tail == '/') {
+            ++tail;
         }
-        out[n] = 0;
+        const bool last = relative == 0 && *tail == 0;
+        const int error = identify(node);
+        if (error == -SCENE_ENOENT && last && mode != EXISTING &&
+            (mode == DIRECTORY_TARGET || *part == 0)) {
+            node->missing = true;
+            node->status = (struct scene_stat){0};
+            return 0;
+        }
+        if (error != 0) {
+            return error;
+        }
+        if ((!last || *part == '/') && node->status.type != SCENE_FILE_DIRECTORY) {
+            return -SCENE_ENOTDIR;
+        }
+        if (last) {
+            return 0;
+        }
+        if (node->fat.cluster != 0) {
+            for (size_t i = 1; i <= depth; ++i) {
+                if (stack[i].cluster == node->fat.cluster) {
+                    return -SCENE_EIO;
+                }
+            }
+        }
+        stack[++depth] = (struct ancestor){node->fat.cluster, (uint32_t)n, node->status.flags};
     }
-    return 0;
 }
 
 const struct scene_file_image *scene_vfs_executable(const char *path) {
-    char resolved[SCENE_PATH_MAX];
-    return resolve(scene_process_files(), path, resolved) == 0
-        ? scene_initramfs_open(archive, resolved, true) : 0;
+    struct resolved node;
+    if (!scene_thread_preempt_disable()) {
+        return 0;
+    }
+    const struct scene_file_image *file = resolve(scene_process_files(), path, EXISTING, &node) == 0
+        ? scene_initramfs_open(archive, node.path, true) : 0;
+    (void)scene_thread_preempt_enable();
+    return file;
 }
 
-static int user_path(struct scene_files *files, uintptr_t address, char *out) {
+static int user_path(struct scene_files *files, uintptr_t address, enum walk_mode mode,
+        struct resolved *node) {
     char name[SCENE_PATH_MAX];
     for (size_t i = 0; i < sizeof(name); ++i) {
         if (!scene_space_read(scene_space_current(), address + i, &name[i], 1)) {
             return -SCENE_EFAULT;
         }
         if (name[i] == 0) {
-            return resolve(files, name, out);
+            return resolve(files, name, mode, node);
         }
     }
     return -SCENE_ENAMETOOLONG;
@@ -174,6 +278,9 @@ static void drop(struct scene_open_file *file) {
 }
 
 void scene_files_init(struct scene_files *files, const struct scene_files *parent) {
+    files->next = active_files;
+    active_files = files;
+    files->cwd_cluster = parent == 0 ? 0 : parent->cwd_cluster;
     copy_name(files->cwd, parent == 0 ? "/" : parent->cwd);
     for (size_t i = 0; i < SCENE_FD_MAX; ++i) {
         if (parent != 0) {
@@ -186,6 +293,14 @@ void scene_files_init(struct scene_files *files, const struct scene_files *paren
 }
 
 void scene_files_release(struct scene_files *files) {
+    struct scene_files **link = &active_files;
+    while (*link != 0 && *link != files) {
+        link = &(*link)->next;
+    }
+    if (*link == 0) {
+        scene_panic("Unregistered descriptor table");
+    }
+    *link = files->next;
     for (size_t i = 0; i < SCENE_FD_MAX; ++i) {
         drop(files->entries[i]);
         files->entries[i] = 0;
@@ -317,12 +432,12 @@ static int64_t open_file(struct scene_files *files, uintptr_t address, uint64_t 
     if ((flags & 3U) == 3U || flags > 31U || (!writable && flags != 0)) {
         return -SCENE_EINVAL;
     }
-    char path[SCENE_PATH_MAX];
-    int error = user_path(files, address, path);
+    struct resolved node;
+    int error = user_path(files, address, (flags & SCENE_O_CREAT) ? FILE_TARGET : EXISTING, &node);
     if (error != 0) {
         return error;
     }
-    if (directory(path)) {
+    if (node.status.type == SCENE_FILE_DIRECTORY) {
         return -SCENE_EISDIR;
     }
     size_t slot = 0;
@@ -339,9 +454,9 @@ static int64_t open_file(struct scene_files *files, uintptr_t address, uint64_t 
     file->flags = (uint32_t)flags;
     file->references = 1;
     file->position = 0;
-    if (mounted && prefix(path, "/data/")) {
+    if (node.parent != 0) {
         file->kind = DISK;
-        error = scene_fat_open(&volume, path + 6, writable, (flags & SCENE_O_CREAT) != 0,
+        error = scene_fat_open(&volume, node.parent, node.leaf, writable, node.missing,
             (flags & SCENE_O_TRUNC) != 0, &file->file);
         if (error == 0 && (flags & (SCENE_O_CREAT | SCENE_O_TRUNC)) != 0 &&
             scene_block_flush(&disk) != SCENE_BLOCK_OK) {
@@ -349,7 +464,7 @@ static int64_t open_file(struct scene_files *files, uintptr_t address, uint64_t 
         }
     } else {
         file->kind = ARCHIVE;
-        file->image = scene_initramfs_open(archive, path, false);
+        file->image = scene_initramfs_open(archive, node.path, false);
         if (writable) {
             error = -SCENE_EROFS;
         } else if (file->image == 0) {
@@ -445,10 +560,14 @@ static int64_t transfer(struct scene_open_file *file, bool write, uintptr_t addr
 }
 
 static int64_t list(struct scene_files *files, uintptr_t address, size_t index, uintptr_t output) {
-    char path[SCENE_PATH_MAX];
-    int error = user_path(files, address, path);
+    struct resolved node;
+    int error = user_path(files, address, EXISTING, &node);
     if (error != 0) {
         return error;
+    }
+    const char *path = node.path;
+    if (node.status.type != SCENE_FILE_DIRECTORY) {
+        return -SCENE_ENOTDIR;
     }
     char name[SCENE_NAME_MAX];
     if (same(path, "/")) {
@@ -468,8 +587,8 @@ static int64_t list(struct scene_files *files, uintptr_t address, size_t index, 
         if (i == archive->count) {
             return 0;
         }
-    } else if (mounted && same(path, "/data")) {
-        error = scene_fat_list(&volume, index, name);
+    } else if (node.fat.cluster != 0) {
+        error = scene_fat_list(&volume, node.fat.cluster, index, name);
         if (error != 0) {
             return error == -SCENE_ENOENT ? 0 : error;
         }
@@ -483,6 +602,73 @@ static int64_t list(struct scene_files *files, uintptr_t address, size_t index, 
     return scene_space_write(scene_space_current(), output, name, n) ? 1 : -SCENE_EFAULT;
 }
 
+/* Paths can have different spelling. Match the actual directory cluster or
+ * short entry, including inherited and duplicated references in other tasks. */
+static bool busy(const struct scene_fat_info *info) {
+    for (const struct scene_files *f = active_files; f != 0; f = f->next) {
+        if (info->directory) {
+            if (f->cwd_cluster == info->cluster) {
+                return true;
+            }
+            continue;
+        }
+        for (size_t i = 0; i < SCENE_FD_MAX; ++i) {
+            const struct scene_open_file *file = f->entries[i];
+            if (file != 0 && file->kind == DISK &&
+                file->file.sector == info->file.sector && file->file.offset == info->file.offset) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+static int path_operation(struct scene_files *files, uint64_t number, uintptr_t address,
+        uintptr_t output) {
+    struct resolved node;
+    const bool make = number == SCENE_SYS_MKDIR;
+    int error = user_path(files, address, make ? DIRECTORY_TARGET : EXISTING, &node);
+    if (error != 0) {
+        return error;
+    }
+    if (number == SCENE_SYS_STAT) {
+        return scene_space_write(scene_space_current(), output, &node.status, sizeof(node.status))
+            ? 0 : -SCENE_EFAULT;
+    }
+    if (number == SCENE_SYS_CHDIR) {
+        if (node.status.type != SCENE_FILE_DIRECTORY) {
+            return -SCENE_ENOTDIR;
+        }
+        copy_name(files->cwd, node.path);
+        files->cwd_cluster = node.fat.cluster;
+        return 0;
+    }
+    if (make && !node.missing) {
+        return -SCENE_EEXIST;
+    }
+    if (node.special) {
+        return -SCENE_EBUSY;
+    }
+    if (node.parent == 0) {
+        return -SCENE_EROFS;
+    }
+    if (make) {
+        error = scene_fat_mkdir(&volume, node.parent, node.leaf);
+    } else {
+        if ((number == SCENE_SYS_RMDIR) != node.fat.directory) {
+            return node.fat.directory ? -SCENE_EISDIR : -SCENE_ENOTDIR;
+        }
+        if (busy(&node.fat)) {
+            return -SCENE_EBUSY;
+        }
+        error = scene_fat_remove(&volume, node.parent, &node.fat);
+    }
+    if (error == 0 && scene_block_flush(&disk) != SCENE_BLOCK_OK) {
+        return -SCENE_EIO;
+    }
+    return error;
+}
+
 static int64_t dispatch(struct scene_files *files, uint64_t number, uint64_t a,
     uint64_t b, uint64_t c) {
     if (number == SCENE_SYS_OPEN) {
@@ -494,14 +680,9 @@ static int64_t dispatch(struct scene_files *files, uint64_t number, uint64_t a,
     if (number == SCENE_SYS_LIST) {
         return list(files, a, b, c);
     }
-    if (number == SCENE_SYS_CHDIR) {
-        char path[SCENE_PATH_MAX];
-        const int error = user_path(files, a, path);
-        if (error != 0 || !directory(path)) {
-            return error != 0 ? error : -SCENE_ENOTDIR;
-        }
-        copy_name(files->cwd, path);
-        return 0;
+    if (number == SCENE_SYS_CHDIR || number == SCENE_SYS_STAT || number == SCENE_SYS_MKDIR ||
+        number == SCENE_SYS_UNLINK || number == SCENE_SYS_RMDIR) {
+        return path_operation(files, number, a, b);
     }
     if (number == SCENE_SYS_GETCWD) {
         size_t n = 1;

@@ -524,7 +524,7 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
     programs = {
         f"bin/{name}": (build_directory / "bin" / f"{name}.elf").read_bytes()
         for name in ("init", "echo", "sh", "cat", "ls", "pwd", "upper", "wc",
-                     "desktop", "terminal", "counter", "sleep", "calc")
+                     "desktop", "terminal", "counter", "sleep", "calc", "mkdir", "rmdir", "rm")
     }
     if getattr(arguments, "programs", False):
         programs["bin/lifecycle"] = (build_directory / "bin" / "lifecycle.elf").read_bytes()
@@ -654,15 +654,18 @@ def command_run(arguments: argparse.Namespace) -> None:
     run([emulator, "-q", "-f", str(configuration)])
 
 
-def ata_options(image: Path, serial: str) -> list[str]:
+def ata_options(image: Path, serial: str, slow: bool = False) -> list[str]:
+    throttle = ",iops_wr=2" if slow else ""
     return [
         "-device", "isa-ide,id=sceneide",
-        "-drive", f"if=none,id=scenedata,format=raw,file={image.as_posix()}",
+        "-drive", f"if=none,id=scenedata,format=raw,file={image.as_posix()}{throttle}",
         "-device", f"ide-hd,bus=sceneide.0,unit=0,drive=scenedata,serial={serial}",
     ]
 
 
 def command_smoke(arguments: argparse.Namespace) -> None:
+    if arguments.slow_disk and not arguments.block:
+        raise SceneCtlError("--slow-disk requires --block")
     if arguments.accel != "tcg" and not (arguments.process or arguments.programs):
         raise SceneCtlError("hardware acceleration requires --process or --programs")
     if arguments.cpus is None:
@@ -701,7 +704,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         disk.unlink(missing_ok=True)
         with disk.open("xb") as file:
             file.write(expected_disk)
-        command.extend(ata_options(disk, "SCENEOS-TEST-0001"))
+        command.extend(ata_options(disk, "SCENEOS-TEST-0001", arguments.slow_disk))
     else:
         data_path = build_directory / ("files-test.raw" if arguments.files else "smoke-data.raw")
         if not getattr(arguments, "reboot", False):
@@ -996,6 +999,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     if arguments.shell:
         expected += (
             "Shell multi-stage pipeline and FAT32 redirection verified",
+            "Shell mkdir, ls -p, rm and rmdir verified",
             "Shell sleep deadlines, bounds and pipeline EOF verified",
             "Shell double arithmetic, rounding, errors and pipeline verified",
             "Pipe EOF, broken pipe, backpressure and descriptor cleanup verified",
@@ -1007,10 +1011,16 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             else "FAT32 file created across three clusters",
             "FAT32 data, shared offsets and checked reads verified",
             "VFS paths, truncation, inheritance and directory growth verified",
+            "Nested directories, deletion, slot reuse, inherited handles and stat verified",
+            "Found nested FAT32 archive after reboot" if getattr(arguments, "reboot", False)
+            else "Created nested FAT32 archive",
         )
     if arguments.block:
+        if arguments.slow_disk:
+            expected += ("ATA PIO delayed writes: observed",)
         expected += (
             "ATA PIO test device and sector signature: verified",
+            "FAT32 disk full, damaged directories and mirror rejection: verified",
             "Block range and device identity rejection: verified",
             "ATA PIO worker writes, cache flush and readback: verified",
         )
@@ -1319,6 +1329,8 @@ def parser() -> argparse.ArgumentParser:
     smoke.add_argument("--lapic-scheduler", action="store_true",
                        help="prefer local APIC slices and one-shot idle wakeups, with PIT fallback")
     smoke.add_argument("--timeout", type=int, help="seconds per boot (10, 25 for multiple CPUs, 60 for --desktop)")
+    smoke.add_argument("--slow-disk", action="store_true",
+                       help="limit disposable --block media to two write requests per second")
     smoke.add_argument("--accel", choices=("tcg", "whpx", "kvm"), default="tcg",
                        help="use hardware for --process (all SIMD traps required) or --programs")
     fault_tests = smoke.add_mutually_exclusive_group()

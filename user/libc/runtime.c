@@ -90,6 +90,22 @@ int getcwd(char *path, size_t size) {
     return (int)scene_call(SCENE_SYS_GETCWD, (uintptr_t)path, size, 0, 0);
 }
 
+int mkdir(const char *path) {
+    return (int)scene_call(SCENE_SYS_MKDIR, (uintptr_t)path, 0, 0, 0);
+}
+
+int unlink(const char *path) {
+    return (int)scene_call(SCENE_SYS_UNLINK, (uintptr_t)path, 0, 0, 0);
+}
+
+int rmdir(const char *path) {
+    return (int)scene_call(SCENE_SYS_RMDIR, (uintptr_t)path, 0, 0, 0);
+}
+
+int stat(const char *path, struct scene_stat *info) {
+    return (int)scene_call(SCENE_SYS_STAT, (uintptr_t)path, (uintptr_t)info, 0, 0);
+}
+
 int write_all(int fd, const void *data, size_t left) {
     const char *text = data;
     while (left != 0) {

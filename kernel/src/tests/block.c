@@ -2,6 +2,7 @@
 
 #include <scene/arch.h>
 #include <scene/ata.h>
+#include <scene/clock.h>
 #include <scene/log.h>
 #include <scene/thread.h>
 #include <scene/timer.h>
@@ -39,6 +40,10 @@ static void transfer(void *context) {
 }
 
 bool scene_block_self_test(void) {
+    if (!scene_fat_self_test()) {
+        return false;
+    }
+    scene_log_line("FAT32 disk full, damaged directories and mirror rejection: verified");
     struct scene_block_device disk;
     const enum scene_block_result result = scene_ata_probe("SCENEOS-TEST-0001", &disk);
     if (result != SCENE_BLOCK_OK || disk.blocks != TEST_SECTORS) {
@@ -73,15 +78,19 @@ bool scene_block_self_test(void) {
         return false;
     }
     const uint64_t start = scene_timer_ticks();
+    const uint64_t began = scene_clock_monotonic_ns();
     for (size_t i = 0; i < 2U; ++i) {
         while (!scene_thread_reap(ids[i])) {
-            if (scene_timer_ticks() - start >= 200U || !scene_thread_yield()) {
+            if (scene_timer_ticks() - start >= 800U || !scene_thread_yield()) {
                 return false;
             }
         }
         if (!work[i].passed) {
             return false;
         }
+    }
+    if (scene_clock_monotonic_ns() - began >= UINT64_C(500000000)) {
+        scene_log_line("ATA PIO delayed writes: observed");
     }
     scene_log_line("ATA PIO worker writes, cache flush and readback: verified");
     return scene_thread_preemption_stop() && scene_thread_count() == 1U;

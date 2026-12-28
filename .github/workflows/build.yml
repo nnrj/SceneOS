@@ -239,14 +239,20 @@ jobs:
       - name: Validate user images with PIC and TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --programs --pic --tsc-clock --timeout 15
 
-      - name: Validate ATA PIO on a disposable disk
+      - name: Validate FAT32 damage and exhaustion plus ATA PIO on a disposable disk
         run: python3 tools/scenectl.py smoke --block --timeout 15
 
       - name: Validate ATA PIO with PIC and TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --block --pic --tsc-clock --timeout 15
 
-      - name: Validate FAT32 file persistence across two boots
+      - name: Validate delayed ATA completion and on-disk contents
+        run: python3 tools/scenectl.py smoke --block --slow-disk --timeout 20
+
+      - name: Validate nested FAT32 directories, deletion and both allocation tables on two boots
         run: python3 tools/scenectl.py smoke --files --timeout 15
+
+      - name: Check working directory and file reference ownership with local preemption
+        run: python3 tools/scenectl.py smoke --files --cpus 2 --lapic-scheduler --timeout 25
 
       - name: Validate VFS and FAT32 with PIC and TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --files --pic --tsc-clock --timeout 15

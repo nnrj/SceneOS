@@ -165,7 +165,7 @@ endif()
 
 if(SCENEOS_BLOCK_SELF_TEST)
     target_compile_definitions(scene-kernel PRIVATE SCENEOS_BLOCK_SELF_TEST=1)
-    target_sources(scene-kernel PRIVATE src/tests/block.c)
+    target_sources(scene-kernel PRIVATE src/tests/block.c src/tests/fat32.c)
 endif()
 
 if(SCENEOS_PROGRAM_SELF_TEST)

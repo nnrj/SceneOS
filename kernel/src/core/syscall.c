@@ -54,6 +54,10 @@ int64_t scene_syscall(uint64_t number, uint64_t a, uint64_t b, uint64_t c,
         case SCENE_SYS_LIST:
         case SCENE_SYS_CHDIR:
         case SCENE_SYS_GETCWD:
+        case SCENE_SYS_MKDIR:
+        case SCENE_SYS_UNLINK:
+        case SCENE_SYS_RMDIR:
+        case SCENE_SYS_STAT:
         case SCENE_SYS_DUP2:
         case SCENE_SYS_PIPE:
         case SCENE_SYS_POLL:

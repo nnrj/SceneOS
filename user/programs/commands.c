@@ -70,6 +70,19 @@ int main(void) {
         return 10;
     }
     puts("Shell multi-stage pipeline and FAT32 redirection verified");
+    if (run("mkdir /data/work") || run("mkdir /data/work/sub /data/work/empty") ||
+        run("echo note > /data/work/sub/one.txt") ||
+        run("cat /data/work/sub/one.txt | upper > /data/work/two.txt") ||
+        !check("/data/work/two.txt", "NOTE\n") ||
+        run("ls -p /data/work > /data/list.txt") ||
+        !check("/data/list.txt", "SUB/\nEMPTY/\nTWO.TXT\n") ||
+        run("rmdir /data/work") != 1 || run("rm /data/work/sub") != 1 ||
+        run("mkdir /data/WORK") != 1 || run("rm") != 2 ||
+        run("rm /data/work/sub/one.txt /data/work/two.txt") ||
+        run("rmdir /data/work/sub /data/work/empty /data/work")) {
+        return 16;
+    }
+    puts("Shell mkdir, ls -p, rm and rmdir verified");
     const int64_t start = scene_call(SCENE_SYS_CLOCK_NS, 0, 0, 0, 0);
     if (run("sleep .035") != 0 ||
         scene_call(SCENE_SYS_CLOCK_NS, 0, 0, 0, 0) - start < 35000000 ||

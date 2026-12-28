@@ -65,6 +65,7 @@ return. The focused `int 0x80` gate is absent in ordinary and process builds.
 | 27 | WINDOW_PARENT | Query server PID from a direct desktop child |
 | 28 | INPUT_RAW | Desktop-only [key positions and pointer events](desktop.md) |
 | 29 | SLEEP_UNTIL | Absolute monotonic nanoseconds. Returns 0 for past or elapsed deadlines, -125 on cancellation, -22 for UINT64_MAX |
+| 30–33 | MKDIR, UNLINK, RMDIR, STAT | See [directories and file metadata](storage.md) |
 
 `SPAWN` takes 1 to 16 arguments of up to 128 bytes each including the final
 zero. Argument zero is an absolute or relative executable path in the boot archive.

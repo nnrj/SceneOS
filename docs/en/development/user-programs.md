@@ -118,5 +118,18 @@ wc -c < msg.txt
 ls /bin
 ```
 
+Use `ls -p` to mark directories with a slash. Creation and removal commands
+support multiple paths and report each failure. On an empty data disk, try
+this sequence to create a directory, read and write a file and clean up.
+
+```sh
+mkdir /data/work
+echo note > /data/work/a.txt
+ls -p /data
+cat /data/work/a.txt
+rm /data/work/a.txt
+rmdir /data/work
+```
+
 `--shell` checks prompts in a multiline pipe session, failed-command cleanup,
 reader exit, 8193 bytes over 4096-byte pipes, redirected contents and statuses.

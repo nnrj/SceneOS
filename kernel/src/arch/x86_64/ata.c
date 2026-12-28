@@ -1,5 +1,6 @@
 #include <scene/ata.h>
 #include <scene/clock.h>
+#include <scene/log.h>
 #include <scene/thread.h>
 
 #define DATA 0x1f0U
@@ -15,7 +16,8 @@
 #define FAULT 0x20U
 #define DRQ 0x08U
 #define ERROR 0x01U
-#define PHASE_NS UINT64_C(250000000)
+#define PROBE_NS UINT64_C(250000000)
+#define IO_NS UINT64_C(2000000000)
 
 static uint8_t in8(uint16_t port) {
     uint8_t value;
@@ -33,15 +35,18 @@ static void settle(void) {
     }
 }
 
-static enum scene_block_result poll(bool data, bool command) {
+static enum scene_block_result poll(bool data, bool command, uint64_t limit) {
     const uint64_t start = scene_clock_monotonic_ns();
+    uint8_t status;
     do {
-        const uint8_t status = in8(STATUS);
+        status = in8(STATUS);
         if (status == 0 || status == 0xffU) {
             return SCENE_BLOCK_ABSENT;
         }
         if ((status & BUSY) == 0) {
             if (command && (status & (ERROR | FAULT)) != 0) {
+                scene_log_hex("ATA command failed, status: ", status);
+                scene_log_hex("ATA error register: ", in8(0x1f1U));
                 return SCENE_BLOCK_IO;
             }
             if ((status & READY) != 0 && ((status & DRQ) != 0) == data) {
@@ -49,7 +54,9 @@ static enum scene_block_result poll(bool data, bool command) {
             }
         }
         __asm__ volatile ("pause");
-    } while (scene_clock_monotonic_ns() - start < PHASE_NS);
+    } while (scene_clock_monotonic_ns() - start < limit);
+    scene_log_hex(data ? "ATA data timeout, status: " : "ATA ready timeout, status: ", status);
+    scene_log_u64("ATA elapsed ns: ", scene_clock_monotonic_ns() - start);
     return SCENE_BLOCK_TIMEOUT;
 }
 
@@ -65,7 +72,7 @@ static void read_sector(uint8_t *bytes) {
 static enum scene_block_result issue(uint64_t lba, uint8_t command) {
     out8(DEVICE, (uint8_t)(0xe0U | ((lba >> 24U) & 0x0fU)));
     settle();
-    const enum scene_block_result idle = poll(false, false);
+    const enum scene_block_result idle = poll(false, false, IO_NS);
     if (idle != SCENE_BLOCK_OK) {
         return idle;
     }
@@ -75,7 +82,7 @@ static enum scene_block_result issue(uint64_t lba, uint8_t command) {
     out8(LBA_HIGH, (uint8_t)(lba >> 16U));
     out8(STATUS, command);
     settle();
-    return poll(command != 0xe7U, true);
+    return poll(command != 0xe7U, true, IO_NS);
 }
 
 static enum scene_block_result read_one(void *context, uint64_t lba, uint8_t *bytes) {
@@ -86,7 +93,7 @@ static enum scene_block_result read_one(void *context, uint64_t lba, uint8_t *by
     }
     read_sector(bytes);
     settle();
-    return poll(false, true);
+    return poll(false, true, IO_NS);
 }
 
 static enum scene_block_result write_one(void *context, uint64_t lba, const uint8_t *bytes) {
@@ -100,7 +107,7 @@ static enum scene_block_result write_one(void *context, uint64_t lba, const uint
         __asm__ volatile ("outw %0, %1" : : "a"(word), "Nd"((uint16_t)DATA));
     }
     settle();
-    return poll(false, true);
+    return poll(false, true, IO_NS);
 }
 
 static enum scene_block_result flush(void *context) {
@@ -115,7 +122,7 @@ static enum scene_block_result identify(const char *serial, struct scene_block_d
     out8(CONTROL, 2); /* polling mode, no device interrupt */
     out8(DEVICE, 0xa0U);
     settle();
-    enum scene_block_result result = poll(false, false);
+    enum scene_block_result result = poll(false, false, PROBE_NS);
     if (result != SCENE_BLOCK_OK) {
         return result;
     }
@@ -125,14 +132,14 @@ static enum scene_block_result identify(const char *serial, struct scene_block_d
     out8(LBA_HIGH, 0);
     out8(STATUS, 0xecU);
     settle();
-    result = poll(true, true);
+    result = poll(true, true, PROBE_NS);
     if (result != SCENE_BLOCK_OK) {
         return result;
     }
     uint8_t id[SCENE_BLOCK_SIZE];
     read_sector(id);
     settle();
-    result = poll(false, true);
+    result = poll(false, true, PROBE_NS);
     if (result != SCENE_BLOCK_OK) {
         return result;
     }
