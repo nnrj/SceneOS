@@ -148,6 +148,12 @@ including one pre-buffered synthetic event. PIC/TSC/Release are supported, and
 the mode excludes other focused tests. `SCENEOS_THREAD_WAIT_SELF_TEST` defaults
 to OFF. This does not enable preemptive scheduling.
 
+`python tools/scenectl.py smoke --thread-idle --timeout 15` tests idle, deadline
+wakeups and bounded callback dispatch. PIC/TSC/Release are supported.
+`SCENEOS_THREAD_IDLE_SELF_TEST` defaults to OFF. Ordinary boot also enters idle
+and reports `BSP idle interrupt wakeup: verified` on a wake with PIT progress.
+The framebuffer stays static.
+
 `python tools/scenectl.py smoke --clock-check --timeout 10` validates CPUID
 frequency decoding and diagnostic boundary cases. Add `--tsc-clock` to test
 the TSC fallback with these checks. Actual CPU diagnostics and synthetic edge

@@ -123,9 +123,13 @@ ppm（5%），以声明频率为基准。该状态只用于诊断，不改变时
 - `scene_timer_schedule_after(delay_ns, callback, context, id)`：按相对延迟
   调度。
 - `scene_timer_cancel(id)`：取消仍在队列中的项目。
+- `scene_timer_due()` 只查看堆顶是否到期，不取出项目。
+- `scene_timer_run_due_limit(limit)` 返回本次实际执行的回调数。上限为零时不执行，
+  回调新加的到期项也计入同一上限。
 - `scene_timer_run_due()`：在调用方上下文运行所有已到期回调并返回数量。
 - `scene_timer_pending()`：返回等待项目数。
 
 容量由 `SCENE_TIMER_QUEUE_CAPACITY` 固定为 32。相同 deadline 按递增 timer ID
 稳定排序。队列尚不支持并发调用；回调允许继续调度项目，但不得假定自己运行
-在硬件中断上下文。
+在硬件中断上下文。空闲循环在启动线程中分派，每轮上限为队列容量。回调须有界
+且不可递归进入 idle 或分派函数，否则分派上限无法约束其耗时。

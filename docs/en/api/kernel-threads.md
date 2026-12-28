@@ -11,6 +11,7 @@ invalid exit calls panic. NMI/exception handlers must not call these operations.
 | `scene_thread_init()` | Call once after owning page tables and enabling interrupts; bootstrap receives ID 1 with no worker stack allocation; repeat calls fail |
 | `scene_thread_create(entry, context, id)` | Create a READY worker, up to eight; null entry/output, capacity, or allocation failure return false without changing the output ID; context may be null and remains caller-owned |
 | `scene_thread_yield()` | Select the next READY thread; resume at the original call when scheduled again; no other candidate still returns true; before init or with IF clear returns false |
+| `scene_thread_idle_once()` | Initialized bootstrap only, IF set, no recursion. Returns `SCENE_IDLE_INVALID` for invalid context, `SCENE_IDLE_ACTIVE` when skipping the hardware wait or `SCENE_IDLE_WOKE` upon return from that wait |
 | `scene_thread_exit()` | Never returns; workers only; returning from entry exits automatically; mark EXITED while retaining stack and slot |
 | `scene_thread_reap(id)` | Release another EXITED worker's stack pages and slot; bootstrap, running/ready/blocked threads, invalid or already reaped IDs fail |
 | `scene_thread_get_info(id, info)` | Copy a snapshot; invalid ID, null output, or missing init fail without changing output; preserve caller IF |
@@ -38,7 +39,9 @@ condition function, and context valid until every wait call returns, even when
 pending reaches 0. Conditions run with interrupts disabled, must not block or
 enable interrupts, and may atomically acquire a resource on true. Update state
 before waking; IRQ-shared conditions need the same interrupt exclusion.
-Bootstrap cannot wait and must keep running/yielding to let READY workers run.
+Bootstrap cannot block on a queue. It must drive idle or yield so READY workers
+can run. Idle requires a functioning periodic interrupt source. Each pass runs
+up to 32 due callbacks and yields. An interrupt may wake an idle CPU without work.
 
 `scene/wait.h` defines results with the `SCENE_WAIT_` prefix. `SATISFIED` means
 the condition succeeded. Other results are `TIMED_OUT`, `CANCELLED`, and

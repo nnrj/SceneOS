@@ -9,6 +9,7 @@
 | `scene_thread_init()` | 页表已由内核接管、已启用中断后调用一次；启动线程 ID 为 1，不分配工作栈；重复调用失败 |
 | `scene_thread_create(entry, context, id)` | 创建 READY 工作线程，最多 8 个；空入口/输出、满容量或分配失败返回 false 且不修改输出 ID；context 可为空，由调用方持有 |
 | `scene_thread_yield()` | 主动轮转到下一个 READY 线程，返回时继续原调用；没有其他候选者也返回 true；初始化前或 IF 关闭时返回 false |
+| `scene_thread_idle_once()` | 仅初始化后、IF 开启的启动线程可调用，不可递归。无效上下文返回 `SCENE_IDLE_INVALID`。跳过硬件等待时返回 `SCENE_IDLE_ACTIVE`，中断等待返回时为 `SCENE_IDLE_WOKE` |
 | `scene_thread_exit()` | 不返回；只允许工作线程调用，入口自然返回也会退出；标记 EXITED 并保留栈和槽位 |
 | `scene_thread_reap(id)` | 只回收其他已 EXITED 工作线程，释放栈页和槽位；启动线程、运行/就绪/阻塞线程、无效或已回收 ID 均失败 |
 | `scene_thread_get_info(id, info)` | 复制当前快照；无效 ID、空输出或未初始化时失败且不修改输出；保留调用时 IF |
@@ -32,7 +33,8 @@
 队列、条件函数及上下文在所有等待调用返回前必须保持有效，即使 pending 已为 0。
 条件函数在关中断时执行，不得阻塞或开启中断；可在返回 true 时原子取得资源。
 条件状态应先更新再唤醒；条件与 IRQ 共享时需用同一中断保护。启动线程不能 wait，
-必须继续运行/yield，以便被唤醒的工作线程获得执行机会。
+应反复调用 idle 或 yield，让被唤醒的工作线程获得执行机会。idle 需要可用的周期
+中断源。每轮处理至多 32 个到期定时器，再调用 yield。硬件唤醒不保证一定有工作。
 
 `scene/wait.h` 定义四种结果，前缀均为 `SCENE_WAIT_`。条件成立为 `SATISFIED`，
 超时为 `TIMED_OUT`，被取消为 `CANCELLED`，无效调用或有限等待缺少时钟为

@@ -24,6 +24,10 @@ bool scene_timer_schedule_after(
     scene_timer_id *timer_id
 );
 bool scene_timer_cancel(scene_timer_id timer_id);
+/* BSP-serialized. due() is a non-dispatching snapshot. A limit of zero
+ * dispatches nothing, and newly armed callbacks count against the limit. */
+bool scene_timer_due(void);
+size_t scene_timer_run_due_limit(size_t limit);
 size_t scene_timer_run_due(void);
 size_t scene_timer_pending(void);
 

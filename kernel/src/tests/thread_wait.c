@@ -207,7 +207,7 @@ static bool verify_input_wait(void) {
         const uint64_t start = scene_clock_monotonic_ns();
         while (probe.count < targets[step]) {
             if (probe.failed || scene_clock_monotonic_ns() - start >
-                UINT64_C(2000000000) || !scene_thread_yield()) {
+                UINT64_C(2000000000) || scene_thread_idle_once() == SCENE_IDLE_INVALID) {
                 return false;
             }
         }

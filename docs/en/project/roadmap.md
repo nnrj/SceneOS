@@ -67,8 +67,8 @@ observable completion criteria.
   consumers, and real IRQ wakeup. (initial version complete)
 - Monotonic deadlines, wait cancellation by thread ID, and timed blocking
   input. (initial version complete)
-- An idle loop, non-preemptible regions, timer preemption, priorities, and
-  dynamic thread capacity.
+- Interruptible bootstrap idle and bounded timer dispatch. (initial version complete)
+- Non-preemptible regions, timer preemption, priorities, and dynamic thread capacity.
 - Ring 3, per-process address spaces, system calls, and IPC.
 - ELF64 user programs, initramfs, and a small libc.
 

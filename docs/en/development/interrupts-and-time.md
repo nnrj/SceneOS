@@ -122,9 +122,10 @@ hardware. The default PIT and software timer queue retain their existing path.
 The core layer uses a fixed 32-entry min-heap ordered by nanosecond deadline
 and increasing ID. It supports absolute/relative scheduling and cancellation.
 `scene_timer_run_due()` removes due entries and invokes callbacks in ordinary
-kernel context; IRQ0 only updates the tick counter and never runs arbitrary
-callbacks. The queue is currently BSP-serial, without locking or dynamic
-growth.
+kernel context. IRQ0 only updates the tick counter and never runs arbitrary
+callbacks. The queue is BSP-serial, without locking or dynamic growth.
+The [idle loop](kernel-threads.md) checks the heap root and dispatches bounded
+batches. Worker wait deadlines occupy no slots in this heap.
 
 The boot self-test schedules 5 ms and 10 ms callbacks, cancels a 7.5 ms item,
 then verifies order, cancellation, and an empty queue. PIT IRQs provide a

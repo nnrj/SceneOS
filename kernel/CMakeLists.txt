@@ -122,6 +122,11 @@ if(SCENEOS_THREAD_WAIT_SELF_TEST)
     target_sources(scene-kernel PRIVATE src/tests/thread_wait.c src/tests/thread_deadline.c)
 endif()
 
+if(SCENEOS_THREAD_IDLE_SELF_TEST)
+    target_compile_definitions(scene-kernel PRIVATE SCENEOS_THREAD_IDLE_SELF_TEST=1)
+    target_sources(scene-kernel PRIVATE src/tests/thread_idle.c)
+endif()
+
 target_compile_options(scene-kernel PRIVATE
     $<$<COMPILE_LANGUAGE:C>:-ffreestanding>
     $<$<COMPILE_LANGUAGE:C>:-fno-builtin>

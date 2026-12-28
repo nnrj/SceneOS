@@ -125,6 +125,12 @@ jobs:
       - name: Validate wait races with legacy PIC and TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --thread-wait --pic --tsc-clock --timeout 15
 
+      - name: Validate BSP idle dispatch and deadlines
+        run: python3 tools/scenectl.py smoke --thread-idle --timeout 15
+
+      - name: Validate BSP idle with legacy PIC and TSC in Release
+        run: python3 tools/scenectl.py smoke --preset release --thread-idle --pic --tsc-clock --timeout 15
+
       - name: Build ordinary bootable image
         run: python3 tools/scenectl.py image
 
@@ -143,6 +149,8 @@ jobs:
           set -e
           grep -F "SceneOS kernel bootstrap" build/dev/serial.log
           grep -F "Bootstrap complete" build/dev/serial.log
+          grep -F "BSP idle interrupt wakeup: verified" build/dev/serial.log
+          if grep -E '\[(PANIC|EXCEPTION)\]' build/dev/serial.log; then exit 1; fi
 
       - name: Upload image and serial log
         uses: actions/upload-artifact@v4

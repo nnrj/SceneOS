@@ -122,5 +122,7 @@ under one interrupt-disabled interval, with FIFO single/batch wakeup and
 condition rechecks. Input IRQs mark blocked consumers READY; ordinary context
 later yields to them while bootstrap stays runnable. Normal boot has no
 background workers and PIT does not preempt. Absolute monotonic deadlines and
-cancellation by ID share the same interrupt-disabled unlink path. An idle loop,
-private address spaces, FPU/SIMD, TLS, SMP, and Ring 3 remain future work.
+cancellation by ID share the same interrupt-disabled unlink path. Bootstrap
+idles until an interrupt when no worker or timer is due, dispatches a bounded
+timer batch and yields. Private address spaces, FPU/SIMD, TLS, SMP, and Ring 3
+remain future work.

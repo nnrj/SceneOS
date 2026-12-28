@@ -136,6 +136,11 @@ QEMU 串口应输出 `SceneOS kernel bootstrap`、GDT/TSS/IDT、bootloader、内
 IRQ 唤醒并消费七个事件（含一个预先缓冲的合成事件）。支持 PIC/TSC/Release，
 与其他专项互斥；`SCENEOS_THREAD_WAIT_SELF_TEST` 默认 OFF。它不启用抢占调度。
 
+`python tools/scenectl.py smoke --thread-idle --timeout 15` 验证空闲等待、限时唤醒
+和限量回调。支持 PIC/TSC/Release，`SCENEOS_THREAD_IDLE_SELF_TEST` 默认 OFF。
+普通启动也进入空闲循环，首次观察到中断唤醒且 PIT 前进后打印
+`BSP idle interrupt wakeup: verified`，画面仍静止。
+
 `python tools/scenectl.py smoke --clock-check --timeout 10` 验证 CPUID 频率
 解析和诊断边界；追加 `--tsc-clock` 可验证 TSC 回退与自测共存。日志中的真实
 CPU 诊断与人工输入的边界用例分开报告，详见[中断与时间](interrupts-and-time.md)。

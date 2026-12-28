@@ -20,5 +20,6 @@ option(SCENEOS_FORCE_BASIC_MOUSE "Skip wheel probing and require a three-byte mo
 option(SCENEOS_THREAD_SELF_TEST "Validate cooperative kernel threads and stack lifecycle" OFF)
 option(SCENEOS_THREAD_GUARD_SELF_TEST "Trigger a worker stack guard page fault" OFF)
 option(SCENEOS_THREAD_WAIT_SELF_TEST "Validate wait queues and IRQ-to-thread input wakeup" OFF)
+option(SCENEOS_THREAD_IDLE_SELF_TEST "Validate interruptible bootstrap idle and timer dispatch" OFF)
 
 add_subdirectory(kernel)

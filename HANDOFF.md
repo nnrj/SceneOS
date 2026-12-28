@@ -124,12 +124,14 @@
   启动线程保持可运行。`scene_input_wait()` 支持单一工作线程阻塞消费输入，
   由 IRQ1/IRQ12 的成功入队标记 READY，不在 IRQ 中调度。
 - 等待与阻塞输入支持绝对单调纳秒截止时间、按 ID 取消当前阻塞和四种结果。
+- 启动线程在初始化后驱动空闲循环，IRQ 唤醒后限量处理定时器回调并让出 CPU。
 - 普通启动仅登记启动线程，不创建后台任务。无时钟抢占、sleep/join、
   FPU/SIMD/TLS、SMP 或用户态；输入队列仍是单消费者。空中间页表尚不回收。
 
 ## 最近关键提交
 
 ```text
+6193d67 feat: add cancellable monotonic waits and timed input on the BSP
 9cb3458 feat: add wait queues and IRQ-driven blocking input
 b45b86f feat: add cooperative BSP threads with guarded kernel stacks
 5fa99c6 feat: add IntelliMouse wheel negotiation and correct PS/2 motion
@@ -393,11 +395,22 @@ python tools/scenectl.py smoke --mouse --timeout 10
   `build/verify/m3-20261228/deadlines/`。Dev 等待（默认/PIC/TSC）、线程和普通
   启动，Release 等待（默认/PIC+TSC）、保护页和普通启动。未运行远端 CI、ISO 或真机。
 
+### 2026-12-28 启动线程空闲循环
+
+- 永久停机仅保留给故障路径。启动线程关中断检查 READY 与到期项，无工作时
+  通过架构层相邻 STI/HLT 等待中断。PIT 保持 100 Hz。每轮最多运行 32 个到期
+  回调，再 yield。普通模式无后台线程，仍显示静态场景，无光标和输入消费者。
+- 非故障 smoke 要求 `BSP idle interrupt wakeup: verified`。新增 `--thread-idle`
+  验证上下文、工作已就绪、计时唤醒、递归拒绝与回调上限。等待输入专项改用 idle。
+- 12 组本地 QEMU 回归通过，见 `build/verify/m3-20261228/idle/`。Dev 空闲
+  （默认/PIC/TSC）、等待（默认/PIC）、线程与普通启动；Release 空闲
+  （默认/PIC+TSC）、等待 TSC、保护页与普通启动。未运行远端 CI、ISO 或真机。
+
 ## 建议下一步
 
 继续进入 M3 的内核线程基础，不要过早进入完整桌面：
 
-1. 在已验证的限时等待基础上明确启动/空闲上下文角色及不可抢占区，再接入时钟抢占与用户态。
+1. 在已验证的限时等待和空闲循环基础上明确不可抢占区，再接入时钟抢占与用户态。
 2. 正式窗口系统仍按路线图置于用户态；当前不插入内核期可见光标原型。
 3. 文本消费者/终端形成时，再按交互需要选择布局、焦点和编辑动作策略；不把
    输入法、组合文本或布局规则放入 PS/2 驱动。

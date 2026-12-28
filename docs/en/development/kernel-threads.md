@@ -74,9 +74,8 @@ condition and rejoins the tail if false. Notification does not imply resource
 availability. Update the condition before waking; state also modified by IRQs
 needs the same interrupt exclusion. NMI and SMP use are outside the contract.
 
-Bootstrap cannot block and must keep yielding, leaving a runnable context even
-when all workers wait. Sleep and a dedicated idle
-thread are not provided; normal boot still creates no background consumer.
+Bootstrap cannot block on a queue. It drives idle and remains runnable even
+when all workers wait. Normal boot still creates no background consumer.
 `scene_input_wait(event)` is an optional blocking API for the sole input
 consumer. Its condition pops with IF clear, immediately consuming queued data
 or waiting until a successful IRQ1/IRQ12 enqueue wakes it. Nonblocking pop,
@@ -100,6 +99,23 @@ before notification or cancellation. Embedded bidirectional links allow one
 transition to READY per node. No software timer slots or IRQ-side condition
 calls are needed. Queries leave expiry alone. Actual return requires scheduling.
 
+## Bootstrap and idle
+
+After boot, bootstrap loops over `scene_thread_idle_once()` without allocating
+a worker. With IF clear it checks wait deadlines, READY workers and the software
+timer heap root. Work skips the hardware wait. Otherwise the architecture layer
+uses adjacent `sti` and `hlt`, returning with IF set. The
+[Intel STI reference](https://intel.github.io/SDM/instruction/STI.html) describes
+the interrupt shadow when entering with IF clear. This closes the check-to-sleep
+gap for maskable interrupts. The guarantee excludes NMIs. Exceptions and panic
+still halt permanently.
+
+Each pass runs up to 32 due callbacks in normal context then yields once,
+rechecking wait deadlines. A quiet system relies on the 100 Hz PIT or device
+IRQs. Hardware is not programmed per deadline. Dispatch can lag by more than
+one tick. After returning from a hardware wait with PIT progress, bootstrap
+prints `BSP idle interrupt wakeup: verified` once. The scene stays static.
+
 ## Validation
 
 ```powershell
@@ -113,6 +129,8 @@ python tools/scenectl.py smoke --thread-wait --timeout 15
 python tools/scenectl.py smoke --thread-wait --pic --timeout 15
 python tools/scenectl.py smoke --preset release --thread-wait --timeout 15
 python tools/scenectl.py smoke --preset release --thread-wait --pic --tsc-clock --timeout 15
+python tools/scenectl.py smoke --thread-idle --timeout 15
+python tools/scenectl.py smoke --preset release --thread-idle --pic --tsc-clock --timeout 15
 ```
 
 The thread test runs three rounds of eight workers. It checks circular order,
@@ -139,9 +157,14 @@ A real input worker then consumes one buffered synthetic event. Bootstrap
 emits each Monitor injection marker only after observing the worker BLOCKED.
 Five hardware groups cover key press/release, motion, scrolling, and buttons,
 for seven ordered events including the buffered one, with no loss. Bootstrap
-never wakes that consumer directly; delivery must pass through input IRQs.
+uses idle between injections. Only input IRQs notify that consumer.
 
-Next add an idle loop and explicit non-preemptible regions before integrating
+`--thread-idle` checks rejection of worker callers, IF clear and recursive
+idle, ready-worker and due-timer fast paths, PIT progress, timeout, callback
+wake and the per-pass limit on immediate rearming. Every ordinary non-fault
+smoke run also requires the idle wakeup marker.
+
+Next add explicit non-preemptible regions before integrating
 timer preemption. Ring 3 also needs full interrupt-state handling, TSS RSP0
 switching, address spaces, and system calls. This stage supplies software stack
 switching and wait/wakeup foundations.

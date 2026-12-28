@@ -28,6 +28,9 @@ bool scene_arch_irq_disable(uint32_t irq);
 uint64_t scene_arch_interrupts_save(void);
 void scene_arch_interrupts_restore(uint64_t state);
 bool scene_arch_interrupts_enabled(void);
+/* Enter with local interrupts disabled. Enable and wait as one operation,
+ * returning with interrupts enabled. Only for the BSP idle path. */
+void scene_arch_enable_and_wait(void);
 bool scene_arch_local_timer_available(void);
 bool scene_arch_local_timer_pending(void);
 bool scene_arch_local_timer_configure(

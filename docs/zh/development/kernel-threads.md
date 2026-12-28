@@ -55,8 +55,8 @@ context)` 等待；条件回调在 IF 关闭时运行，必须简短、不阻塞
 若仍不满足就回到队尾；唤醒通知不代表资源一定可用。调用方先更新条件再唤醒，
 若条件状态也会由 IRQ 修改，应使用相同的关中断保护。NMI 与 SMP 不在契约内。
 
-启动线程禁止阻塞，负责继续 yield，因而所有工作线程都等待时仍有可运行上下文。
-当前没有睡眠或独立 idle 线程，普通启动仍不创建后台消费者。
+启动线程禁止在队列中阻塞，由它驱动空闲循环，所有工作线程等待时仍有可运行上下文。
+普通启动不创建后台消费者。
 `scene_input_wait(event)` 是单一输入消费者可选择的阻塞接口：条件回调在关中断
 时尝试 pop，已有事件立即取得；否则 IRQ1/IRQ12 成功入队后唤醒消费者。原有
 非阻塞 pop、设备解码、原始事件结构和容量不变。文本转换在等待返回后由消费者
@@ -74,6 +74,20 @@ context)` 等待；条件回调在 IF 关闭时运行，必须简短、不阻塞
 摘链通过内嵌双向链接完成，同一节点只转为 READY 一次。不会分配软件定时器或
 在 IRQ 中调用条件。查询不推进超时，只有协作调度能让已就绪线程实际返回。
 
+## 启动线程与空闲循环
+
+普通启动结束后，启动线程循环执行 `scene_thread_idle_once()`，不占用工作槽位。
+关中断后检查等待截止时间、READY 线程及软件定时器堆顶。有工作则跳过硬件等待，
+无工作则由架构层执行相邻的 `sti` 和 `hlt`，返回时 IF 开启。依照
+[Intel STI 指令说明](https://intel.github.io/SDM/instruction/STI.html)，从 IF 关闭
+开始，下一条指令执行前不会响应可屏蔽中断。这样可避免检查后、休眠前漏掉唤醒。
+NMI 不在该保证内。异常和 panic 仍永久停机。
+
+每轮在普通上下文最多执行 32 个到期回调，然后 yield 一次，重新检查等待截止时间。
+无工作时依赖 100 Hz PIT 或设备 IRQ 唤醒。这里没有按截止时间编程硬件，回调或
+线程延迟可能超过一个 tick。启动后首次从等待返回且 PIT 已前进时，串口仅报告
+一次 `BSP idle interrupt wakeup: verified`。这不提供可见交互。
+
 ## 验证
 
 ```powershell
@@ -87,6 +101,8 @@ python tools/scenectl.py smoke --thread-wait --timeout 15
 python tools/scenectl.py smoke --thread-wait --pic --timeout 15
 python tools/scenectl.py smoke --preset release --thread-wait --timeout 15
 python tools/scenectl.py smoke --preset release --thread-wait --pic --tsc-clock --timeout 15
+python tools/scenectl.py smoke --thread-idle --timeout 15
+python tools/scenectl.py smoke --preset release --thread-idle --pic --tsc-clock --timeout 15
 ```
 
 线程自测分三轮运行，每轮填满 8 个工作槽位。它检查固定轮转顺序、每线程不同
@@ -106,7 +122,11 @@ python tools/scenectl.py smoke --preset release --thread-wait --pic --tsc-clock 
 随后运行真实输入消费者。先放入一个合成事件验证已有
 数据的立即取得，再由启动线程确认消费者 BLOCKED 后才输出 Monitor 注入标记。
 键盘按下/释放、鼠标移动、滚轮和按钮共五组硬件注入，最终加上缓冲事件共消费
-7 个有序事件且零丢失。启动线程不手动唤醒消费者，交付必须经输入 IRQ。
+7 个有序事件且零丢失。启动线程在注入间使用空闲循环，交付必须经输入 IRQ。
 
-后续补空闲循环与明确的不可抢占区，再接入时钟抢占；进入 Ring 3 时还必须
+`--thread-idle` 验证拒绝工作线程、关中断及回调递归进入，READY 线程/到期回调
+跳过硬件等待，PIT 前进、超时、回调通知和自重排回调的单轮上限。普通非故障
+测试同样要求空闲中断唤醒标记。
+
+后续补明确的不可抢占区，再接入时钟抢占；进入 Ring 3 时还必须
 增加完整中断现场、TSS RSP0 切换、地址空间和系统调用。当前完成软件切栈与等待唤醒基础。

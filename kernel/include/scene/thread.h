@@ -30,6 +30,12 @@ enum scene_thread_state {
     SCENE_THREAD_BLOCKED
 };
 
+enum scene_idle_result {
+    SCENE_IDLE_INVALID = 0,
+    SCENE_IDLE_ACTIVE, /* work pending, skipped the hardware wait */
+    SCENE_IDLE_WOKE    /* returned from an interruptible hardware wait */
+};
+
 struct scene_thread_info {
     scene_thread_id id;
     enum scene_thread_state state;
@@ -43,6 +49,9 @@ struct scene_thread_info {
 bool scene_thread_init(void);
 bool scene_thread_create(scene_thread_entry entry, void *context, scene_thread_id *id);
 bool scene_thread_yield(void);
+/* Bootstrap only. Service a bounded timer batch and yield to READY workers,
+ * waiting first only if no work is currently runnable. */
+enum scene_idle_result scene_thread_idle_once(void);
 _Noreturn void scene_thread_exit(void);
 bool scene_thread_reap(scene_thread_id id);
 bool scene_thread_get_info(scene_thread_id id, struct scene_thread_info *info);
@@ -50,7 +59,7 @@ scene_thread_id scene_thread_current(void);
 size_t scene_thread_count(void); /* Includes bootstrap and unreaped exits. */
 
 /* Worker-only wait. Check the condition and enqueue atomically against IRQs;
- * recheck after every wake. Bootstrap must stay runnable and drive yield. */
+ * recheck after a notification. Bootstrap drives yield or the idle loop. */
 bool scene_thread_wait(
     struct scene_wait_queue *queue, scene_thread_condition condition, void *context
 );

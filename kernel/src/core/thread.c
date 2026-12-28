@@ -4,6 +4,7 @@
 #include <scene/paging.h>
 #include <scene/physical.h>
 #include <scene/thread.h>
+#include <scene/timer_queue.h>
 
 #define SCENE_THREAD_SLOTS (SCENE_THREAD_CAPACITY + 1U)
 #define SCENE_THREAD_STACK_REGION UINT64_C(0xffffc10000000000)
@@ -31,6 +32,7 @@ struct thread {
 
 static struct thread threads[SCENE_THREAD_SLOTS];
 static bool initialized;
+static bool in_idle;
 static size_t current_slot;
 static size_t thread_count;
 static scene_thread_id next_id;
@@ -223,6 +225,30 @@ bool scene_thread_yield(void) {
     }
     scene_arch_interrupts_restore(state);
     return true;
+}
+
+enum scene_idle_result scene_thread_idle_once(void) {
+    if (!initialized || current_slot != 0 || in_idle || !scene_arch_interrupts_enabled()) {
+        return SCENE_IDLE_INVALID;
+    }
+    in_idle = true;
+    const uint64_t state = scene_arch_interrupts_save();
+    const bool wait = next_ready() == current_slot && !scene_timer_due();
+    if (wait) {
+        /* No IF-enabled gap between observing empty queues and sleeping. */
+        scene_arch_enable_and_wait();
+    } else {
+        scene_arch_interrupts_restore(state);
+    }
+    /* A callback may enqueue another immediately due item. Bound this pass
+     * so it cannot starve runnable workers by continually rearming itself. */
+    (void)scene_timer_run_due_limit(SCENE_TIMER_QUEUE_CAPACITY);
+    const bool dispatched = scene_thread_yield();
+    in_idle = false;
+    if (!dispatched) {
+        return SCENE_IDLE_INVALID;
+    }
+    return wait ? SCENE_IDLE_WOKE : SCENE_IDLE_ACTIVE;
 }
 
 _Noreturn void scene_thread_exit(void) {

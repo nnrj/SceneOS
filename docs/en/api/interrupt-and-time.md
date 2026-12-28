@@ -154,11 +154,15 @@ architecture entry calls internal `on_interrupt`, then sends EOI centrally.
 - `scene_timer_schedule_after(delay_ns, callback, context, id)` schedules a
   relative delay.
 - `scene_timer_cancel(id)` removes an item that is still queued.
+- `scene_timer_due()` checks whether the heap root is due without removing it.
+- `scene_timer_run_due_limit(limit)` returns the number of callbacks invoked.
+  Zero runs none. Newly scheduled due items count towards the same limit.
 - `scene_timer_run_due()` invokes all due callbacks in the caller's context
   and returns their count.
 - `scene_timer_pending()` returns the number of waiting items.
 
 `SCENE_TIMER_QUEUE_CAPACITY` fixes capacity at 32. Equal deadlines are stably
 ordered by increasing timer ID. The queue is not concurrency-safe yet.
-Callbacks may schedule more items, but must not assume hardware-interrupt
-context.
+Bootstrap idle dispatches up to the queue capacity per pass in thread context.
+Callbacks can schedule more items. They must finish promptly and avoid entering
+idle or dispatch recursively so a dispatch limit can bound the batch.

@@ -328,6 +328,7 @@ def command_configure(arguments: argparse.Namespace) -> None:
     thread_test = "ON" if getattr(arguments, "threads", False) else "OFF"
     thread_guard_test = "ON" if getattr(arguments, "thread_guard", False) else "OFF"
     thread_wait_test = "ON" if getattr(arguments, "thread_wait", False) else "OFF"
+    thread_idle_test = "ON" if getattr(arguments, "thread_idle", False) else "OFF"
     force_tsc_clock = (
         "ON" if getattr(arguments, "tsc_clock", False) else "OFF"
     )
@@ -354,6 +355,7 @@ def command_configure(arguments: argparse.Namespace) -> None:
             f"-DSCENEOS_THREAD_SELF_TEST={thread_test}",
             f"-DSCENEOS_THREAD_GUARD_SELF_TEST={thread_guard_test}",
             f"-DSCENEOS_THREAD_WAIT_SELF_TEST={thread_wait_test}",
+            f"-DSCENEOS_THREAD_IDLE_SELF_TEST={thread_idle_test}",
             f"-DSCENEOS_FORCE_TSC_CLOCK={force_tsc_clock}",
             f"-DSCENEOS_CLOCK_SELF_TEST={clock_test}",
             f"-DSCENEOS_LOCAL_TIMER_SELF_TEST={local_timer_test}",
@@ -763,7 +765,6 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "Injected key code: 30",
             "PS/2 scancodes received:",
             "PS/2 key A press: verified",
-            "Bootstrap complete",
         )
     elif arguments.mouse:
         expected = (
@@ -781,7 +782,6 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "Injected pointer delta Y:",
             "PS/2 mouse packets received:",
             "PS/2 mouse motion: verified",
-            "Bootstrap complete",
         )
     else:
         expected = (
@@ -811,7 +811,6 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "Kernel heap split/coalesce/reuse: verified",
             "Kernel heap committed pages:",
             "Kernel heap allocated bytes: 0",
-            "Bootstrap complete",
         )
     if not arguments.exception:
         if not arguments.pic:
@@ -828,6 +827,18 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         expected += ("Clock diagnostic edge cases: verified",)
     if not arguments.exception and not arguments.page_fault:
         expected += ("Cooperative BSP threads: ready", "Thread live records: 1")
+        if not arguments.thread_guard:
+            expected += (
+                "Bootstrap complete. Entering BSP idle loop.",
+                "BSP idle interrupt wakeup: verified",
+            )
+    if arguments.thread_idle:
+        expected += (
+            "Idle bootstrap context and ready dispatch: verified",
+            "Idle interrupt wait and deadline expiry: verified",
+            "Idle timer callback wake and bounded dispatch: verified",
+            "BSP idle self-test: verified",
+        )
     if arguments.threads:
         expected += (
             "Thread API rejection and bootstrap yield: verified",
@@ -981,6 +992,11 @@ def parser() -> argparse.ArgumentParser:
     smoke.add_argument("--preset", choices=("dev", "release"), default="dev")
     smoke.add_argument("--timeout", type=int, default=10)
     fault_tests = smoke.add_mutually_exclusive_group()
+    fault_tests.add_argument(
+        "--thread-idle",
+        action="store_true",
+        help="validate the BSP idle loop, deadline wakeups and bounded timer dispatch",
+    )
     fault_tests.add_argument(
         "--thread-wait",
         action="store_true",

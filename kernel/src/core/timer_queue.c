@@ -149,15 +149,22 @@ bool scene_timer_cancel(scene_timer_id timer_id) {
     return false;
 }
 
-size_t scene_timer_run_due(void) {
+bool scene_timer_due(void) {
+    return timer_count != 0 && timer_heap[0].deadline_ns <= scene_clock_monotonic_ns();
+}
+
+size_t scene_timer_run_due_limit(size_t limit) {
     size_t callbacks_run = 0;
-    while (timer_count != 0 &&
-        timer_heap[0].deadline_ns <= scene_clock_monotonic_ns()) {
+    while (callbacks_run < limit && scene_timer_due()) {
         const struct timer_entry entry = remove_at(0);
         entry.callback(entry.context);
         ++callbacks_run;
     }
     return callbacks_run;
+}
+
+size_t scene_timer_run_due(void) {
+    return scene_timer_run_due_limit(SIZE_MAX);
 }
 
 size_t scene_timer_pending(void) {
