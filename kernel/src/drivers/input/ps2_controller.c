@@ -43,6 +43,15 @@ uint8_t scene_ps2_read_data(void) {
     return read_port8(SCENE_PS2_DATA_PORT);
 }
 
+bool scene_ps2_try_write_keyboard(uint8_t value) {
+    if (scene_arch_interrupts_enabled() ||
+        (scene_ps2_status() & SCENE_PS2_STATUS_INPUT_FULL) != 0) {
+        return false;
+    }
+    write_port8(SCENE_PS2_DATA_PORT, value);
+    return true;
+}
+
 static bool wait_input_ready(void) {
     for (size_t attempt = 0; attempt < SCENE_PS2_WAIT_LIMIT; ++attempt) {
         if ((scene_ps2_status() & SCENE_PS2_STATUS_INPUT_FULL) == 0) {

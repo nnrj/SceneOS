@@ -488,7 +488,7 @@ static void keyboard(const struct scene_raw_event *raw) {
         }
         return;
     }
-    const uint32_t action = edit_action(code, modifiers);
+    const uint32_t action = edit_action(scene_key_action(code, modifiers), modifiers);
     if (ime.enabled && windows[focus].accepts_text && windows[focus].ready &&
         !windows[focus].minimized) {
         const uint32_t key = action ? action :

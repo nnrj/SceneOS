@@ -60,6 +60,11 @@ null read destinations, and timeouts fail; failed reads preserve output. They
 are not concurrent runtime transaction APIs. Button snapshots advance even if
 the queue drops an event; change masks do not replay missing events.
 
+Bootstrap calls `scene_ps2_keyboard_service()` to advance LED commands.
+`scene_ps2_keyboard_leds(mask)` succeeds only for the latest acknowledged state.
+Bits 0, 1 and 2 represent Scroll, Num and Caps Lock. Failure leaves output
+unchanged. Only IRQ1 reads runtime replies.
+
 ## Multiple consumers
 
 - `scene_input_subscribe(mask, capacity)` creates a ring in ordinary BSP context
@@ -93,6 +98,10 @@ to the raw queue. The desktop uses the following shared interfaces.
   and unknown modifier bits suppress text.
 - `scene_key_symbol(layout, key, modifiers)` in `scene/keymap.h` returns one
   symbol or zero. Layouts are US, INTL and DE. Letter case uses Shift XOR Caps.
+- Modifier bits 5 and 6 represent Num Lock and Scroll Lock. New key codes follow
+  ISO_102. `scene_key_action(key, modifiers)` maps keypad Enter and navigation
+  to editing keys and preserves positions in numeric mode. DE uses a decimal
+  comma. Other layouts use a period.
 - `scene_compose_key(state, key, modifiers, repeat, output)` accepts presses and
   writes zero to two scalars. Initialize layout and a zero accent and provide
   two `uint32_t` slots. Dead keys await the next symbol. Space or a second press

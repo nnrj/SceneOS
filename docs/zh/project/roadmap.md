@@ -36,6 +36,7 @@
 - 固定 legacy IRQ 注册表、MADT override 路由、注册/注销与 PIT 驱动迁移。
   （已完成初版）
 - PS/2 Set 1 键盘输入与统一语义按键事件队列。（已完成初版）
+- Pause、Print Screen、小键盘与运行时指示灯确认。（QEMU 初版完成）
 - PS/2 三字节鼠标包与相对指针事件。（已完成初版）
 - CPUID/TSC 频率交叉校验、诊断与边界自测。（已完成初版）
 - BSP Local APIC timer 的 HPET/PIT 校准、单次/周期触发、停止和待处理中断

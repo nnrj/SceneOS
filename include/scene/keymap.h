@@ -17,6 +17,8 @@ struct scene_composition {
     uint32_t accent;
 };
 
+/* Resolve keypad navigation without changing the physical key event. */
+uint32_t scene_key_action(uint32_t key, uint32_t modifiers);
 /* Resolve a printable symbol without composition. Zero denotes no text. */
 uint32_t scene_key_symbol(enum scene_keyboard_layout layout, uint32_t key, uint32_t modifiers);
 /* Pass key presses only. Returns up to two Unicode scalars. Escape and

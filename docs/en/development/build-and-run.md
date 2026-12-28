@@ -125,10 +125,9 @@ See the [window protocol](../api/desktop.md). Packaging verifies the five
 to check them. See [third-party data](../../../THIRD_PARTY.md) for pinned
 sources and rebuilding from cache.
 
-Run `python tools/scenectl.py smoke --keyboard --timeout 10` for the automated
-input acceptance test. The runner waits for the kernel, sends `A` through the
-QEMU monitor, and requires an IRQ1-delivered semantic key event with no queue
-loss. This mode is headless and does not type into the host desktop.
+Run `python tools/scenectl.py smoke --keyboard --timeout 15` for the automated
+input acceptance test. QMP drives A, special sequences, lock and keypad keys in
+a headless VM. Checks cover IRQ1 key events, modifiers, LED ACKs and zero loss.
 
 Run `python tools/scenectl.py smoke --mouse --timeout 10` for the matching
 pointer test. It sends relative motion through QEMU Monitor and requires an
@@ -277,7 +276,7 @@ python tools/scenectl.py smoke --lapic-timer --timeout 10
 python tools/scenectl.py smoke --lapic-timer --tsc-clock --timeout 10
 python tools/scenectl.py smoke --lapic-timer --pic --timeout 10
 python tools/scenectl.py smoke --preset release --lapic-timer --timeout 10
-python tools/scenectl.py smoke --keyboard --pic --timeout 10
+python tools/scenectl.py smoke --keyboard --pic --timeout 15
 python tools/scenectl.py smoke --mouse --pic --timeout 10
 ```
 

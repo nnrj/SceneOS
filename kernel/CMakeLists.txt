@@ -29,6 +29,7 @@ set(SCENEOS_KERNEL_SOURCES
     src/graphics/framebuffer.c
     src/graphics/display.c
     src/drivers/input/ps2_keyboard.c
+    src/drivers/input/ps2_keyboard_protocol.c
     src/drivers/input/ps2_controller.c
     src/drivers/input/ps2_mouse.c
     src/drivers/input/ps2_mouse_protocol.c
@@ -104,6 +105,7 @@ if(SCENEOS_FORCE_PIC)
 endif()
 
 if(SCENEOS_KEYBOARD_SELF_TEST)
+    target_sources(scene-kernel PRIVATE src/tests/ps2_keyboard.c)
     target_compile_definitions(scene-kernel PRIVATE
         SCENEOS_KEYBOARD_SELF_TEST=1
     )

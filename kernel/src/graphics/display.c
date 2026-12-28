@@ -98,7 +98,7 @@ static int64_t present(uintptr_t address) {
 }
 
 static uint32_t key_value(const struct scene_input_event *raw) {
-    const enum scene_key_code code = raw->key.code;
+    const uint32_t code = scene_key_action(raw->key.code, raw->key.modifiers);
     if ((raw->key.modifiers & SCENE_KEY_MODIFIER_CONTROL) != 0) {
         if (code == SCENE_KEY_D) {
             return 4;

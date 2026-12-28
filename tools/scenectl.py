@@ -710,7 +710,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         or arguments.mouse_wheel or arguments.mouse_basic or arguments.mouse_explorer
         or arguments.thread_wait or arguments.thread_preempt
     )
-    use_qmp = arguments.mouse_explorer or arguments.desktop
+    use_qmp = arguments.mouse_explorer or arguments.desktop or arguments.keyboard
     if use_qmp:
         command.extend(["-qmp", "stdio"])
     elif interactive_input_test:
@@ -770,7 +770,12 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                 for index, command in enumerate(commands)
             )
         elif arguments.keyboard:
-            injections = (("Waiting for injected PS/2 key A", "sendkey a\n"),)
+            keys = ("a", "pause", "sysrq", "caps_lock", "a", "num_lock", "kp_7",
+                    "scroll_lock", "scroll_lock", "num_lock", "kp_7", "caps_lock")
+            injections = tuple(
+                (f"Waiting for keyboard step: {index}", f"sendkey {key} 30\n")
+                for index, key in enumerate(keys)
+            )
         else:
             injections = (("Waiting for injected PS/2 mouse motion", "mouse_move 12 7\n"),)
         try:
@@ -886,6 +891,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "Injected key code: 30",
             "PS/2 scancodes received:",
             "PS/2 key A press: verified",
+            "PS/2 prefix recovery and LED retry limits: verified",
+            "PS/2 Pause, Print Screen, keypad and LED ACKs: verified",
         )
     elif arguments.mouse:
         expected = (

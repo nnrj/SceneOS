@@ -20,6 +20,8 @@ bool scene_ps2_device_command(
 );
 bool scene_ps2_device_read(enum scene_ps2_device device, uint8_t *value);
 uint8_t scene_ps2_status(void);
+/* IF clear, one attempt. Replies are routed through IRQ1. */
+bool scene_ps2_try_write_keyboard(uint8_t value);
 uint8_t scene_ps2_read_data(void);
 
 #endif

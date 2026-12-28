@@ -102,9 +102,27 @@ static const struct key_symbols intl_altgr[SCENE_KEY_COUNT] = {
     [SCENE_KEY_SLASH] = {0xbf, 0}
 };
 
+uint32_t scene_key_action(uint32_t key, uint32_t modifiers) {
+    static const uint32_t navigation[] = {
+        SCENE_KEY_INSERT, SCENE_KEY_END, SCENE_KEY_DOWN, SCENE_KEY_PAGE_DOWN,
+        SCENE_KEY_LEFT, SCENE_KEY_UNKNOWN, SCENE_KEY_RIGHT, SCENE_KEY_HOME,
+        SCENE_KEY_UP, SCENE_KEY_PAGE_UP, SCENE_KEY_DELETE
+    };
+    if (key == SCENE_KEY_KP_ENTER) {
+        return SCENE_KEY_ENTER;
+    }
+    if (key >= SCENE_KEY_KP_0 && key <= SCENE_KEY_KP_DECIMAL &&
+        ((modifiers & SCENE_KEY_MODIFIER_NUM_LOCK) != 0) ==
+        ((modifiers & SCENE_KEY_MODIFIER_SHIFT) != 0)) {
+        return navigation[key - SCENE_KEY_KP_0];
+    }
+    return key;
+}
+
 uint32_t scene_key_symbol(enum scene_keyboard_layout layout, uint32_t key, uint32_t modifiers) {
     const uint32_t allowed = SCENE_KEY_MODIFIER_SHIFT | SCENE_KEY_MODIFIER_CAPS_LOCK |
-        SCENE_KEY_MODIFIER_ALT | SCENE_KEY_MODIFIER_ALTGR;
+        SCENE_KEY_MODIFIER_ALT | SCENE_KEY_MODIFIER_ALTGR |
+        SCENE_KEY_MODIFIER_NUM_LOCK | SCENE_KEY_MODIFIER_SCROLL_LOCK;
     if (key >= SCENE_KEY_COUNT || layout < SCENE_KEYBOARD_LAYOUT_US ||
         layout > SCENE_KEYBOARD_LAYOUT_DE || (modifiers & ~allowed) != 0) {
         return 0;
@@ -112,6 +130,18 @@ uint32_t scene_key_symbol(enum scene_keyboard_layout layout, uint32_t key, uint3
     const bool altgr = (modifiers & SCENE_KEY_MODIFIER_ALTGR) != 0;
     if ((modifiers & SCENE_KEY_MODIFIER_ALT) != 0 && !altgr) {
         return 0;
+    }
+    key = scene_key_action(key, modifiers);
+    if (key >= SCENE_KEY_KP_0 && key <= SCENE_KEY_KP_9) {
+        return '0' + key - SCENE_KEY_KP_0;
+    }
+    switch (key) {
+        case SCENE_KEY_KP_DECIMAL: return layout == SCENE_KEYBOARD_LAYOUT_DE ? ',' : '.';
+        case SCENE_KEY_KP_ADD: return '+';
+        case SCENE_KEY_KP_SUBTRACT: return '-';
+        case SCENE_KEY_KP_MULTIPLY: return '*';
+        case SCENE_KEY_KP_DIVIDE: return '/';
+        default: break;
     }
     bool shifted = (modifiers & SCENE_KEY_MODIFIER_SHIFT) != 0;
     struct key_symbols pair = us_symbols[key];

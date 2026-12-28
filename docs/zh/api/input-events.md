@@ -48,6 +48,10 @@ PS/2 相关头文件暴露初始化接口和诊断用接收计数。应用与未
 IF 关闭；错误设备、空读取目标或超时会失败，失败读取不修改输出。它们不是可在
 运行期并发调用的事务 API。队列丢失时按钮快照仍更新，变化掩码不补发丢失事件。
 
+键盘专用的 `scene_ps2_keyboard_service()` 由启动线程推进指示灯事务。
+`scene_ps2_keyboard_leds(mask)` 仅在设备已确认最新状态时返回 true，并按位 0、1、2
+输出 Scroll、Num 和 Caps Lock。失败保持输出不变。IRQ1 独占运行期应答读取。
+
 ## 多消费者订阅
 
 - `scene_input_subscribe(mask, capacity)` 在 IF 开启的 BSP 普通上下文创建独立环形队列，
@@ -75,6 +79,9 @@ IF 关闭；错误设备、空读取目标或超时会失败，失败读取不�
   ALTGR。左右 Alt 同时按住只设置 ALT。Ctrl、普通 Alt 和未知修饰位抑制文本。
 - `scene/keymap.h` 的 `scene_key_symbol(layout, key, modifiers)` 返回单个符号
   或 0。布局有 US、INTL 和 DE，字母大小写使用 Shift 与 Caps Lock 异或。
+- 修饰位 5 和 6 表示 Num Lock、Scroll Lock。新键码均追加在 ISO_102 后。
+  `scene_key_action(key, modifiers)` 把小键盘回车和导航转换成编辑键，数字模式保留原键。
+  数字模式下小数点在 DE 为逗号，其他布局为句点。
 - `scene_compose_key(state, key, modifiers, repeat, output)` 接受按下事件，
   返回写入的标量个数 0 至 2。调用方初始化 layout 和零值 accent，准备两个
   `uint32_t` 槽位。死键等待后继，空格或再次按同一键提交字面重音。无法合成时

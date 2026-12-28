@@ -294,6 +294,12 @@ def verify(command: list[str], serial: Path, timeout: int) -> None:
         layout("PIN")
         keys("f9")
         layout("US")
+        keys("num_lock e c h o spc kp_1 kp_0 kp_enter")
+        expect("keypad digits and Enter", lambda f: prompt(f, 13)
+               and text_at(f, 64, 401, "10", 2, 0xE3EDF0, TERM))
+        keys("num_lock e c h o spc 0 kp_4 1 kp_enter")
+        expect("keypad navigation with Num Lock off", lambda f: prompt(f, 15)
+               and text_at(f, 64, 441, "10", 2, 0xE3EDF0, TERM))
     finally:
         if process.poll() is None:
             process.kill()

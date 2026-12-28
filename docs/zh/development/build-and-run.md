@@ -117,9 +117,9 @@ QEMU 支持 PNG 时另存 `desktop-clicked.png` 和 `desktop-pinyin.png`。
 可用 `python tools/text_assets.py` 单独验证。定版来源及缓存重建见
 [第三方说明](../../../THIRD_PARTY.md)。
 
-使用 `python tools/scenectl.py smoke --keyboard --timeout 10` 执行输入自动验收。
-脚本等待内核进入测试点，通过 QEMU monitor 发送 `A`，并要求 IRQ1 交付语义
-按键事件且队列无丢失。该测试为 headless，不会向宿主桌面输入字符。
+使用 `python tools/scenectl.py smoke --keyboard --timeout 15` 执行输入自动验收。
+脚本经 QMP 向无界面虚拟机注入 A、特殊序列、锁定键和小键盘按键，核对
+IRQ1 语义事件、修饰键、指示灯确认和零丢失。
 
 对应的指针验收命令是 `python tools/scenectl.py smoke --mouse --timeout 10`。
 它通过 QEMU Monitor 发送相对移动，并要求 IRQ12 交付指针事件。两种输入自测都
@@ -238,7 +238,7 @@ python tools/scenectl.py smoke --lapic-timer --timeout 10
 python tools/scenectl.py smoke --lapic-timer --tsc-clock --timeout 10
 python tools/scenectl.py smoke --lapic-timer --pic --timeout 10
 python tools/scenectl.py smoke --preset release --lapic-timer --timeout 10
-python tools/scenectl.py smoke --keyboard --pic --timeout 10
+python tools/scenectl.py smoke --keyboard --pic --timeout 15
 python tools/scenectl.py smoke --mouse --pic --timeout 10
 ```
 

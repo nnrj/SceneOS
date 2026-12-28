@@ -83,9 +83,23 @@ outside the panel, changing layouts or seeing a drop cancels composition.
 Terminal edits only after a complete commit. Counter still receives ordinary
 keys. See [third-party data](../../../THIRD_PARTY.md).
 
-PS/2
-still lacks Pause/Print Screen sequences, LEDs, hot-plug recovery, and multiple
-keyboards.
+### Special sequences and keyboard LEDs
+
+The decoder keeps [Set 1 prefixes](https://wiki.osdev.org/PS/2_Keyboard)
+across IRQs. The six-byte Pause sequence emits a press and synthetic release
+without changing Ctrl or Num Lock. A mismatch reconsiders the current byte.
+Print Screen ignores fake Shift codes and preserves physical modifiers.
+Keypad positions stay distinct. Num Lock XOR Shift selects digits or navigation.
+`--desktop` checks typing 10 and inserting a digit after moving left.
+
+Caps, Num and Scroll Lock change logical state only on an initial press.
+Bootstrap attempts one byte per pass and defers if the controller is busy.
+IRQ1 acknowledges command 0xED and then its frozen three-bit mask. Ordinary
+keys continue to decode in between. Changes follow the second ACK. RESEND
+retries only the current byte with three sends maximum. A ten-PIT-tick
+phase timeout or exhausted retries stops LED updates while decoding continues.
+See [QEMU PS/2 devices](https://github.com/qemu/qemu/blob/master/hw/input/ps2.c).
+Hot-plug recovery and multiple keyboards remain pending.
 
 The shared controller enables both i8042 ports and verifies response origin.
 Command/data polling is limited to boot initialization with IF clear; calls
@@ -120,9 +134,11 @@ No-change packets count as received but are not queued. A full queue still
 advances device button state. Consumers should account for the drop counter.
 Absolute input and full recovery after lost bytes remain unsupported.
 
-Use `python tools/scenectl.py smoke --keyboard --timeout 10` to build the
-self-test kernel and inject `A` with QEMU Monitor. Success proves the emulator
-device, IRQ1 route, decoder, and queue as one path.
+Use `python tools/scenectl.py smoke --keyboard --timeout 15` to inject A,
+Pause, Print Screen, three lock keys and keypad events over QMP. Checks cover
+IRQ1 delivery, press and release, modifiers, symbols and virtual device LED
+acknowledgements. Additional checks exercise partial prefixes, repeated makes,
+ACK between extended bytes, busy controller, retries and timeout.
 
 Use `python tools/scenectl.py smoke --mouse --timeout 10` to inject relative
 motion and prove the second controller port, IRQ12 route, packet decoder, and

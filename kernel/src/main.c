@@ -31,6 +31,9 @@
 #if defined(SCENEOS_TEXT_INPUT_SELF_TEST)
 #include "tests/text_input.h"
 #endif
+#if defined(SCENEOS_KEYBOARD_SELF_TEST)
+#include "tests/ps2_keyboard.h"
+#endif
 #if defined(SCENEOS_MOUSE_PROTOCOL_SELF_TEST)
 #include "tests/ps2_mouse.h"
 #endif
@@ -95,34 +98,6 @@ static void record_irq_probe(uint32_t irq, void *context) {
         ++*(uint32_t *)context;
     }
 }
-
-#if defined(SCENEOS_KEYBOARD_SELF_TEST)
-static bool wait_for_keyboard_test(void) {
-    const uint64_t start = scene_clock_monotonic_ns();
-    const uint64_t timeout_ns = UINT64_C(3000000000);
-    struct scene_input_event event;
-    while (scene_clock_monotonic_ns() - start < timeout_ns) {
-        while (scene_input_pop(&event)) {
-            if (event.type == SCENE_INPUT_EVENT_KEY &&
-                event.key.code == SCENE_KEY_A && event.key.pressed) {
-                scene_log_u64("Injected input sequence: ", event.sequence);
-                scene_log_u64("Injected key code: ", event.key.code);
-                scene_log_u64(
-                    "PS/2 scancodes received: ",
-                    scene_ps2_keyboard_scancodes()
-                );
-                scene_log_u64(
-                    "Input events dropped: ",
-                    scene_input_dropped()
-                );
-                return scene_input_dropped() == 0;
-            }
-        }
-        __asm__ volatile ("pause" : : : "memory");
-    }
-    return false;
-}
-#endif
 
 #if defined(SCENEOS_MOUSE_SELF_TEST)
 static bool wait_for_mouse_test(void) {
@@ -554,8 +529,8 @@ void kmain(void) {
 
 #if defined(SCENEOS_KEYBOARD_SELF_TEST)
     scene_log_line("Waiting for injected PS/2 key A");
-    if (!wait_for_keyboard_test()) {
-        scene_panic("PS/2 keyboard input self-test timed out");
+    if (!scene_ps2_keyboard_self_test()) {
+        scene_panic("PS/2 keyboard input self-test failed");
     }
     scene_log_line("PS/2 key A press: verified");
 #endif
@@ -695,6 +670,7 @@ void kmain(void) {
     bool using_local_timer = scene_thread_uses_local_timer();
     for (;;) {
         scene_input_maintain();
+        scene_ps2_keyboard_service();
         scene_program_collect();
         scene_process_reap_orphans();
         const enum scene_idle_result result = scene_thread_idle_once();

@@ -51,6 +51,7 @@ observable completion criteria.
   driver migration. (initial version complete)
 - PS/2 Set 1 keyboard input and a unified semantic key-event queue. (initial
   version complete)
+- Pause, Print Screen, keypad and runtime LED acknowledgements. (initial QEMU version complete)
 - PS/2 three-byte mouse packets and relative pointer events. (initial version
   complete)
 - CPUID/TSC frequency cross-checking, diagnostics, and boundary self-tests.

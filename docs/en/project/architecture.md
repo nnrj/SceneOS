@@ -108,7 +108,9 @@ input core provides a device-independent FIFO. Bootstrap grows it from 64 to
 at most 4,096 events under pressure and reclaims it after idle. IRQs only use
 prepared slots. The initial i8042
 driver configures PS/2 translation, consumes Set 1 bytes on IRQ1, tracks key
-state and modifiers, and publishes press/release/repeat events. INPUT_RAW delivers key positions only to the authorized desktop. INPUT retains
+state and modifiers, and publishes press/release/repeat events. Special
+prefixes span interrupts. Bootstrap issues lock LED bytes and IRQ1 reads ACKs.
+INPUT_RAW delivers key positions only to the authorized desktop. INPUT retains
 US translation. Key maps and UTF-8 codecs are shared across kernel and user space.
 The desktop manages US, INTL and DE layouts, AltGr and dead keys. Focus changes
 cancel pending accents. Terminal edits scalars and sends UTF-8 through pipes.
