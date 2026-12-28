@@ -28,6 +28,26 @@ static size_t previous(const char *text, size_t i) {
     return i;
 }
 
+void paste_name(struct editor *edit, const char *add, size_t bytes) {
+    const size_t end = strlen(edit->bytes);
+    if (!bytes || bytes >= sizeof(edit->bytes) - end) {
+        edit->invalid = 1;
+        return;
+    }
+    for (size_t i = 0; i < bytes;) {
+        uint32_t value;
+        i = scalar(add, bytes, i, &value);
+        if (value == SCENE_UTF8_INVALID || value < 32 || (value >= 127 && value < 160)) {
+            edit->invalid = 1;
+            return;
+        }
+    }
+    char *at = edit->bytes + edit->cursor;
+    memmove(at + bytes, at, end - edit->cursor + 1);
+    memcpy(at, add, bytes);
+    edit->cursor += bytes;
+}
+
 void edit_name(struct editor *edit, const struct window_packet *event) {
     const uint32_t key = event->key;
     const char *add;
@@ -45,13 +65,6 @@ void edit_name(struct editor *edit, const struct window_packet *event) {
         if (!bytes || bytes == sizeof(event->text)) {
             edit->invalid = 1;
             return;
-        }
-        for (size_t i = 0; i < bytes;) {
-            i = scalar(add, bytes, i, &value);
-            if (value == SCENE_UTF8_INVALID || value < 32 || (value >= 127 && value < 160)) {
-                edit->invalid = 1;
-                return;
-            }
         }
     } else if (key == 3) {
         *edit = (struct editor){0};
@@ -82,13 +95,7 @@ void edit_name(struct editor *edit, const struct window_packet *event) {
         add = typed;
         bytes = scene_text_input_encode_utf8(key, (uint8_t *)typed, sizeof(typed));
     }
-    if (!bytes || end + bytes >= sizeof(edit->bytes)) {
-        edit->invalid = 1;
-        return;
-    }
-    memmove(text + pos + bytes, text + pos, end - pos + 1);
-    memcpy(text + pos, add, bytes);
-    edit->cursor = pos + bytes;
+    paste_name(edit, add, bytes);
 }
 
 /* Draw bounded lines with as many IPC records as needed. */

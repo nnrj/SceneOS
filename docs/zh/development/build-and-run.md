@@ -140,6 +140,11 @@ Start、计算器和错误恢复、重复启动的应用各自独立、开满八
 支持 PNG 时另存 `build/<preset>/desktop-files.png`。`--files` 另验 255 个汉字的详情
 分页和删除预览、编辑字节上限、别名与继承的稳定读描述符。
 
+`python tools/scenectl.py smoke --clipboard` 在 75 秒内用 PS/2 和画面检查选区、
+四个程序互传、退出后粘贴及清空。95 个 a 后的汉字跨消息拆分，宿主核对 FAT32 文件名，
+虚拟机内 wc 核对绝对路径和换行共 108 字节。可选截图为 `build/<preset>/desktop-clipboard.png`。
+`--programs` 检查最大长度、越界字段、错误来源和令牌、重复包、队列不足和超时。
+
 `python tools/scenectl.py smoke --desktop` 以普通构建执行整体验收，默认限时
 75 秒。该选项仅在宿主侧运行，与其他专项互斥，可追加 `--preset release`、
 `--pic` 和 `--tsc-clock`。脚本通过 QEMU Monitor 注入 PS/2 键鼠，读取

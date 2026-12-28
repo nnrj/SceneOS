@@ -180,6 +180,26 @@ Use `SCENE_PATH_CAP` for paths.
 `--shell` checks prompts in a multiline pipe session, failed-command cleanup,
 reader exit, 8193 bytes over 4096-byte pipes, redirected contents and statuses.
 
+## Copy and paste between windows
+
+Type `2+3` in Terminal and press Ctrl+Shift+C. Open Calculator, press Ctrl+V
+and then Enter to get 5. Copy with Ctrl+C and return with Alt+F4. In Terminal
+press Ctrl+A followed by Ctrl+V to replace the expression. The bottom right
+status briefly shows Copied, No copy, Empty or Cleared.
+
+- Copy with Ctrl+Shift+C or Ctrl+Insert. Paste with Ctrl+V, Ctrl+Shift+V or
+  Shift+Insert. Ctrl+Shift+Delete clears the clipboard. It lasts until the
+  next copy, clear or desktop exit and stays separate from the host clipboard.
+- In Terminal hold Shift with Left, Right, Home or End to select part of the
+  input line. Copy defaults to the entire edit. Typing or pasting replaces
+  a selection. Ctrl+C clears the line. Only Enter submits to the shell.
+- Files copies the absolute path of the selection or the current directory
+  when empty. Dialogs copy the edit and paste at the cursor. Ctrl+C clears
+  the field. Quote paths with spaces or shell metacharacters before execution.
+- Counter and Calculator also accept Ctrl+C to copy. Counter accepts one to
+  four digits. Calculator accepts up to 95 bytes of digits, spaces, decimal
+  points, parentheses and arithmetic operators. Press Enter to evaluate.
+
 ## File manager
 
 Open **Files** from Start. It starts in `/data`, or at the root without a data

@@ -156,7 +156,8 @@ static int allocate_window(int id, struct window *w, uint32_t width,
         return SCENE_EBUSY;
     }
     if (width < 192 || height < 64 || width > (uint32_t)(screen.width - 4) ||
-        height > (uint32_t)(screen.height - TITLE - BAR - 6) || (flags & ~WINDOW_ACCEPT_TEXT)) {
+        height > (uint32_t)(screen.height - TITLE - BAR - 6) ||
+        (flags & ~(WINDOW_ACCEPT_TEXT | WINDOW_CLIPBOARD))) {
         return SCENE_EINVAL;
     }
     const size_t area = (size_t)width * height;
@@ -168,6 +169,7 @@ static int allocate_window(int id, struct window *w, uint32_t width,
     w->staging = buffer + area;
     w->open = 1;
     w->accepts_text = (flags & WINDOW_ACCEPT_TEXT) != 0;
+    w->clipboard = (flags & WINDOW_CLIPBOARD) != 0;
     w->pending_top = 0;
     w->pending_end = (int)height;
     place(id, w);

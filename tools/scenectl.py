@@ -678,7 +678,7 @@ def ata_options(image: Path, serial: str, slow: bool = False) -> list[str]:
 
 def command_smoke(arguments: argparse.Namespace) -> None:
     console = arguments.console or arguments.headless
-    desktop_test = arguments.desktop or arguments.windows or arguments.file_manager
+    desktop_test = arguments.desktop or arguments.windows or arguments.file_manager or arguments.clipboard
     if arguments.slow_disk and not arguments.block:
         raise SceneCtlError("--slow-disk requires --block")
     if arguments.accel != "tcg" and not (arguments.process or arguments.programs):
@@ -746,7 +746,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         console_check.verify(command, serial_log, arguments.timeout)
     elif desktop_test:
         desktop_check.verify(command, serial_log, arguments.timeout, windows=arguments.windows,
-                             file_manager=arguments.file_manager)
+                             file_manager=arguments.file_manager, clipboard=arguments.clipboard)
     elif interactive_input_test:
         process = subprocess.Popen(
             command,
@@ -1029,6 +1029,9 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                 raise SceneCtlError("local scheduler stopped during normal use")
     if arguments.windows:
         expected += ("Desktop reaped calculator",)
+    if arguments.clipboard:
+        expected += ("Desktop reaped calculator", "Desktop reaped browse")
+        data_disk.verify_volume(data_path, {"a" * 95 + "你好": b""})
     if arguments.file_manager:
         expected += ("Desktop reaped browse",)
         data_disk.verify_volume(data_path, {"HELLO": b"", "HELLO/1": b"5\n", "HELLO/你好": b"5\n",
@@ -1104,6 +1107,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "Desktop checked invalid mode and blit buffers",
             "Desktop pinyin candidates and bounds: verified",
             "Desktop registration and event pressure: verified",
+            "Desktop clipboard transfers, authorization and pressure: verified",
             "Terminal rejected incomplete input: verified",
             "Desktop raw and legacy input retry: verified",
         )
@@ -1406,6 +1410,8 @@ def parser() -> argparse.ArgumentParser:
                              help="boot without VGA or PS/2 and exercise console fallback")
     fault_tests.add_argument("--file-manager", action="store_true",
                              help="drive Files and Terminal on a disposable disk and verify the volume")
+    fault_tests.add_argument("--clipboard", action="store_true",
+                             help="verify selections and cross-window clipboard transfers through PS/2")
     fault_tests.add_argument("--windows", action="store_true",
                              help="drive Start, overlapping clients and Calculator through PS/2")
     fault_tests.add_argument(

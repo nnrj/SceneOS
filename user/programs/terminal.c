@@ -1,4 +1,5 @@
-#include <window.h>
+#include <clipboard.h>
+#include <scene/keys.h>
 #include <cells.h>
 #include <scene/utf8.h>
 
@@ -23,6 +24,16 @@ static size_t history_size;
 static size_t history_bytes;
 static size_t length;
 static size_t cursor;
+static size_t anchor;
+static struct transfer incoming;
+
+static size_t first_selected(void) {
+    return anchor < cursor ? anchor : cursor;
+}
+
+static size_t past_selected(void) {
+    return anchor < cursor ? cursor : anchor;
+}
 static size_t line_bytes;
 static int rejected;
 static int warning_visible;
@@ -115,6 +126,20 @@ static void paint(void) {
     while (start + visible < length && cells + cell_width(edit[start + visible]) <= available) {
         cells += cell_width(edit[start + visible++]);
     }
+    if (anchor != cursor) {
+        unsigned x = column;
+        unsigned span = 0;
+        for (size_t i = start; i < start + visible && i < past_selected(); ++i) {
+            if (i < first_selected()) {
+                x += cell_width(edit[i]);
+            } else {
+                span += cell_width(edit[i]);
+            }
+        }
+        if (span) {
+            window_fill(18U + x * 12U, 14U + row * 20U, span * 12U, 18, 0xff275573);
+        }
+    }
     paint_text(column, row, edit + start, visible, MINT);
     window_fill(18U + (column + left) * 12U,
         29U + row * 20U, 10, 2, MINT);
@@ -134,8 +159,60 @@ static size_t encoded_size(uint32_t scalar) {
     return scene_text_input_encode_utf8(scalar, bytes, sizeof(bytes));
 }
 
-static void edit_key(uint32_t key) {
+static size_t selected_bytes(void) {
+    size_t bytes = 0;
+    for (size_t i = first_selected(); i < past_selected(); ++i) {
+        bytes += encoded_size(edit[i]);
+    }
+    return bytes;
+}
+
+static void remove_selection(void) {
+    const size_t first = first_selected();
+    const size_t end = past_selected();
+    if (first < end) {
+        line_bytes -= selected_bytes();
+        memmove(edit + first, edit + end, (length - end) * sizeof(*edit));
+        length -= end - first;
+        cursor = anchor = first;
+    }
+}
+
+static void copy_edit(const struct window_packet *event) {
+    char text[LINE_BYTES];
+    size_t bytes = 0;
+    const size_t end = cursor == anchor ? length : past_selected();
+    for (size_t i = cursor == anchor ? 0 : first_selected(); i < end; ++i) {
+        bytes += scene_text_input_encode_utf8(edit[i], (uint8_t *)text + bytes,
+            sizeof(text) - bytes - 1U);
+    }
+    text[bytes] = 0;
+    clipboard_reply(event, rejected ? 0 : text);
+}
+
+static void edit_key(uint32_t key, int extend) {
     if (rejected && key != 27 && key != 3) {
+        return;
+    }
+    if (key == 1) {
+        anchor = 0;
+        cursor = length;
+        return;
+    }
+    if (key == SCENE_SPECIAL_HOME || key == SCENE_SPECIAL_END ||
+            key == SCENE_SPECIAL_LEFT || key == SCENE_SPECIAL_RIGHT) {
+        if (key == SCENE_SPECIAL_HOME || key == SCENE_SPECIAL_END) {
+            cursor = key == SCENE_SPECIAL_HOME ? 0 : length;
+        } else if (!extend && cursor != anchor) {
+            cursor = key == SCENE_SPECIAL_LEFT ? first_selected() : past_selected();
+        } else if (key == SCENE_SPECIAL_LEFT && cursor) {
+            --cursor;
+        } else if (key == SCENE_SPECIAL_RIGHT && cursor < length) {
+            ++cursor;
+        }
+        if (!extend) {
+            anchor = cursor;
+        }
         return;
     }
     if (key == '\n') {
@@ -153,6 +230,8 @@ static void edit_key(uint32_t key) {
         command[queued++] = '\n';
         sent = 0;
         line_bytes = length = cursor = 0;
+    } else if ((key == '\b' || key == SCENE_SPECIAL_DELETE) && anchor != cursor) {
+        remove_selection();
     } else if ((key == '\b' && cursor != 0) ||
                (key == SCENE_SPECIAL_DELETE && cursor < length)) {
         if (key == '\b') {
@@ -161,18 +240,10 @@ static void edit_key(uint32_t key) {
         line_bytes -= encoded_size(edit[cursor]);
         --length;
         memmove(edit + cursor, edit + cursor + 1U, (length - cursor) * sizeof(*edit));
-    } else if (key == SCENE_SPECIAL_LEFT && cursor != 0) {
-        --cursor;
-    } else if (key == SCENE_SPECIAL_RIGHT && cursor < length) {
-        ++cursor;
     } else if (key == SCENE_SPECIAL_UP) {
         cursor = length = history_size;
         line_bytes = history_bytes;
         memcpy(edit, history, length * sizeof(*edit));
-    } else if (key == SCENE_SPECIAL_HOME) {
-        cursor = 0;
-    } else if (key == SCENE_SPECIAL_END) {
-        cursor = length;
     } else if (key == 3 || key == 27 || key == SCENE_SPECIAL_DOWN) {
         length = cursor = line_bytes = 0;
         rejected = 0;
@@ -181,27 +252,32 @@ static void edit_key(uint32_t key) {
         if (size == 0) {
             return;
         }
-        if (line_bytes + size >= sizeof(command)) {
+        if (line_bytes - selected_bytes() + size >= sizeof(command)) {
             rejected = 1;
             return;
         }
+        remove_selection();
         memmove(edit + cursor + 1U, edit + cursor, (length - cursor) * sizeof(*edit));
         edit[cursor++] = key;
         ++length;
         line_bytes += size;
     }
+    anchor = cursor;
 }
 
 /* Reject the whole commit on invalid UTF-8, control characters or a full
  * line. An IME cannot synthesize Enter or a terminal editing action. */
-static int insert_text(const struct window_packet *packet) {
+static int insert_text(const char *text, size_t capacity) {
     struct scene_utf8_stream stream = {0};
-    uint32_t scalars[sizeof(packet->text)];
+    static uint32_t scalars[LINE_BYTES];
+    if (capacity > LINE_BYTES) {
+        return 0;
+    }
     size_t count = 0;
     size_t bytes = 0;
-    while (bytes < sizeof(packet->text) && packet->text[bytes]) {
+    while (bytes < capacity && text[bytes]) {
         uint32_t decoded[2];
-        const size_t n = scene_utf8_feed(&stream, (uint8_t)packet->text[bytes++], decoded);
+        const size_t n = scene_utf8_feed(&stream, (uint8_t)text[bytes++], decoded);
         if (n != 0) {
             if (n != 1U || decoded[0] == SCENE_UTF8_INVALID || decoded[0] < 32U ||
                 (decoded[0] >= 127U && decoded[0] < 160U)) {
@@ -210,25 +286,37 @@ static int insert_text(const struct window_packet *packet) {
             scalars[count++] = decoded[0];
         }
     }
-    if (!count || bytes == sizeof(packet->text) || stream.remaining ||
-        bytes + line_bytes >= sizeof(command)) {
+    if (!count || bytes == capacity || stream.remaining ||
+        bytes + line_bytes - selected_bytes() >= sizeof(command)) {
         return 0;
     }
+    remove_selection();
     memmove(edit + cursor + count, edit + cursor, (length - cursor) * sizeof(*edit));
     memcpy(edit + cursor, scalars, count * sizeof(*edit));
     length += count;
     cursor += count;
+    anchor = cursor;
     line_bytes += bytes;
     return 1;
 }
 
 static int edit_event(const struct window_packet *event) {
     if (event->operation == WINDOW_INPUT_LOST) {
-        edit_key(27);
+        incoming.used = 0;
+        edit_key(27, 0);
+    } else if (event->operation == WINDOW_COPY) {
+        copy_edit(event);
+        return 0;
+    } else if (event->operation == WINDOW_PASTE) {
+        const int result = transfer_append(&incoming, event);
+        if (!result) {
+            return 0;
+        }
+        rejected = rejected || result < 0 || !insert_text(incoming.text, sizeof(incoming.text));
     } else if (event->operation == WINDOW_KEY) {
-        edit_key(event->key);
+        edit_key(event->key, (event->x & SCENE_KEY_MODIFIER_SHIFT) != 0);
     } else if (event->operation == WINDOW_INSERT) {
-        rejected = rejected || !insert_text(event);
+        rejected = rejected || !insert_text(event->text, sizeof(event->text));
     } else {
         return 0;
     }
@@ -239,29 +327,41 @@ static int edit_event(const struct window_packet *event) {
 static int edit_test(void) {
     const struct window_packet han = {.operation = WINDOW_INSERT, .text = "\xe4\xbd\xa0"};
     for (size_t i = 0; i < LINE_BYTES - 4U; ++i) {
-        edit_key('a');
+        edit_key('a', 0);
     }
     if (!edit_event(&han) || rejected || line_bytes != LINE_BYTES - 1U) {
         return 0;
     }
-    edit_key('x');
-    edit_key('\n');
+    edit_key('x', 0);
+    edit_key('\n', 0);
     if (!rejected || queued || history_size) {
         return 0;
     }
-    edit_key(27);
+    edit_key(27, 0);
     for (size_t i = 0; i < LINE_BYTES - 3U; ++i) {
-        edit_key('b');
+        edit_key('b', 0);
     }
     edit_event(&han);
-    edit_key('\n');
+    edit_key('\n', 0);
     if (!rejected || queued || history_size || line_bytes != LINE_BYTES - 3U) {
         return 0;
     }
     edit_event(&(struct window_packet){.operation = WINDOW_INPUT_LOST});
-    edit_key('x');
+    edit_key('x', 0);
     edit_event(&(struct window_packet){.operation = WINDOW_INPUT_LOST});
-    return !rejected && !length && !cursor && !line_bytes && !queued;
+    if (rejected || length || cursor || line_bytes || queued) {
+        return 0;
+    }
+    edit_key('x', 0);
+    edit_event(&han);
+    edit_key(SCENE_SPECIAL_LEFT, 1);
+    if (selected_bytes() != 3 || !insert_text("ab", 3) || cursor != anchor ||
+        length != 3 || line_bytes != 3 || edit[0] != 'x' || edit[1] != 'a' || edit[2] != 'b') {
+        return 0;
+    }
+    edit_key(1, 0);
+    edit_key(SCENE_SPECIAL_DELETE, 0);
+    return !length && !line_bytes && !cursor && !anchor;
 }
 #endif
 
@@ -285,7 +385,7 @@ static int start_shell(void) {
 }
 
 int main(void) {
-    if (window_register(TERMINAL_W, TERMINAL_H, WINDOW_ACCEPT_TEXT) < 0) {
+    if (window_register(TERMINAL_W, TERMINAL_H, WINDOW_ACCEPT_TEXT | WINDOW_CLIPBOARD) < 0) {
         puts("Open Terminal from the taskbar.");
         return 1;
     }

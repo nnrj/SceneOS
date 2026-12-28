@@ -110,8 +110,12 @@ static void panel(void) {
         composition.layout == SCENE_KEYBOARD_LAYOUT_INTL ? "INTL" : "DE";
     const int lx = screen.width - 136;
     round_box(screen, lx, y + 10, 116, 38, 8, 0xff183448);
-    label(screen, lx + 10, y + 23, "F8", 1, 0xffabc9d5);
-    label(screen, lx + 34, y + 22, layout, 2, 0xffeaf3f3);
+    if (clipboard_hint()) {
+        label(screen, lx + 10, y + 22, clipboard_hint(), 2, 0xff7fe5c4);
+    } else {
+        label(screen, lx + 10, y + 23, "F8", 1, 0xffabc9d5);
+        label(screen, lx + 34, y + 22, layout, 2, 0xffeaf3f3);
+    }
     if (composition.accent) {
         char preview[2] = {(char)(composition.accent == 0xb4 ? 0x27 : composition.accent), 0};
         label(screen, lx + 92, y + 22, preview, 2, 0xff7fe5c4);
@@ -199,6 +203,8 @@ static void receive(void) {
         struct surface stage = {w->staging, w->client.width, w->client.height};
         if (p.operation == WINDOW_OPEN || p.operation == WINDOW_REGISTER) {
             register_window(id, &p);
+        } else if (p.operation == WINDOW_CLIPBOARD_DATA) {
+            clipboard_receive(message.sender, &p);
         } else if (w->open && p.operation == WINDOW_COMMIT) {
             commit(w, id);
         } else if (w->open && p.x < (uint32_t)w->client.width && p.y < (uint32_t)w->client.height) {
@@ -316,6 +322,9 @@ static void route_pointer(const struct scene_event *event) {
 
 static uint32_t edit_action(uint32_t code, uint32_t modifiers) {
     if (modifiers & SCENE_KEY_MODIFIER_CONTROL) {
+        if (code == SCENE_KEY_A) {
+            return 1;
+        }
         if (code == SCENE_KEY_D) {
             return 4;
         }
@@ -391,6 +400,9 @@ static void keyboard(const struct scene_raw_event *raw) {
         }
         return;
     }
+    if (clipboard_key(code, modifiers, repeat)) {
+        return;
+    }
     if (ime.enabled && w->accepts_text) {
         const uint32_t key = action ? action :
             scene_key_symbol(SCENE_KEYBOARD_LAYOUT_US, code, modifiers);
@@ -404,7 +416,7 @@ static void keyboard(const struct scene_raw_event *raw) {
             redraw = 1;
         }
         if (key) {
-            enqueue(focus, WINDOW_KEY, key, 0, 0);
+            enqueue(focus, WINDOW_KEY, key, (int)modifiers, 0);
         }
         return;
     }
@@ -412,7 +424,7 @@ static void keyboard(const struct scene_raw_event *raw) {
         const int cancel = composition.accent && (action == 27 || action == '\b');
         cancel_composition();
         if (!cancel) {
-            enqueue(focus, WINDOW_KEY, action, 0, 0);
+            enqueue(focus, WINDOW_KEY, action, (int)modifiers, 0);
         }
         return;
     }
@@ -424,7 +436,7 @@ static void keyboard(const struct scene_raw_event *raw) {
     }
     if (count + (size_t)w->count <= EVENT_LIMIT) {
         for (size_t i = 0; i < count; ++i) {
-            enqueue(focus, WINDOW_KEY, scalars[i], 0, 0);
+            enqueue(focus, WINDOW_KEY, scalars[i], (int)modifiers, 0);
         }
     } else {
         window_input_lost(focus);
@@ -503,6 +515,10 @@ int main(void) {
         return 10;
     }
     puts("Desktop registration and event pressure: verified");
+    if (!clipboard_test()) {
+        return 11;
+    }
+    puts("Desktop clipboard transfers, authorization and pressure: verified");
     struct scene_blit invalid = {.x = mode.width, .width = 1, .height = 1, .stride = 1};
     if (scene_call(SCENE_SYS_DISPLAY, UINTPTR_MAX, 0, 0, 0) != -SCENE_EFAULT ||
         scene_call(SCENE_SYS_PRESENT, UINTPTR_MAX, 0, 0, 0) != -SCENE_EFAULT ||
@@ -548,6 +564,7 @@ int main(void) {
         for (int i = 0; i < WINDOWS; ++i) {
             service(i);
         }
+        clipboard_service();
         if (!ready && (!windows[terminal].pid || !windows[counter].pid)) {
             return 2;
         }
@@ -563,8 +580,12 @@ int main(void) {
             (void)scene_call(SCENE_SYS_YIELD, 0, 0, 0, 0);
             continue;
         }
+        if (clipboard_waiting()) {
+            sleep_until(now_ns() + 1000000U);
+            continue;
+        }
         struct scene_raw_event event;
-        for (int i = 0; i < 64; ++i) {
+        for (int i = 0; i < 64 && !clipboard_waiting(); ++i) {
             const uint64_t deadline = i == 0 ? now_ns() + 8000000U : 0;
             const int64_t got = scene_call(SCENE_SYS_INPUT_RAW, (uintptr_t)&event, deadline, 0, 0);
             if (got <= 0) {

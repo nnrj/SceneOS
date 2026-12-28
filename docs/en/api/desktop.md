@@ -58,8 +58,8 @@ sends REGISTER (10) and waits for REGISTERED (11) within one five-second
 deadline. Register before drawing or launching helpers. Missing permission
 returns `-EACCES`. Transport errors and timeouts return `-EIO`.
 
-- Set x to protocol version 1, y and color to zero. The only allowed key flag
-  is WINDOW_ACCEPT_TEXT. Minimum width and height are 192×64 pixels. The maxima
+- Set x to protocol version 1, y and color to zero. Combine WINDOW_ACCEPT_TEXT and
+  WINDOW_CLIPBOARD in key. Minimum width and height are 192×64 pixels. The maxima
   are desktop width minus 4 and desktop height minus 102.
 - The reply contains the version in x and the allocated dimensions. The wrapper
   negates key, zero for success or a positive errno. EINVAL covers geometry,
@@ -108,6 +108,27 @@ produce `SCENE_SPECIAL_PAGE_UP`, `SCENE_SPECIAL_PAGE_DOWN`,
 Unicode scalar range and can be ignored by older clients. Files accepts
 composed text and edits UTF-8 at scalar boundaries using glyph cell widths.
 See the [file manager](../development/user-programs.md).
+
+## Session clipboard
+
+KEY carries the modifier mask in x. Ctrl+A uses key 1. Subscribe with
+WINDOW_CLIPBOARD (bit 1). See [shortcuts](../development/user-programs.md).
+
+- A copy gesture clears the old value and sends WINDOW_COPY (13) to the
+  focused window with a nonzero token in key. Reply with `clipboard_reply`
+  using WINDOW_CLIPBOARD_DATA (14). Empty content declines the request.
+  The desktop checks sender PID, token and a two-second deadline. There is
+  no client-initiated read.
+- Replies and WINDOW_PASTE (15) use the same fragments. key holds the token,
+  width the total byte count, x the sequential byte offset starting at zero
+  and height the fragment length. y and color are zero. Each fragment except
+  the last holds 96 bytes in text without a required terminator. Reassembly
+  accepts a single UTF-8 line of up to 4095 bytes, excluding C0, DEL, C1 and U+FFFD.
+- `transfer_append` returns 0 for pending, 1 for complete or −1 for invalid.
+  The desktop checks capacity for the entire paste before enqueueing. A full
+  queue triggers ordered input loss. A paste during copy holds later keys
+  while IPC continues. Delivery rechecks PID and focus. Copy failure cancels
+  an edit awaiting that transfer.
 
 ## Composed text
 

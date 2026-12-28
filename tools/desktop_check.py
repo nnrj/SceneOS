@@ -14,12 +14,16 @@ else:
 
 # Sample the centres of character cells, including the background between strokes.
 GLYPHS = {
+    "+": (0, 4, 4, 31, 4, 4, 0),
+    "/": (1, 1, 2, 4, 8, 16, 16),
+    "t": (8, 8, 30, 8, 8, 8, 6),
     "0": (14, 17, 19, 21, 25, 17, 14),
     "1": (4, 12, 4, 4, 4, 4, 14),
     "2": (14, 17, 1, 2, 4, 8, 31),
     "3": (30, 1, 1, 14, 1, 1, 30),
     "4": (2, 6, 10, 18, 31, 2, 2),
     "7": (31, 1, 2, 4, 8, 8, 8),
+    "8": (14, 17, 17, 14, 17, 17, 14),
     "F": (31, 16, 16, 30, 16, 16, 16),
     "C": (14, 17, 16, 16, 16, 17, 14),
     "R": (30, 17, 17, 30, 20, 18, 17),
@@ -94,12 +98,14 @@ def pointer(frame, x, y):
 
 
 def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = False,
-           file_manager: bool = False) -> None:
+           file_manager: bool = False, clipboard: bool = False) -> None:
     directory = serial.parent
     dump = directory / "desktop-check.ppm"
     preview = directory / "desktop-clicked.png"
     composition = directory / "desktop-pinyin.png"
-    if file_manager:
+    if clipboard:
+        (directory / "desktop-clipboard.png").unlink(missing_ok=True)
+    elif file_manager:
         (directory / "desktop-files.png").unlink(missing_ok=True)
     elif windows:
         (directory / "desktop-windows.png").unlink(missing_ok=True)
@@ -193,6 +199,65 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
     def click():
         send("mouse_button 1")
         send("mouse_button 0")
+
+    def clipboard_checks():
+        mint, white, selected = 0x79E1C2, 0xE3EDF0, 0x275573
+
+        def calc(f, value):
+            return text_at(f, 648 - len(value) * 18, 240, value, 3, 0x152E40, 0xEDF2F5)
+
+        keys("1 2 2 shift-equal 3 shift-left shift-left shift-left")
+        expect("partial selection", lambda f: text_at(f, 136, 221, "2+3", 2, mint, selected))
+        keys("ctrl-shift-c f1 down down ret")
+        expect("Calculator opened", lambda f: calc(f, "0"))
+        keys("ctrl-v")
+        expect("expression pasted without evaluation", lambda f: calc(f, "2+3"))
+        keys("ret")
+        expect("explicit evaluation", lambda f: calc(f, "5"))
+        keys("ctrl-c alt-f4 ctrl-v")
+        expect("selection replaced after source exit", lambda f:
+               text_at(f, 112, 221, "125", 2, mint, TERM) and pixel(f, 148, 236) == mint,
+               "Desktop reaped calculator")
+        keys("tab ctrl-v")
+        expect("pasted into Counter", lambda f: digit(f, "5"))
+        keys("spc spc ctrl-c tab ctrl-a ctrl-v")
+        expect("Counter to Terminal", lambda f:
+               text_at(f, 112, 221, "7", 2, mint, TERM) and pixel(f, 124, 236) == mint)
+        keys("ctrl-c f9 n i h a o spc spc f9 home shift-end")
+        expect("wide selection", lambda f: han_at(f, 112, 221, "你好", mint, selected))
+        keys("ctrl-insert tab shift-insert")
+        expect("Counter rejects text", lambda f: digit(f, "7") and
+               text_at(f, 756, 314, "Us", 2, 0xB64428, PAPER))
+        keys("tab ctrl-c ctrl-shift-v")
+        expect("wide clipboard round trip", lambda f: han_at(f, 112, 221, "你好", mint))
+        # Grow to 95 ASCII bytes, then split the first Han scalar at byte 96.
+        keys("ctrl-c " + "a " * 19 + "ctrl-shift-c " + "ctrl-v " * 4 +
+             "f9 n i h a o spc spc f9 ctrl-shift-c f1 down down down ret")
+        expect("Files ready", lambda f: pixel(f, 203, 291) == 0x16364A)
+        keys("f ctrl-v")
+        expect("UTF-8 split across records in Files", lambda f:
+               han_at(f, 692, 385, "你好", 0x142E40, 0xFFFFFF))
+        keys("ret")
+        expect("file created by explicit Enter", lambda f:
+               text_at(f, 367, 290, "aaa", 2, 0x142E40, 0xD8F2EB))
+        keys("ctrl-shift-c alt-f4 ctrl-c e c h o spc ctrl-v")
+        expect("full path from Files, no implicit Enter", lambda f:
+               han_at(f, 580, 221, "你好", mint), "Desktop reaped browse")
+        keys("home")
+        expect("absolute path prefix", lambda f: text_at(f, 172, 221, "/data/aaa", 2, mint, TERM))
+        keys("end spc shift-backslash spc w c spc minus c ret")
+        expect("shell counted 108 bytes including newline", lambda f: prompt(f, 7)
+               and text_at(f, 64, 281, "108", 2, white, TERM))
+        keys("ctrl-shift-delete ctrl-v 1")
+        expect("cleared clipboard", lambda f: text_at(f, 112, 301, "1", 2, mint, TERM)
+               and pixel(f, 124, 316) == mint)
+        keys("ctrl-v ctrl-a")
+        expect("empty clipboard does not insert", lambda f:
+               text_at(f, 112, 301, "1", 2, mint, selected))
+        try:
+            send("screendump desktop-clipboard.png -f png")
+        except ValueError as error:
+            print(f"Optional preview unavailable: {error}")
 
     def file_checks():
         ink, paper, selected = 0x142E40, 0xF8FAFB, 0xD8F2EB
@@ -412,6 +477,9 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         monitor = Monitor(process, deadline)
         expect("shell prompt, pointer and zero", lambda f: prompt(f, 3)
                and pointer(f, x, y) and digit(f, "0"), "Desktop ready")
+        if clipboard:
+            clipboard_checks()
+            return
         if file_manager:
             file_checks()
             return

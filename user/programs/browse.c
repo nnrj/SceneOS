@@ -1,12 +1,14 @@
 #include "../browser/browser.h"
 
 #include <cells.h>
+#include <clipboard.h>
 #include <copy.h>
 #include <path_tool.h>
 
 static struct browser state;
 static int closing;
 static uint64_t last_progress;
+static struct transfer incoming;
 
 static void report(struct browser *b, int error, const char *success) {
     b->notice = error ? path_reason(error) : success;
@@ -137,6 +139,9 @@ static int progress(uint64_t done) {
         if (got < 0 || p.operation == WINDOW_CLOSE) {
             closing = 1;
             return 0;
+        }
+        if (p.operation == WINDOW_COPY) {
+            clipboard_reply(&p, 0);
         }
         if ((p.operation == WINDOW_KEY && p.key == 27) || p.operation == WINDOW_INPUT_LOST ||
             (p.operation == WINDOW_CLICK && hit_button(&state, p.x, p.y) == CANCEL)) {
@@ -325,6 +330,34 @@ static void step(struct browser *b, int forward) {
     page(b, forward);
 }
 
+static void copy_text(struct browser *b, const struct window_packet *event) {
+    if (b->mode >= NEW_FOLDER && b->mode <= MOVE) {
+        clipboard_reply(event, b->edit.invalid ? 0 : b->edit.bytes);
+        return;
+    }
+    if (b->revision < 0 || b->revision != fs_revision()) {
+        report(b, -SCENE_EAGAIN, 0);
+        clipboard_reply(event, 0);
+        return;
+    }
+    char path[SCENE_PATH_CAP];
+    size_t n = strlen(b->path);
+    memcpy(path, b->path, n + 1U);
+    if (b->count) {
+        const char *name = b->rows[b->selected].name;
+        if (n > 1) {
+            path[n++] = '/';
+        }
+        if (n + strlen(name) >= sizeof(path)) {
+            report(b, -SCENE_ENAMETOOLONG, 0);
+            clipboard_reply(event, 0);
+            return;
+        }
+        memcpy(path + n, name, strlen(name) + 1U);
+    }
+    clipboard_reply(event, path);
+}
+
 static void handle(struct browser *b, const struct window_packet *event) {
     if (event->operation == WINDOW_INPUT_LOST) {
         act(b, CANCEL);
@@ -358,8 +391,12 @@ static void handle(struct browser *b, const struct window_packet *event) {
     } else if (b->mode >= NEW_FOLDER && b->mode <= MOVE) {
         if (key == '\n') {
             act(b, CONFIRM);
-        } else if (key_event || event->operation == WINDOW_INSERT) {
-            edit_name(&b->edit, event);
+        } else if (key_event || event->operation == WINDOW_INSERT || event->operation == WINDOW_PASTE) {
+            if (event->operation == WINDOW_PASTE) {
+                paste_name(&b->edit, incoming.text, incoming.total);
+            } else {
+                edit_name(&b->edit, event);
+            }
             b->notice = b->edit.invalid ? "Input rejected. Clear with Ctrl+C." : 0;
             b->error = b->edit.invalid;
         }
@@ -392,7 +429,7 @@ static void handle(struct browser *b, const struct window_packet *event) {
 }
 
 int main(void) {
-    if (window_register(VIEW_W, VIEW_H, WINDOW_ACCEPT_TEXT) < 0) {
+    if (window_register(VIEW_W, VIEW_H, WINDOW_ACCEPT_TEXT | WINDOW_CLIPBOARD) < 0) {
         puts("Open Files from Start.");
         return 1;
     }
@@ -416,7 +453,14 @@ int main(void) {
         if (event.operation == WINDOW_CLOSE) {
             return 0;
         }
-        handle(&state, &event);
+        if (event.operation == WINDOW_COPY) {
+            copy_text(&state, &event);
+        } else {
+            if (event.operation == WINDOW_PASTE && transfer_append(&incoming, &event) != 1) {
+                continue;
+            }
+            handle(&state, &event);
+        }
         if (!closing) {
             paint_browser(&state);
         }

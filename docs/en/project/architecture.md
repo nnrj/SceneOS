@@ -205,6 +205,8 @@ and an outgoing queue by PID. `/bin/calculator` shares its evaluator with `calc`
 Files runs in `/bin/browse` and uses the ordinary [VFS](../api/storage.md)
 to enumerate entries, check revisions, hold stable readers and publish copies.
 The compositor delegates path handling to clients.
+The desktop holds a session clipboard in user space. Focus and keyboard
+gestures control transfers. Clients own selection, validation and edits.
 An explicit console request or an unusable framebuffer skips PS/2 probing
 and display grants. COM1 wakes readers through IRQ4. Init launches, reaps
 and restarts the same `/bin/sh` with standard streams, files and pipes.

@@ -154,6 +154,14 @@ allocated clusters. With PNG support see `build/<preset>/desktop-files.png`.
 `--files` also checks a 255-Han-character name in Info and delete confirmation,
 editor capacity, alias protection and inherited stable readers.
 
+`python tools/scenectl.py smoke --clipboard` uses PS/2 and pixel checks for
+selections, all four clients, paste after exit and clearing within 75 seconds.
+A Han character after 95 ASCII letters crosses a record boundary. The host
+verifies the FAT32 name and guest wc counts 108 bytes for the path and newline.
+Optional preview at `build/<preset>/desktop-clipboard.png`. `--programs`
+checks maximum length, invalid fields, sender and token mismatch, duplicates,
+queue pressure and timeout.
+
 `python tools/scenectl.py smoke --desktop` drives the ordinary build with a
 75-second default timeout. This host-only option excludes other focused tests
 and accepts `--preset release`, `--pic` and `--tsc-clock`. The runner injects

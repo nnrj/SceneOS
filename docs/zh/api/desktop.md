@@ -47,7 +47,7 @@ INPUT 的截止时间为 0 时轮询，`UINT64_MAX` 表示无限等待。按键�
 （10）并在同一 5 秒截止时间内等待 REGISTERED（11）。客户端取得成功回执后才能绘图和
 启动子进程。无权限返回 `-EACCES`，通信错误或超时返回 `-EIO`。
 
-- 请求的 x 为协议版本 1，y 与 color 为零，key 仅允许 WINDOW_ACCEPT_TEXT。
+- 请求的 x 为协议版本 1，y 与 color 为零，key 可组合 WINDOW_ACCEPT_TEXT 与 WINDOW_CLIPBOARD。
   width 和 height 为像素数，最小 192×64，最大为桌面宽减 4、高减 102。
 - 应答的 x 为版本，宽高为分配结果。key 为 0 或正错误码，封装函数返回其负值。
   几何、标志或版本无效为 EINVAL，重复申请为 EBUSY，像素分配失败为 ENOMEM。
@@ -83,6 +83,22 @@ Tab 和 Shift+Tab 按槽位顺序切换，Alt+F4 关闭前台应用。应用目�
 和 `SCENE_SPECIAL_REFRESH`。这些值在 Unicode 标量范围以外。旧客户端可忽略。
 Files 接收组合文本，在改名等对话框中使用 UTF-8 字节位置和字形格宽编辑。
 详情见[文件管理器](../development/user-programs.md)。
+
+## 会话剪贴板
+
+KEY 的 x 携带修饰键位图，Ctrl+A 的 key 为 1。通过 WINDOW_CLIPBOARD（位 1）
+订阅复制和粘贴。见 [快捷键](../development/user-programs.md)。
+
+- 桌面按用户操作向焦点窗口发 WINDOW_COPY（13），key 为非零令牌。开始新复制会清除旧值。
+  客户端用 `clipboard_reply` 回送 WINDOW_CLIPBOARD_DATA（14），空内容表示拒绝。
+  桌面核对来源 PID、令牌和 2 秒截止时间。应用不能主动读取剪贴板。
+- 复制应答与 WINDOW_PASTE（15）共用分片格式。key 为令牌，width 为总字节数，
+  x 为从零递增的字节偏移，height 为本片有效字节数，y 和 color 为零。
+  除尾片外均为 96 字节，text 内无结束符要求。拼接后检查单行 UTF-8，
+  拒绝 C0、DEL、C1、U+FFFD 和超过 4095 字节的文本。
+- `transfer_append` 返回 0 表示未完、1 表示可用、−1 表示错误。桌面先为整段粘贴
+  检查队列空间，空间不足进入输入丢失处理。若复制未结束，粘贴会延后后续按键并继续
+  处理 IPC。接收窗口仍有焦点且 PID 一致才发送，复制失败时取消等待中的编辑。
 
 ## 组合文本
 

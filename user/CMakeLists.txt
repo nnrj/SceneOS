@@ -38,16 +38,20 @@ target_sources(scene-user-cp PRIVATE libc/copy.c)
 scene_user_program(mv)
 scene_user_program(desktop)
 target_sources(scene-user-desktop PRIVATE desktop/windows.c desktop/launcher.c
+    desktop/clipboard.c
     graphics/draw.c graphics/cells.c graphics/pinyin.c
-    ../common/text/keymap.c ../common/text/utf8.c)
+    ../common/text/keymap.c)
 scene_user_program(terminal)
-target_sources(scene-user-terminal PRIVATE graphics/cells.c ../common/text/utf8.c)
+target_sources(scene-user-terminal PRIVATE graphics/cells.c)
 scene_user_program(counter)
 scene_user_program(calculator)
 target_sources(scene-user-calculator PRIVATE libc/arithmetic.c)
 scene_user_program(browse)
 target_sources(scene-user-browse PRIVATE browser/text.c browser/view.c
-    libc/copy.c graphics/cells.c ../common/text/utf8.c)
+    libc/copy.c graphics/cells.c)
+foreach(app desktop terminal counter calculator browse)
+    target_sources(scene-user-${app} PRIVATE libc/clipboard.c ../common/text/utf8.c)
+endforeach()
 if(SCENEOS_SHELL_SELF_TEST)
     scene_user_program(commands)
     target_compile_definitions(scene-user-init PRIVATE SCENEOS_SHELL_SELF_TEST=1)

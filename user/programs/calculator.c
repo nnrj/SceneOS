@@ -1,5 +1,5 @@
 #include <arithmetic.h>
-#include <window.h>
+#include <clipboard.h>
 
 #define WIDTH 300U
 #define HEIGHT 360U
@@ -12,6 +12,7 @@ static char previous[sizeof(input)];
 static size_t used;
 static int evaluated;
 static int error;
+static struct transfer incoming;
 
 static void paint(int all) {
     if (all) {
@@ -28,7 +29,8 @@ static void paint(int all) {
         }
     }
     window_fill(0, 0, WIDTH, 90, PAPER);
-    const char *hint = error ? "Check expression" : used == sizeof(input) - 1U ?
+    const char *hint = error == 2 ? "Paste rejected" :
+        error ? "Check expression" : used == sizeof(input) - 1U ?
         "Input full" : previous;
     const size_t n = strlen(hint);
     if (n) {
@@ -80,8 +82,26 @@ static int enter(uint32_t key) {
     return 1;
 }
 
+static int paste(void) {
+    if (incoming.total >= sizeof(input)) {
+        return 0;
+    }
+    for (size_t i = 0; i < incoming.total; ++i) {
+        const char c = incoming.text[i];
+        if ((c < '0' || c > '9') && c != '.' && c != '*' && c != '/' &&
+                c != '+' && c != '-' && c != '(' && c != ')' && c != ' ') {
+            return 0;
+        }
+    }
+    used = incoming.total;
+    memcpy(input, incoming.text, used + 1U);
+    previous[0] = 0;
+    evaluated = 0;
+    return 1;
+}
+
 int main(void) {
-    if (window_register(WIDTH, HEIGHT, 0) < 0) {
+    if (window_register(WIDTH, HEIGHT, WINDOW_CLIPBOARD) < 0) {
         puts("Open Calculator from Start.");
         return 1;
     }
@@ -99,7 +119,15 @@ int main(void) {
             return 0;
         }
         uint32_t key = 0;
-        if (event.operation == WINDOW_INPUT_LOST) {
+        if (event.operation == WINDOW_COPY) {
+            clipboard_reply(&event, used ? input : "0");
+        } else if (event.operation == WINDOW_PASTE) {
+            const int result = transfer_append(&incoming, &event);
+            if (result) {
+                error = result > 0 && paste() ? 0 : 2;
+                paint(0);
+            }
+        } else if (event.operation == WINDOW_INPUT_LOST) {
             key = 27;
         } else if (event.operation == WINDOW_KEY) {
             key = event.key;

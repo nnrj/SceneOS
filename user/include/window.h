@@ -9,7 +9,8 @@
 enum window_operation {
     WINDOW_OPEN = 1, WINDOW_FILL, WINDOW_TEXT, WINDOW_COMMIT,
     WINDOW_KEY, WINDOW_CLICK, WINDOW_CLOSE, WINDOW_POINTER, WINDOW_INSERT,
-    WINDOW_REGISTER, WINDOW_REGISTERED, WINDOW_INPUT_LOST
+    WINDOW_REGISTER, WINDOW_REGISTERED, WINDOW_INPUT_LOST,
+    WINDOW_COPY, WINDOW_CLIPBOARD_DATA, WINDOW_PASTE
 };
 
 struct window_packet {
@@ -34,6 +35,7 @@ _Static_assert(sizeof(struct window_packet) == 124U, "Window wire size changed")
 #define COUNTER_W 264U
 #define COUNTER_H 200U
 #define WINDOW_ACCEPT_TEXT 1U
+#define WINDOW_CLIPBOARD 2U
 #define WINDOW_PROTOCOL 1U
 
 static inline uint64_t now_ns(void) {

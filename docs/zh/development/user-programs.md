@@ -149,6 +149,21 @@ ls "/data/课程 笔记"
 `--shell` 从管道输入连续多行并检查提示符，也检查错误命令清理、读端关闭、
 8193 字节通过 4096 字节管道、重定向文件内容和返回状态。
 
+## 跨窗口复制粘贴
+
+在终端输入 `2+3`，按 Ctrl+Shift+C 复制。打开 Calculator，按 Ctrl+V 粘贴，
+回车得 5。按 Ctrl+C 复制结果，Alt+F4 返回终端，Ctrl+A 全选后 Ctrl+V 替换原式。
+桌面右下角短暂显示 Copied、No copy、Empty 或 Cleared。
+
+- Ctrl+Shift+C 或 Ctrl+Insert 复制，Ctrl+V、Ctrl+Shift+V 或 Shift+Insert 粘贴。
+  Ctrl+Shift+Delete 清空。内容保留到下一次复制、清空或桌面退出，和宿主剪贴板隔离。
+- 终端按 Shift 加左右键、Home 或 End 选中输入行的一部分。无选区时复制整条输入，
+  输入或粘贴会替换选区。Ctrl+C 仍清行。只有回车才提交给 Shell。
+- Files 复制所选项的绝对路径，空目录复制当前路径。对话框复制编辑栏内容，
+  粘贴插入光标处。Ctrl+C 仍清空输入。路径含空格或 Shell 特殊字符时自行加引号。
+- Counter 和 Calculator 也可用 Ctrl+C 复制。前者只接收一到四个数字，
+  后者接收最多 95 字节的数字、空格、小数点、括号与四则运算符，按回车才求值。
+
 ## 文件管理器
 
 在 Start 中打开 **Files**，默认显示 `/data`，未挂载时显示根目录。点击左侧位置，

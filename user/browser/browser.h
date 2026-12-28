@@ -48,6 +48,7 @@ struct browser {
 void paint_browser(const struct browser *b);
 enum action hit_button(const struct browser *b, unsigned x, unsigned y);
 void edit_name(struct editor *edit, const struct window_packet *event);
+void paste_name(struct editor *edit, const char *add, size_t bytes);
 void show_text(unsigned x, unsigned y, const char *text, unsigned cells, uint32_t color);
 void show_tail(unsigned x, unsigned y, const char *text, unsigned cells, uint32_t color);
 void show_editor(const struct editor *edit);

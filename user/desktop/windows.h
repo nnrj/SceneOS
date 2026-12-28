@@ -26,7 +26,7 @@ struct window {
     int app;
     int x, y;
     uint64_t pid;
-    int open, ready, minimized, accepts_text, closing;
+    int open, ready, minimized, accepts_text, clipboard, closing;
     struct window_packet events[QUEUE];
     int head, count;
     unsigned overflow;
@@ -57,8 +57,14 @@ void paint_launcher(int bar_y);
 int launcher_pointer(int x, int y, int press);
 int launcher_key(uint32_t code, uint32_t modifiers, int repeat);
 int show_ime_hint(void);
+int clipboard_key(uint32_t code, uint32_t modifiers, int repeat);
+void clipboard_receive(uint64_t sender, const struct window_packet *p);
+int clipboard_waiting(void);
+void clipboard_service(void);
+const char *clipboard_hint(void);
 #if defined(SCENEOS_PROGRAM_SELF_TEST)
 int windows_test(void);
+int clipboard_test(void);
 #endif
 
 #endif
