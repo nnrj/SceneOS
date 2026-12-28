@@ -38,6 +38,8 @@
 #define SCENE_SYS_UNLINK 31
 #define SCENE_SYS_RMDIR 32
 #define SCENE_SYS_STAT 33
+#define SCENE_SYS_RENAME 34
+#define SCENE_SYS_PUBLISH 35
 
 #define SCENE_FILE_REGULAR 1U
 #define SCENE_FILE_DIRECTORY 2U
@@ -121,6 +123,8 @@ _Static_assert(sizeof(struct scene_raw_event) == 56U, "Raw input event ABI chang
 #define SCENE_O_CREAT 4U
 #define SCENE_O_TRUNC 8U
 #define SCENE_O_APPEND 16U
+#define SCENE_O_EXCL 32U
+#define SCENE_O_PRIVATE 64U
 #define SCENE_SEEK_SET 0U
 #define SCENE_SEEK_CUR 1U
 #define SCENE_SEEK_END 2U

@@ -44,6 +44,10 @@ bool scene_block_self_test(void) {
         return false;
     }
     scene_log_line("FAT32 disk full, damaged directories and mirror rejection: verified");
+    if (!scene_journal_self_test()) {
+        return false;
+    }
+    scene_log_line("FAT32 rollback, interrupted replay and damage rejection: verified");
     struct scene_block_device disk;
     const enum scene_block_result result = scene_ata_probe("SCENEOS-TEST-0001", &disk);
     if (result != SCENE_BLOCK_OK || disk.blocks != TEST_SECTORS) {

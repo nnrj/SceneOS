@@ -113,7 +113,7 @@ See [user programs](user-programs.md) for more commands.
 `python tools/scenectl.py smoke --desktop` drives the ordinary build with a
 60-second default timeout. This host-only option excludes other focused tests
 and accepts `--preset release`, `--pic` and `--tsc-clock`. The runner injects
-PS/2 input through QEMU Monitor. It checks pipeline and FAT32 readback output,
+PS/2 input through QEMU Monitor. It checks pipeline output, FAT32 readback after move and copy,
 counter and prompt glyphs on the 1024×768 display. It also verifies pointer
 motion, clicks, dragging, minimize, restore, close, reap and relaunch. The latest raw frame is
 `build/<preset>/desktop-check.ppm`. QEMU with PNG support also saves the
@@ -265,10 +265,20 @@ dot entries, both FATs, file contents, cross-links and unreachable clusters.
 The first log is `files-first-boot.log`. This focused mode defaults off and
 supports PIC, TSC and Release. `--block` adds in-memory checks for a failed
 directory write, disk-full rollback, damaged parent entries and mirror mismatch.
+Dev starts on a legacy disk and Release on a new one. Only after the first
+verification, the host injects an interrupted four-sector batch and an outstanding
+14-cluster release into the test disk. Reboot must replay, resume, clear the log
+and pass host checks. `--files` also checks ancestry and competing processes
+publishing to one name. `--block` disconnects its memory disk at every write
+and flush during moves, growth, deletion, truncation and directory creation.
+It checks interrupted recovery, damaged headers and images, duplicate and
+out-of-range LBAs, backup mismatch and transient errors. Injected block failures
+are expected along with the successful recovery markers.
 Run `python tools/scenectl.py smoke --block --slow-disk --timeout 20` for delayed writes.
 
 `python tools/scenectl.py smoke --shell --timeout 15` checks the user shell,
-command streams, three-stage pipes and FAT32 redirection. PIC, TSC and Release
+command streams, three-stage pipes, FAT32 redirection, binary copies, moves
+and collisions. PIC, TSC and Release
 work with this exclusive mode. See [user programs](user-programs.md).
 
 `python tools/scenectl.py smoke --clock-check --timeout 10` validates CPUID

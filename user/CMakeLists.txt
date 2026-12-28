@@ -32,6 +32,8 @@ scene_user_program(calc)
 scene_user_program(mkdir)
 scene_user_program(rmdir)
 scene_user_program(rm)
+scene_user_program(cp)
+scene_user_program(mv)
 scene_user_program(desktop)
 target_sources(scene-user-desktop PRIVATE graphics/draw.c graphics/cells.c graphics/pinyin.c
     ../common/text/keymap.c ../common/text/utf8.c)

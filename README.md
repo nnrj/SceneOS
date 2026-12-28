@@ -74,6 +74,9 @@ Run `python tools/scenectl.py smoke --block --timeout 15` for isolated disk I/O.
 QEMU runs keep a project-local 64 MiB FAT32 disk at `build/<preset>/data.raw`,
 mounted at `/data`. Back it up before removing the build directory. The
 `--files` smoke test uses a separate image and boots twice to check persistence.
+It interrupts a journal update between boots and verifies both FATs and allocation.
+Use `cp /bin/echo /data/echo` and `mv /data/echo /data/sample` to try a binary copy
+and rename. Both commands protect existing destinations.
 Try `mkdir /data/work` and `ls -p /data`. Use `rm` for files and `rmdir` for
 empty directories. Open files and active working directories are protected.
 User utilities include `sh`, `echo`, `cat`, `ls`, `pwd`, `wc`, `upper`, `sleep` and `calc`.

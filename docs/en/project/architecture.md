@@ -179,7 +179,12 @@ volume. Each process has its own working directory and descriptor table.
 Children inherit entries sharing open-file offsets. Synchronous file operations
 exclude BSP scheduling with interrupts enabled. The VFS walks each component
 and tracks live tables to protect working directories and open files from
-removal. FAT32 manages entries, mirror checks and cluster reclamation.
+removal. Ancestor clusters prevent directory cycles. Private creations can be
+published or discarded by descriptor. FAT32 manages entries, mirror checks
+and cluster reclamation. The project data volume reserves space for up to
+23 original sectors per batch. Directory moves, data writes and both FATs share
+the same recovery path. Mount replays interrupted batches before resuming
+long chain releases from the last committed cursor.
 Pipe endpoints close on exit. Pipe transfers wait outside scheduling exclusion
 and recheck readiness after entering it. The standalone `/bin/sh` parses
 commands, sets up pipes and redirections and waits for children in user space.

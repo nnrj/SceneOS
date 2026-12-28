@@ -106,6 +106,14 @@ int stat(const char *path, struct scene_stat *info) {
     return (int)scene_call(SCENE_SYS_STAT, (uintptr_t)path, (uintptr_t)info, 0, 0);
 }
 
+int rename(const char *source, const char *target) {
+    return (int)scene_call(SCENE_SYS_RENAME, (uintptr_t)source, (uintptr_t)target, 0, 0);
+}
+
+int publish(int fd, const char *target) {
+    return (int)scene_call(SCENE_SYS_PUBLISH, (uint32_t)fd, (uintptr_t)target, 0, 0);
+}
+
 int write_all(int fd, const void *data, size_t left) {
     const char *text = data;
     while (left != 0) {

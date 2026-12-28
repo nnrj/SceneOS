@@ -98,6 +98,8 @@ static int directories(void) {
     if (pid <= 0 || close(3) || chdir("..") ||
         receive_message(&message, UINT64_MAX) != 1 || message.sender != (uint64_t)pid ||
         unlink("SCRATCH/BUSY") != -SCENE_EBUSY || rmdir("SCRATCH") != -SCENE_EBUSY ||
+        rename("scratch/busy", "gone") != -SCENE_EBUSY ||
+        rename("SCRATCH", "moved") != -SCENE_EBUSY ||
         send_message((uint64_t)pid, "y", 1, UINT64_MAX) != 1 ||
         waitpid((uint64_t)pid, &status) != pid || status.code != 0 || status.fault != 0 ||
         unlink("scratch/busy") != 0 || chdir("scratch") != 0) {
@@ -135,8 +137,69 @@ static int directories(void) {
     return 0;
 }
 
+static int moves(void) {
+    const unsigned create = SCENE_O_CREAT | SCENE_O_WRONLY | SCENE_O_EXCL;
+    const unsigned staging = create | SCENE_O_PRIVATE;
+    struct scene_stat info;
+    if (open("Round.txt", create | SCENE_O_TRUNC) != -SCENE_EEXIST ||
+        open("bad", SCENE_O_EXCL | SCENE_O_WRONLY) != -SCENE_EINVAL ||
+        open("bad", SCENE_O_CREAT | SCENE_O_WRONLY | SCENE_O_PRIVATE) != -SCENE_EINVAL ||
+        rename("round.txt", "test.dat") != -SCENE_EEXIST ||
+        rename("round.txt", "ROUND.txt") || rename("round.txt", "absent/") != -SCENE_ENOENT ||
+        rename("/bin/init", "bad") != -SCENE_EROFS ||
+        rename("notes", "/bin/bad") != -SCENE_EROFS ||
+        rename("/data", "data") != -SCENE_EBUSY || rename("notes", ".") != -SCENE_EBUSY ||
+        rename("notes", (const char *)UINTPTR_MAX) != -SCENE_EFAULT ||
+        rename("notes", "NoTeS/./sub/loop") != -SCENE_EINVAL ||
+        rename("notes", "NOTES/sub/../loop") != -SCENE_EINVAL ||
+        chdir("notes/sub") || rename("/data/NOTES", "/data/temp") != -SCENE_EBUSY ||
+        chdir("/data")) {
+        return 60;
+    }
+    if (rename("notes/sub/keep.txt", "notes/keep2") ||
+        stat("notes/sub/keep.txt", &info) != -SCENE_ENOENT ||
+        rename("notes/keep2", "notes/other") || rename("notes/other", "notes/sub/keep.txt") ||
+        rename("NOTES/sub", "newsub") || chdir("newsub/..") ||
+        stat("newsub/keep.txt", &info) || info.size != sizeof(expected) ||
+        rename("newsub", "notes/sub") || stat("newsub", &info) != -SCENE_ENOENT ||
+        open("notes/sub/keep.txt", SCENE_O_RDONLY) != 3 ||
+        read(3, actual, sizeof(actual)) != sizeof(actual) ||
+        memcmp(expected, actual, sizeof(expected)) || publish(3, 0) != -SCENE_EBADF || close(3)) {
+        return 61;
+    }
+    if (open("stage", staging) != 3 || write(3, expected, sizeof(expected)) != sizeof(expected) ||
+        dup2(3, 4) != 4 || publish(3, 0) != -SCENE_EBUSY || close(4) ||
+        open("stage", SCENE_O_RDONLY) != -SCENE_EBUSY ||
+        open("stage", SCENE_O_WRONLY | SCENE_O_TRUNC) != -SCENE_EBUSY ||
+        publish(3, (const char *)UINTPTR_MAX) != -SCENE_EFAULT ||
+        publish(3, "ROUND.TXT") != -SCENE_EEXIST || publish(3, "notes/new") ||
+        close(3) != -SCENE_EBADF || stat("stage", &info) != -SCENE_ENOENT ||
+        stat("notes/new", &info) || info.size != sizeof(expected) || unlink("notes/new")) {
+        return 62;
+    }
+    if (open("stage", staging) != 3 || write(3, "data", 4) != 4) {
+        return 63;
+    }
+    const char *args[] = {"/bin/files", "compete"};
+    const int64_t pid = spawn_io(2, args, 0, 1);
+    struct scene_exit_status status;
+    if (pid <= 0 || waitpid((uint64_t)pid, &status) != pid || status.fault || status.code ||
+        publish(3, "LATE") != -SCENE_EEXIST || publish(3, 0) || stat("stage", &info) != -SCENE_ENOENT ||
+        open("late", SCENE_O_RDONLY) != 3 || read(3, actual, 8) != 5 ||
+        memcmp(actual, "child", 5) || close(3) || unlink("late")) {
+        return 64;
+    }
+    puts("FAT32 rename, reparent, ancestor guards and exclusive publication verified");
+    return 0;
+}
+
 int main(int argc, char **argv) {
     char name[SCENE_NAME_MAX];
+    if (argc == 2 && strcmp(argv[1], "compete") == 0) {
+        return open("stage", SCENE_O_WRONLY | SCENE_O_TRUNC) == -SCENE_EBUSY &&
+            open("late", SCENE_O_WRONLY | SCENE_O_CREAT | SCENE_O_EXCL) == 3 &&
+            write(3, "child", 5) == 5 && close(3) == 0 ? 0 : 65;
+    }
     if (argc == 2 && strcmp(argv[1], "busy") == 0) {
         const uint64_t parent = (uint64_t)getppid();
         struct scene_message message;
@@ -204,6 +267,10 @@ int main(int argc, char **argv) {
     const int nested = directories();
     if (nested != 0) {
         return nested;
+    }
+    const int moved = moves();
+    if (moved != 0) {
+        return moved;
     }
     if (listdir(".", 19, name) != 1 || strcmp(name, "NOTES") ||
         listdir(".", 20, name) != 0) {

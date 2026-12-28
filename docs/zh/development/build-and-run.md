@@ -108,7 +108,7 @@ QEMU 串口应输出 `SceneOS kernel bootstrap`、GDT/TSS/IDT、bootloader、内
 `python tools/scenectl.py smoke --desktop` 以普通构建执行整体验收，默认限时
 60 秒。该选项仅在宿主侧运行，与其他专项互斥，可追加 `--preset release`、
 `--pic` 和 `--tsc-clock`。脚本通过 QEMU Monitor 注入 PS/2 键鼠，读取
-1024×768 原始画面，逐字形核对管道输出、FAT32 写入后读回的结果、计数及提示符，
+1024×768 原始画面，逐字形核对管道输出、FAT32 移动复制后的内容、计数及提示符，
 验证指针移动、点击、拖动、最小化、恢复、关闭、回收与重开。最后一次画面为
 `build/<preset>/desktop-check.ppm`。
 逐像素检查拼音翻页、键鼠选字、双格编辑、中文管道回显及焦点切换。
@@ -226,11 +226,17 @@ QEMU 11.0.50 未交付这两种异常。只有两轮都得到除零标志加正�
 启动两次，每次限时 15 秒。用户程序验证描述符、目录增长与复用、删除、截断、追加、
 继承和跨进程占用。每轮宿主另查目录树、点与双点、两份 FAT、文件内容、簇链交叉
 和未回收的簇。首轮日志保存为 `files-first-boot.log`。专项默认关闭，支持 PIC、TSC 和 Release。
+Dev 使用无日志旧盘，Release 使用带日志新盘。只在首轮核验通过后，在测试盘注入
+未完成的四扇区更新和含 14 个簇的分批回收任务。次轮要求重放、恢复回收、日志清空和盘面复核。
+`--files` 另查目录移入自身、在用祖先和暂存文件发布期间的跨进程竞争。
 `--block` 另用内存盘覆盖目录写入失败、空间不足回滚、父目录损坏和双 FAT 不一致。
+移动、增长、删除、截断与建目录的每个写入或刷新点都模拟掉线并重挂。
+还检查恢复中断、日志头和原扇区损坏、重复或越界 LBA、备份不符与暂时性写错。
+这些测试中预期出现块设备错误日志，须同时看到恢复成功标记。
 `python tools/scenectl.py smoke --block --slow-disk --timeout 20` 复验延迟写入。
 
 `python tools/scenectl.py smoke --shell --timeout 15` 验证用户态 Shell、命令流、
-三段管道和 FAT32 重定向。专项互斥，支持 PIC、TSC 和 Release。详见[用户程序](user-programs.md)。
+三段管道、FAT32 重定向、二进制复制、移动和重名保护。专项互斥，支持 PIC、TSC 和 Release。详见[用户程序](user-programs.md)。
 
 `python tools/scenectl.py smoke --clock-check --timeout 10` 验证 CPUID 频率
 解析和诊断边界；追加 `--tsc-clock` 可验证 TSC 回退与自测共存。日志中的真实

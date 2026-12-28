@@ -3,6 +3,8 @@
 
 #include <scene/block.h>
 
+struct fat_transaction;
+
 struct scene_fat32 {
     const struct scene_block_device *disk;
     uint32_t fat;
@@ -11,6 +13,12 @@ struct scene_fat32 {
     uint32_t limit;
     uint32_t root;
     uint32_t next_free;
+    struct fat_transaction *transaction;
+    uint32_t pending;
+    uint32_t remaining;
+    bool journal;
+    bool legacy;
+    bool failed;
 };
 
 struct scene_fat_file {
@@ -34,6 +42,10 @@ int scene_fat_lookup(struct scene_fat32 *fs, uint32_t parent, const char *name,
     struct scene_fat_info *info);
 int scene_fat_mkdir(struct scene_fat32 *fs, uint32_t parent, const char *name);
 int scene_fat_remove(struct scene_fat32 *fs, uint32_t parent, const struct scene_fat_info *info);
+int scene_fat_rename(struct scene_fat32 *fs, uint32_t parent, const struct scene_fat_info *info,
+    uint32_t destination, const char *name);
+int scene_fat_fstat(struct scene_fat32 *fs, uint32_t parent, struct scene_fat_file file,
+    struct scene_fat_info *info);
 int scene_fat_open(struct scene_fat32 *fs, uint32_t parent, const char *name,
     bool writable, bool create, bool truncate, struct scene_fat_file *file);
 int64_t scene_fat_size(struct scene_fat32 *fs, const struct scene_fat_file *file);

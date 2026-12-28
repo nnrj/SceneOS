@@ -115,6 +115,39 @@ int main(void) {
         !check("/data/size.txt", "8193\n")) {
         return 11;
     }
+    if (run("mkdir /data/bak") || run("cp /data/msg.txt /data/long.txt /data/bak") ||
+        run("mv /data/bak /data/other") || run("mv /data/other/long.txt /data/copy") ||
+        run("cp /data/msg.txt /data/copy") != 1 || run("mv /data/msg.txt /data/COPY") != 1 ||
+        run("cp /data/msg.txt /data/MSG.TXT") != 1 || run("cp /data/other /data/f") != 1 ||
+        run("cp /bin/echo /data/elf") || run("mv /data/elf /data/other/") ||
+        run("cp /data/long.txt /bin/x") != 1 || run("cp") != 2 || run("mv x") != 2 ||
+        run("mv /data/other /data/other/loop") != 1 ||
+        !check("/data/other/msg.txt", "HELLO WORLD\nnext\n") ||
+        !check("/data/msg.txt", "HELLO WORLD\nnext\n")) {
+        return 17;
+    }
+    const int copy = open("/data/copy", SCENE_O_RDONLY);
+    if (copy != 3) {
+        return 18;
+    }
+    for (int i = 0; i < 3; ++i) {
+        const int64_t n = i < 2 ? 4096 : 1;
+        if (read(copy, block, sizeof(block)) != n) {
+            return 19;
+        }
+        for (int64_t j = 0; j < n; ++j) {
+            if (block[j] != 'z') {
+                return 20;
+            }
+        }
+    }
+    char magic[4];
+    if (read(copy, block, 1) || close(copy) || open("/data/other/elf", SCENE_O_RDONLY) != 3 ||
+        read(3, magic, 4) != 4 || memcmp(magic, "\x7f" "ELF", 4) || close(3) ||
+        run("rm /data/other/elf /data/other/msg.txt /data/copy") || run("rmdir /data/other")) {
+        return 21;
+    }
+    puts("Shell cp and mv, binary payloads and collision protection verified");
     int ends[2];
     if (pipe((int *)UINTPTR_MAX) != -SCENE_EFAULT || pipe(ends) != 0 ||
         ends[0] != 3 || ends[1] != 4 || write(ends[1], block, sizeof(block)) != sizeof(block) ||

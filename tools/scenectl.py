@@ -524,7 +524,8 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
     programs = {
         f"bin/{name}": (build_directory / "bin" / f"{name}.elf").read_bytes()
         for name in ("init", "echo", "sh", "cat", "ls", "pwd", "upper", "wc",
-                     "desktop", "terminal", "counter", "sleep", "calc", "mkdir", "rmdir", "rm")
+                     "desktop", "terminal", "counter", "sleep", "calc", "mkdir", "rmdir", "rm",
+                     "cp", "mv")
     }
     if getattr(arguments, "programs", False):
         programs["bin/lifecycle"] = (build_directory / "bin" / "lifecycle.elf").read_bytes()
@@ -709,7 +710,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         data_path = build_directory / ("files-test.raw" if arguments.files else "smoke-data.raw")
         if not getattr(arguments, "reboot", False):
             data_path.unlink(missing_ok=True)
-            data_disk.create(data_path)
+            data_disk.create(data_path, legacy=arguments.files and arguments.preset == "dev")
         command.extend(ata_options(data_path, data_disk.SERIAL))
     interactive_input_test = (
         arguments.keyboard or arguments.mouse or arguments.text_input
@@ -1000,18 +1001,22 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         expected += (
             "Shell multi-stage pipeline and FAT32 redirection verified",
             "Shell mkdir, ls -p, rm and rmdir verified",
+            "Shell cp and mv, binary payloads and collision protection verified",
             "Shell sleep deadlines, bounds and pipeline EOF verified",
             "Shell double arithmetic, rounding, errors and pipeline verified",
             "Pipe EOF, broken pipe, backpressure and descriptor cleanup verified",
             "Interactive shell command stream verified",
         )
     if arguments.files:
+        if getattr(arguments, "reboot", False):
+            expected += ("FAT32 recovered sectors: 4", "FAT32 resumed cluster release: 14")
         expected += (
             "Found FAT32 file after reboot" if getattr(arguments, "reboot", False)
             else "FAT32 file created across three clusters",
             "FAT32 data, shared offsets and checked reads verified",
             "VFS paths, truncation, inheritance and directory growth verified",
             "Nested directories, deletion, slot reuse, inherited handles and stat verified",
+            "FAT32 rename, reparent, ancestor guards and exclusive publication verified",
             "Found nested FAT32 archive after reboot" if getattr(arguments, "reboot", False)
             else "Created nested FAT32 archive",
         )
@@ -1021,6 +1026,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         expected += (
             "ATA PIO test device and sector signature: verified",
             "FAT32 disk full, damaged directories and mirror rejection: verified",
+            "FAT32 write/flush cuts checked:",
+            "FAT32 rollback, interrupted replay and damage rejection: verified",
             "Block range and device identity rejection: verified",
             "ATA PIO worker writes, cache flush and readback: verified",
         )
@@ -1243,6 +1250,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         data_disk.verify_test_file(data_path)
         if not getattr(arguments, "reboot", False):
             shutil.copy2(serial_log, build_directory / "files-first-boot.log")
+            data_disk.interrupt_test_file(data_path)
             arguments.reboot = True
             command_smoke(arguments)
             return

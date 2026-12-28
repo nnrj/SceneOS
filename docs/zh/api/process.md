@@ -57,6 +57,7 @@ RAX 为调用号，RDI、RSI、RDX、R10、R8、R9 依次传参。RAX 返回结�
 | 28 | INPUT_RAW | 受权桌面读取[语义键位和指针](desktop.md) |
 | 29 | SLEEP_UNTIL | 绝对单调纳秒截止时间。到期或已过期返回 0，取消返回 -125，UINT64_MAX 返回 -22 |
 | 30–33 | MKDIR、UNLINK、RMDIR、STAT | 见[目录和文件元数据](storage.md) |
+| 34–35 | RENAME、PUBLISH | 见[文件移动和发布](storage.md) |
 
 `SPAWN` 接收 1 到 16 个参数，每个参数含末尾零字节最多 128 字节。
 首参数为启动归档的绝对或相对可执行路径。内核先复制参数和字符串再创建子进程。

@@ -69,7 +69,7 @@ x86-64 静态 ET_EXEC。最多 64 个程序头和 4096 个映像页。PT_LOAD �
 `/bin/sh` 接受 `-c` 单条命令或从标准输入逐行读取。支持单引号、双引号、反斜杠、
 最多八段管道、首段输入重定向和末段覆盖或追加。无斜杠的程序名在 `/bin` 查找。
 内建命令有 `help`、`cd`、`exit`。工具包括 `echo`、`cat`、`ls`、`pwd`、
-`upper`、`wc`、`calc` 和 `sleep`。当前没有变量展开、通配符、后台任务和作业控制。
+`upper`、`wc`、`calc`、`sleep`、`mkdir`、`rmdir`、`rm`、`cp` 和 `mv`。当前没有变量展开、通配符、后台任务和作业控制。
 
 `calc (1.5+2)*3` 输出 `10.5`，支持正负号、四则运算和括号。按双精度近似计算，
 四舍五入显示至多六位小数。每个十进制数最多 15 个数字，数值和中间结果的绝对值
@@ -105,10 +105,17 @@ ls /bin
 mkdir /data/work
 echo note > /data/work/a.txt
 ls -p /data
-cat /data/work/a.txt
-rm /data/work/a.txt
+cp /data/work/a.txt /data/work/b.txt
+mv /data/work/b.txt /data/note.txt
+cat /data/note.txt
+rm /data/work/a.txt /data/note.txt
 rmdir /data/work
 ```
+
+`cp` 复制普通文件，包括只读归档中的程序和资源。副本无执行权限。`mv` 可在
+`/data` 内移动文件及整个目录。两者均拒绝覆盖已有目标，多个源需要已有目标目录。
+参数错误返回 2，单项失败返回 1 并继续后续路径。`cp` 使用 `/data` 根目录下的独占
+`.TMP` 文件，完整写入后才发布。异常退出可能留下临时文件。参见[存储接口](../api/storage.md)。
 
 `--shell` 从管道输入连续多行并检查提示符，也检查错误命令清理、读端关闭、
 8193 字节通过 4096 字节管道、重定向文件内容和返回状态。

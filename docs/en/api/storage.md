@@ -59,6 +59,8 @@ counts. A bad read destination preserves the offset. Errors are negative.
 | 31 | UNLINK(path) | Remove a regular file, -21 for a directory |
 | 32 | RMDIR(path) | Remove an empty directory, -39 if nonempty, -20 for a file |
 | 33 | STAT(path, info) | Fill a 16-byte `struct scene_stat`, zero on success |
+| 34 | RENAME(old, new) | Rename or move a file or directory on the same data volume without replacement |
+| 35 | PUBLISH(fd, new) | Move a private staging file by descriptor or discard it with a null target. Success closes the descriptor |
 
 Anonymous pipes hold 4096 bytes. Empty reads and full writes use thread wait
 queues. After the last writer closes, readers drain available data then get
@@ -84,10 +86,45 @@ step. MKDIR may create a directory with a trailing slash.
 
 STAT returns a 64-bit size, 32-bit type (1 file, 2 directory with size zero)
 and 32-bit flags (bit 0 read-only, bit 1 executable). FAT files cannot execute.
-Deletion returns -16 while any process holds a file or uses a directory as
-its working directory. This checks the disk entry or directory cluster across
-aliases and inheritance. Mount points and final dot or parent components are
-protected. Removal validates the chain and flushes the deletion marker before
-freeing clusters. Inconsistent FAT mirrors cause an error. Long names, rename,
-sparse files and power-loss recovery remain pending. A missing or unsupported disk leaves
-the archive available. The kernel never auto-formats media.
+
+## Moving and publishing files
+
+Removal and moves return -16 for open files, working directories and their
+ancestors. The kernel checks disk entries and directory clusters across all
+processes, aliases and inherited references. Mount points and final dot or
+parent components are protected. RENAME takes the full new path. It succeeds
+for the same entry and returns -17 for other existing targets. Moving a subtree
+updates its parent entry and rejects a target within that subtree with -22.
+
+OPEN accepts `SCENE_O_EXCL` (32) with create and write access. A collision
+returns -17 before any truncation. `SCENE_O_PRIVATE` (64) requires exclusive
+creation and blocks other opens while referenced. PUBLISH accepts only a private
+descriptor with exactly one reference. Failure retains it for retry or discard.
+Ordinary close or process exit releases the exclusion and leaves a visible file
+for cleanup. `cp` publishes the name after writing the entire file. Multiple
+WRITE calls commit separately and the source can change during a copy.
+
+## Data volume recovery
+
+Mounting requires the project 64 MiB format, ATA serial, matching volume ID,
+geometry and backup boot sector. Reserved sector 8 holds a little-endian
+`SCNJNL01` header and sectors 9 through 31 hold up to 23 original sectors.
+Older volumes require an all-zero journal area, initialized on first write.
+Unsupported disks leave the boot archive available. The kernel never formats
+media. Back up old images first and avoid writing a pending log with older kernels.
+
+1. Merge changes by sector in heap memory. Write and flush the original sectors,
+   then write and flush the header with target LBAs and CRC32 checksums.
+2. Write and flush directories, file data and both FATs. Clear the active
+   record and flush. Large writes can return short counts. Removal and truncation
+   validate the whole chain. Large releases persist a next cluster and remaining
+   count at each batch commit.
+3. A failed home write triggers rollback. Failed rollback or uncertain final
+   commit disables further I/O on that mount and returns -5. Remount validates
+   the header, every image, address bounds and uniqueness before replay, then
+   resumes any outstanding release. Replay can itself be interrupted. If the
+   final flush failed, check the actual outcome after remount.
+
+Validation assumes ordered flushes and sector writes in QEMU. Torn headers or
+damaged undo images fail closed. Physical power loss, devices ignoring flushes
+and arbitrary media damage remain unverified. Long names and sparse files are pending.

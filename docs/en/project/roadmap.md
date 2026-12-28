@@ -119,8 +119,11 @@ observable completion criteria.
 - VFS, FAT32 read/write, file descriptors and native paths. (initial version complete)
 - FAT32 subdirectories, deletion, metadata, busy references, reboot and
   on-disk verification. (initial short-name version complete)
-- Continue with rename and cross-directory moves, long filenames, Unicode
-  paths and recovery from failed writes.
+- Rename, subtree moves, exclusive staging and user-space cp and mv.
+  (initial short-name version complete)
+- Sector rollback, mount recovery and resumable release on the project disk.
+  (initial QEMU version complete, physical power loss unverified)
+- Continue with long filenames, Unicode paths and multi-sector name recovery.
 - User shell, pipelines, redirection and basic Unix tools. (initial version
   complete, on-screen terminal in M5)
 

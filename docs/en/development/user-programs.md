@@ -80,7 +80,8 @@ denied input and display access, bad blit buffers and out-of-bounds rectangles.
 supports single and double quotes, escaping, up to eight pipeline stages,
 input on the first stage and truncating or appending output on the last.
 Bare command names resolve in `/bin`. Builtins are `help`, `cd` and `exit`.
-Programs include `echo`, `cat`, `ls`, `pwd`, `upper`, `wc`, `calc` and `sleep`. Variable
+Programs include `echo`, `cat`, `ls`, `pwd`, `upper`, `wc`, `calc`, `sleep`,
+`mkdir`, `rmdir`, `rm`, `cp` and `mv`. Variable
 expansion, globs, background commands and job control remain pending.
 
 `calc (1.5+2)*3` prints `10.5`. It accepts signs, the four arithmetic operations
@@ -126,10 +127,19 @@ this sequence to create a directory, read and write a file and clean up.
 mkdir /data/work
 echo note > /data/work/a.txt
 ls -p /data
-cat /data/work/a.txt
-rm /data/work/a.txt
+cp /data/work/a.txt /data/work/b.txt
+mv /data/work/b.txt /data/note.txt
+cat /data/note.txt
+rm /data/work/a.txt /data/note.txt
 rmdir /data/work
 ```
+
+`cp` copies regular files, including boot programs and resources, without
+granting execute access. `mv` moves files and subtrees inside `/data`. Neither
+overwrites a destination. Multiple sources require an existing target directory.
+Missing arguments return 2. Individual failures return 1 after processing
+the remaining paths. Copies use a private `.TMP` file in the data root until
+[publication](../api/storage.md). Abnormal exit can leave this file behind.
 
 `--shell` checks prompts in a multiline pipe session, failed-command cleanup,
 reader exit, 8193 bytes over 4096-byte pipes, redirected contents and statuses.

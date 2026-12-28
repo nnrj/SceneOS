@@ -16,6 +16,7 @@ struct pipe;
 struct scene_open_file {
     enum file_kind kind;
     uint32_t flags;
+    uint32_t parent;
     size_t references;
     uint64_t position;
     union {
@@ -79,6 +80,7 @@ static bool prefix(const char *path, const char *part) {
 }
 
 struct resolved {
+    uint32_t ancestors[SCENE_PATH_MAX / 2U + 1U];
     char path[SCENE_PATH_MAX];
     const char *leaf;
     uint32_t parent;
@@ -140,6 +142,7 @@ static int resolve(const struct scene_files *files, const char *path, enum walk_
         uint32_t flags;
     } stack[SCENE_PATH_MAX / 2U + 1U] = {{0, 1, SCENE_FILE_READ_ONLY}};
     size_t depth = 0;
+    memset(node->ancestors, 0, sizeof(node->ancestors));
     node->missing = false;
     node->path[0] = '/';
     node->path[1] = 0;
@@ -172,6 +175,7 @@ static int resolve(const struct scene_files *files, const char *path, enum walk_
         }
         if (length == 2U && begin[0] == '.' && begin[1] == '.') {
             if (depth > 0) {
+                node->ancestors[depth] = 0;
                 --depth;
                 node->path[stack[depth].length] = 0;
             }
@@ -206,6 +210,9 @@ static int resolve(const struct scene_files *files, const char *path, enum walk_
         }
         if ((!last || *part == '/') && node->status.type != SCENE_FILE_DIRECTORY) {
             return -SCENE_ENOTDIR;
+        }
+        if (node->status.type == SCENE_FILE_DIRECTORY) {
+            node->ancestors[depth + 1U] = node->fat.cluster;
         }
         if (last) {
             return 0;
@@ -280,7 +287,11 @@ static void drop(struct scene_open_file *file) {
 void scene_files_init(struct scene_files *files, const struct scene_files *parent) {
     files->next = active_files;
     active_files = files;
-    files->cwd_cluster = parent == 0 ? 0 : parent->cwd_cluster;
+    if (parent != 0) {
+        memcpy(files->cwd_clusters, parent->cwd_clusters, sizeof(files->cwd_clusters));
+    } else {
+        memset(files->cwd_clusters, 0, sizeof(files->cwd_clusters));
+    }
     copy_name(files->cwd, parent == 0 ? "/" : parent->cwd);
     for (size_t i = 0; i < SCENE_FD_MAX; ++i) {
         if (parent != 0) {
@@ -427,9 +438,14 @@ static int64_t pipe_transfer(struct scene_open_file *end, bool write,
     return result;
 }
 
+static bool referenced(const struct scene_fat_info *info, const struct scene_open_file *except,
+    bool private_only);
+
 static int64_t open_file(struct scene_files *files, uintptr_t address, uint64_t flags) {
     const bool writable = (flags & 3U) != SCENE_O_RDONLY;
-    if ((flags & 3U) == 3U || flags > 31U || (!writable && flags != 0)) {
+    if ((flags & 3U) == 3U || flags > 127U || (!writable && flags != 0) ||
+        ((flags & SCENE_O_PRIVATE) != 0 && (flags & SCENE_O_EXCL) == 0) ||
+        ((flags & SCENE_O_EXCL) != 0 && (flags & SCENE_O_CREAT) == 0)) {
         return -SCENE_EINVAL;
     }
     struct resolved node;
@@ -437,8 +453,14 @@ static int64_t open_file(struct scene_files *files, uintptr_t address, uint64_t 
     if (error != 0) {
         return error;
     }
+    if ((flags & SCENE_O_EXCL) != 0 && !node.missing) {
+        return -SCENE_EEXIST;
+    }
     if (node.status.type == SCENE_FILE_DIRECTORY) {
         return -SCENE_EISDIR;
+    }
+    if (node.parent != 0 && !node.missing && referenced(&node.fat, 0, true)) {
+        return -SCENE_EBUSY;
     }
     size_t slot = 0;
     while (slot < SCENE_FD_MAX && files->entries[slot] != 0) {
@@ -451,6 +473,7 @@ static int64_t open_file(struct scene_files *files, uintptr_t address, uint64_t 
     if (file == 0) {
         return -SCENE_ENOMEM;
     }
+    file->parent = node.parent;
     file->flags = (uint32_t)flags;
     file->references = 1;
     file->position = 0;
@@ -458,10 +481,6 @@ static int64_t open_file(struct scene_files *files, uintptr_t address, uint64_t 
         file->kind = DISK;
         error = scene_fat_open(&volume, node.parent, node.leaf, writable, node.missing,
             (flags & SCENE_O_TRUNC) != 0, &file->file);
-        if (error == 0 && (flags & (SCENE_O_CREAT | SCENE_O_TRUNC)) != 0 &&
-            scene_block_flush(&disk) != SCENE_BLOCK_OK) {
-            error = -SCENE_EIO;
-        }
     } else {
         file->kind = ARCHIVE;
         file->image = scene_initramfs_open(archive, node.path, false);
@@ -532,9 +551,6 @@ static int64_t transfer(struct scene_open_file *file, bool write, uintptr_t addr
             file->position = (uint64_t)pos;
         }
         result = scene_fat_write(&volume, &file->file, file->position, bytes, count);
-        if (result > 0 && scene_block_flush(&disk) != SCENE_BLOCK_OK) {
-            return -SCENE_EIO;
-        }
     } else {
         if (file->kind == CONSOLE) {
             return -SCENE_EAGAIN;
@@ -602,25 +618,90 @@ static int64_t list(struct scene_files *files, uintptr_t address, size_t index, 
     return scene_space_write(scene_space_current(), output, name, n) ? 1 : -SCENE_EFAULT;
 }
 
+static bool contains_cluster(const uint32_t *clusters, uint32_t cluster) {
+    for (size_t i = 0; i <= SCENE_PATH_MAX / 2U; ++i) {
+        if (clusters[i] == cluster) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /* Paths can have different spelling. Match the actual directory cluster or
  * short entry, including inherited and duplicated references in other tasks. */
-static bool busy(const struct scene_fat_info *info) {
+static bool referenced(const struct scene_fat_info *info, const struct scene_open_file *except,
+        bool private_only) {
     for (const struct scene_files *f = active_files; f != 0; f = f->next) {
         if (info->directory) {
-            if (f->cwd_cluster == info->cluster) {
+            if (contains_cluster(f->cwd_clusters, info->cluster)) {
                 return true;
             }
             continue;
         }
         for (size_t i = 0; i < SCENE_FD_MAX; ++i) {
             const struct scene_open_file *file = f->entries[i];
-            if (file != 0 && file->kind == DISK &&
+            if (file != 0 && file != except && file->kind == DISK &&
+                (!private_only || (file->flags & SCENE_O_PRIVATE)) &&
                 file->file.sector == info->file.sector && file->file.offset == info->file.offset) {
                 return true;
             }
         }
     }
     return false;
+}
+
+static int rename_to(struct scene_files *files, uint32_t parent,
+        const struct scene_fat_info *source, uintptr_t target, struct scene_open_file *except) {
+    struct resolved dest;
+    int error = user_path(files, target, FILE_TARGET, &dest);
+    if (error != 0) {
+        return error;
+    }
+    if (dest.special) {
+        return -SCENE_EBUSY;
+    }
+    if (dest.parent == 0) {
+        return -SCENE_EROFS;
+    }
+    if (!dest.missing) {
+        return source->file.sector == dest.fat.file.sector &&
+            source->file.offset == dest.fat.file.offset ? 0 : -SCENE_EEXIST;
+    }
+    if (source->directory && contains_cluster(dest.ancestors, source->cluster)) {
+        return -SCENE_EINVAL;
+    }
+    if (referenced(source, except, false)) {
+        return -SCENE_EBUSY;
+    }
+    return scene_fat_rename(&volume, parent, source, dest.parent, dest.leaf);
+}
+
+/* Publish or discard a private O_EXCL creation in one operation. A failed
+ * publication keeps the fd valid for cleanup without a close/unlink race. */
+static int publish(struct scene_files *files, size_t slot, uintptr_t target) {
+    struct scene_open_file *file = files->entries[slot];
+    if (file->kind != DISK || (file->flags & SCENE_O_PRIVATE) == 0) {
+        return -SCENE_EBADF;
+    }
+    if (file->references != 1) {
+        return -SCENE_EBUSY;
+    }
+    struct scene_fat_info info;
+    int error = scene_fat_fstat(&volume, file->parent, file->file, &info);
+    if (error != 0) {
+        return error;
+    }
+    if (target != 0) {
+        error = rename_to(files, file->parent, &info, target, file);
+    } else {
+        error = referenced(&info, file, false) ? -SCENE_EBUSY :
+            scene_fat_remove(&volume, file->parent, &info);
+    }
+    if (error == 0) {
+        files->entries[slot] = 0;
+        drop(file);
+    }
+    return error;
 }
 
 static int path_operation(struct scene_files *files, uint64_t number, uintptr_t address,
@@ -640,7 +721,7 @@ static int path_operation(struct scene_files *files, uint64_t number, uintptr_t 
             return -SCENE_ENOTDIR;
         }
         copy_name(files->cwd, node.path);
-        files->cwd_cluster = node.fat.cluster;
+        memcpy(files->cwd_clusters, node.ancestors, sizeof(files->cwd_clusters));
         return 0;
     }
     if (make && !node.missing) {
@@ -652,19 +733,19 @@ static int path_operation(struct scene_files *files, uint64_t number, uintptr_t 
     if (node.parent == 0) {
         return -SCENE_EROFS;
     }
+    if (number == SCENE_SYS_RENAME) {
+        return rename_to(files, node.parent, &node.fat, output, 0);
+    }
     if (make) {
         error = scene_fat_mkdir(&volume, node.parent, node.leaf);
     } else {
         if ((number == SCENE_SYS_RMDIR) != node.fat.directory) {
             return node.fat.directory ? -SCENE_EISDIR : -SCENE_ENOTDIR;
         }
-        if (busy(&node.fat)) {
+        if (referenced(&node.fat, 0, false)) {
             return -SCENE_EBUSY;
         }
         error = scene_fat_remove(&volume, node.parent, &node.fat);
-    }
-    if (error == 0 && scene_block_flush(&disk) != SCENE_BLOCK_OK) {
-        return -SCENE_EIO;
     }
     return error;
 }
@@ -681,7 +762,7 @@ static int64_t dispatch(struct scene_files *files, uint64_t number, uint64_t a,
         return list(files, a, b, c);
     }
     if (number == SCENE_SYS_CHDIR || number == SCENE_SYS_STAT || number == SCENE_SYS_MKDIR ||
-        number == SCENE_SYS_UNLINK || number == SCENE_SYS_RMDIR) {
+        number == SCENE_SYS_UNLINK || number == SCENE_SYS_RMDIR || number == SCENE_SYS_RENAME) {
         return path_operation(files, number, a, b);
     }
     if (number == SCENE_SYS_GETCWD) {
@@ -700,6 +781,8 @@ static int64_t dispatch(struct scene_files *files, uint64_t number, uint64_t a,
     }
     struct scene_open_file *file = files->entries[a];
     switch (number) {
+        case SCENE_SYS_PUBLISH:
+            return publish(files, a, b);
         case SCENE_SYS_POLL:
             if (file->kind != PIPE) {
                 return -SCENE_EINVAL;

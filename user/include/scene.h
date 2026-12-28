@@ -29,6 +29,8 @@ int mkdir(const char *path);
 int unlink(const char *path);
 int rmdir(const char *path);
 int stat(const char *path, struct scene_stat *info);
+int rename(const char *source, const char *target);
+int publish(int fd, const char *target);
 int puts(const char *text);
 int64_t send_message(uint64_t pid, const void *bytes, size_t size, uint64_t deadline);
 int64_t receive_message(struct scene_message *message, uint64_t deadline);

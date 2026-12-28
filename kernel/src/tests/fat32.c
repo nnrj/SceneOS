@@ -19,6 +19,7 @@ static enum scene_block_result read_test(void *ctx, uint64_t lba, uint8_t *data)
 static enum scene_block_result write_test(void *ctx, uint64_t lba, const uint8_t *data) {
     (void)ctx;
     if (lba == fail_write) {
+        fail_write = 0;
         return SCENE_BLOCK_IO;
     }
     memcpy(sectors[lba], data, SCENE_BLOCK_SIZE);

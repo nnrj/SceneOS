@@ -5,5 +5,6 @@
 
 bool scene_block_self_test(void);
 bool scene_fat_self_test(void);
+bool scene_journal_self_test(void);
 
 #endif

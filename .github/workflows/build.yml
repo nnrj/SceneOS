@@ -11,7 +11,7 @@ permissions:
 jobs:
   x86_64:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
 
     steps:
       - name: Check out source
@@ -239,7 +239,7 @@ jobs:
       - name: Validate user images with PIC and TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --programs --pic --tsc-clock --timeout 15
 
-      - name: Validate FAT32 damage and exhaustion plus ATA PIO on a disposable disk
+      - name: Cut FAT32 writes and flushes, reject damaged journals and check ATA PIO
         run: python3 tools/scenectl.py smoke --block --timeout 15
 
       - name: Validate ATA PIO with PIC and TSC in Release
@@ -248,16 +248,16 @@ jobs:
       - name: Validate delayed ATA completion and on-disk contents
         run: python3 tools/scenectl.py smoke --block --slow-disk --timeout 20
 
-      - name: Validate nested FAT32 directories, deletion and both allocation tables on two boots
+      - name: Check legacy FAT32 upgrade, rename, recovery and both FAT copies on two boots
         run: python3 tools/scenectl.py smoke --files --timeout 15
 
-      - name: Check working directory and file reference ownership with local preemption
+      - name: Check working directories and exclusive copy publication under local preemption
         run: python3 tools/scenectl.py smoke --files --cpus 2 --lapic-scheduler --timeout 25
 
       - name: Validate VFS and FAT32 with PIC and TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --files --pic --tsc-clock --timeout 15
 
-      - name: Validate shell pipelines, double arithmetic and redirection
+      - name: Validate cp, mv, shell pipelines, double arithmetic and redirection
         run: python3 tools/scenectl.py smoke --shell --timeout 15
 
       - name: Check user sleep and shell pipelines under local APIC scheduling
@@ -266,7 +266,7 @@ jobs:
       - name: Validate shell with PIC and TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --shell --pic --tsc-clock --timeout 15
 
-      - name: Verify desktop pointer, UTF-8 editing, layout switching and process reaping
+      - name: Verify desktop file transfers, pointer, UTF-8 editing and process reaping
         run: python3 tools/scenectl.py smoke --desktop
 
       - name: Verify the desktop with PIC and TSC in Release

@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import struct
+import zlib
 
 
 SECTOR = 512
@@ -10,9 +11,23 @@ RESERVED = 32
 FAT_SECTORS = 1024
 DATA = RESERVED + FAT_SECTORS * 2
 SERIAL = "SCENEOS-DATA-0001"
+HEADER = 8
+SLOTS = RESERVED - HEADER - 1
 
 
-def create(path: Path) -> None:
+def journal(images: dict[int, bytes], pending: int = 0, remaining: int = 0) -> bytes:
+    if len(images) > SLOTS:
+        raise ValueError("Undo batch exceeds reserved area")
+    record = bytearray(SECTOR)
+    struct.pack_into("<8sIII", record, 0, b"SCNJNL01", len(images), pending, remaining)
+    for i, (lba, image) in enumerate(images.items()):
+        struct.pack_into("<I", record, 24 + 4 * i, lba)
+        struct.pack_into("<I", record, 24 + 4 * (SLOTS + i), zlib.crc32(image))
+    struct.pack_into("<I", record, 20, zlib.crc32(record))
+    return bytes(record)
+
+
+def create(path: Path, *, legacy: bool = False) -> None:
     """Create exclusively. Never format an existing file or physical device."""
     boot = bytearray(SECTOR)
     boot[:11] = b"\xeb\x58\x90SCENEOS "
@@ -34,6 +49,9 @@ def create(path: Path) -> None:
             disk.seek(offset * SECTOR)
             disk.write(boot)
             disk.write(info)
+        if not legacy:
+            disk.seek(HEADER * SECTOR)
+            disk.write(journal({}))
         for offset in (RESERVED, RESERVED + FAT_SECTORS):
             disk.seek(offset * SECTOR)
             disk.write(struct.pack("<III", 0x0ffffff8, 0xffffffff, 0x0fffffff))
@@ -54,9 +72,47 @@ def persistent(directory: Path) -> Path:
     return path
 
 
+def interrupt_test_file(path: Path) -> None:
+    """Model a cut after a partial home write during a multi-batch release."""
+    if (path.name != "files-test.raw" or path.is_symlink() or not path.is_file() or
+            path.stat().st_nlink != 1 or path.stat().st_size != SECTOR * SECTORS):
+        raise ValueError("Fault injection requires an isolated files-test.raw")
+    with path.open("r+b") as disk:
+        disk.seek(HEADER * SECTOR)
+        if disk.read(SECTOR) != journal({}):
+            raise ValueError("Test journal is not clean")
+        # A previously detached chain spanning 14 pairs of FAT sectors
+        # requires more than one committed release batch.
+        chain = [i * 128 for i in range(1, 15)]
+        for first in (RESERVED, RESERVED + FAT_SECTORS):
+            for cluster, link in zip(chain, chain[1:] + [0x0fffffff]):
+                offset = first * SECTOR + cluster * 4
+                disk.seek(offset)
+                if disk.read(4) != bytes(4):
+                    raise ValueError("Would overwrite an allocated test cluster")
+                disk.seek(offset)
+                disk.write(struct.pack("<I", link))
+        images = {}
+        for lba in (RESERVED + 1, RESERVED + FAT_SECTORS + 1, RESERVED + 2,
+                    RESERVED + FAT_SECTORS + 2):
+            disk.seek(lba * SECTOR)
+            images[lba] = disk.read(SECTOR)
+        disk.seek(HEADER * SECTOR)
+        disk.write(journal(images, chain[0], len(chain)))
+        for image in images.values():
+            disk.write(image)
+        for lba in list(images)[:3]:
+            disk.seek(lba * SECTOR)
+            disk.write(bytes(4))
+        print("Injected interrupted 4-sector update and 14 detached clusters")
+
+
 def verify_test_file(path: Path) -> None:
     """Read the isolated test volume independently after each VM exits."""
     with path.open("rb") as disk:
+        disk.seek(HEADER * SECTOR)
+        if disk.read(SECTOR) != journal({}):
+            raise ValueError("Journal, checksum or reclamation cursor not clean")
         disk.seek(RESERVED * SECTOR)
         fat = disk.read(FAT_SECTORS * SECTOR)
         if fat != disk.read(FAT_SECTORS * SECTOR):
