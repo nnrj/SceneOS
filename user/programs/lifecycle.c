@@ -45,6 +45,15 @@ int main(int argc, char **argv) {
     if (!init_tls()) {
         return 11;
     }
+    if (argc == SCENE_ARG_MAX && argv[argc] == 0) {
+        for (int i = 1; i < argc; ++i) {
+            if (strlen(argv[i]) != SCENE_ARG_LENGTH - 1U || argv[i][0] != 'a' ||
+                argv[i][SCENE_ARG_LENGTH - 2U] != 'a') {
+                return 32;
+            }
+        }
+        return 0;
+    }
     if (argc != 2 || argv[argc] != 0 || initialized != 0x1020304050607080ULL) {
         return 1;
     }
@@ -93,6 +102,28 @@ int main(int argc, char **argv) {
     }
     const char *missing[] = {"/bin/missing"};
     const char *invalid[] = {(const char *)UINTPTR_MAX};
+    char oversized[SCENE_ARG_LENGTH + 1U];
+    memset(oversized, 'a', SCENE_ARG_LENGTH);
+    oversized[SCENE_ARG_LENGTH] = 0;
+    const char *large[SCENE_ARG_MAX] = {"/bin/missing"};
+    for (size_t i = 1; i < SCENE_ARG_MAX; ++i) {
+        large[i] = oversized;
+    }
+    if (spawn(2, large) != -SCENE_E2BIG) {
+        return 30;
+    }
+    oversized[SCENE_ARG_LENGTH - 1U] = 0;
+    if (spawn(SCENE_ARG_MAX, large) != -SCENE_ENOENT) {
+        return 31;
+    }
+    large[0] = "/bin/lifecycle";
+    const int64_t full = spawn(SCENE_ARG_MAX, large);
+    struct scene_exit_status completed;
+    if (full <= 0 || waitpid((uint64_t)full, &completed) != full ||
+        completed.fault != 0 || completed.code != 0) {
+        return 33;
+    }
+    puts("User full argument vector and length bounds: verified");
     if (scene_call(SCENE_SYS_DISPLAY, 0, 0, 0, 0) != -SCENE_EACCES ||
         scene_call(SCENE_SYS_INPUT, 0, 0, 0, 0) != -SCENE_EACCES ||
         scene_call(SCENE_SYS_INPUT_RAW, 0, 0, 0, 0) != -SCENE_EACCES ||

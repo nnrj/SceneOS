@@ -77,6 +77,8 @@ mounted at `/data`. Back it up before removing the build directory. The
 It interrupts a journal update between boots and verifies both FATs and allocation.
 Use `cp /bin/echo /data/echo` and `mv /data/echo /data/sample` to try a binary copy
 and rename. Both commands protect existing destinations.
+Use `echo test > "/data/你好 notes.txt"` and `ls /data` to try Unicode filenames.
+The terminal accepts Pinyin via F9. See [user programs](docs/en/development/user-programs.md).
 Try `mkdir /data/work` and `ls -p /data`. Use `rm` for files and `rmdir` for
 empty directories. Open files and active working directories are protected.
 User utilities include `sh`, `echo`, `cat`, `ls`, `pwd`, `wc`, `upper`, `sleep` and `calc`.

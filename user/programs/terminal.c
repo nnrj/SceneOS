@@ -7,7 +7,7 @@
 #define BG 0xff102536U
 #define TEXT 0xffe3edf0U
 #define MINT 0xff79e1c2U
-#define LINE_BYTES 512U
+#define LINE_BYTES 4096U
 
 /* Keep editing coordinates in Unicode scalars. Only IPC and pipes carry
  * UTF-8 bytes. A partial scalar from a pipe can span multiple reads. */

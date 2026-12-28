@@ -5,6 +5,7 @@ set(SCENEOS_KERNEL_SOURCES
     src/core/clock.c
     src/core/elf.c
     src/fs/fat32.c
+    src/fs/fat_name.c
     src/fs/fat_transaction.c
     src/fs/vfs.c
     src/core/initramfs.c
@@ -61,6 +62,7 @@ target_include_directories(scene-kernel PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
     "${PROJECT_SOURCE_DIR}/include"
     "${PROJECT_SOURCE_DIR}/third_party/limine"
+    "${PROJECT_SOURCE_DIR}/third_party/text"
 )
 
 set_target_properties(scene-kernel PROPERTIES

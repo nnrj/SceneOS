@@ -92,5 +92,5 @@ bool scene_fat_self_test(void) {
     sectors[1][8] = 2;
     memcpy(sectors[2], sectors[1], SCENE_BLOCK_SIZE);
     char name[13];
-    return scene_fat_list(&fs, 2, 0, name) == -SCENE_EIO;
+    return scene_fat_list(&fs, 2, 0, name, sizeof(name), true) == -SCENE_EIO;
 }

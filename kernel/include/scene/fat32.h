@@ -24,6 +24,9 @@ struct scene_fat32 {
 struct scene_fat_file {
     uint32_t sector;
     uint32_t offset;
+    uint32_t start;
+    uint16_t begin;
+    uint8_t parts;
 };
 
 struct scene_fat_info {
@@ -32,7 +35,6 @@ struct scene_fat_info {
     uint32_t size;
     bool directory;
     bool read_only;
-    bool long_name;
 };
 
 /* The VFS serializes operations and pins directory entries of live files.
@@ -53,6 +55,7 @@ int64_t scene_fat_read(struct scene_fat32 *fs, const struct scene_fat_file *file
     uint64_t pos, void *buffer, size_t size);
 int64_t scene_fat_write(struct scene_fat32 *fs, const struct scene_fat_file *file,
     uint64_t pos, const void *buffer, size_t size);
-int scene_fat_list(struct scene_fat32 *fs, uint32_t directory, size_t index, char name[13]);
+int scene_fat_list(struct scene_fat32 *fs, uint32_t directory, size_t index, char *name,
+    size_t capacity, bool legacy);
 
 #endif

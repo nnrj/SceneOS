@@ -185,6 +185,9 @@ and cluster reclamation. The project data volume reserves space for up to
 23 original sectors per batch. Directory moves, data writes and both FATs share
 the same recovery path. Mount replays interrupted batches before resuming
 long chain releases from the last committed cursor.
+VFAT long names and aliases share one entry. The kernel compares names with
+Unicode simple case folding and allocates contiguous entry groups across
+fragmented FAT chains in one transaction. Legacy LIST keeps its output bound.
 Pipe endpoints close on exit. Pipe transfers wait outside scheduling exclusion
 and recheck readiness after entering it. The standalone `/bin/sh` parses
 commands, sets up pipes and redirections and waits for children in user space.

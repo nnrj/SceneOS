@@ -82,6 +82,10 @@ int listdir(const char *path, size_t index, char name[SCENE_NAME_MAX]) {
     return (int)scene_call(SCENE_SYS_LIST, (uintptr_t)path, index, (uintptr_t)name, 0);
 }
 
+int listdir_ex(const char *path, size_t index, char *name, size_t capacity) {
+    return (int)scene_call(SCENE_SYS_LIST_EX, (uintptr_t)path, index, (uintptr_t)name, capacity);
+}
+
 int chdir(const char *path) {
     return (int)scene_call(SCENE_SYS_CHDIR, (uintptr_t)path, 0, 0, 0);
 }

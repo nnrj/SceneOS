@@ -123,7 +123,9 @@ observable completion criteria.
   (initial short-name version complete)
 - Sector rollback, mount recovery and resumable release on the project disk.
   (initial QEMU version complete, physical power loss unverified)
-- Continue with long filenames, Unicode paths and multi-sector name recovery.
+- VFAT names, Unicode paths, short aliases, recovery across directory clusters
+  and Chinese input in the desktop. (initial version complete)
+- Provide an interactive rescue console for display-less boots.
 - User shell, pipelines, redirection and basic Unix tools. (initial version
   complete, on-screen terminal in M5)
 

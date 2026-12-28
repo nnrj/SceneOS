@@ -112,7 +112,7 @@ static bool setup(void) {
     return true;
 }
 
-enum operation { MOVE, GROW, REMOVE, TRUNCATE, MAKE };
+enum operation { MOVE, GROW, REMOVE, TRUNCATE, MAKE, EXTEND_NAME };
 
 static int change(struct scene_fat32 *fs, enum operation op) {
     struct scene_fat_info child, info;
@@ -134,6 +134,12 @@ static int change(struct scene_fat32 *fs, enum operation op) {
             return scene_fat_open(fs, child.cluster, "file", true, false, true, &info.file);
         case MAKE:
             return scene_fat_mkdir(fs, child.cluster, "added");
+        case EXTEND_NAME: {
+            char name[256];
+            memset(name, 'A', 255);
+            name[255] = 0;
+            return scene_fat_rename(fs, child.cluster, &info, 4, name);
+        }
     }
     return -SCENE_EINVAL;
 }
@@ -197,7 +203,7 @@ static bool reject_damage(void) {
     struct scene_fat32 fs;
     reset_device();
     memcpy(&disk, &original, sizeof(disk));
-    /* A move stages target, dotdot, source. Fail the third home write. */
+    /* A move stages source, target, dotdot. Fail the third home write. */
     cut = 9;
     if (!scene_fat_mount(&fs, &device) || change(&fs, MOVE) != -SCENE_EIO || !fs.failed) {
         return false;
@@ -218,7 +224,7 @@ static bool reject_damage(void) {
         } else if (i == 3) {
             replace_field(32, 8);
         } else if (i == 4) {
-            replace_field(28, ROOT + 2U);
+            replace_field(28, ROOT);
         } else if (i == 5) {
             replace_field(32, 131072U);
         } else if (i == 6) {
@@ -255,14 +261,99 @@ static bool reject_damage(void) {
     return true;
 }
 
+/* The 21 slots start at slot 13 of cluster 4. Cluster 5 backs another
+ * file and the two extension clusters are allocated in reverse order. */
+static bool fragmented_names(void) {
+    reset_device();
+    memcpy(&disk, &original, sizeof(disk));
+    struct scene_fat32 fs;
+    struct scene_fat_file file;
+    if (!scene_fat_mount(&fs, &device)) {
+        return false;
+    }
+    for (uint8_t i = 0; i < 11U; ++i) {
+        char s[] = "A";
+        s[0] = (char)('A' + i);
+        if (scene_fat_open(&fs, 4, s, true, true, false, &file)) {
+            return false;
+        }
+    }
+    /* Leave cluster 6 available as the second extension. */
+    fs.next_free = 7;
+    fs.limit = 8;
+    char name[256];
+    memset(name, 'X', 255);
+    name[255] = 0;
+    struct scene_fat_info info;
+    if (scene_fat_open(&fs, 4, name, true, true, false, &file) ||
+        file.parts != 20 || file.start != 4 || file.begin != 13U * 32U ||
+        file.sector != ROOT + 4U || file.offset != 32U || locate(FAT)[16] != 7 ||
+        locate(FAT)[28] != 6 || scene_fat_lookup(&fs, 4, name, &info) ||
+        scene_fat_remove(&fs, 4, &info) || scene_fat_lookup(&fs, 4, name, &info) != -SCENE_ENOENT ||
+        scene_fat_open(&fs, 4, name, true, true, false, &file) ||
+        file.sector != ROOT + 4U || file.offset != 32U || memcmp(locate(ROOT + 3U), "hello", 5)) {
+        return false;
+    }
+    return true;
+}
+
+static bool malformed_names(void) {
+    reset_device();
+    memcpy(&disk, &original, sizeof(disk));
+    struct scene_fat32 fs;
+    struct scene_fat_info info;
+    const char *name = "abcdefghijkl🚀.txt";
+    if (!scene_fat_mount(&fs, &device) || scene_fat_mkdir(&fs, PARENT, name) ||
+        scene_fat_lookup(&fs, PARENT, name, &info) || info.file.parts != 2) {
+        return false;
+    }
+    /* First record holds the low surrogate, second holds its high half.
+     * Check missing order, nonzero reserved fields, padding, premature
+     * terminator, broken pair, checksum and an orphan followed by deletion. */
+    static const struct {
+        uint8_t offset;
+        uint8_t value;
+    } faults[] = {
+        {0, 2}, {0, 0x40}, {0, 0x55}, {32, 2}, {32, 0x41}, {12, 1},
+        {26, 1}, {14, 1}, {16, 0}, {2, 0}, {63, 0}, {64, 0xe5}, {64, 0}
+    };
+    memcpy(&damaged, &disk, sizeof(disk));
+    for (size_t i = 0; i <= sizeof(faults) / sizeof(faults[0]); ++i) {
+        memcpy(&disk, &damaged, sizeof(disk));
+        uint8_t *first = locate(ROOT) + 64;
+        if (i < sizeof(faults) / sizeof(faults[0])) {
+            if (first[faults[i].offset] == faults[i].value) {
+                return false;
+            }
+            first[faults[i].offset] = faults[i].value;
+        } else {
+            first[13] ^= 1U;
+            first[45] ^= 1U;
+        }
+        reset_device();
+        char result[SCENE_FILENAME_CAP];
+        if (scene_fat_lookup(&fs, PARENT, "abcdef~1.txt", &info) != -SCENE_EIO ||
+            scene_fat_list(&fs, PARENT, 2, result, sizeof(result), false) != -SCENE_EIO ||
+            scene_fat_mkdir(&fs, PARENT, "other") != -SCENE_EIO || steps) {
+            scene_log_u64("Invalid long name missed: ", i);
+            return false;
+        }
+    }
+    return true;
+}
+
 bool scene_journal_self_test(void) {
     const size_t baseline = scene_heap_allocated_bytes();
     uint32_t tested = 0;
     if (!setup() || !every_cut(MOVE, &tested) || !every_cut(GROW, &tested) ||
         !every_cut(REMOVE, &tested) || !every_cut(TRUNCATE, &tested) ||
-        !every_cut(MAKE, &tested) || !reject_damage() || scene_heap_allocated_bytes() != baseline) {
+        !every_cut(MAKE, &tested) || !every_cut(EXTEND_NAME, &tested) ||
+        !reject_damage() || !malformed_names() || !fragmented_names() ||
+        scene_heap_allocated_bytes() != baseline) {
         return false;
     }
     scene_log_u64("FAT32 write/flush cuts checked: ", tested);
+    scene_log_line("VFAT invalid sequences and interrupted long rename: verified");
+    scene_log_line("VFAT fragmented three-sector reuse: verified");
     return true;
 }

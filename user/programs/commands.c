@@ -148,6 +148,26 @@ int main(void) {
         return 21;
     }
     puts("Shell cp and mv, binary payloads and collision protection verified");
+    if (run("mkdir '/data/课程 笔记'") ||
+        run("echo 你好 > '/data/课程 笔记/Résumé.txt'") ||
+        run("cp '/data/课程 笔记/RÉSUMÉ.TXT' '/data/课程 笔记/另一份.txt'") ||
+        run("mv '/data/课程 笔记/另一份.txt' '/data/星球🚀.txt'") ||
+        run("cat '/data/星球🚀.txt' | cat > /data/result") ||
+        !check("/data/result", "你好\n") ||
+        run("ls '/data/课程 笔记' > /data/list") || !check("/data/list", "Résumé.txt\n") ||
+        run("rm '/data/课程 笔记/résumé.txt' /data/星球🚀.txt") ||
+        run("rmdir '/data/课程 笔记'")) {
+        return 22;
+    }
+    char command[900] = "echo ok > /data/";
+    const size_t start_name = strlen(command);
+    for (size_t i = 0; i < 255; ++i) {
+        memcpy(command + start_name + 3U * i, "文", 3);
+    }
+    if (run(command) || !check(command + 10, "ok\n") || unlink(command + 10)) {
+        return 23;
+    }
+    puts("Shell quoted Unicode paths and 765-byte component verified");
     int ends[2];
     if (pipe((int *)UINTPTR_MAX) != -SCENE_EFAULT || pipe(ends) != 0 ||
         ends[0] != 3 || ends[1] != 4 || write(ends[1], block, sizeof(block)) != sizeof(block) ||

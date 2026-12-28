@@ -193,6 +193,113 @@ static int moves(void) {
     return 0;
 }
 
+static int names(void) {
+    const unsigned create = SCENE_O_CREAT | SCENE_O_EXCL | SCENE_O_RDWR;
+    static const char folder[] = "资料 2026";
+    static const char stored[] = "abcdefghijkl🚀.txt";
+    static const char second[] = "abcdef друг.txt";
+    static const char exact[] = "1234567890ABC";
+    static const char exact2[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    struct scene_stat info;
+    char name[SCENE_FILENAME_CAP];
+    char maximum[SCENE_FILENAME_CAP + 3];
+    for (size_t i = 0; i < 256; ++i) {
+        memcpy(maximum + 3U * i, "文", 3);
+    }
+    maximum[768] = 0;
+    if (open(maximum, create) != -SCENE_ENAMETOOLONG || mkdir("bad.") != -SCENE_EINVAL ||
+        mkdir("bad ") != -SCENE_EINVAL || mkdir("bad*") != -SCENE_EINVAL ||
+        mkdir("a\xed\xa0\x80") != -SCENE_EINVAL || mkdir("\xf4\x90\x80\x80") != -SCENE_EINVAL ||
+        mkdir("\xe4\xb8") != -SCENE_EINVAL || mkdir("a\xc0\xaf") != -SCENE_EINVAL ||
+        mkdir("\x80") != -SCENE_EINVAL || mkdir("\xef\xbf\xbd") || rmdir("\xef\xbf\xbd")) {
+        return 70;
+    }
+    maximum[765] = 0;
+    const int old = stat(folder, &info);
+    if (old == -SCENE_ENOENT) {
+        if (mkdir(folder) || chdir(folder) || open("abcdef~1.txt", create) != 3 || close(3) ||
+            open(stored, create) != 3 || write(3, expected, sizeof(expected)) != sizeof(expected) ||
+            close(3) || open(second, create) != 3 || close(3) ||
+            open(exact, create) != 3 || close(3) || open(exact2, create) != 3 || close(3) ||
+            open(maximum, create) != 3 || write(3, "UTF8", 4) != 4 || close(3)) {
+            return 71;
+        }
+        puts("Created FAT32 Unicode names and aliases");
+    } else if (old == 0 && !chdir(folder)) {
+        puts("Found FAT32 Unicode names after reboot");
+    } else {
+        return 72;
+    }
+    if (listdir_ex(".", 1, name, sizeof(name)) != 1 || strcmp(name, stored) ||
+        listdir_ex(".", 2, name, sizeof(name)) != 1 || strcmp(name, second) ||
+        listdir_ex(".", 3, name, sizeof(name)) != 1 || strcmp(name, exact) ||
+        listdir_ex(".", 4, name, sizeof(name)) != 1 || strcmp(name, exact2) ||
+        listdir_ex(".", 5, name, sizeof(name)) != 1 || strcmp(name, maximum) ||
+        listdir_ex(".", 6, name, sizeof(name)) != 0) {
+        return 73;
+    }
+    name[0] = '!';
+    if (listdir_ex(".", 5, name, sizeof(name) - 1U) != -SCENE_ENAMETOOLONG || name[0] != '!' ||
+        listdir_ex(".", 5, (char *)UINTPTR_MAX, sizeof(name)) != -SCENE_EFAULT ||
+        listdir_ex("/bin", 0, name, 0) != -SCENE_ENAMETOOLONG ||
+        listdir(".", 5, name) != 1 || strcmp(name, "______~1") ||
+        open(name, SCENE_O_RDONLY) != 3 || read(3, actual, 8) != 4 ||
+        memcmp(actual, "UTF8", 4) || close(3)) {
+        return 74;
+    }
+    if (open("ABCDEF~2.TXT", SCENE_O_RDONLY) != 3 ||
+        unlink(stored) != -SCENE_EBUSY || rename(stored, "t") != -SCENE_EBUSY ||
+        read(3, actual, sizeof(actual)) != sizeof(actual) ||
+        memcmp(actual, expected, sizeof(actual)) || close(3) ||
+        open("Abcdef ДРУГ.TXT", create) != -SCENE_EEXIST ||
+        stat("abcDEF~3.txt", &info) || info.size != 0 ||
+        mkdir("Été 𐐀") || mkdir("été 𐐨") != -SCENE_EEXIST ||
+        rename("Été 𐐀", "été 𐐨/loop") != -SCENE_EINVAL || rmdir("ÉTÉ 𐐨")) {
+        return 75;
+    }
+    if (open("Long temporary name", create | SCENE_O_PRIVATE) != 3 ||
+        write(3, expected, sizeof(expected)) != sizeof(expected) ||
+        publish(3, "another name.bin") || stat("Long temporary name", &info) != -SCENE_ENOENT ||
+        rename("another name.bin", "../跨目录移动") || stat("../跨目录移动", &info) ||
+        info.size != sizeof(expected) || rename("../跨目录移动", "short") ||
+        rename("short", "删除 测试.txt") || unlink("删除 测试.txt") ||
+        listdir_ex(".", 6, name, sizeof(name)) != 0 || chdir("..")) {
+        return 76;
+    }
+    if (mkdir("目录甲") || mkdir("目录甲/目录乙") ||
+        rename("目录甲/目录乙", "目录丙") || rename("目录丙", "目录甲/目录丁") ||
+        rmdir("目录甲/目录丁") || rmdir("目录甲")) {
+        return 77;
+    }
+    if (mkdir("aliases") || chdir("aliases")) {
+        return 78;
+    }
+    char similar[] = "abcdef name A.txt";
+    for (int i = 0; i < 12; ++i) {
+        similar[12] = (char)('A' + i);
+        if (open(similar, create) != 3 || write(3, similar + 12, 1) != 1 || close(3)) {
+            return 79;
+        }
+    }
+    if (open("ABCDE~10.TXT", SCENE_O_RDONLY) != 3 || read(3, name, 1) != 1 ||
+        name[0] != 'J' || close(3) || unlink("abcdef~2.txt") ||
+        open("abcdef reused.txt", create) != 3 || close(3) ||
+        stat("abcdef~2.txt", &info) || info.size != 0 || unlink("abcdef reused.txt")) {
+        return 80;
+    }
+    for (int i = 0; i < 12; ++i) {
+        similar[12] = (char)('A' + i);
+        if (unlink(similar) != (i == 1 ? -SCENE_ENOENT : 0)) {
+            return 81;
+        }
+    }
+    if (chdir("..") || rmdir("aliases")) {
+        return 82;
+    }
+    puts("FAT32 UTF-16 boundaries, Unicode folds, aliases and long moves verified");
+    return 0;
+}
+
 int main(int argc, char **argv) {
     char name[SCENE_NAME_MAX];
     if (argc == 2 && strcmp(argv[1], "compete") == 0) {
@@ -214,7 +321,7 @@ int main(int argc, char **argv) {
     }
     if (chdir("/bin//.././data/") != 0 || getcwd(name, sizeof(name)) != 5 ||
         strcmp(name, "/data") != 0 || open("../bin/init", SCENE_O_WRONLY) != -SCENE_EROFS ||
-        open("/data/too-long-name.txt", SCENE_O_RDONLY) != -SCENE_EINVAL ||
+        open("/data/too-long-name.txt", SCENE_O_RDONLY) != -SCENE_ENOENT ||
         open("/data", SCENE_O_RDONLY) != -SCENE_EISDIR ||
         open("/bin/init/..", SCENE_O_RDONLY) != -SCENE_ENOTDIR ||
         open((const char *)UINTPTR_MAX, SCENE_O_RDONLY) != -SCENE_EFAULT) {
@@ -261,7 +368,7 @@ int main(int argc, char **argv) {
         }
     }
     if (listdir(".", 18, name) != 1 || strcmp(name, "FILEQ") != 0 ||
-        listdir(".", 20, name) != 0) {
+        listdir(".", 21, name) != 0) {
         return 6;
     }
     const int nested = directories();
@@ -272,8 +379,12 @@ int main(int argc, char **argv) {
     if (moved != 0) {
         return moved;
     }
+    const int unicode = names();
+    if (unicode != 0) {
+        return unicode;
+    }
     if (listdir(".", 19, name) != 1 || strcmp(name, "NOTES") ||
-        listdir(".", 20, name) != 0) {
+        listdir(".", 20, name) != 1 || strcmp(name, "资料 2026") || listdir(".", 21, name) != 0) {
         return 50;
     }
     for (int i = 3; i < (int)SCENE_FD_MAX; ++i) {

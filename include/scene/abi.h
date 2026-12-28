@@ -40,6 +40,7 @@
 #define SCENE_SYS_STAT 33
 #define SCENE_SYS_RENAME 34
 #define SCENE_SYS_PUBLISH 35
+#define SCENE_SYS_LIST_EX 36
 
 #define SCENE_FILE_REGULAR 1U
 #define SCENE_FILE_DIRECTORY 2U
@@ -117,6 +118,8 @@ _Static_assert(sizeof(struct scene_raw_event) == 56U, "Raw input event ABI chang
 
 #define SCENE_FD_MAX 16U
 #define SCENE_NAME_MAX 128U
+#define SCENE_FILENAME_CAP 766U
+#define SCENE_PATH_CAP 1024U
 #define SCENE_O_RDONLY 0U
 #define SCENE_O_WRONLY 1U
 #define SCENE_O_RDWR 2U
@@ -130,7 +133,7 @@ _Static_assert(sizeof(struct scene_raw_event) == 56U, "Raw input event ABI chang
 #define SCENE_SEEK_END 2U
 
 #define SCENE_ARG_MAX 16U
-#define SCENE_ARG_LENGTH 128U
+#define SCENE_ARG_LENGTH SCENE_PATH_CAP
 struct scene_exit_status {
     int32_t code;
     uint32_t fault; /* Zero for exit, otherwise vector + 1 (including #DE). */

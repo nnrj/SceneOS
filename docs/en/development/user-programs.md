@@ -103,8 +103,8 @@ then F9, `nihao`, Space twice and Enter. F9 restores the previous layout.
 Wide characters occupy two terminal cells.
 F8 or the taskbar layout button cycles US, INTL and DE. In INTL type apostrophe
 then E for é. In DE press right Alt with E for €. Terminal edits Unicode
-scalars, sends up to 511 UTF-8 bytes plus newline and recalls the previous
-command. Each program argument is still limited to 127 bytes plus terminator.
+scalars, sends up to 4095 UTF-8 bytes plus newline and recalls the previous
+command. Each program argument accepts up to 1023 bytes plus terminator.
 Use Left, Right, Home, End,
 Backspace and Delete for editing, Up to recall the previous command and
 Esc, Down or Ctrl+C to clear the edit line. Ctrl+C does not signal programs
@@ -140,6 +140,20 @@ overwrites a destination. Multiple sources require an existing target directory.
 Missing arguments return 2. Individual failures return 1 after processing
 the remaining paths. Copies use a private `.TMP` file in the data root until
 [publication](../api/storage.md). Abnormal exit can leave this file behind.
+
+Use single or double quotes for spaces. On an empty data volume, try
+
+```sh
+mkdir "/data/课程 笔记"
+echo 你好 > "/data/课程 笔记/Résumé.txt"
+cat "/data/课程 笔记/résumé.txt"
+ls "/data/课程 笔记"
+```
+
+In Terminal type `echo 10 > /data/`, press F9, type `nihao`, confirm with Space
+twice, then press F9 and Enter. Enter `cat /data/你好` the same way to read
+`10`. Programs can enumerate long names with `listdir_ex` and `SCENE_FILENAME_CAP`.
+Use `SCENE_PATH_CAP` for paths.
 
 `--shell` checks prompts in a multiline pipe session, failed-command cleanup,
 reader exit, 8193 bytes over 4096-byte pipes, redirected contents and statuses.

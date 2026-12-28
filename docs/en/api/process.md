@@ -67,9 +67,10 @@ return. The focused `int 0x80` gate is absent in ordinary and process builds.
 | 29 | SLEEP_UNTIL | Absolute monotonic nanoseconds. Returns 0 for past or elapsed deadlines, -125 on cancellation, -22 for UINT64_MAX |
 | 30–33 | MKDIR, UNLINK, RMDIR, STAT | See [directories and file metadata](storage.md) |
 | 34–35 | RENAME, PUBLISH | See [moving and publishing files](storage.md) |
+| 36 | LIST_EX | Directory, index, buffer and capacity. See [long names](storage.md) |
 
-`SPAWN` takes 1 to 16 arguments of up to 128 bytes each including the final
-zero. Argument zero is an absolute or relative executable path in the boot archive.
+`SPAWN` takes 1 to 16 arguments of up to 1024 bytes each including the final
+zero. The temporary copy lives on the kernel heap and is freed on success and failure. Argument zero is an absolute or relative executable path in the boot archive.
 Pointers and strings are copied before spawning. A missing file returns -2,
 oversized arguments -7 and loader failure -8. Non-child or duplicate waits
 return -10. Invalid output returns -14 and preserves status for retry. FDs 1

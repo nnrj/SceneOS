@@ -111,11 +111,13 @@ or relaunch. Type `exit` to close the shell and terminal.
 See [user programs](user-programs.md) for more commands.
 
 `python tools/scenectl.py smoke --desktop` drives the ordinary build with a
-60-second default timeout. This host-only option excludes other focused tests
+75-second default timeout. This host-only option excludes other focused tests
 and accepts `--preset release`, `--pic` and `--tsc-clock`. The runner injects
 PS/2 input through QEMU Monitor. It checks pipeline output, FAT32 readback after move and copy,
 counter and prompt glyphs on the 1024×768 display. It also verifies pointer
-motion, clicks, dragging, minimize, restore, close, reap and relaunch. The latest raw frame is
+motion, clicks, dragging, minimize, restore, close, reap and relaunch.
+Pinyin enters `你好` twice to save and reopen the same file. Glyph checks cover
+both the path and the resulting contents. The latest raw frame is
 `build/<preset>/desktop-check.ppm`. QEMU with PNG support also saves the
 incremented view as `desktop-clicked.png` and the candidate panel as
 `desktop-pinyin.png`. Pixel checks cover Pinyin paging, keyboard and mouse
@@ -199,7 +201,7 @@ ordinary four-CPU QEMU desktop. The default is one CPU. Choose 1 through 8.
 PIC fallback only activates the BSP. Smoke accepts the same option, for example
 `python tools/scenectl.py smoke --cpus 4 --desktop`, which checks how many
 processors copied pixels. The default timeout for multiple CPUs is 25 seconds
-per boot or 60 seconds for the desktop.
+per boot or 75 seconds for the desktop.
 
 `python tools/scenectl.py smoke --smp` checks [concurrent allocation and TLB
 shootdowns](early-exceptions-and-memory.md). It defaults to four CPUs, requires
@@ -274,6 +276,11 @@ and flush during moves, growth, deletion, truncation and directory creation.
 It checks interrupted recovery, damaged headers and images, duplicate and
 out-of-range LBAs, backup mismatch and transient errors. Injected block failures
 are expected along with the successful recovery markers.
+Long name tests cover 255 UTF-16 units, exact 13-unit boundaries, split surrogate
+pairs, two-digit aliases, reuse across three fragmented clusters and damaged records.
+The host separately decodes UTF-16 and verifies aliases, 29 files and directories,
+18 clusters and both FAT copies after each boot. `--programs` rejects an oversized
+argument and checks a full 16-entry argument vector inside the child.
 Run `python tools/scenectl.py smoke --block --slow-disk --timeout 20` for delayed writes.
 
 `python tools/scenectl.py smoke --shell --timeout 15` checks the user shell,

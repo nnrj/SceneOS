@@ -23,6 +23,7 @@ int close(int fd);
 int dup2(int source, int target);
 int64_t lseek(int fd, int64_t offset, unsigned origin);
 int listdir(const char *path, size_t index, char name[SCENE_NAME_MAX]);
+int listdir_ex(const char *path, size_t index, char *name, size_t capacity);
 int chdir(const char *path);
 int getcwd(char *path, size_t size);
 int mkdir(const char *path);

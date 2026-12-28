@@ -1,4 +1,5 @@
 #include <scene/image.h>
+#include <scene/heap.h>
 #include <scene/display.h>
 #include <scene/log.h>
 #include <scene/process.h>
@@ -40,31 +41,44 @@ int64_t scene_program_spawn_user(size_t argc, uintptr_t argv,
     }
     const scene_space_id space = scene_space_current();
     uintptr_t pointers[SCENE_ARG_MAX];
-    char strings[SCENE_ARG_MAX][SCENE_ARG_LENGTH];
     const char *args[SCENE_ARG_MAX];
     if (!scene_space_read(space, argv, pointers, argc * sizeof(uintptr_t))) {
         return -SCENE_EFAULT;
     }
+    const struct scene_streams streams = {input, output};
+    if (redirect && !scene_files_valid_streams(scene_process_files(), input, output)) {
+        return -SCENE_EBADF;
+    }
+    /* A full vector can consume half a kernel stack. Keep its owned copy
+     * on the heap until launch copies the arguments to the new stack. */
+    char (*strings)[SCENE_ARG_LENGTH] = scene_heap_allocate(argc * SCENE_ARG_LENGTH, 8);
+    if (strings == 0) {
+        return -SCENE_ENOMEM;
+    }
+    int64_t result;
     for (size_t i = 0; i < argc; ++i) {
         args[i] = strings[i];
         size_t j = 0;
         for (; j < SCENE_ARG_LENGTH; ++j) {
             if (!scene_space_read(space, pointers[i] + j, &strings[i][j], 1)) {
-                return -SCENE_EFAULT;
+                result = -SCENE_EFAULT;
+                goto done;
             }
             if (strings[i][j] == 0) {
                 break;
             }
         }
         if (j == SCENE_ARG_LENGTH) {
-            return -SCENE_E2BIG;
+            result = -SCENE_E2BIG;
+            goto done;
         }
     }
-    const struct scene_streams streams = {input, output};
-    if (redirect && !scene_files_valid_streams(scene_process_files(), input, output)) {
-        return -SCENE_EBADF;
+    result = launch(argc, args, redirect ? &streams : 0);
+done:
+    if (!scene_heap_free(strings)) {
+        scene_panic("Lost user argument copy");
     }
-    return launch(argc, args, redirect ? &streams : 0);
+    return result;
 }
 
 bool scene_program_boot(const struct scene_boot_info *info) {

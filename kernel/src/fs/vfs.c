@@ -80,8 +80,8 @@ static bool prefix(const char *path, const char *part) {
 }
 
 struct resolved {
-    uint32_t ancestors[SCENE_PATH_MAX / 2U + 1U];
-    char path[SCENE_PATH_MAX];
+    uint32_t ancestors[SCENE_PATH_DEPTH + 1U];
+    char path[SCENE_PATH_CAP];
     const char *leaf;
     uint32_t parent;
     struct scene_stat status;
@@ -140,7 +140,7 @@ static int resolve(const struct scene_files *files, const char *path, enum walk_
         uint32_t cluster;
         uint32_t length;
         uint32_t flags;
-    } stack[SCENE_PATH_MAX / 2U + 1U] = {{0, 1, SCENE_FILE_READ_ONLY}};
+    } stack[SCENE_PATH_DEPTH + 1U] = {{0, 1, SCENE_FILE_READ_ONLY}};
     size_t depth = 0;
     memset(node->ancestors, 0, sizeof(node->ancestors));
     node->missing = false;
@@ -185,7 +185,7 @@ static int resolve(const struct scene_files *files, const char *path, enum walk_
         if (n > 1U) {
             node->path[n++] = '/';
         }
-        if (length >= SCENE_PATH_MAX - n) {
+        if (depth == SCENE_PATH_DEPTH || length >= SCENE_PATH_CAP - n) {
             return -SCENE_ENAMETOOLONG;
         }
         node->parent = stack[depth].cluster;
@@ -241,7 +241,7 @@ const struct scene_file_image *scene_vfs_executable(const char *path) {
 
 static int user_path(struct scene_files *files, uintptr_t address, enum walk_mode mode,
         struct resolved *node) {
-    char name[SCENE_PATH_MAX];
+    char name[SCENE_PATH_CAP];
     for (size_t i = 0; i < sizeof(name); ++i) {
         if (!scene_space_read(scene_space_current(), address + i, &name[i], 1)) {
             return -SCENE_EFAULT;
@@ -575,7 +575,8 @@ static int64_t transfer(struct scene_open_file *file, bool write, uintptr_t addr
     return result;
 }
 
-static int64_t list(struct scene_files *files, uintptr_t address, size_t index, uintptr_t output) {
+static int64_t list(struct scene_files *files, uintptr_t address, size_t index, uintptr_t output,
+        size_t capacity, bool legacy) {
     struct resolved node;
     int error = user_path(files, address, EXISTING, &node);
     if (error != 0) {
@@ -585,7 +586,7 @@ static int64_t list(struct scene_files *files, uintptr_t address, size_t index, 
     if (node.status.type != SCENE_FILE_DIRECTORY) {
         return -SCENE_ENOTDIR;
     }
-    char name[SCENE_NAME_MAX];
+    char name[SCENE_FILENAME_CAP];
     if (same(path, "/")) {
         if (index > (mounted ? 2U : 1U)) {
             return 0;
@@ -604,7 +605,8 @@ static int64_t list(struct scene_files *files, uintptr_t address, size_t index, 
             return 0;
         }
     } else if (node.fat.cluster != 0) {
-        error = scene_fat_list(&volume, node.fat.cluster, index, name);
+        error = scene_fat_list(&volume, node.fat.cluster, index, name,
+            capacity < sizeof(name) ? capacity : sizeof(name), legacy);
         if (error != 0) {
             return error == -SCENE_ENOENT ? 0 : error;
         }
@@ -615,11 +617,14 @@ static int64_t list(struct scene_files *files, uintptr_t address, size_t index, 
     while (name[n - 1U] != 0) {
         ++n;
     }
+    if (n > capacity) {
+        return -SCENE_ENAMETOOLONG;
+    }
     return scene_space_write(scene_space_current(), output, name, n) ? 1 : -SCENE_EFAULT;
 }
 
 static bool contains_cluster(const uint32_t *clusters, uint32_t cluster) {
-    for (size_t i = 0; i <= SCENE_PATH_MAX / 2U; ++i) {
+    for (size_t i = 0; i <= SCENE_PATH_DEPTH; ++i) {
         if (clusters[i] == cluster) {
             return true;
         }
@@ -751,15 +756,16 @@ static int path_operation(struct scene_files *files, uint64_t number, uintptr_t 
 }
 
 static int64_t dispatch(struct scene_files *files, uint64_t number, uint64_t a,
-    uint64_t b, uint64_t c) {
+    uint64_t b, uint64_t c, uint64_t d) {
     if (number == SCENE_SYS_OPEN) {
         return open_file(files, a, b);
     }
     if (number == SCENE_SYS_PIPE) {
         return make_pipe(files, a);
     }
-    if (number == SCENE_SYS_LIST) {
-        return list(files, a, b, c);
+    if (number == SCENE_SYS_LIST || number == SCENE_SYS_LIST_EX) {
+        const bool legacy = number == SCENE_SYS_LIST;
+        return list(files, a, b, c, legacy ? SCENE_NAME_MAX : d, legacy);
     }
     if (number == SCENE_SYS_CHDIR || number == SCENE_SYS_STAT || number == SCENE_SYS_MKDIR ||
         number == SCENE_SYS_UNLINK || number == SCENE_SYS_RMDIR || number == SCENE_SYS_RENAME) {
@@ -817,7 +823,7 @@ static int64_t dispatch(struct scene_files *files, uint64_t number, uint64_t a,
     }
 }
 
-int64_t scene_vfs_call(uint64_t number, uint64_t a, uint64_t b, uint64_t c) {
+int64_t scene_vfs_call(uint64_t number, uint64_t a, uint64_t b, uint64_t c, uint64_t d) {
     struct scene_files *files = scene_process_files();
     if (files == 0 || !scene_thread_preempt_disable()) {
         return -SCENE_EINVAL;
@@ -828,7 +834,7 @@ int64_t scene_vfs_call(uint64_t number, uint64_t a, uint64_t b, uint64_t c) {
         (void)scene_thread_preempt_enable();
         return pipe_transfer(end, number == SCENE_SYS_WRITE, b, c);
     }
-    const int64_t result = dispatch(files, number, a, b, c);
+    const int64_t result = dispatch(files, number, a, b, c, d);
     (void)scene_thread_preempt_enable();
     return result;
 }

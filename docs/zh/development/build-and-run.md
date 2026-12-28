@@ -106,10 +106,11 @@ QEMU 串口应输出 `SceneOS kernel bootstrap`、GDT/TSS/IDT、bootloader、内
 输入 `exit` 可结束 Shell 和终端。更多命令见[用户程序](user-programs.md)。
 
 `python tools/scenectl.py smoke --desktop` 以普通构建执行整体验收，默认限时
-60 秒。该选项仅在宿主侧运行，与其他专项互斥，可追加 `--preset release`、
+75 秒。该选项仅在宿主侧运行，与其他专项互斥，可追加 `--preset release`、
 `--pic` 和 `--tsc-clock`。脚本通过 QEMU Monitor 注入 PS/2 键鼠，读取
 1024×768 原始画面，逐字形核对管道输出、FAT32 移动复制后的内容、计数及提示符，
-验证指针移动、点击、拖动、最小化、恢复、关闭、回收与重开。最后一次画面为
+验证指针移动、点击、拖动、最小化、恢复、关闭、回收与重开。
+还要用拼音输入两次 `你好`，按中文文件名保存和读回并核对字形。最后一次画面为
 `build/<preset>/desktop-check.ppm`。
 逐像素检查拼音翻页、键鼠选字、双格编辑、中文管道回显及焦点切换。
 QEMU 支持 PNG 时另存 `desktop-clicked.png` 和 `desktop-pinyin.png`。
@@ -175,7 +176,7 @@ IRQ 唤醒并消费七个事件（含一个预先缓冲的合成事件）。随�
 启动普通四核桌面。默认仍为单核。可选 1 到 8 个 CPU，PIC 回退只启用 BSP。
 `--cpus` 也可与 smoke 组合，如 `python tools/scenectl.py smoke --cpus 4 --desktop`。
 多核桌面额外检查参与刷新的 CPU 数。普通多核 smoke 默认每次启动限时 25 秒，
-桌面仍为 60 秒。
+桌面仍为 75 秒。
 
 `python tools/scenectl.py smoke --smp` 单独验证[并发分配和跨核失效](early-exceptions-and-memory.md)。
 默认四核，至少双核，要求 APIC。支持 TSC 和 Release，与其他专项互斥。
@@ -233,6 +234,10 @@ Dev 使用无日志旧盘，Release 使用带日志新盘。只在首轮核验�
 移动、增长、删除、截断与建目录的每个写入或刷新点都模拟掉线并重挂。
 还检查恢复中断、日志头和原扇区损坏、重复或越界 LBA、备份不符与暂时性写错。
 这些测试中预期出现块设备错误日志，须同时看到恢复成功标记。
+长名验收覆盖 255 个 UTF-16 单元、13 单元整段、跨记录代理对、两位数别名、
+跨三段不连续目录簇复用，以及畸形记录拒绝。宿主按原始记录重组 UTF-16 和校验别名，
+每轮验证 29 个目录或文件、18 个簇和两份 FAT。`--programs` 验证超长参数拒绝及
+子进程收到完整的 16 项参数向量。
 `python tools/scenectl.py smoke --block --slow-disk --timeout 20` 复验延迟写入。
 
 `python tools/scenectl.py smoke --shell --timeout 15` 验证用户态 Shell、命令流、

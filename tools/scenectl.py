@@ -674,7 +674,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     if arguments.smp and (arguments.cpus < 2 or arguments.pic):
         raise SceneCtlError("--smp requires APIC and at least two CPUs")
     if arguments.timeout is None:
-        arguments.timeout = 60 if arguments.desktop else (25 if arguments.cpus > 1 else 10)
+        arguments.timeout = 75 if arguments.desktop else (25 if arguments.cpus > 1 else 10)
     emulator = find_tool("qemu")
     if emulator is None:
         raise SceneCtlError("QEMU was not found; run doctor for details")
@@ -1002,6 +1002,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "Shell multi-stage pipeline and FAT32 redirection verified",
             "Shell mkdir, ls -p, rm and rmdir verified",
             "Shell cp and mv, binary payloads and collision protection verified",
+            "Shell quoted Unicode paths and 765-byte component verified",
             "Shell sleep deadlines, bounds and pipeline EOF verified",
             "Shell double arithmetic, rounding, errors and pipeline verified",
             "Pipe EOF, broken pipe, backpressure and descriptor cleanup verified",
@@ -1017,6 +1018,9 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "VFS paths, truncation, inheritance and directory growth verified",
             "Nested directories, deletion, slot reuse, inherited handles and stat verified",
             "FAT32 rename, reparent, ancestor guards and exclusive publication verified",
+            "FAT32 UTF-16 boundaries, Unicode folds, aliases and long moves verified",
+            "Found FAT32 Unicode names after reboot" if getattr(arguments, "reboot", False)
+            else "Created FAT32 Unicode names and aliases",
             "Found nested FAT32 archive after reboot" if getattr(arguments, "reboot", False)
             else "Created nested FAT32 archive",
         )
@@ -1027,6 +1031,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "ATA PIO test device and sector signature: verified",
             "FAT32 disk full, damaged directories and mirror rejection: verified",
             "FAT32 write/flush cuts checked:",
+            "VFAT invalid sequences and interrupted long rename: verified",
+            "VFAT fragmented three-sector reuse: verified",
             "FAT32 rollback, interrupted replay and damage rejection: verified",
             "Block range and device identity rejection: verified",
             "ATA PIO worker writes, cache flush and readback: verified",
@@ -1042,6 +1048,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "Rejected malformed initramfs and ELF64 images",
             "ELF64 TLS guard pages, legacy image and allocation rollback: verified",
             "User monotonic sleep: verified",
+            "User full argument vector and length bounds: verified",
             "User TLS template, zero fill, errno and peer isolation: verified",
             "User TLS lower guard fault: verified",
             "User parent received child IPC and recovered fault status",
@@ -1336,7 +1343,7 @@ def parser() -> argparse.ArgumentParser:
     smoke.add_argument("--cpus", type=int, choices=range(1, 9), help="QEMU CPUs (1, or 4 for --smp)")
     smoke.add_argument("--lapic-scheduler", action="store_true",
                        help="prefer local APIC slices and one-shot idle wakeups, with PIT fallback")
-    smoke.add_argument("--timeout", type=int, help="seconds per boot (10, 25 for multiple CPUs, 60 for --desktop)")
+    smoke.add_argument("--timeout", type=int, help="seconds per boot (10, 25 for multiple CPUs, 75 for --desktop)")
     smoke.add_argument("--slow-disk", action="store_true",
                        help="limit disposable --block media to two write requests per second")
     smoke.add_argument("--accel", choices=("tcg", "whpx", "kvm"), default="tcg",

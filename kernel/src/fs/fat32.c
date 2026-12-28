@@ -1,4 +1,6 @@
 #include "fat_transaction.h"
+#include "fat_name.h"
+#include <scene/heap.h>
 
 #include <scene/abi.h>
 #include <scene/log.h>
@@ -142,46 +144,6 @@ static void set_first(uint8_t *entry, uint32_t cluster) {
     put16(entry + 26, cluster);
 }
 
-static bool short_name(const char *name, uint8_t result[11]) {
-    size_t n = 0;
-    bool extension = false;
-    for (size_t i = 0; i < 11U; ++i) {
-        result[i] = ' ';
-    }
-    while (*name != 0) {
-        uint8_t c = (uint8_t)*name++;
-        if (c == '.') {
-            if (extension || n == 0 || *name == 0) {
-                return false;
-            }
-            n = 8;
-            extension = true;
-            continue;
-        }
-        if (c >= 'a' && c <= 'z') {
-            c = (uint8_t)(c - 'a' + 'A');
-        }
-        if (n >= (extension ? 11U : 8U) || !((c >= 'A' && c <= 'Z') ||
-            (c >= '0' && c <= '9') || c == '_' || c == '-')) {
-            return false;
-        }
-        result[n++] = c;
-    }
-    return n != 0;
-}
-
-static void display_name(const uint8_t *entry, char *name) {
-    for (size_t i = 0; i < 11U; ++i) {
-        if (entry[i] != ' ') {
-            if (i == 8U) {
-                *name++ = '.';
-            }
-            *name++ = (char)entry[i];
-        }
-    }
-    *name = 0;
-}
-
 static bool same_name(const uint8_t *a, const uint8_t *b) {
     for (size_t i = 0; i < 11U; ++i) {
         if (a[i] != b[i]) {
@@ -193,7 +155,6 @@ static bool same_name(const uint8_t *a, const uint8_t *b) {
 
 #define DIRECTORY_LIMIT (65536U / ENTRIES)
 #define ATTR_DIRECTORY 0x10U
-#define ATTR_LONG_NAME 0x0fU
 
 static const uint8_t dot[] = ".          ";
 static const uint8_t dotdot[] = "..         ";
@@ -218,7 +179,7 @@ static bool dots_match(struct scene_fat32 *fs, const uint8_t *block, uint32_t se
 }
 
 static int describe(struct scene_fat32 *fs, uint32_t parent, const uint8_t *entry,
-        struct scene_fat_file file, bool long_name, struct scene_fat_info *info) {
+        struct scene_fat_file file, struct scene_fat_info *info) {
     const uint32_t cluster = first(entry);
     const uint32_t size = get32(entry + 28);
     const bool folder = (entry[11] & ATTR_DIRECTORY) != 0;
@@ -238,7 +199,7 @@ static int describe(struct scene_fat32 *fs, uint32_t parent, const uint8_t *entr
     }
     *info = (struct scene_fat_info){
         .file = file, .cluster = cluster, .size = size, .directory = folder,
-        .read_only = (entry[11] & 1U) != 0, .long_name = long_name
+        .read_only = (entry[11] & 1U) != 0
     };
     return 0;
 }
@@ -253,24 +214,50 @@ int scene_fat_fstat(struct scene_fat32 *fs, uint32_t parent, struct scene_fat_fi
     if (entry[0] == 0 || entry[0] == 0xe5U || (entry[11] & 0x18U) != 0) {
         return -SCENE_EIO;
     }
-    return describe(fs, parent, entry, file, false, info);
+    return describe(fs, parent, entry, file, info);
 }
 
-struct vacancy {
-    struct scene_fat_file slot;
-    uint32_t tail;
-    uint32_t next_sector;
-    bool end;
-    bool extend;
+struct position {
+    uint32_t cluster;
+    uint32_t offset;
 };
 
-/* Search and enumeration share the same visibility rules. Remember a deleted
- * slot, but scan to the end before publishing a new name. No allocation on
- * lookup. The 65536-entry limit also bounds damaged directory chains. */
-static int scan(struct scene_fat32 *fs, uint32_t parent, const uint8_t *key,
-        struct scene_fat_info *info, struct vacancy *empty, size_t index, char *name) {
+struct vacancy {
+    struct position begin;
+    uint32_t index;
+    uint32_t count;
+    bool end;
+    uint8_t *occupied;
+};
+
+static void reserve_alias(struct vacancy *empty, const struct fat_string *text,
+        const struct fat_string *existing) {
+    if (empty && empty->occupied) {
+        const uint32_t n = fat_alias_number(text, existing);
+        empty->occupied[n / 8U] |= (uint8_t)(1U << (n % 8U));
+    }
+}
+
+struct query {
+    const struct fat_string *text;
+    struct scene_fat_info *info;
+    struct vacancy *empty;
+    uint32_t needed;
+    size_t index;
+    char *output;
+    size_t capacity;
+    bool legacy;
+};
+
+/* One stream across sector boundaries, for listing, lookup and insertion.
+ * Reserve the first consecutive free run, still checking all live entries
+ * for collisions. Never attach a malformed long prefix to another file. */
+static int scan(struct scene_fat32 *fs, uint32_t parent, const struct query *q) {
+    struct vacancy *empty = q->empty;
+    struct fat_parts parts = {0};
     uint32_t cluster = parent;
-    bool long_name = false;
+    struct position start = {0};
+    size_t index = q->index;
     for (uint32_t visited = 0; visited < DIRECTORY_LIMIT; ++visited) {
         uint32_t next;
         uint8_t bytes[SECTOR];
@@ -282,44 +269,78 @@ static int scan(struct scene_fat32 *fs, uint32_t parent, const uint8_t *key,
         }
         for (uint32_t i = 0; i < ENTRIES; ++i) {
             const uint8_t *entry = bytes + i * 32U;
-            const struct scene_fat_file file = {lba, i * 32U};
+            const struct position here = {cluster, i * 32U};
             if (entry[0] == 0 || entry[0] == 0xe5U) {
-                if (empty != 0 && empty->slot.sector == 0 && !long_name) {
-                    empty->slot = file;
+                if (parts.count) {
+                    return -SCENE_EIO;
+                }
+                if (empty && empty->count < q->needed) {
+                    if (!empty->count) {
+                        empty->begin = here;
+                        empty->index = visited * ENTRIES + i;
+                    }
+                    ++empty->count;
                     empty->end = entry[0] == 0;
-                    if (empty->end && i + 1U == ENTRIES && next < EOC) {
-                        empty->next_sector = sector(fs, next);
-                    }
                 }
-                if (entry[0] == 0) {
-                    return long_name && empty != 0 ? -SCENE_EIO : -SCENE_ENOENT;
+                if (!entry[0]) {
+                    return -SCENE_ENOENT;
                 }
-                long_name = false;
                 continue;
             }
-            if (entry[11] == ATTR_LONG_NAME) {
-                long_name = true;
+            if (empty && empty->count < q->needed) {
+                empty->count = 0;
+            }
+            if ((entry[11] & 0x3fU) == FAT_NAME_ATTR) {
+                if (!parts.count) {
+                    start = here;
+                }
+                if (!fat_get_part(&parts, entry)) {
+                    return -SCENE_EIO;
+                }
                 continue;
             }
-            if ((entry[11] & 0x08U) == 0 && !same_name(entry, dot) && !same_name(entry, dotdot)) {
-                if (key == 0) {
-                    if (index-- == 0) {
-                        display_name(entry, name);
-                        return 0;
-                    }
-                } else if (same_name(entry, key)) {
-                    return describe(fs, parent, entry, file, long_name, info);
+            if ((entry[11] & 0x08U) || same_name(entry, dot) || same_name(entry, dotdot)) {
+                if (parts.count) {
+                    return -SCENE_EIO;
                 }
+                continue;
             }
-            long_name = false;
+            struct fat_string alias;
+            if (!fat_short_text(entry, &alias) ||
+                (parts.count && !fat_finish_parts(&parts, entry))) {
+                return -SCENE_EIO;
+            }
+            if (q->text) {
+                if (fat_match(q->text, &alias) ||
+                    (parts.count && fat_match(q->text, &parts.text))) {
+                    const struct scene_fat_file file = {
+                        .sector = lba, .offset = here.offset, .start = start.cluster,
+                        .begin = (uint16_t)start.offset, .parts = parts.count
+                    };
+                    return describe(fs, parent, entry, file, q->info);
+                }
+                reserve_alias(empty, q->text, &alias);
+                if (parts.count) {
+                    reserve_alias(empty, q->text, &parts.text);
+                }
+            } else if (index-- == 0) {
+                if (parts.count) {
+                    const int result = fat_display(&parts.text, q->output, q->capacity);
+                    if (!q->legacy || result == 0) {
+                        return result;
+                    }
+                }
+                return fat_display(&alias, q->output, q->capacity);
+            }
+            parts.count = 0;
         }
         if (next >= EOC) {
-            if (empty != 0 && empty->slot.sector == 0) {
-                if (visited + 1U == DIRECTORY_LIMIT || long_name) {
-                    return -SCENE_ENOSPC;
-                }
-                empty->extend = true;
-                empty->tail = cluster;
+            if (parts.count) {
+                return -SCENE_EIO;
+            }
+            if (empty && !empty->count) {
+                empty->begin = (struct position){cluster, SECTOR};
+                empty->index = (visited + 1U) * ENTRIES;
             }
             return -SCENE_ENOENT;
         }
@@ -328,49 +349,173 @@ static int scan(struct scene_fat32 *fs, uint32_t parent, const uint8_t *key,
     return -SCENE_EIO;
 }
 
-int scene_fat_list(struct scene_fat32 *fs, uint32_t directory, size_t index, char name[13]) {
-    return scan(fs, directory, 0, 0, 0, index, name);
+int scene_fat_list(struct scene_fat32 *fs, uint32_t directory, size_t index, char *name,
+        size_t capacity, bool legacy) {
+    const struct query q = {.index = index, .output = name, .capacity = capacity, .legacy = legacy};
+    return scan(fs, directory, &q);
+}
+
+static int find(struct scene_fat32 *fs, uint32_t parent, const char *name,
+        struct fat_name *target, struct scene_fat_info *info, struct vacancy *empty) {
+    int error = fat_parse_name(target, name);
+    if (error != 0) {
+        return error;
+    }
+    const struct query q = {
+        .text = &target->text, .needed = target->parts + 1U, .info = info, .empty = empty
+    };
+    if (empty && target->parts) {
+        empty->occupied = scene_heap_allocate(FAT_ALIAS_LIMIT / 8U, 8);
+        if (!empty->occupied) {
+            return -SCENE_ENOMEM;
+        }
+        memset(empty->occupied, 0, FAT_ALIAS_LIMIT / 8U);
+    }
+    error = scan(fs, parent, &q);
+    if (empty && error == -SCENE_ENOENT && empty->index + q.needed > DIRECTORY_LIMIT * ENTRIES) {
+        error = -SCENE_ENOSPC;
+    }
+    if (empty && empty->occupied) {
+        if (error == -SCENE_ENOENT) {
+            uint32_t n = 1;
+            while (n < FAT_ALIAS_LIMIT && (empty->occupied[n / 8U] & (1U << (n % 8U)))) {
+                ++n;
+            }
+            if (n == FAT_ALIAS_LIMIT) {
+                error = -SCENE_ENOSPC;
+            } else {
+                fat_make_alias(&target->text, n, target->key);
+            }
+        }
+        if (!scene_heap_free(empty->occupied)) {
+            scene_panic("Lost FAT alias map");
+        }
+        empty->occupied = 0;
+    }
+    return error;
 }
 
 int scene_fat_lookup(struct scene_fat32 *fs, uint32_t parent, const char *name,
         struct scene_fat_info *info) {
-    uint8_t key[11];
-    return short_name(name, key) ? scan(fs, parent, key, info, 0, 0, 0) : -SCENE_EINVAL;
+    struct fat_name target;
+    return find(fs, parent, name, &target, info, 0);
 }
 
-static bool terminate_sector(struct scene_fat32 *fs, uint32_t lba) {
-    uint8_t bytes[SECTOR];
-    if (!fat_read(fs, lba, bytes)) {
-        return false;
+/* A directory record group may cross two FAT links. Follow the actual
+ * chain even if sectors are not consecutive. Never grow just for a zero. */
+static int ensure_slot(struct scene_fat32 *fs, struct position *p, bool grow) {
+    if (p->offset < SECTOR) {
+        return 0;
     }
-    bytes[0] = 0;
-    return fat_write(fs, lba, bytes);
-}
-
-static int publish_entry(struct scene_fat32 *fs, struct vacancy *empty,
-        const uint8_t entry[32]) {
-    if (empty->extend) {
-        uint32_t extra;
-        const int error = allocate(fs, &extra);
-        if (error != 0 || !set_link(fs, empty->tail, extra)) {
-            return error != 0 ? error : -SCENE_EIO;
-        }
-        empty->slot.sector = sector(fs, extra);
-    }
-    /* Keep the end marker ahead of stale records in a formerly longer directory. */
-    uint8_t bytes[SECTOR];
-    if ((empty->next_sector != 0 && !terminate_sector(fs, empty->next_sector)) ||
-        empty->slot.sector == 0 || !fat_read(fs, empty->slot.sector, bytes)) {
+    uint32_t next;
+    if (!link_value(fs, p->cluster, &next)) {
         return -SCENE_EIO;
     }
-    if (empty->end && empty->slot.offset + 32U < SECTOR) {
-        bytes[empty->slot.offset + 32U] = 0;
+    if (next >= EOC) {
+        if (!grow) {
+            return -SCENE_ENOENT;
+        }
+        const int error = allocate(fs, &next);
+        if (error || !set_link(fs, p->cluster, next)) {
+            return error ? error : -SCENE_EIO;
+        }
+    } else if (!valid(fs, next) || next == p->cluster || next == fs->root) {
+        return -SCENE_EIO;
     }
-    memcpy(bytes + empty->slot.offset, entry, 32);
-    return fat_write(fs, empty->slot.sector, bytes) ? 0 : -SCENE_EIO;
+    p->cluster = next;
+    p->offset = 0;
+    return 0;
 }
 
-static int create_entry(struct scene_fat32 *fs, uint32_t parent, const uint8_t key[11],
+static int publish_entry(struct scene_fat32 *fs, const struct vacancy *empty,
+        const struct fat_name *name, const uint8_t entry[32], struct scene_fat_file *file) {
+    struct position p = empty->begin;
+    struct position first_slot = {0};
+    uint8_t bytes[SECTOR];
+    for (uint8_t i = name->parts;; --i) {
+        const int error = ensure_slot(fs, &p, true);
+        if (error != 0) {
+            return error;
+        }
+        if (i == name->parts) {
+            first_slot = p;
+        }
+        const uint32_t lba = sector(fs, p.cluster);
+        if (!fat_read(fs, lba, bytes)) {
+            return -SCENE_EIO;
+        }
+        if (i) {
+            fat_put_part(name, i, bytes + p.offset);
+        } else {
+            memcpy(bytes + p.offset, entry, 32);
+            memcpy(bytes + p.offset, name->key, 11);
+            bytes[p.offset + 12U] = 0;
+            *file = (struct scene_fat_file){
+                .sector = lba, .offset = p.offset, .start = first_slot.cluster,
+                .begin = (uint16_t)first_slot.offset, .parts = name->parts
+            };
+        }
+        if (!fat_write(fs, lba, bytes)) {
+            return -SCENE_EIO;
+        }
+        p.offset += 32U;
+        if (!i) {
+            break;
+        }
+    }
+    if (empty->end) {
+        const int error = ensure_slot(fs, &p, false);
+        if (error == -SCENE_ENOENT) {
+            return 0;
+        }
+        const uint32_t lba = sector(fs, p.cluster);
+        if (error || !fat_read(fs, lba, bytes)) {
+            return -SCENE_EIO;
+        }
+        bytes[p.offset] = 0;
+        if (!fat_write(fs, lba, bytes)) {
+            return -SCENE_EIO;
+        }
+    }
+    return 0;
+}
+
+static bool retire(struct scene_fat32 *fs, struct scene_fat_file file) {
+    struct position p = {file.start, file.begin};
+    struct fat_parts parts = {0};
+    if (!file.parts) {
+        p = (struct position){file.sector - fs->data + 2U, file.offset};
+    }
+    for (uint8_t i = file.parts;; --i) {
+        if (ensure_slot(fs, &p, false) != 0) {
+            return false;
+        }
+        const uint32_t lba = sector(fs, p.cluster);
+        uint8_t bytes[SECTOR];
+        if (!fat_read(fs, lba, bytes)) {
+            return false;
+        }
+        uint8_t *entry = bytes + p.offset;
+        if (i) {
+            if (!fat_get_part(&parts, entry)) {
+                return false;
+            }
+        } else if (lba != file.sector || p.offset != file.offset ||
+            (file.parts && !fat_finish_parts(&parts, entry))) {
+            return false;
+        }
+        entry[0] = 0xe5;
+        if (!fat_write(fs, lba, bytes)) {
+            return false;
+        }
+        if (!i) {
+            return true;
+        }
+        p.offset += 32U;
+    }
+}
+
+static int create_entry(struct scene_fat32 *fs, uint32_t parent, const struct fat_name *name,
         struct vacancy *empty, bool folder, struct scene_fat_file *file) {
     int error = fat_begin(fs);
     if (error != 0) {
@@ -390,28 +535,21 @@ static int create_entry(struct scene_fat32 *fs, uint32_t parent, const uint8_t k
     }
     if (error == 0) {
         uint8_t entry[32];
-        initialize_entry(entry, key, folder, child);
-        error = publish_entry(fs, empty, entry);
+        initialize_entry(entry, name->key, folder, child);
+        error = publish_entry(fs, empty, name, entry, file);
     }
-    error = fat_end(fs, error);
-    if (error == 0) {
-        *file = empty->slot;
-    }
-    return error;
+    return fat_end(fs, error);
 }
 
 int scene_fat_mkdir(struct scene_fat32 *fs, uint32_t parent, const char *name) {
-    uint8_t key[11];
-    if (!short_name(name, key)) {
-        return -SCENE_EINVAL;
-    }
+    struct fat_name target;
     struct scene_fat_info info;
     struct vacancy empty = {0};
-    const int error = scan(fs, parent, key, &info, &empty, 0, 0);
+    const int error = find(fs, parent, name, &target, &info, &empty);
     if (error != -SCENE_ENOENT) {
         return error != 0 ? error : -SCENE_EEXIST;
     }
-    return create_entry(fs, parent, key, &empty, true, &info.file);
+    return create_entry(fs, parent, &target, &empty, true, &info.file);
 }
 
 /* Validate the complete chain before permitting writes or releasing clusters.
@@ -480,7 +618,8 @@ static int detach(struct scene_fat32 *fs, struct scene_fat_file file,
     }
     fs->pending = cluster;
     fs->remaining = cluster_count(size);
-    error = fat_end(fs, fat_write(fs, file.sector, bytes) ? release_batch(fs) : -SCENE_EIO);
+    const bool staged = bytes ? fat_write(fs, file.sector, bytes) : retire(fs, file);
+    error = fat_end(fs, staged ? release_batch(fs) : -SCENE_EIO);
     if (error == 0 && fs->remaining != 0) {
         error = resume_release(fs);
         if (error != 0) {
@@ -520,7 +659,7 @@ static int empty_size(struct scene_fat32 *fs, uint32_t parent, uint32_t child, u
 }
 
 int scene_fat_remove(struct scene_fat32 *fs, uint32_t parent, const struct scene_fat_info *info) {
-    if (info->read_only || info->long_name) {
+    if (info->read_only) {
         return -SCENE_EROFS;
     }
     uint32_t length = info->size;
@@ -542,24 +681,16 @@ int scene_fat_remove(struct scene_fat32 *fs, uint32_t parent, const struct scene
         get32(entry + 28) != info->size) {
         return -SCENE_EIO;
     }
-    entry[0] = 0xe5U;
-    return detach(fs, file, bytes, info->cluster, length);
+    return detach(fs, file, 0, info->cluster, length);
 }
 
 int scene_fat_rename(struct scene_fat32 *fs, uint32_t parent, const struct scene_fat_info *info,
         uint32_t destination, const char *name) {
-    if (info->read_only || info->long_name) {
+    if (info->read_only) {
         return -SCENE_EROFS;
     }
-    uint8_t key[11];
-    if (!short_name(name, key) || (info->directory && info->cluster == destination)) {
+    if (info->directory && info->cluster == destination) {
         return -SCENE_EINVAL;
-    }
-    struct scene_fat_info existing;
-    struct vacancy empty = {0};
-    int error = scan(fs, destination, key, &existing, parent == destination ? 0 : &empty, 0, 0);
-    if (error != -SCENE_ENOENT) {
-        return error != 0 ? error : -SCENE_EEXIST;
     }
     const struct scene_fat_file file = info->file;
     uint8_t bytes[SECTOR];
@@ -572,45 +703,49 @@ int scene_fat_rename(struct scene_fat32 *fs, uint32_t parent, const struct scene
             !chain(fs, info->cluster, cluster_count(info->size)))) {
         return -SCENE_EIO;
     }
-    error = fat_begin(fs);
+    int error = fat_begin(fs);
     if (error != 0) {
         return error;
     }
-    memcpy(entry, key, 11);
-    entry[12] = 0;
-    if (parent != destination) {
-        error = publish_entry(fs, &empty, entry);
-        if (error == 0 && info->directory) {
-            uint8_t dots[SECTOR];
-            const uint32_t lba = sector(fs, info->cluster);
-            if (!fat_read(fs, lba, dots) || !dots_match(fs, dots, info->cluster, parent)) {
+    /* The name search sees the staged deletion, so even a full directory
+     * can rename in place. On failure the transaction discards that edit. */
+    if (!retire(fs, file)) {
+        return fat_end(fs, -SCENE_EIO);
+    }
+    struct fat_name target;
+    struct scene_fat_info existing;
+    struct vacancy empty = {0};
+    error = find(fs, destination, name, &target, &existing, &empty);
+    if (error != -SCENE_ENOENT) {
+        return fat_end(fs, error ? error : -SCENE_EEXIST);
+    }
+    error = publish_entry(fs, &empty, &target, entry, &existing.file);
+    if (error == 0 && parent != destination && info->directory) {
+        uint8_t dots[SECTOR];
+        const uint32_t lba = sector(fs, info->cluster);
+        if (!fat_read(fs, lba, dots) || !dots_match(fs, dots, info->cluster, parent)) {
+            error = -SCENE_EIO;
+        } else {
+            set_first(dots + 32, destination == fs->root ? 0 : destination);
+            if (!fat_write(fs, lba, dots)) {
                 error = -SCENE_EIO;
-            } else {
-                set_first(dots + 32, destination == fs->root ? 0 : destination);
-                if (!fat_write(fs, lba, dots)) {
-                    error = -SCENE_EIO;
-                }
             }
         }
-        entry[0] = 0xe5U;
-    }
-    if (error == 0 && !fat_write(fs, file.sector, bytes)) {
-        error = -SCENE_EIO;
     }
     return fat_end(fs, error);
 }
 
 int scene_fat_open(struct scene_fat32 *fs, uint32_t parent, const char *name,
     bool writable, bool create, bool truncate, struct scene_fat_file *file) {
-    uint8_t key[11];
-    if ((!writable && (create || truncate)) || !short_name(name, key)) {
+    struct fat_name target;
+    if (!writable && (create || truncate)) {
         return -SCENE_EINVAL;
     }
     struct scene_fat_info info;
     struct vacancy empty = {0};
-    const int error = scan(fs, parent, key, &info, create ? &empty : 0, 0, 0);
+    const int error = find(fs, parent, name, &target, &info, create ? &empty : 0);
     if (error == -SCENE_ENOENT && create) {
-        return create_entry(fs, parent, key, &empty, false, file);
+        return create_entry(fs, parent, &target, &empty, false, file);
     }
     if (error != 0 || info.directory) {
         return error != 0 ? error : -SCENE_EISDIR;

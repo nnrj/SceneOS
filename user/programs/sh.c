@@ -1,7 +1,7 @@
 #include <scene.h>
 #include <string.h>
 
-#define LINE_MAX 512U
+#define LINE_MAX 4096U
 #define STAGES 8U
 
 struct command {
@@ -234,7 +234,7 @@ int main(int argc, char **argv) {
     char line[LINE_MAX];
     int status = 0;
     while (!stop) {
-        char cwd[SCENE_NAME_MAX];
+        char cwd[SCENE_PATH_CAP];
         if (getcwd(cwd, sizeof(cwd)) < 0 || write_all(1, cwd, strlen(cwd)) ||
             write_all(1, " $ ", 3)) {
             return 1;

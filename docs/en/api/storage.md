@@ -61,6 +61,7 @@ counts. A bad read destination preserves the offset. Errors are negative.
 | 33 | STAT(path, info) | Fill a 16-byte `struct scene_stat`, zero on success |
 | 34 | RENAME(old, new) | Rename or move a file or directory on the same data volume without replacement |
 | 35 | PUBLISH(fd, new) | Move a private staging file by descriptor or discard it with a null target. Success closes the descriptor |
+| 36 | LIST_EX(path, index, name, capacity) | UTF-8 name including terminator. Return -36 for insufficient space, 1 for an entry, 0 for end |
 
 Anonymous pipes hold 4096 bytes. Empty reads and full writes use thread wait
 queues. After the last writer closes, readers drain available data then get
@@ -69,14 +70,14 @@ close references immediately to allow peers to finish before reaping. Calls
 can transfer short counts. Copy failures preserve buffered data. Redirection
 precedes publication of the child and leaves the parent's table unchanged.
 
-Paths allow 128 bytes including the final zero. Absolute and relative paths,
+Paths allow 1024 bytes including the final zero and up to 128 levels. Absolute and relative paths,
 repeated slashes, dot and parent components work with root clamping.
 Read-only `/bin` and `/share` are case-sensitive. The latter holds bitmap,
 width and Pinyin data and two notices. Listing and reading are allowed.
 Execution and writing are denied. Optional `/data` mounts a project-created
 [FAT32 volume](https://elm-chan.org/docs/fat_e.html) with one 512-byte sector
 per cluster, mirrored FATs and extensible directories. Short names accept ASCII
-letters, digits, underscores and hyphens, stored and listed as uppercase 8.3.
+letters, digits, underscores, tildes and hyphens, stored and listed as uppercase 8.3.
 Files grow across clusters. Truncation frees the old chain. Writes flush the
 device cache. Following the [FAT32 directory format](https://www.cs.uni.edu/~diesburg/courses/cs3430_sp15/recitations/r07/fatspec.pdf#page=25),
 subdirectories have dot and parent entries. The parent cluster is zero for
@@ -86,6 +87,26 @@ step. MKDIR may create a directory with a trailing slash.
 
 STAT returns a 64-bit size, 32-bit type (1 file, 2 directory with size zero)
 and 32-bit flags (bit 0 read-only, bit 1 executable). FAT files cannot execute.
+
+## Long names
+
+Other valid names in `/data` keep their spelling in [VFAT records](https://elm-chan.org/docs/fat_e.html).
+A component can use 255 UTF-16 units. Each record holds 13 units in a descending
+sequence across potentially fragmented directory clusters. Embedded spaces are
+allowed. Control characters, the symbols `" * / : < > ? \\ |`, trailing dots or
+spaces, U+FFFE, U+FFFF and malformed UTF-8 are rejected. Scanning a bad sequence,
+checksum, surrogate pair, padding or orphan prefix returns -5.
+
+Long names share a namespace with 8.3 aliases. Generated aliases have a tilde
+and a unique numeric suffix. Comparisons use the C and S mappings in
+[Unicode 16.0 simple case folding](https://www.unicode.org/Public/16.0.0/ucd/CaseFolding.txt)
+without locale-specific rules or normalization. Both paths share open-file
+protection. RENAME of the same entry preserves spelling even for case-only changes.
+
+Pass 766 bytes to `listdir_ex` to hold up to 765 UTF-8 bytes and the final zero.
+Insufficient capacity leaves the user buffer untouched. Legacy `listdir` keeps
+its 128-byte bound and falls back to the short alias if needed. The full path
+still has to fit the byte and depth limits.
 
 ## Moving and publishing files
 
@@ -127,4 +148,4 @@ media. Back up old images first and avoid writing a pending log with older kerne
 
 Validation assumes ordered flushes and sector writes in QEMU. Torn headers or
 damaged undo images fail closed. Physical power loss, devices ignoring flushes
-and arbitrary media damage remain unverified. Long names and sparse files are pending.
+and arbitrary media damage remain unverified. Sparse files remain pending.

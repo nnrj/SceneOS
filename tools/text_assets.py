@@ -16,6 +16,8 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / ".scene-sdk" / "downloads"
 DEST = ROOT / "third_party" / "text"
+CASE_SOURCE = "6f1f9c588eb4a5c718d9e8f93b782685e5c7fec872cf05e8e6878053599e09bb"
+CASE_OUTPUT = "8c6189776fcf01344bdfbe813d31f98b2e006fd27214cdd2336b557560ee91ba"
 SOURCES = {
     "unifont-16.0.04.hex.gz": "f9c8c7802453f47be02677176aeac2342ee96d354fad7a26cedcce48e68e1d9f",
     "unifont-16.0.04.tar.gz": "2bd4e4679757126f48e1bf2c1be40b09aa92162bfedda4683ce5fbc70a2a5972",
@@ -39,7 +41,37 @@ def checked(path: Path, digest: str) -> bytes:
 
 
 def resources() -> dict[str, bytes]:
+    checked(DEST / "casefold.h", CASE_OUTPUT)
     return {f"share/{name}": checked(DEST / name, digest) for name, digest in ASSETS.items()}
+
+
+def case_table() -> bytes:
+    data = checked(CACHE / "CaseFolding-16.0.0.txt", CASE_SOURCE)
+    pairs = {}
+    for line in data.decode("utf-8").splitlines():
+        if line and not line.startswith("#"):
+            src, status, dst, _ = line.split(";")
+            if status.strip() in ("C", "S"):
+                pairs[int(src, 16)] = int(dst, 16)
+    # Compress consecutive and alternating ranges with the same displacement.
+    groups = []
+    for start, dest in sorted(pairs.items()):
+        delta = dest - start
+        if groups:
+            first, last, stride, change = groups[-1]
+            if delta == change and (start == last + stride or first == last and start == last + 2):
+                groups[-1] = (first, start, start - last, change)
+                continue
+        groups.append((start, start, 1, delta))
+    expanded = {k: k + delta for first, last, step, delta in groups
+                for k in range(first, last + 1, step)}
+    if expanded != pairs or any(dst in pairs for dst in pairs.values()):
+        raise ValueError("Case folding range mismatch")
+    print(f"{len(pairs)} simple case mappings in {len(groups)} ranges")
+    rows = ["/* Unicode 16.0.0 simple case folding. See unicode.txt and tools/text_assets.py. */"]
+    for first, last, step, delta in groups:
+        rows.append(f"    {{0x{first:x}U, 0x{last:x}U, {step}U, {delta}}},")
+    return ("\n".join(rows) + "\n").encode("ascii")
 
 
 def font() -> tuple[bytes, bytes, set[int]]:
@@ -129,11 +161,15 @@ def main():
     parser.add_argument("--rebuild", action="store_true", help="rebuild from verified cache")
     args = parser.parse_args()
     if args.rebuild:
+        case = case_table()
+        if hashlib.sha256(case).hexdigest() != CASE_OUTPUT:
+            raise ValueError("unexpected case table")
         data = rebuild()
         for name, value in data.items():
             if hashlib.sha256(value).hexdigest() != ASSETS[name]:
                 raise ValueError(f"unexpected generated output for {name}")
         DEST.mkdir(parents=True, exist_ok=True)
+        (DEST / "casefold.h").write_bytes(case)
         for name, value in data.items():
             (DEST / name).write_bytes(value)
     resources()

@@ -5,11 +5,12 @@
 #include <scene/image.h>
 
 struct scene_open_file;
+#define SCENE_PATH_DEPTH 128U
 struct scene_files {
     struct scene_files *next;
-    uint32_t cwd_clusters[SCENE_PATH_MAX / 2U + 1U];
+    uint32_t cwd_clusters[SCENE_PATH_DEPTH + 1U];
     struct scene_open_file *entries[SCENE_FD_MAX];
-    char cwd[SCENE_PATH_MAX];
+    char cwd[SCENE_PATH_CAP];
 };
 
 void scene_vfs_init(const struct scene_initramfs *root);
@@ -19,6 +20,6 @@ bool scene_files_redirect(struct scene_files *files, uint64_t input, uint64_t ou
 bool scene_files_valid_streams(const struct scene_files *files, uint64_t input, uint64_t output);
 void scene_files_release(struct scene_files *files);
 struct scene_files *scene_process_files(void);
-int64_t scene_vfs_call(uint64_t number, uint64_t a, uint64_t b, uint64_t c);
+int64_t scene_vfs_call(uint64_t number, uint64_t a, uint64_t b, uint64_t c, uint64_t d);
 
 #endif

@@ -107,6 +107,29 @@ def interrupt_test_file(path: Path) -> None:
         print("Injected interrupted 4-sector update and 14 detached clusters")
 
 
+def long_name(parts: list[bytes], short: bytes) -> str:
+    if not 1 <= len(parts) <= 20:
+        raise ValueError("Invalid VFAT entry count")
+    checksum = 0
+    for value in short:
+        checksum = (((checksum & 1) << 7) + (checksum >> 1) + value) & 255
+    units = []
+    for position, part in enumerate(reversed(parts), 1):
+        order = position | (0x40 if position == len(parts) else 0)
+        if (part[0] != order or part[11:14] != bytes((15, 0, checksum)) or
+                any(part[26:28])):
+            raise ValueError("Invalid VFAT sequence or alias checksum")
+        units.extend(struct.unpack("<13H", part[1:11] + part[14:26] + part[28:32]))
+    if 0 in units:
+        end = units.index(0)
+        if end <= len(units) - 13 or any(x != 0xffff for x in units[end + 1:]):
+            raise ValueError("Invalid VFAT terminator or padding")
+        units = units[:end]
+    if not 1 <= len(units) <= 255 or 0xffff in units:
+        raise ValueError("Invalid VFAT length")
+    return struct.pack(f"<{len(units)}H", *units).decode("utf-16le")
+
+
 def verify_test_file(path: Path) -> None:
     """Read the isolated test volume independently after each VM exits."""
     with path.open("rb") as disk:
@@ -141,6 +164,8 @@ def verify_test_file(path: Path) -> None:
         def directory(start: int, parent: int, prefix: str) -> dict[str, bytes]:
             data = chain(start)
             files = {}
+            parts = []
+            namespace = set()
             if start != 2:
                 for offset, name, expected in ((0, b".          ", start),
                                                (32, b"..         ", 0 if parent == 2 else parent)):
@@ -153,10 +178,22 @@ def verify_test_file(path: Path) -> None:
                 if entry[0] == 0:
                     break
                 if entry[0] == 0xe5 or entry[11] == 8:
+                    if parts:
+                        raise ValueError("Orphaned VFAT entries")
+                    continue
+                if entry[11] == 15:
+                    parts.append(entry)
                     continue
                 name = entry[:8].rstrip().decode("ascii")
                 ext = entry[8:11].rstrip().decode("ascii")
-                key = prefix + name + ("." + ext if ext else "")
+                alias = name + ("." + ext if ext else "")
+                primary = long_name(parts, entry[:11]) if parts else alias
+                parts.clear()
+                names = {primary.casefold(), alias.casefold()}
+                if names & namespace:
+                    raise ValueError("Colliding VFAT names")
+                namespace.update(names)
+                key = prefix + primary
                 size = struct.unpack_from("<I", entry, 28)[0]
                 child = first(entry)
                 if key in files or not name or entry[11] not in (16, 32):
@@ -171,6 +208,8 @@ def verify_test_file(path: Path) -> None:
                     if len(raw) != (size + SECTOR - 1) // SECTOR * SECTOR:
                         raise ValueError(f"Wrong chain length for {key}")
                     files[key] = raw[:size]
+            if parts:
+                raise ValueError("Orphaned VFAT sequence at end of directory")
             return files
 
         contents = directory(2, 0, "")
@@ -178,6 +217,11 @@ def verify_test_file(path: Path) -> None:
         expected = {"ROUND.TXT": pattern, "TEST.DAT": b"child", "NOTES": b"",
                     "NOTES/SUB": b"", "NOTES/SUB/KEEP.TXT": pattern}
         expected.update({"FILE" + chr(65 + i): b"" for i in range(17)})
+        expected["资料 2026"] = b""
+        expected.update({"资料 2026/" + name: payload for name, payload in {
+            "ABCDEF~1.TXT": b"", "abcdefghijkl🚀.txt": pattern, "abcdef друг.txt": b"",
+            "1234567890ABC": b"", "ABCDEFGHIJKLMNOPQRSTUVWXYZ": b"", "文" * 255: b"UTF8",
+        }.items()})
         if contents != expected:
             raise ValueError("Unexpected FAT32 tree or payload after guest file operations")
         allocated = {i for i in range(2, limit) if link(i)}

@@ -21,7 +21,7 @@ static int transfer_tool(int argc, char **argv, const char *tool,
     }
     int result = 0;
     for (int i = 1; i < argc - 1; ++i) {
-        char joined[SCENE_NAME_MAX];
+        char joined[SCENE_PATH_CAP];
         const char *source = argv[i];
         const char *target = dest;
         if (directory) {
