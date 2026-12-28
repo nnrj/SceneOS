@@ -4,6 +4,9 @@
 boot/                 Limine configuration and future boot resources
 cmake/toolchains/     host-independent cross-toolchain descriptions
 docs/zh, docs/en      peer bilingual documentation
+include/scene         ABI shared by the kernel and user programs
+user/libc             static user runtime and entry
+user/programs         independent ELF64 programs
 kernel/include/scene  kernel module interfaces
 kernel/src/arch       architecture-specific implementation
 kernel/src/boot       boot protocol adapters

@@ -18,6 +18,7 @@
 - [Input core and PS/2 devices](development/input-and-ps2.md)
 - [BSP kernel threads](development/kernel-threads.md)
 - [x86-64 Ring 3 test](development/ring3.md)
+- [Boot filesystem and ELF64 programs](development/user-programs.md)
 
 ## API documentation
 

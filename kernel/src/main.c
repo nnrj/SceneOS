@@ -12,6 +12,7 @@
 #include <scene/paging.h>
 #include <scene/physical.h>
 #include <scene/process.h>
+#include <scene/program.h>
 #include <scene/ps2_controller.h>
 #include <scene/ps2_keyboard.h>
 #include <scene/ps2_mouse.h>
@@ -608,10 +609,14 @@ void kmain(void) {
     scene_log_line("User IPC: verified");
 #endif
 
+    if (!scene_program_boot(&boot_info)) {
+        scene_panic("Unable to start /bin/init");
+    }
     scene_log_line("Bootstrap complete. Entering BSP idle loop.");
     const uint64_t idle_start = scene_timer_ticks();
     bool reported_wakeup = false;
     for (;;) {
+        scene_program_collect();
         scene_process_reap_orphans();
         const enum scene_idle_result result = scene_thread_idle_once();
         if (result == SCENE_IDLE_INVALID) {

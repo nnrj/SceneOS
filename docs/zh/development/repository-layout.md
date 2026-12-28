@@ -4,6 +4,9 @@
 boot/                 Limine 配置和以后使用的启动资源
 cmake/toolchains/     主机无关的交叉编译工具链描述
 docs/zh, docs/en      同级维护的双语文档
+include/scene         内核与用户程序共享的 ABI
+user/libc             静态用户运行库与入口
+user/programs         独立 ELF64 程序
 kernel/include/scene  内核公开的模块间接口
 kernel/src/arch       架构相关实现
 kernel/src/boot       启动协议适配

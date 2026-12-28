@@ -5,8 +5,10 @@
 `scene_process_spawn` in `scene/process.h` requires ordinary context and active PIT
 preemption. A synchronous loader populates a fresh space and returns an executable
 user entry. It must not retain references or attach workers. The kernel maps a
-64 KiB writable NX stack with an unmapped guard on either side. Initial RSP is
-`0x7ffffffff000`, RDI holds the PID and other GPRs start at zero. This version
+64 KiB writable NX stack with an unmapped guard on either side. Stack top is
+`0x7ffffffff000`. RDI holds the PID and other GPRs start at zero. ELF64 RSP
+points to a 16-byte aligned argument block containing a 64-bit argc, the argv
+pointers and a null pointer. Raw probes use the top directly. This version
 supports integer code only, with no FP, SIMD or TLS context. Each process has
 one user thread with a private kernel stack. Loader, permission, stack or worker
 failure releases private mappings and leaves the output PID unchanged.
@@ -41,6 +43,18 @@ return. The focused `int 0x80` gate is absent in ordinary and process builds.
 | 5 | SEND | Target PID, source address, byte count and deadline |
 | 6 | RECEIVE | Output `struct scene_message` address and deadline |
 | 7 | ALLOW_SENDER | Sender PID and 1 to grant or 0 to revoke, return zero on success |
+| 8 | SPAWN | argc and argv array address, return the child PID |
+| 9 | WAIT | Child PID and optional status address, return the reaped PID |
+| 10 | WRITE | Descriptor, buffer address and length, return the byte count |
+| 11 | GETPPID | Return parent PID, zero for init and orphans |
+
+`SPAWN` takes 1 to 16 arguments of up to 128 bytes each including the final
+zero. Argument zero is an absolute executable path in the boot filesystem.
+Pointers and strings are copied before spawning. A missing file returns -2,
+oversized arguments -7 and loader failure -8. Non-child or duplicate waits
+return -10. Invalid output returns -14 and preserves status for retry. FDs 1
+and 2 currently send up to 512 bytes per call to serial. Other descriptors
+return -9. See [user programs](../development/user-programs.md).
 
 ## Interprocess messages
 
@@ -68,7 +82,7 @@ Tests cover loader failure, invalid entry, guard collisions, waiting, duplicate
 reaping, a code write, stack guard read, divide by zero, forbidden interrupt,
 bad RSP and invalid opcode. A peer must survive and exit normally. Two rounds
 check free pages, heap use and thread count. The focused payloads are built-in
-bytes. Ordinary boot does not yet load external programs.
+bytes. Ordinary boot loads separate ELF64 files.
 
 `--ipc` uses two Ring 3 peers to check empty queues, timeout and denied sends.
 It fills the queue and verifies the ninth send actually blocks before testing

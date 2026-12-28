@@ -125,8 +125,8 @@ RSP0 to the incoming worker's stack top or the dedicated bootstrap entry stack.
 Wait queues check conditions and enqueue
 under one interrupt-disabled interval, with FIFO single/batch wakeup and
 condition rechecks. Input IRQs mark blocked consumers READY; ordinary context
-later yields to them while bootstrap stays runnable. Normal boot has no
-background workers and stays cooperative. Cooperative and preemptive scheduling
+later yields to them while bootstrap stays runnable. Normal boot enables
+two-tick preemption before starting user code. Cooperative and preemptive scheduling
 share three weighted priority levels. Each pass visits eligible workers once at
 most before returning to bootstrap. Wakeups retain FIFO order.
 Opt-in PIT preemption rotates workers
@@ -138,10 +138,16 @@ idles until an interrupt when no worker or timer is due, dispatches a bounded
 timer batch and yields. Per-thread scheduling exclusion nests with interrupts
 enabled. A [Ring 3 test](../development/ring3.md) runs fixed user code on
 shared tables to check hardware stack switching, PIT returns and user page
-protection. Normal boot stays in Ring 0. One or more workers can pin a
+protection. One or more workers can pin a
 [private address space](../api/paging.md). The scheduler selects the incoming
 root before switching stacks. Each [user process](../api/process.md) owns one
 private root and worker. PIT preemption covers both user execution and system
 calls. The parent waits for and reaps normal and fault exits. Each process
 owns a bounded mailbox. Parent and child can send directly. Other senders
 need the receiver's grant. FPU/SIMD, TLS and SMP remain future work.
+
+Limine supplies a [boot filesystem](../development/user-programs.md) as a
+separate module. The kernel indexes read-only files, maps static ELF64 segments
+and builds the argument stack. The runtime calls `main` from `_start`.
+Ordinary boot runs `/bin/init`, which spawns and waits for `/bin/echo`.
+Standard output and error currently use serial.

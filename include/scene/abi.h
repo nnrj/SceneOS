@@ -12,6 +12,19 @@
 #define SCENE_SYS_SEND 5
 #define SCENE_SYS_RECEIVE 6
 #define SCENE_SYS_ALLOW_SENDER 7
+#define SCENE_SYS_SPAWN 8
+#define SCENE_SYS_WAIT 9
+#define SCENE_SYS_WRITE 10
+#define SCENE_SYS_GETPPID 11
+
+#define SCENE_ARG_MAX 16U
+#define SCENE_ARG_LENGTH 128U
+struct scene_exit_status {
+    int32_t code;
+    uint32_t fault; /* Zero for exit, otherwise vector + 1 (including #DE). */
+    uint64_t error;
+    uintptr_t address; /* CR2 for #PF, otherwise faulting instruction. */
+};
 
 #define SCENE_MESSAGE_MAX 128U
 struct scene_message {
@@ -20,7 +33,12 @@ struct scene_message {
     uint8_t bytes[SCENE_MESSAGE_MAX];
 };
 
+#define SCENE_ENOENT 2
 #define SCENE_ESRCH 3
+#define SCENE_E2BIG 7
+#define SCENE_ENOEXEC 8
+#define SCENE_EBADF 9
+#define SCENE_ECHILD 10
 #define SCENE_EAGAIN 11
 #define SCENE_EACCES 13
 #define SCENE_EFAULT 14

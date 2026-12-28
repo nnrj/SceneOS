@@ -2,10 +2,9 @@
 
 The first M3 stage provides cooperative BSP threads. The boot context becomes
 a permanent thread alongside eight initial worker slots. All share higher-half
-kernel mappings. Normal boot initializes only the bootstrap thread; it adds
-no background tasks or changes to the framebuffer scene or input consumers.
-Default switches occur on yield, blocking waits or exit. PIT worker preemption
-is opt-in. Ordinary boot remains cooperative.
+kernel mappings. Initial switches occur on yield, blocking waits or exit.
+Normal boot explicitly activates PIT preemption before creating the first
+user process.
 
 ## Scheduling and context
 
@@ -83,7 +82,7 @@ Preemptible code must protect shared mutable objects. Local interrupt exclusion
 covers scheduler mutations and software timer heap operations. Individual
 [memory operations](early-exceptions-and-memory.md) exclude BSP preemption.
 Workers coordinate multi-step transactions and object lifetimes. Preemption
-is off on ordinary boot and limited to integer context on one BSP.
+uses two-tick slices on ordinary boot and supports integer context on one BSP.
 
 ## Stacks and lifetime
 

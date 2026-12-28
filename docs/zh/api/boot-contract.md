@@ -6,9 +6,11 @@ SceneOS 当前通过 Limine protocol base revision 6 启动。内核请求：
 - HHDM 偏移；
 - ACPI RSDP；
 - 内存映射；
-- 首个 framebuffer。
+- 首个 framebuffer；
+- 单个只读启动文件系统模块。
 
-必需条件只有受支持的 Limine base revision。framebuffer 和 RSDP 是可选资源：
+普通启动需要支持的 Limine base revision 和可用的启动文件系统。模块由启动适配层
+转换为 `initramfs` 和 `initramfs_size`，生命周期覆盖整个内核运行期。framebuffer 和 RSDP 可选。
 framebuffer 缺失时内核记录日志并继续 headless；RSDP 缺失或校验失败时不能
 启用 APIC 路径，将保留 8259A 兼容路径。内存映射中的 `USABLE` 区域由物理页
 分配器按区域接管。

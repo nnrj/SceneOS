@@ -164,6 +164,12 @@ jobs:
       - name: Validate user IPC with PIC and TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --ipc --pic --tsc-clock --timeout 15
 
+      - name: Validate ELF64 images, user processes and orphan reaping
+        run: python3 tools/scenectl.py smoke --programs --timeout 15
+
+      - name: Validate user images with PIC and TSC in Release
+        run: python3 tools/scenectl.py smoke --preset release --programs --pic --tsc-clock --timeout 15
+
       - name: Build ordinary bootable image
         run: python3 tools/scenectl.py image
 
@@ -182,6 +188,10 @@ jobs:
           set -e
           grep -F "SceneOS kernel bootstrap" build/dev/serial.log
           grep -F "Bootstrap complete" build/dev/serial.log
+          grep -F "ELF64 entry: /bin/init" build/dev/serial.log
+          grep -F "SceneOS user program launched by init" build/dev/serial.log
+          grep -F "Init waited for /bin/echo" build/dev/serial.log
+          grep -F "Init process reaped" build/dev/serial.log
           grep -F "BSP idle interrupt wakeup: verified" build/dev/serial.log
           if grep -E '\[(PANIC|EXCEPTION)\]' build/dev/serial.log; then exit 1; fi
 

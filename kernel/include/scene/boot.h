@@ -31,6 +31,8 @@ struct scene_boot_info {
     const char *bootloader_version;
     const void *rsdp;
     const struct scene_framebuffer *framebuffer;
+    const uint8_t *initramfs;
+    size_t initramfs_size;
     uint64_t memory_map_entries;
     uint64_t usable_memory_bytes;
     uint64_t hhdm_offset;

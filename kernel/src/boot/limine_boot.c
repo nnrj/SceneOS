@@ -38,6 +38,12 @@ static volatile struct limine_rsdp_request rsdp_request = {
     .revision = 0
 };
 
+__attribute__((used, section(".limine_requests")))
+static volatile struct limine_module_request module_request = {
+    .id = LIMINE_MODULE_REQUEST_ID,
+    .revision = 0
+};
+
 __attribute__((used, section(".limine_requests_end")))
 static volatile uint64_t requests_end[] = LIMINE_REQUESTS_END_MARKER;
 
@@ -56,6 +62,14 @@ bool scene_boot_collect(struct scene_boot_info *info) {
     info->bootloader_version = 0;
     info->rsdp = 0;
     info->framebuffer = 0;
+    info->initramfs = 0;
+    info->initramfs_size = 0;
+    const struct limine_module_response *modules = module_request.response;
+    if (modules != 0 && modules->module_count == 1 && modules->modules != 0 &&
+        modules->modules[0] != 0) {
+        info->initramfs = modules->modules[0]->address;
+        info->initramfs_size = modules->modules[0]->size;
+    }
     info->memory_map_entries = 0;
     info->usable_memory_bytes = 0;
     info->hhdm_offset = 0;

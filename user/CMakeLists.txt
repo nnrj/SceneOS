@@ -1,0 +1,25 @@
+set(USER_LINKER "${CMAKE_CURRENT_SOURCE_DIR}/x86_64.ld")
+
+add_library(scene-libc OBJECT libc/start.asm libc/runtime.c libc/string.c)
+target_include_directories(scene-libc PUBLIC include "${PROJECT_SOURCE_DIR}/include")
+set_target_properties(scene-libc PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
+target_compile_options(scene-libc PUBLIC
+    "$<$<COMPILE_LANGUAGE:C>:-ffreestanding;-fno-builtin;-fno-stack-protector;-fno-pic;-fno-pie;-m64;-mno-red-zone;-mno-mmx;-mno-sse;-mno-sse2;-Wall;-Wextra;-Wpedantic;-Wshadow;-Wconversion>"
+    $<$<AND:$<COMPILE_LANGUAGE:C>,$<BOOL:${SCENEOS_WARNINGS_AS_ERRORS}>>:-Werror>
+)
+
+function(scene_user_program name)
+    add_executable(scene-user-${name} programs/${name}.c)
+    target_link_libraries(scene-user-${name} PRIVATE scene-libc)
+    target_link_options(scene-user-${name} PRIVATE
+        -static --build-id=none -z max-page-size=0x1000 -T "${USER_LINKER}")
+    set_target_properties(scene-user-${name} PROPERTIES
+        OUTPUT_NAME "${name}" SUFFIX ".elf" LINK_DEPENDS "${USER_LINKER}"
+        C_STANDARD 17 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
+endfunction()
+
+scene_user_program(init)
+scene_user_program(echo)
+if(SCENEOS_PROGRAM_SELF_TEST)
+    scene_user_program(lifecycle)
+endif()

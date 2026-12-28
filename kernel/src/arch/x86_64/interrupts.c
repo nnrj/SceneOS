@@ -240,7 +240,7 @@ void scene_arch_interrupt_dispatch(
             end_of_interrupt(irq);
         }
 #if defined(SCENEOS_RING3_SELF_TEST)
-        if (handled && irq == 0 && user) {
+        if (handled && irq == 0 && user && scene_process_current() == SCENE_KERNEL_PID) {
             scene_ring3_test_tick(frame);
         }
 #endif

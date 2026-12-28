@@ -142,13 +142,15 @@
 - 工作线程低、普通、高三级调度机会比为 1∶2∶4，默认普通。每轮返回启动线程，
   FIFO 通知顺序独立于调度等级。
 - `--ring3` 仅在专项构建执行内置用户程序，验证硬件切栈、PIT 返回和页保护。
-  普通启动保持 Ring 0 协作模式，仅登记启动线程，不创建后台任务。无 sleep/join、
+  普通启动在加载用户程序前显式启动两 tick 抢占。无独立 sleep/join、
   FPU/SIMD/TLS 或 SMP。输入队列仍是单消费者。内核高半区空中间页表尚不回收。
 - `--process` 验证正式进程执行和系统调用。每进程一条线程和私有根，父方等待并回收。
+- 普通启动从 CPIO newc 只读模块加载独立的 `/bin/init` 与 `/bin/echo`，输出到串口。
 
 ## 最近关键提交
 
 ```text
+be0c805 feat: deliver bounded user IPC with sender grants and interruptible waits
 653fd30 feat: run preemptible user processes and reap isolated syscall and fault exits
 cb25c97 feat: isolate worker address spaces and validate cross-page user copies
 82d51f5 feat: exercise x86-64 Ring 3 transitions and user page protections in QEMU
@@ -567,12 +569,25 @@ python tools/scenectl.py smoke --mouse --timeout 10
 - `--ipc` 验证跨页复制与失败重试、身份、顺序、阻塞、超时、撤权、对端退出和回收。
   Dev/Release 共 12 组 QEMU 通过，含 IPC 6 组、进程、等待、抢占和两组普通启动。
 
+## 2026-12-28 普通启动独立 ELF64 程序
+
+- 用户程序与内核分开编译，介质包含 `/boot/initramfs.cpio`。Limine 按单模块加载。
+  内核校验 newc 和静态 x86-64 ELF，按段映射、清零 BSS、构造对齐的 argc/argv 栈。
+  `user/libc` 提供启动入口、内存与字符串操作、进程、消息和串口输出。
+- 普通启动 `/bin/init` 调用 spawn、waitpid 执行 `/bin/echo` 并回收，
+  启动线程再回收 init。运行 `python tools/scenectl.py smoke --timeout 15`
+  后查看 `build/dev/serial.log`。目前屏幕静态，无交互 Shell 和用户态窗口服务。
+- `--programs` 额外构建独立的 lifecycle，验证非法映像、父子 IPC、无效参数、
+  等待重试、代码页错误、孤儿收养及回收。Dev/Release 共 24 组 QEMU 回归通过，
+  含 6 组 programs 和原有调度、输入、内存及故障路径。已恢复两种普通构建。
+  未执行远端 CI、ISO 或真机。
+
 ## 建议下一步
 
-继续沿 M3 进入进程和用户态，不要过早进入完整桌面。
+先完成单 BSP 抢占审计，再衔接 M4 存储和命令行。
 
-1. 接入 ELF64 加载器、initramfs、基础 libc 和普通启动用户程序。
-   验证真实父子程序运行、等待、收养与资源回收。
+1. 按路线实现块设备、ATA PIO 验证、VFS、FAT32、文件描述符和路径语义。
+   继续用户态 Shell、管道、重定向和基础工具。
    专项测试门不作为正式系统调用 ABI。启用抢占的模块需核对共享对象生命周期。
 2. 正式窗口系统仍按路线图置于用户态；当前不插入内核期可见光标原型。
 3. 文本消费者/终端形成时，再按交互需要选择布局、焦点和编辑动作策略；不把

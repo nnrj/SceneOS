@@ -55,8 +55,10 @@ void scene_arch_idt_set_gate(
 /* Only the focused kernel can install this single DPL 3 interrupt gate.
  * Bootstrap changes it with IF clear and no concurrent user execution. */
 extern void scene_ring3_test_stub(void);
+volatile uint8_t scene_ring3_gate_active;
 
 void scene_ring3_test_gate(bool enabled) {
+    scene_ring3_gate_active = enabled ? 1U : 0U;
     if (enabled) {
         scene_arch_idt_set_gate(SCENE_RING3_TEST_VECTOR, (uintptr_t)scene_ring3_test_stub, 0);
         interrupt_descriptor_table[SCENE_RING3_TEST_VECTOR].attributes = 0xee;

@@ -29,7 +29,7 @@ tested by `python tools/scenectl.py smoke --thread-preempt --timeout 15`.
 On x86-64, each switch selects the incoming thread's privilege-entry stack
 in the TSS. The optional [Ring 3 test](docs/en/development/ring3.md) runs
 built-in code with user privileges and checks PIT delivery, page permissions
-and return to the kernel. Normal boot stays in Ring 0. Workers can pin
+and return to the kernel. Workers can pin
 [private address spaces](docs/en/api/paging.md) with isolated lower halves,
 shared kernel mappings and checked cross-page copies.
 [User processes](docs/en/api/process.md) have guarded stacks, PIT preemption,
@@ -39,8 +39,10 @@ paths with built-in payloads. `--ipc` exercises bounded process mailboxes,
 explicit sender permissions, deadlines and peer shutdown.
 Individual physical allocation, paging and heap operations exclude BSP
 worker preemption. Callers retain responsibility for object lifetime.
-Normal boot stays cooperative and uses the bootstrap thread for interruptible
-idle and bounded software timer dispatch. The framebuffer scene stays static.
+Normal boot enables two-tick preemption and loads [static ELF64 programs](docs/en/development/user-programs.md)
+from an initramfs. The bootstrap thread drives interruptible idle and bounded
+timer dispatch. The user process `/bin/init` spawns `/bin/echo` and waits for
+it. Output currently goes to serial. The framebuffer scene stays static.
 
 ## Quick start
 

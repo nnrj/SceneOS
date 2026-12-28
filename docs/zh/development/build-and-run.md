@@ -128,7 +128,7 @@ QEMU 串口应输出 `SceneOS kernel bootstrap`、GDT/TSS/IDT、bootloader、内
 验收使用 `python tools/scenectl.py smoke --thread-guard --timeout 15`，要求从
 真实工作线程写入保护页后出现预期缺页异常。两者与其他专项自测互斥，支持
 `--pic`、`--tsc-clock` 和 `--preset release`。`SCENEOS_THREAD_SELF_TEST` 与
-`SCENEOS_THREAD_GUARD_SELF_TEST` 默认 OFF；普通启动只初始化启动线程。
+`SCENEOS_THREAD_GUARD_SELF_TEST` 默认 OFF。调度器初始化时只有启动线程。
 `--threads` 还检查三级加权调度、运行时调级、定时器进度、嵌套不可抢占区和
 TSS RSP0 随线程切换及恢复。
 详见[内核线程](kernel-threads.md)。
@@ -145,7 +145,7 @@ IRQ 唤醒并消费七个事件（含一个预先缓冲的合成事件）。支�
 
 `python tools/scenectl.py smoke --thread-preempt --timeout 15` 验证可选的 PIT
 工作线程抢占、忙线程加权轮转、延迟调度、超时、键盘 IRQ 与内存隔离。支持 PIC/TSC/Release，与其他专项
-互斥。`SCENEOS_THREAD_PREEMPT_SELF_TEST` 默认 OFF，普通启动不自动开启抢占。
+互斥。`SCENEOS_THREAD_PREEMPT_SELF_TEST` 默认 OFF，普通启动在运行用户程序前开启抢占。
 
 `python tools/scenectl.py smoke --address-space --timeout 15` 检查独立页表、
 调度、回收和跨页复制。支持 PIC、TSC 和 Release，专项互斥。
@@ -163,6 +163,11 @@ IRQ 唤醒并消费七个事件（含一个预先缓冲的合成事件）。支�
 `python tools/scenectl.py smoke --ipc --timeout 15` 运行用户进程间消息测试，
 覆盖满队列等待、撤权、超时、跨页缓冲区和对端退出。支持 PIC、TSC 和 Release。
 `SCENEOS_IPC_SELF_TEST` 默认关闭，与其他专项互斥。
+
+普通启动从只读启动文件系统加载独立的 `/bin/init` 和 `/bin/echo`，输出在串口。
+`python tools/scenectl.py smoke --programs --timeout 15` 额外验证错误映像、
+父子进程通信、异常退出和孤儿回收，支持 PIC、TSC 和 Release。
+`SCENEOS_PROGRAM_SELF_TEST` 默认关闭，与其他专项互斥。详见[用户程序](user-programs.md)。
 
 `python tools/scenectl.py smoke --clock-check --timeout 10` 验证 CPUID 频率
 解析和诊断边界；追加 `--tsc-clock` 可验证 TSC 回退与自测共存。日志中的真实

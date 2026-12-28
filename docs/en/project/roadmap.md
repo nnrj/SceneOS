@@ -86,7 +86,8 @@ observable completion criteria.
 - Single-threaded processes, user preemption, exit, wait, fault isolation and
   initial system calls. (initial version complete)
 - Bounded IPC mailboxes, sender grants, deadlines and peer exit. (initial version complete)
-- ELF64 user programs, initramfs, and a small libc.
+- Static ELF64 programs, read-only initramfs, a small libc and user child
+  processes on ordinary boot. (initial version complete)
 
 ## M4: storage and Unix command line
 

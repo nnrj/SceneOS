@@ -26,5 +26,7 @@ option(SCENEOS_RING3_SELF_TEST "Validate a built-in x86-64 user-mode round trip"
 option(SCENEOS_SPACE_SELF_TEST "Validate private address spaces and user copies" OFF)
 option(SCENEOS_PROCESS_SELF_TEST "Validate user process lifecycle and system calls" OFF)
 option(SCENEOS_IPC_SELF_TEST "Validate user mailbox delivery and revocation" OFF)
+option(SCENEOS_PROGRAM_SELF_TEST "Validate image rejection and user child lifetimes" OFF)
 
 add_subdirectory(kernel)
+add_subdirectory(user)

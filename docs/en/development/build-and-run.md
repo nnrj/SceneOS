@@ -139,8 +139,8 @@ shrinkage, allocation rollback, exit and page reclamation.
 requires an expected page fault after a real worker writes its guard page.
 Both modes are mutually exclusive with other focused tests and support `--pic`,
 `--tsc-clock`, and `--preset release`. `SCENEOS_THREAD_SELF_TEST` and
-`SCENEOS_THREAD_GUARD_SELF_TEST` default to OFF; normal boot initializes only
-the boot thread. `--threads` also checks weighted dispatch, priority changes,
+`SCENEOS_THREAD_GUARD_SELF_TEST` default to OFF. Scheduler initialization starts
+with only bootstrap. `--threads` also checks weighted dispatch, priority changes,
 timer progress, nested scheduling exclusion and TSS RSP0 selection and restoration.
 See [kernel threads](kernel-threads.md).
 
@@ -161,7 +161,8 @@ The framebuffer stays static.
 PIT worker preemption, weighted busy workers, deferral, timeout, keyboard IRQs
 and memory isolation. PIC/TSC/Release
 are supported. Other focused tests are mutually exclusive.
-`SCENEOS_THREAD_PREEMPT_SELF_TEST` defaults to OFF. Ordinary boot stays cooperative.
+`SCENEOS_THREAD_PREEMPT_SELF_TEST` defaults to OFF. Ordinary boot enables preemption
+before running user programs.
 
 `python tools/scenectl.py smoke --address-space --timeout 15` checks private
 tables, scheduling, reclamation and cross-page copies. PIC, TSC and Release
@@ -183,6 +184,12 @@ See the [process API](../api/process.md).
 messages, blocking on full queues, revocation, timeouts, cross-page buffers
 and peer exit. PIC, TSC and Release work with this exclusive mode.
 `SCENEOS_IPC_SELF_TEST` defaults off.
+
+Ordinary boot loads `/bin/init` and `/bin/echo` from a read-only boot filesystem.
+Output goes to serial. `python tools/scenectl.py smoke --programs --timeout 15`
+also checks image rejection, user child IPC, fault exits and orphan reaping.
+PIC, TSC and Release work with this exclusive mode. `SCENEOS_PROGRAM_SELF_TEST`
+defaults off. See [user programs](user-programs.md).
 
 `python tools/scenectl.py smoke --clock-check --timeout 10` validates CPUID
 frequency decoding and diagnostic boundary cases. Add `--tsc-clock` to test

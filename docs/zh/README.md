@@ -18,6 +18,7 @@
 - [输入核心与 PS/2 设备](development/input-and-ps2.md)
 - [BSP 内核线程](development/kernel-threads.md)
 - [x86-64 Ring 3 专项](development/ring3.md)
+- [启动文件系统与 ELF64 程序](development/user-programs.md)
 
 ## API 文档
 

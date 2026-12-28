@@ -334,6 +334,7 @@ def command_configure(arguments: argparse.Namespace) -> None:
     space_test = "ON" if getattr(arguments, "address_space", False) else "OFF"
     process_test = "ON" if getattr(arguments, "process", False) else "OFF"
     ipc_test = "ON" if getattr(arguments, "ipc", False) else "OFF"
+    program_test = "ON" if getattr(arguments, "programs", False) else "OFF"
     force_tsc_clock = (
         "ON" if getattr(arguments, "tsc_clock", False) else "OFF"
     )
@@ -366,6 +367,7 @@ def command_configure(arguments: argparse.Namespace) -> None:
             f"-DSCENEOS_SPACE_SELF_TEST={space_test}",
             f"-DSCENEOS_PROCESS_SELF_TEST={process_test}",
             f"-DSCENEOS_IPC_SELF_TEST={ipc_test}",
+            f"-DSCENEOS_PROGRAM_SELF_TEST={program_test}",
             f"-DSCENEOS_FORCE_TSC_CLOCK={force_tsc_clock}",
             f"-DSCENEOS_CLOCK_SELF_TEST={clock_test}",
             f"-DSCENEOS_LOCAL_TIMER_SELF_TEST={local_timer_test}",
@@ -464,6 +466,23 @@ def build_iso_with_xorriso(
     ])
 
 
+def initramfs_bytes(programs: dict[str, bytes]) -> bytes:
+    """Produce a deterministic uncompressed newc archive of regular files."""
+    archive = bytearray()
+    for inode, path in enumerate([*sorted(programs), "TRAILER!!!"], 1):
+        name = path.encode("ascii") + b"\0"
+        data = programs.get(path, b"")
+        mode = 0 if path == "TRAILER!!!" else 0o100755
+        fields = (inode, mode, 0, 0, 1, 0, len(data), 0, 0, 0, 0, len(name), 0)
+        archive.extend(b"070701")
+        archive.extend("".join(f"{value:08x}" for value in fields).encode("ascii"))
+        archive.extend(name)
+        archive.extend(b"\0" * (-len(archive) % 4))
+        archive.extend(data)
+        archive.extend(b"\0" * (-len(archive) % 4))
+    return bytes(archive)
+
+
 def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
     command_build(arguments)
 
@@ -480,6 +499,13 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
     (image_root / "EFI" / "BOOT").mkdir(parents=True)
 
     shutil.copy2(kernel, image_root / "boot" / kernel.name)
+    programs = {
+        f"bin/{name}": (build_directory / "bin" / f"{name}.elf").read_bytes()
+        for name in ("init", "echo")
+    }
+    if getattr(arguments, "programs", False):
+        programs["bin/lifecycle"] = (build_directory / "bin" / "lifecycle.elf").read_bytes()
+    (image_root / "boot" / "initramfs.cpio").write_bytes(initramfs_bytes(programs))
     shutil.copy2(ROOT / "boot" / "limine.conf", image_root / "boot" / "limine")
     shutil.copy2(ROOT / "boot" / "limine.conf", image_root / "EFI" / "BOOT")
 
@@ -844,9 +870,21 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         expected += ("Cooperative BSP threads: ready", "Thread live records: 1")
         if not arguments.thread_guard:
             expected += (
+                "Boot initramfs: ready",
+                "ELF64 entry: /bin/init",
+                "SceneOS user program launched by init",
+                "Init waited for /bin/echo",
+                "Init process reaped",
                 "Bootstrap complete. Entering BSP idle loop.",
                 "BSP idle interrupt wakeup: verified",
             )
+    if arguments.programs:
+        expected += (
+            "Rejected malformed initramfs and ELF64 images",
+            "User parent received child IPC and recovered fault status",
+            "Adopted user child completed",
+            "ELF64 process trees and orphan reclamation: verified",
+        )
     if arguments.ipc:
         expected += (
             "Mailbox blocking, FIFO wrap and checked user buffers: verified",
@@ -1059,6 +1097,11 @@ def parser() -> argparse.ArgumentParser:
     smoke.add_argument("--preset", choices=("dev", "release"), default="dev")
     smoke.add_argument("--timeout", type=int, default=10)
     fault_tests = smoke.add_mutually_exclusive_group()
+    fault_tests.add_argument(
+        "--programs",
+        action="store_true",
+        help="check malformed ELF and initramfs, user spawn, wait, IPC and orphan reaping",
+    )
     fault_tests.add_argument(
         "--ipc",
         action="store_true",

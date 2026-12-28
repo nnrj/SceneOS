@@ -1,0 +1,87 @@
+#include <scene/image.h>
+#include <scene/log.h>
+#include <scene/process.h>
+#include <scene/program.h>
+#include <scene/thread.h>
+#if defined(SCENEOS_PROGRAM_SELF_TEST)
+#include "../tests/program.h"
+#endif
+
+static struct scene_initramfs root;
+static scene_pid init;
+
+static int64_t launch(size_t argc, const char *const *argv) {
+    const struct scene_file_image *image = scene_initramfs_open(&root, argv[0], true);
+    if (image == 0) {
+        return -SCENE_ENOENT;
+    }
+    scene_pid pid;
+    return scene_process_spawn_args(scene_elf_load, image, argc, argv, &pid)
+        ? (int64_t)pid : -SCENE_ENOEXEC;
+}
+
+int64_t scene_program_spawn_user(size_t argc, uintptr_t argv) {
+    if (argc == 0 || argc > SCENE_ARG_MAX) {
+        return -SCENE_E2BIG;
+    }
+    const scene_space_id space = scene_space_current();
+    uintptr_t pointers[SCENE_ARG_MAX];
+    char strings[SCENE_ARG_MAX][SCENE_ARG_LENGTH];
+    const char *args[SCENE_ARG_MAX];
+    if (!scene_space_read(space, argv, pointers, argc * sizeof(uintptr_t))) {
+        return -SCENE_EFAULT;
+    }
+    for (size_t i = 0; i < argc; ++i) {
+        args[i] = strings[i];
+        size_t j = 0;
+        for (; j < SCENE_ARG_LENGTH; ++j) {
+            if (!scene_space_read(space, pointers[i] + j, &strings[i][j], 1)) {
+                return -SCENE_EFAULT;
+            }
+            if (strings[i][j] == 0) {
+                break;
+            }
+        }
+        if (j == SCENE_ARG_LENGTH) {
+            return -SCENE_E2BIG;
+        }
+    }
+    return launch(argc, args);
+}
+
+bool scene_program_boot(const struct scene_boot_info *info) {
+    if (!scene_initramfs_mount(&root, info->initramfs, info->initramfs_size)) {
+        return false;
+    }
+    scene_log_line("Boot initramfs: ready");
+    if (!scene_thread_preemption_start(2)) {
+        return false;
+    }
+#if defined(SCENEOS_PROGRAM_SELF_TEST)
+    if (!scene_program_self_test(info, &root)) {
+        scene_panic("ELF64 and initramfs self-test failed");
+    }
+#endif
+    const char *args[] = {"/bin/init"};
+    const int64_t pid = launch(1, args);
+    if (pid < 0) {
+        (void)scene_thread_preemption_stop();
+        return false;
+    }
+    init = (scene_pid)pid;
+    return true;
+}
+
+void scene_program_collect(void) {
+    struct scene_exit_status status;
+    if (init != 0 && scene_process_try_wait(init, &status)) {
+        init = 0;
+        if (status.fault != 0 || status.code != 0) {
+            scene_log_u64("Init status: ", (uint32_t)status.code);
+            scene_log_u64("Init fault plus one: ", status.fault);
+            scene_log_hex("Init fault address: ", status.address);
+            scene_panic("Init failed");
+        }
+        scene_log_line("Init process reaped");
+    }
+}

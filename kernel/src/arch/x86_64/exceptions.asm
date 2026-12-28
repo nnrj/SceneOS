@@ -53,10 +53,14 @@ EXCEPTION_WITH_ERROR 13
 ; The CPU has already pushed the error code, RIP and CS in that order
 ; from the current RSP. Kernel faults retain ordinary fatal diagnostics.
 extern scene_ring3_fault_stub
+extern scene_ring3_gate_active
 global scene_exception_stub_14
 scene_exception_stub_14:
+    cmp byte [rel scene_ring3_gate_active], 0
+    je .fatal_or_process
     test byte [rsp + 16], 3
     jnz scene_ring3_fault_stub
+.fatal_or_process:
     push qword 14
     jmp scene_exception_common
 %else

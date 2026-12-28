@@ -7,9 +7,12 @@ requests:
 - HHDM offset;
 - ACPI RSDP;
 - memory map;
-- first framebuffer.
+- first framebuffer
+- one read-only boot filesystem module.
 
-Only a supported Limine base revision is mandatory. The framebuffer and RSDP
+Ordinary boot needs a supported Limine base revision and a boot filesystem.
+The adapter exposes the module as `initramfs` and `initramfs_size` for the
+kernel lifetime. The framebuffer and RSDP
 are optional. A missing framebuffer produces a log and a headless boot; a
 missing or invalid RSDP prevents APIC activation and retains the 8259A
 compatibility path. The physical page allocator claims `USABLE` memory-map
