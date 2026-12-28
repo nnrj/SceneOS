@@ -16,6 +16,7 @@ else:
 GLYPHS = {
     "0": (14, 17, 19, 21, 25, 17, 14),
     "1": (4, 12, 4, 4, 4, 4, 14),
+    "5": (31, 16, 16, 30, 1, 1, 30),
     ".": (0, 0, 0, 0, 0, 0, 4),
     "é": (2, 4, 14, 17, 31, 16, 14),
     "€": (7, 8, 30, 8, 30, 8, 7),
@@ -72,13 +73,16 @@ def pointer(frame, x, y):
     return pixel(frame, x, y) == 0x091520 and pixel(frame, x + 1, y + 2) == 0xFFFFFF
 
 
-def verify(command: list[str], serial: Path, timeout: int) -> None:
+def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = False) -> None:
     directory = serial.parent
     dump = directory / "desktop-check.ppm"
     preview = directory / "desktop-clicked.png"
-    preview.unlink(missing_ok=True)
     composition = directory / "desktop-pinyin.png"
-    composition.unlink(missing_ok=True)
+    if windows:
+        (directory / "desktop-windows.png").unlink(missing_ok=True)
+    else:
+        preview.unlink(missing_ok=True)
+        composition.unlink(missing_ok=True)
     plane = (Path(__file__).resolve().parents[1] / "third_party/text/plane.bin").read_bytes()
 
     def han_at(frame, x, y, text, ink, paper=TERM):
@@ -167,10 +171,100 @@ def verify(command: list[str], serial: Path, timeout: int) -> None:
         send("mouse_button 1")
         send("mouse_button 0")
 
+    def window_checks():
+        # Use the ordinary boot. A launch is successful only after the
+        # client has drawn its own first frame through IPC.
+        def calculator(value):
+            return lambda f: text_at(f, 648 - len(value) * 18, 240, value, 3, 0x152E40, 0xEDF2F5)
+
+        def menu_open(f):
+            return pixel(f, 26, 654) == 0x102B40 and pixel(f, 322, 674) == 0x102B40
+
+        keys("f1")
+        expect("keyboard Start", menu_open)
+        keys("esc")
+        expect("dismissed Start", lambda f: not menu_open(f))
+        move(62, 739)
+        click()
+        expect("mouse Start", menu_open)
+        move(187, 627)
+        click()
+        expect("Calculator registered", calculator("0"))
+        keys("5 shift-equal 5 ret")
+        expect("calculation using keyboard", calculator("10"))
+        keys("slash 1 0")
+        move(604, 518)
+        click()
+        expect("calculation using equals button", calculator("1"))
+        move(476, 414)
+        click()
+        expect("number button starts fresh", calculator("5"))
+        keys("slash 0 ret")
+        expect("division by zero displayed", lambda f: pixel(f, 380, 209) == 0xB64428)
+        keys("backspace 5 ret")
+        expect("calculation recovered", calculator("1"))
+        keys("f1 down ret")
+        expect("new Counter registered", lambda f: digit(f, "0", 32, 32))
+        keys("spc")
+        expect("second Counter incremented", lambda f: digit(f, "1", 32, 32))
+        keys("shift-tab")
+        expect("reverse cycle to Calculator", lambda f: calculator("1")(f)
+               and pixel(f, 564, 164) == 0xF1F7F4)
+        keys("shift-tab")
+        expect("first Counter unchanged", lambda f: digit(f, "0"))
+        keys("tab tab")
+        expect("forward cycle over three clients", lambda f: digit(f, "1", 32, 32))
+        try:
+            send("screendump desktop-windows.png -f png")
+        except ValueError as error:
+            print(f"Optional preview unavailable: {error}")
+        keys("alt-f4")
+        expect("closed second Counter", lambda f: digit(f, "0"), "Desktop reaped counter")
+        keys("alt-f4")
+        expect("closed Calculator", lambda f: pixel(f, 420, 245) == TERM,
+               "Desktop reaped calculator")
+        keys("f1 ret")
+        expect("new Terminal registered", lambda f: pixel(f, 107, 259) == TERM and
+               text_at(f, 120, 253, "$", 2, 0xE3EDF0, TERM))
+        keys("e x i t ret")
+        expect("second shell reaped", lambda f: prompt(f, 3), "Desktop reaped terminal")
+
+        def active(f, n, i):
+            end = 758 if n <= 7 else 878
+            width = min(158, (end - 164) // n)
+            return pixel(f, 164 + i * width + (width - 10) // 2, 756) == 0x7FE5C4
+
+        for n in range(3, 9):
+            keys("f1 down ret")
+            expect(f"window {n} active", lambda f: active(f, n, n - 1) and not menu_open(f))
+        keys("f1 ret")
+        expect("ninth window rejected", lambda f: menu_open(f) and
+               any(pixel(f, x, 673) == 0xFFB699 for x in range(34, 100)))
+        keys("esc")
+        expect("eight clients retained", lambda f: not menu_open(f) and active(f, 8, 7))
+        for n in range(7, 1, -1):
+            keys("alt-f4")
+            expect(f"back to {n} clients", lambda f: active(f, n, n - 1)
+                   and check("reap").count("Desktop reaped counter") == 9 - n)
+        keys("alt-f4")
+        expect("last Counter closed", lambda f: active(f, 2, 0) and
+               check("reap").count("Desktop reaped counter") == 8)
+        keys("alt-f4")
+        expect("all clients closed", lambda f: pixel(f, 100, 180) != TERM and
+               check("reap").count("Desktop reaped terminal") == 2)
+        keys("tab shift-tab 5 ret f1 ret")
+        expect("Start reopened Terminal", lambda f: prompt(f, 3))
+        keys("e c h o spc 1 0 ret")
+        expect("new shell printed 10", lambda f: prompt(f, 5) and
+               text_at(f, 64, 241, "10", 2, 0xE3EDF0, TERM))
+
     try:
         monitor = Monitor(process, deadline)
         expect("shell prompt, pointer and zero", lambda f: prompt(f, 3)
                and pointer(f, x, y) and digit(f, "0"), "Desktop ready")
+        if windows:
+            window_checks()
+            return
         keys("e c h o spc h e l l o x backspace spc shift-backslash spc u p p e r ret")
         expect("pipeline printed HELLO", lambda f: prompt(f, 5)
                and text_at(f, 64, 241, "HELLO", 2, 0xE3EDF0, TERM))

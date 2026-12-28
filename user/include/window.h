@@ -8,7 +8,8 @@
  * The desktop binds the sender PID to the window it launched. */
 enum window_operation {
     WINDOW_OPEN = 1, WINDOW_FILL, WINDOW_TEXT, WINDOW_COMMIT,
-    WINDOW_KEY, WINDOW_CLICK, WINDOW_CLOSE, WINDOW_POINTER, WINDOW_INSERT
+    WINDOW_KEY, WINDOW_CLICK, WINDOW_CLOSE, WINDOW_POINTER, WINDOW_INSERT,
+    WINDOW_REGISTER, WINDOW_REGISTERED, WINDOW_INPUT_LOST
 };
 
 struct window_packet {
@@ -33,6 +34,7 @@ _Static_assert(sizeof(struct window_packet) == 124U, "Window wire size changed")
 #define COUNTER_W 264U
 #define COUNTER_H 200U
 #define WINDOW_ACCEPT_TEXT 1U
+#define WINDOW_PROTOCOL 1U
 
 static inline uint64_t now_ns(void) {
     return (uint64_t)scene_call(SCENE_SYS_CLOCK_NS, 0, 0, 0, 0);
@@ -40,7 +42,8 @@ static inline uint64_t now_ns(void) {
 
 static inline void window_send(struct window_packet *packet) {
     const int64_t parent = getppid();
-    if (parent <= 0 || send_message((uint64_t)parent, packet, sizeof(*packet), UINT64_MAX)
+    if (parent <= 0 || send_message((uint64_t)parent, packet, sizeof(*packet),
+            now_ns() + UINT64_C(5000000000))
         != sizeof(*packet)) {
         _Exit(1);
     }
@@ -73,11 +76,6 @@ static inline void window_control(uint32_t operation) {
     window_send(&packet);
 }
 
-static inline void window_open_text(void) {
-    struct window_packet packet = {.operation = WINDOW_OPEN, .key = WINDOW_ACCEPT_TEXT};
-    window_send(&packet);
-}
-
 static inline int window_event(struct window_packet *packet, uint64_t deadline) {
     struct scene_message message;
     const int64_t n = receive_message(&message, deadline);
@@ -96,6 +94,25 @@ static inline int window_event(struct window_packet *packet, uint64_t deadline) 
     }
     memcpy(packet, message.bytes, sizeof(*packet));
     return 1;
+}
+
+/* A fresh client has no outstanding drawing or application messages.
+ * Wait for allocation before spawning helpers or sending a first frame. */
+static inline int window_register(uint32_t width, uint32_t height, uint32_t flags) {
+    const int64_t desktop = scene_call(SCENE_SYS_WINDOW_PARENT, 0, 0, 0, 0);
+    if (desktop <= 0) {
+        return -SCENE_EACCES;
+    }
+    struct window_packet packet = {.operation = WINDOW_REGISTER, .x = WINDOW_PROTOCOL,
+        .width = width, .height = height, .key = flags};
+    const uint64_t deadline = now_ns() + UINT64_C(5000000000);
+    if (send_message((uint64_t)desktop, &packet, sizeof(packet), deadline) != sizeof(packet) ||
+        window_event(&packet, deadline) != 1 || packet.operation != WINDOW_REGISTERED ||
+        packet.x != WINDOW_PROTOCOL || packet.key > 4095U ||
+        (!packet.key && (packet.width != width || packet.height != height))) {
+        return -SCENE_EIO;
+    }
+    return -(int)packet.key;
 }
 
 #endif

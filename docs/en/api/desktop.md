@@ -5,7 +5,7 @@
 On ordinary boot `/bin/init` launches `/bin/desktop` from the immutable archive.
 The kernel checks init's identity and the archive file object. BSP scheduling
 is excluded across process publication and the grant. PIDs are never reused.
-A single process consumes global input. Terminal and Counter each have a private
+A single process consumes global input. Each graphical client has a private
 address space and send drawing commands through [mailboxes](process.md).
 Clients have no direct access to the input queue or framebuffer.
 
@@ -24,7 +24,8 @@ Missing permission returns `-EACCES`, an unavailable 32-bit RGB display returns
 
 Ordinary desktop reads pointers and KEYCODE presses, releases and repeats via
 INPUT_RAW. Key positions come from `scene/keys.h`. Flag bits 0 and 1 indicate
-press and repeat. Other fields carry the source sequence, cumulative drops at
+press and repeat. Bit 2 (SCENE_RAW_GAP) marks the first primary event
+accepted after overflow. Other fields carry the source sequence, cumulative drops at
 read time and a reserved zero. INPUT and INPUT_RAW share a single read position
 and pending event. Failed output copies retain the original raw event.
 
@@ -50,8 +51,24 @@ focus and event routing.
 ## User-space windows
 
 `user/include/window.h` defines a 124-byte `window_packet`. Each client owns
-one window. The desktop checks the kernel-supplied sender PID and packet
-length. Clients send OPEN, FILL, TEXT and COMMIT. Coordinates are local and
+one window. The desktop reserves a slot for each direct child it starts and
+checks the kernel-supplied sender PID and packet length.
+`window_register(width, height, flags)` discovers the desktop with WINDOW_PARENT,
+sends REGISTER (10) and waits for REGISTERED (11) within one five-second
+deadline. Register before drawing or launching helpers. Missing permission
+returns `-EACCES`. Transport errors and timeouts return `-EIO`.
+
+- Set x to protocol version 1, y and color to zero. The only allowed key flag
+  is WINDOW_ACCEPT_TEXT. Minimum width and height are 192×64 pixels. The maxima
+  are desktop width minus 4 and desktop height minus 102.
+- The reply contains the version in x and the allocated dimensions. The wrapper
+  negates key, zero for success or a positive errno. EINVAL covers geometry,
+  flags and version, EBUSY duplicate requests and ENOMEM allocation failure.
+  Legacy OPEN (1) still selects original sizes for the two initial apps without a reply.
+- FILL, TEXT and COMMIT (2–4) require allocation. The first commit makes the
+  window visible and ready for input.
+
+Coordinates are local and
 drawing is clipped to the client area. TEXT accepts up to 95 UTF-8 bytes at
 scales 1 through 8. Drawing goes to staging buffers. COMMIT publishes changed
 rows to the compositor. A separate pointer overlay restores its previous
@@ -66,24 +83,31 @@ bar action. Off-drag wheel and non-left button changes produce WINDOW_POINTER
 for the client under the cursor without switching focus. Its pointer payload
 shares the text storage and contains wheel, horizontal, buttons and changed.
 Counter increments on up/right or extra press and decrements on down/left or
-side press, wrapping at 10,000. CLOSE requests exit. Each window holds up to 64 pending
-events and drops new ones on overflow. The desktop uses nonblocking sends,
+side press, wrapping at 10,000. CLOSE requests exit. Each 64-entry queue
+reserves one record each for WINDOW_INPUT_LOST (12) and CLOSE. Queue overflow
+or typing before readiness pauses the client and delivers an ordered loss
+notification. A primary gap cancels dragging, menus and composition, discards
+the marked event and pauses the focused client. Terminal discards its unsent
+edit and Calculator resets the expression. Press Esc at the title bar warning
+to resume. The desktop consumes this key. It uses nonblocking sends,
 nonblocking child collection and short input deadlines to avoid waiting on a
 blocked client. Terminal closes input, drains output and reaps the shell before
 exiting. The taskbar can launch a fresh instance after collection.
 
 The desktop supports 640×480 through 1280×800, using the top left on larger
-screens. The default is 1024×768. Two fixed-size window slots are available.
-Registration, scaling and more fonts remain on the roadmap.
+screens. The default is 1024×768. Eight slots include starting and exiting
+clients. Start or F1 opens another instance. Tab and Shift+Tab follow stable
+slot order. Alt+F4 closes the active window. The catalogue lives in
+`user/desktop/windows.c`. Scaling and more fonts remain on the roadmap.
 
 ## Composed text
 
-OPEN key bit 0 (WINDOW_ACCEPT_TEXT) opts into text via `window_open_text()`.
+REGISTER or legacy OPEN key bit 0 (WINDOW_ACCEPT_TEXT) opts into text.
 Other clients retain ordinary keys. The desktop owns the focused Pinyin edit
 and candidate panel. Selection sends one WINDOW_INSERT (9) containing up to
-84 UTF-8 bytes plus NUL in text. A full outgoing queue restores the edit for
-another selection. Terminal checks the entire record, rejecting truncation,
+84 UTF-8 bytes plus NUL in text. Terminal checks the entire record, rejecting truncation,
 U+FFFD, controls and overflow. It inserts at the cursor. Cursor, wrapping
-and rendering share one or two cells per scalar via `cell_width`. The protocol
-has no insertion acknowledgement from Terminal.
+and rendering share one or two cells per scalar via `cell_width`. Failed insertion or input over
+4095 bytes displays a warning and blocks submission until Esc or Ctrl+C
+clears the line.
 See [build and run](../development/build-and-run.md) for screen checks.

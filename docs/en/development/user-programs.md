@@ -33,7 +33,7 @@ Ctrl+C cancels editing without killing a running program. Ctrl+D returns EOF
 on an empty line and submits a nonempty one. Run `cat | upper`, type a line,
 check its uppercase output and press Ctrl+D on an empty line to return.
 
-The desktop talks to separate terminal and counter clients over the
+The desktop talks to individual graphical clients over the
 [window protocol](../api/desktop.md). Terminal connects the shell's three
 standard streams. Programs access files, processes and messaging via
 [system calls](../api/process.md). In `--shell` and `--files` a focused
@@ -121,8 +121,17 @@ command. Each program argument accepts up to 1023 bytes plus terminator.
 Use Left, Right, Home, End,
 Backspace and Delete for editing, Up to recall the previous command and
 Esc, Down or Ctrl+C to clear the edit line. Ctrl+C does not signal programs
-yet. Ctrl+D closes session input. Use the taskbar to launch graphical clients.
-Typing `counter` or `terminal` directly prints a hint.
+yet. Ctrl+D closes session input. Overlong input blocks Enter until Esc clears
+the line. Launch graphical clients from Start or F1. Typing `counter`,
+`calculator` or `terminal` directly prints a hint. Calculator supports decimal
+arithmetic, parentheses and chaining. Enter or equals evaluates, Backspace
+corrects and C clears.
+
+To add an application, include the executable in `user/CMakeLists.txt` and
+`tools/scenectl.py`. Supply a name, path, icon and colors in the catalogue in
+`user/desktop/windows.c`. Call `window_register` before drawing and committing.
+Loop on `window_event`, handling close and lost input. Each instance has
+independent process, window, input and exit handling.
 
 ```sh
 cd /data

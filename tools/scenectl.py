@@ -525,7 +525,7 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
         f"bin/{name}": (build_directory / "bin" / f"{name}.elf").read_bytes()
         for name in ("init", "echo", "sh", "cat", "ls", "pwd", "upper", "wc",
                      "desktop", "terminal", "counter", "sleep", "calc", "mkdir", "rmdir", "rm",
-                     "cp", "mv")
+                     "cp", "mv", "calculator")
     }
     if getattr(arguments, "programs", False):
         programs["bin/lifecycle"] = (build_directory / "bin" / "lifecycle.elf").read_bytes()
@@ -687,7 +687,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     if arguments.smp and (arguments.cpus < 2 or arguments.pic):
         raise SceneCtlError("--smp requires APIC and at least two CPUs")
     if arguments.timeout is None:
-        arguments.timeout = 75 if arguments.desktop else (25 if arguments.cpus > 1 or console else 10)
+        arguments.timeout = 75 if (arguments.desktop or arguments.windows) else (25 if arguments.cpus > 1 or console else 10)
     emulator = find_tool("qemu")
     if emulator is None:
         raise SceneCtlError("QEMU was not found; run doctor for details")
@@ -735,7 +735,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         or arguments.mouse_wheel or arguments.mouse_basic or arguments.mouse_explorer
         or arguments.thread_wait or arguments.thread_preempt
     )
-    use_qmp = arguments.mouse_explorer or arguments.desktop or arguments.keyboard
+    use_qmp = arguments.mouse_explorer or arguments.desktop or arguments.windows or arguments.keyboard
     if use_qmp:
         command.extend(["-qmp", "stdio"])
     elif interactive_input_test:
@@ -743,8 +743,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     print("+", " ".join(command))
     if console:
         console_check.verify(command, serial_log, arguments.timeout)
-    elif arguments.desktop:
-        desktop_check.verify(command, serial_log, arguments.timeout)
+    elif arguments.desktop or arguments.windows:
+        desktop_check.verify(command, serial_log, arguments.timeout, windows=arguments.windows)
     elif interactive_input_test:
         process = subprocess.Popen(
             command,
@@ -1025,7 +1025,9 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             expected += ("Local timer ARAT:",)
             if "Scheduler watchdog switched to PIT" in output:
                 raise SceneCtlError("local scheduler stopped during normal use")
-    if arguments.desktop:
+    if arguments.windows:
+        expected += ("Desktop reaped calculator",)
+    if arguments.desktop or arguments.windows:
         expected += ("Desktop reaped counter", "Terminal reaped shell", "Desktop reaped terminal")
         if arguments.cpus > 1 and not arguments.pic:
             expected += (f"Display copy CPUs: {arguments.cpus}",)
@@ -1092,6 +1094,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "ELF64 process trees and orphan reclamation: verified",
             "Desktop checked invalid mode and blit buffers",
             "Desktop pinyin candidates and bounds: verified",
+            "Desktop registration and event pressure: verified",
+            "Terminal rejected incomplete input: verified",
             "Desktop raw and legacy input retry: verified",
         )
     if arguments.ipc:
@@ -1381,7 +1385,7 @@ def parser() -> argparse.ArgumentParser:
     smoke.add_argument("--cpus", type=int, choices=range(1, 9), help="QEMU CPUs (1, or 4 for --smp)")
     smoke.add_argument("--lapic-scheduler", action="store_true",
                        help="prefer local APIC slices and one-shot idle wakeups, with PIT fallback")
-    smoke.add_argument("--timeout", type=int, help="seconds per boot (10, 25 for multiple CPUs or serial console, 75 for --desktop)")
+    smoke.add_argument("--timeout", type=int, help="seconds per boot (10, 25 for multiple CPUs or serial console, 75 for --desktop or --windows)")
     smoke.add_argument("--slow-disk", action="store_true",
                        help="limit disposable --block media to two write requests per second")
     smoke.add_argument("--accel", choices=("tcg", "whpx", "kvm"), default="tcg",
@@ -1391,6 +1395,8 @@ def parser() -> argparse.ArgumentParser:
                              help="exercise COM1 and the shell with a usable framebuffer")
     fault_tests.add_argument("--headless", action="store_true",
                              help="boot without VGA or PS/2 and exercise console fallback")
+    fault_tests.add_argument("--windows", action="store_true",
+                             help="drive Start, overlapping clients and Calculator through PS/2")
     fault_tests.add_argument(
         "--desktop",
         action="store_true",

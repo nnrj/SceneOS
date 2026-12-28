@@ -170,6 +170,9 @@ static int64_t input(uintptr_t address, uint64_t deadline, bool raw_keys) {
                 .type = SCENE_EVENT_KEY, .key = key, .modifiers = buffered.key.modifiers
             };
         }
+        if (buffered.gap) {
+            out.flags |= SCENE_RAW_GAP;
+        }
         const size_t size = raw_keys ? sizeof(out) : sizeof(out.event);
         if (!scene_space_write(scene_space_current(), address, &out, size)) {
             return -SCENE_EFAULT;

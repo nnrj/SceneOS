@@ -197,6 +197,9 @@ process. The kernel restricts mode queries, rectangle transfers and input
 to that service. It composites windows and the pointer in user space and
 routes keys and clicks to clients through IPC. Two pipes connect
 `/bin/terminal` to `/bin/sh`. The separate `/bin/counter` owns its state.
+Start launches processes from the application catalogue. Clients request their
+size and text preferences. The server tracks stacking, paired pixel buffers
+and an outgoing queue by PID. `/bin/calculator` shares its evaluator with `calc`.
 An explicit console request or an unusable framebuffer skips PS/2 probing
 and display grants. COM1 wakes readers through IRQ4. Init launches, reaps
 and restarts the same `/bin/sh` with standard streams, files and pipes.

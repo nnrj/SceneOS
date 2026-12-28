@@ -22,7 +22,8 @@
   的绝对单调纳秒截止时间和结果。只有 `SCENE_WAIT_SATISFIED` 消费事件并写入
   目标。截止时间 0 仍可取得已有事件，超时或取消后到达的事件留在队列中。
 - `scene_input_pending()`：返回当前积压事件数。
-- `scene_input_dropped()`：返回初始化以来因溢出丢弃的累计数量。
+- `scene_input_dropped()` 返回主队列累计丢失数。`scene_input_event.gap` 标识主队列
+  丢失后的首个成功入队事件。独立订阅的副本不带该标记。
 
 每个成功接收的事件都有单调递增 `sequence`、类型和对应 payload。按键 payload 包含
 与设备无关的 `scene_key_code`、修饰键位、`pressed` 和 `repeat`。释放事件的

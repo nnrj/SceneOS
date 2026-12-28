@@ -1,0 +1,64 @@
+#ifndef SCENE_DESKTOP_WINDOWS_H
+#define SCENE_DESKTOP_WINDOWS_H
+
+#include <draw.h>
+#include <window.h>
+
+#define TITLE 38
+#define BAR 58
+#define WINDOWS 8
+#define QUEUE 64
+#define EVENT_LIMIT (QUEUE - 2)
+#define PINNED 2
+
+struct application {
+    const char *name;
+    const char *path;
+    const char *icon;
+    uint32_t color, accent;
+    uint32_t legacy_width, legacy_height;
+};
+
+struct window {
+    struct surface client;
+    uint32_t *staging;
+    int pending_top, pending_end;
+    int app;
+    int x, y;
+    uint64_t pid;
+    int open, ready, minimized, accepts_text, closing;
+    struct window_packet events[QUEUE];
+    int head, count;
+    unsigned overflow;
+};
+
+extern const struct application applications[];
+extern const int app_count;
+extern struct window windows[WINDOWS];
+extern int stacking[WINDOWS], window_count, focus;
+extern struct surface screen;
+extern int redraw, drag;
+extern int menu;
+void cancel_composition(void);
+int clamp(int value, int lo, int hi);
+
+int window_from_pid(uint64_t sender);
+int launch(int app);
+void activate(int id);
+void cycle(int direction);
+void minimize(int id);
+void request_close(int id);
+void window_input_lost(int id);
+void service(int id);
+struct window_packet *enqueue(int id, uint32_t operation, uint32_t key, int x, int y);
+void register_window(int id, const struct window_packet *request);
+
+void paint_launcher(int bar_y);
+int launcher_pointer(int x, int y, int press);
+int launcher_key(uint32_t code, uint32_t modifiers, int repeat);
+int show_ime_hint(void);
+#if defined(SCENEOS_PROGRAM_SELF_TEST)
+int windows_test(void);
+#endif
+
+#endif

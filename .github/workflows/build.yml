@@ -278,6 +278,15 @@ jobs:
       - name: Verify the desktop with PIC and TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --desktop --pic --tsc-clock
 
+      - name: Verify Start, multi-instance clients and capacity recovery
+        run: python3 tools/scenectl.py smoke --windows
+
+      - name: Check the window stack with two CPUs and local scheduling
+        run: python3 tools/scenectl.py smoke --windows --cpus 2 --lapic-scheduler
+
+      - name: Check multi-window input in Release through PIC
+        run: python3 tools/scenectl.py smoke --preset release --windows --pic --tsc-clock
+
       - name: Build ordinary bootable image
         run: python3 tools/scenectl.py image
 
@@ -312,3 +321,4 @@ jobs:
             build/dev/serial.log
             build/dev/desktop-clicked.png
             build/dev/desktop-pinyin.png
+            build/dev/desktop-windows.png

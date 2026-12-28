@@ -30,6 +30,7 @@ static size_t capacity;
 static size_t pending;
 static uint64_t next_sequence;
 static uint64_t dropped_events;
+static bool primary_gap;
 static struct scene_wait_queue input_waiters;
 static bool resizing;
 static bool pressure;
@@ -322,6 +323,7 @@ static bool push_event(struct scene_input_event *event) {
     }
     if (available == 0) {
         ++dropped_events;
+        primary_gap = true;
         pressure = true;
         scene_arch_interrupts_restore(state);
         return false;
@@ -330,6 +332,8 @@ static bool push_event(struct scene_input_event *event) {
     available = slot->next;
     slot->next = 0;
     slot->event = *event;
+    slot->event.gap = primary_gap;
+    primary_gap = false;
     if (tail == 0) {
         head = slot;
     } else {

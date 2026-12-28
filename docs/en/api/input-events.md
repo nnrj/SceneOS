@@ -29,7 +29,9 @@ original IF. Kernel subscriptions are independent of the primary queue.
   consumes an event and writes the output. Deadline 0 can consume buffered
   input. Events arriving after timeout or cancellation remain queued.
 - `scene_input_pending()` returns the current queued count.
-- `scene_input_dropped()` returns the cumulative overflow count since init.
+- `scene_input_dropped()` returns the cumulative primary overflow count.
+  `scene_input_event.gap` marks the first primary event accepted after a
+  loss. Independent subscriber copies do not carry this mark.
 
 Every accepted event receives a monotonically increasing `sequence`, a type,
 and the corresponding payload. A key payload contains a device-independent `scene_key_code`,

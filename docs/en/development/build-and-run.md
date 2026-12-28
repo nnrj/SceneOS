@@ -133,6 +133,17 @@ or close windows, press Tab to switch, and use taskbar buttons to restore
 or relaunch. Type `exit` to close the shell and terminal.
 See [user programs](user-programs.md) for more commands.
 
+Click Start or press F1, use the arrows and Enter to open another instance.
+Type `5+5` in Calculator and click equals to see 10. Shift+Tab cycles back.
+Alt+F4 closes a window. Press Esc at an Input lost warning.
+`python tools/scenectl.py smoke --windows` checks Start, arithmetic and error
+recovery, independent instances, rejection of a ninth window and running a new
+shell after all clients exit. It drives the ordinary build using PS/2 and
+checks pixels with a 75-second default timeout. With PNG support it saves
+`build/<preset>/desktop-windows.png`. Use `--programs` to check invalid
+registration, legacy OPEN, ordered overflow and close, and rejection of
+incomplete edits. `--thread-wait` checks the position of the input gap.
+
 `python tools/scenectl.py smoke --desktop` drives the ordinary build with a
 75-second default timeout. This host-only option excludes other focused tests
 and accepts `--preset release`, `--pic` and `--tsc-clock`. The runner injects

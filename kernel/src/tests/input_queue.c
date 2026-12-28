@@ -16,6 +16,7 @@
 static size_t sent;
 static size_t received;
 static uint64_t sequence;
+static size_t gap_at = SIZE_MAX;
 
 static bool emit(void) {
     const struct scene_key_event key = {.code = SCENE_KEY_D, .pressed = true};
@@ -31,7 +32,7 @@ static bool emit(void) {
 static bool consume(size_t count) {
     for (size_t i = 0; i < count; ++i) {
         struct scene_input_event event;
-        if (!scene_input_pop(&event) || event.sequence == 0 ||
+        if (!scene_input_pop(&event) || event.sequence == 0 || event.gap != (received == gap_at) ||
             (received != 0 && event.sequence != sequence + 1U)) {
             return false;
         }
@@ -114,8 +115,11 @@ static bool overflow(void) {
         scene_input_maintain();
     }
     if (scene_input_capacity() != MAXIMUM || !fill(MAXIMUM - scene_input_pending()) ||
-        emit() || scene_input_pending() != MAXIMUM || scene_input_dropped() != 1U ||
-        !consume(1U) || !emit() || !consume(MAXIMUM) || sent != received) {
+        emit() || scene_input_pending() != MAXIMUM || scene_input_dropped() != 1U) {
+        return false;
+    }
+    gap_at = sent;
+    if (!consume(2U) || !fill(2U) || !consume(MAXIMUM) || sent != received) {
         return false;
     }
     scene_input_maintain();
@@ -228,9 +232,9 @@ static bool independent_delivery(void) {
     const scene_input_subscription reader = scene_input_subscribe(SCENE_INPUT_KEYS, 1);
     if (!reader || scene_input_push_key(&key) || scene_input_dropped() != 2U ||
         !scene_input_read(reader, &event) || event.type != SCENE_INPUT_EVENT_KEY ||
-        event.key.code != key.code || !consume(INITIAL) || event.sequence != sequence + 1U ||
+        event.key.code != key.code || event.gap || !consume(INITIAL) || event.sequence != sequence + 1U ||
         !scene_input_push_key(&key) || !scene_input_pop(&event) ||
-        event.sequence != sequence + 2U || !scene_input_backlog(reader, &info) ||
+        event.sequence != sequence + 2U || !event.gap || !scene_input_backlog(reader, &info) ||
         info.dropped || info.pending != 1U || !scene_input_unsubscribe(reader)) {
         return false;
     }

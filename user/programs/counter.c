@@ -19,11 +19,10 @@ static void paint(unsigned value) {
 }
 
 int main(void) {
-    if (scene_call(SCENE_SYS_WINDOW_PARENT, 0, 0, 0, 0) < 0) {
+    if (window_register(COUNTER_W, COUNTER_H, 0) < 0) {
         puts("Open Counter from the taskbar.");
         return 1;
     }
-    window_control(WINDOW_OPEN);
     unsigned count = 0;
     paint(count);
     for (;;) {

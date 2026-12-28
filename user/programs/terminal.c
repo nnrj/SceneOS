@@ -24,6 +24,8 @@ static size_t history_bytes;
 static size_t length;
 static size_t cursor;
 static size_t line_bytes;
+static int rejected;
+static int warning_visible;
 static uint8_t command[LINE_BYTES];
 static size_t queued;
 static size_t sent;
@@ -116,6 +118,13 @@ static void paint(void) {
     paint_text(column, row, edit + start, visible, MINT);
     window_fill(18U + (column + left) * 12U,
         29U + row * 20U, 10, 2, MINT);
+    if (rejected != warning_visible) {
+        window_fill(0, TERMINAL_H - 19U, TERMINAL_W, 19, BG);
+        if (rejected) {
+            window_text(18, TERMINAL_H - 18U, "Input rejected. Esc to clear line.", 2, 0xffffb699);
+        }
+        warning_visible = rejected;
+    }
     window_control(WINDOW_COMMIT);
     changed = row;
 }
@@ -126,6 +135,9 @@ static size_t encoded_size(uint32_t scalar) {
 }
 
 static void edit_key(uint32_t key) {
+    if (rejected && key != 27 && key != 3) {
+        return;
+    }
     if (key == '\n') {
         if (length != 0) {
             memcpy(history, edit, length * sizeof(*edit));
@@ -163,9 +175,14 @@ static void edit_key(uint32_t key) {
         cursor = length;
     } else if (key == 3 || key == 27 || key == SCENE_SPECIAL_DOWN) {
         length = cursor = line_bytes = 0;
+        rejected = 0;
     } else if (key >= 32 && key != 127) {
         const size_t size = encoded_size(key);
-        if (size == 0 || line_bytes + size >= sizeof(command)) {
+        if (size == 0) {
+            return;
+        }
+        if (line_bytes + size >= sizeof(command)) {
+            rejected = 1;
             return;
         }
         memmove(edit + cursor + 1U, edit + cursor, (length - cursor) * sizeof(*edit));
@@ -205,6 +222,49 @@ static int insert_text(const struct window_packet *packet) {
     return 1;
 }
 
+static int edit_event(const struct window_packet *event) {
+    if (event->operation == WINDOW_INPUT_LOST) {
+        edit_key(27);
+    } else if (event->operation == WINDOW_KEY) {
+        edit_key(event->key);
+    } else if (event->operation == WINDOW_INSERT) {
+        rejected = rejected || !insert_text(event);
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
+#if defined(SCENEOS_PROGRAM_SELF_TEST)
+static int edit_test(void) {
+    const struct window_packet han = {.operation = WINDOW_INSERT, .text = "\xe4\xbd\xa0"};
+    for (size_t i = 0; i < LINE_BYTES - 4U; ++i) {
+        edit_key('a');
+    }
+    if (!edit_event(&han) || rejected || line_bytes != LINE_BYTES - 1U) {
+        return 0;
+    }
+    edit_key('x');
+    edit_key('\n');
+    if (!rejected || queued || history_size) {
+        return 0;
+    }
+    edit_key(27);
+    for (size_t i = 0; i < LINE_BYTES - 3U; ++i) {
+        edit_key('b');
+    }
+    edit_event(&han);
+    edit_key('\n');
+    if (!rejected || queued || history_size || line_bytes != LINE_BYTES - 3U) {
+        return 0;
+    }
+    edit_event(&(struct window_packet){.operation = WINDOW_INPUT_LOST});
+    edit_key('x');
+    edit_event(&(struct window_packet){.operation = WINDOW_INPUT_LOST});
+    return !rejected && !length && !cursor && !line_bytes && !queued;
+}
+#endif
+
 static int start_shell(void) {
     int in[2], out[2];
     if (pipe(in) != 0 || pipe(out) != 0 || dup2(out[1], 2) != 2) {
@@ -225,14 +285,19 @@ static int start_shell(void) {
 }
 
 int main(void) {
-    if (scene_call(SCENE_SYS_WINDOW_PARENT, 0, 0, 0, 0) < 0) {
+    if (window_register(TERMINAL_W, TERMINAL_H, WINDOW_ACCEPT_TEXT) < 0) {
         puts("Open Terminal from the taskbar.");
         return 1;
     }
+#if defined(SCENEOS_PROGRAM_SELF_TEST)
+    if (!edit_test()) {
+        return 4;
+    }
+    puts("Terminal rejected incomplete input: verified");
+#endif
     if (!cells_init() || start_shell() != 0) {
         return 1;
     }
-    window_open_text();
     window_fill(0, 0, TERMINAL_W, TERMINAL_H, BG);
     banner("SceneOS  /  Shell", MINT);
     banner("Type help for commands. Try ls /bin", 0xffa7c3d2);
@@ -253,11 +318,8 @@ int main(void) {
                 (event.operation == WINDOW_KEY && event.key == 4)) {
                 close(input);
                 closing = 1;
-            } else if (event.operation == WINDOW_KEY) {
-                edit_key(event.key);
-                dirty = 1;
-            } else if (event.operation == WINDOW_INSERT) {
-                dirty |= insert_text(&event);
+            } else {
+                dirty |= edit_event(&event);
             }
         }
         /* The terminal is the only input writer. A single write after POLL_WRITE

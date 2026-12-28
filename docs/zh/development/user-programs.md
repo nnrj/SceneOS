@@ -30,7 +30,7 @@ Backspace 或 DEL 删除一个 Unicode 标量，Ctrl+U 清空本行，Ctrl+C 放
 Ctrl+D 在空行结束当前输入，非空时提交该行。Ctrl+C 不终止正在运行的程序。
 输入 `cat | upper`，再输入一行，确认大写结果后在空行按 Ctrl+D 回到提示符。
 
-桌面通过[窗口协议](../api/desktop.md)与独立的终端和计数器通信。终端连接
+桌面通过[窗口协议](../api/desktop.md)与独立的图形程序通信。终端连接
 Shell 的输入、输出和错误流。应用通过[系统调用](../api/process.md)访问文件、
 进程和消息。`--shell` 和 `--files` 用专项程序替换桌面，结束后启动线程回收
 init，串口报告 `Init process reaped`。运行库的架构入口、系统调用和整数复制
@@ -97,8 +97,14 @@ F8 或任务栏布局按钮切换 US、INTL 和 DE。INTL 下单引号再按 E �
 DE 下右 Alt 加 E 得到 €。终端按 Unicode 标量编辑，最多提交 4095 个 UTF-8 字节
 和换行。每个参数最多 1023 字节加终止符。左右键、Home、End、退格和 Delete 编辑行，
 上键取回上一条，Esc、下键或 Ctrl+C 清空编辑行。Ctrl+C 暂不向程序发信号。
-Ctrl+D 关闭整个会话的输入。用任务栏启动图形程序，直接输入 `counter`
-或 `terminal` 会返回操作提示。
+Ctrl+D 关闭整个会话的输入。超限输入会阻止回车执行，按 Esc 清行。
+用 Start 或 F1 启动图形程序，直接输入 `counter`、`calculator` 或 `terminal` 返回提示。
+Calculator 支持小数、括号、四则运算与连续计算。回车或等号求值，退格修正，C 清空。
+
+添加图形应用时，在 `user/CMakeLists.txt` 和 `tools/scenectl.py` 加入可执行文件，
+在 `user/desktop/windows.c` 的应用目录中指定名称、路径、图标和颜色。程序入口先调用
+`window_register` 再绘制并提交，循环使用 `window_event` 接收事件，处理关闭和输入丢失。
+同名实例的进程、窗口、输入和退出回收彼此独立。
 
 ```sh
 cd /data

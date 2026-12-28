@@ -125,6 +125,14 @@ QEMU 串口应输出 `SceneOS kernel bootstrap`、GDT/TSS/IDT、bootloader、内
 可拖动标题栏、点击最小化和关闭按钮，按 Tab 切换，或点任务栏恢复或重开窗口。
 输入 `exit` 可结束 Shell 和终端。更多命令见[用户程序](user-programs.md)。
 
+点击 Start 或按 F1，上下选择后回车可再开一个应用。试用 Calculator 输入 `5+5`，
+点击等号得 10，按 Shift+Tab 反向切换，按 Alt+F4 关闭。标题提示 Input lost 时按 Esc。
+`python tools/scenectl.py smoke --windows` 通过普通构建的 PS/2 键鼠与屏幕像素验证
+Start、计算器和错误恢复、重复启动的应用各自独立、开满八个窗口后拒绝第九个、
+全部关闭后重启终端执行命令。默认限时 75 秒，支持 PNG 时输出
+`build/<preset>/desktop-windows.png`。`--programs` 还检查非法注册、旧 OPEN、
+满队列通知与关闭次序、终端拒绝不完整命令。`--thread-wait` 核对溢出位置。
+
 `python tools/scenectl.py smoke --desktop` 以普通构建执行整体验收，默认限时
 75 秒。该选项仅在宿主侧运行，与其他专项互斥，可追加 `--preset release`、
 `--pic` 和 `--tsc-clock`。脚本通过 QEMU Monitor 注入 PS/2 键鼠，读取

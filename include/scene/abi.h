@@ -80,6 +80,7 @@ struct scene_blit {
 #define SCENE_EVENT_KEYCODE 3U
 #define SCENE_RAW_PRESSED 1U
 #define SCENE_RAW_REPEAT 2U
+#define SCENE_RAW_GAP 4U /* First primary event accepted after FIFO overflow. */
 #define SCENE_BUTTON_LEFT 1U
 #define SCENE_BUTTON_RIGHT 2U
 #define SCENE_BUTTON_MIDDLE 4U

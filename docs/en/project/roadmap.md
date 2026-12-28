@@ -133,13 +133,15 @@ observable completion criteria.
 ## M5: first-class desktop (in progress)
 
 - User-space window server, 32-bit ARGB compositor and window protocol.
-  (initial version complete with two fixed window slots)
+  (initial version complete)
 - On-demand guarded private memory for screen and window buffers. (initial version complete)
 - Taskbar, terminal, counter, focus, dragging, minimize, close and relaunch.
   (initial version complete)
 - Ordinary-boot keyboard, mouse, screen and process-reaping checks. (`smoke --desktop`)
 - Unicode BMP bitmaps and Pinyin are available. Expand fonts and input methods, add clipboard, drag-and-drop, DPI and themes.
-- Start surface, file manager, settings and general window registration.
+- General registration, Start, multiple instances, Calculator and input loss
+  recovery. (initial checks in `smoke --windows`, `--programs` and `--thread-wait`)
+- File manager and settings.
 
 ## M6 and beyond
 

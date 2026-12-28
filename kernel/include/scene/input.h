@@ -58,6 +58,7 @@ struct scene_pointer_event {
 struct scene_input_event {
     uint64_t sequence;
     enum scene_input_event_type type;
+    bool gap; /* Primary FIFO only, set on the first event following a loss. */
     union {
         struct scene_key_event key;
         struct scene_pointer_event pointer;
