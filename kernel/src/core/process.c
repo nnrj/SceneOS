@@ -171,8 +171,7 @@ bool scene_process_spawn_streams(scene_image_loader loader, const void *image,
             next_pid <= INT64_MAX && scene_space_create(&p->space) &&
             loader(p->space, image, &p->entry) && prepare_stack(p) &&
             arguments(p, argc, argv) &&
-            scene_thread_create_in_space(p->space, start, p, SCENE_THREAD_PRIORITY_NORMAL,
-                &p->thread)) {
+            scene_thread_create_process(p->space, start, p, &p->thread)) {
             p->pid = next_pid++;
             p->parent = scene_process_current();
             p->orphan = false;
@@ -234,7 +233,7 @@ static struct process **child_link(scene_pid pid) {
 
 static void reap(struct process **link) {
     struct process *p = *link;
-    if (!p->exited || !scene_thread_reap(p->thread)) {
+    if (!p->exited || !scene_thread_reap_process(p->thread)) {
         scene_panic("Process worker still live");
     }
     *link = p->next;

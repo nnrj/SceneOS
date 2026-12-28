@@ -16,7 +16,10 @@ call these operations.
 | `scene_thread_yield()` | Select the next READY thread; resume at the original call when scheduled again; no other candidate still returns true; before init or with IF clear returns false |
 | `scene_thread_idle_once()` | Initialized bootstrap only, IF set, no recursion. Returns `SCENE_IDLE_INVALID` for invalid context, `SCENE_IDLE_ACTIVE` when skipping the hardware wait or `SCENE_IDLE_WOKE` upon return from that wait |
 | `scene_thread_exit()` | Never returns; workers only; returning from entry exits automatically; mark EXITED while retaining stack and slot |
-| `scene_thread_reap(id)` | Release another EXITED worker's stack pages and slot; bootstrap, running/ready/blocked threads, invalid or already reaped IDs fail |
+| `scene_thread_reap(id)` | Nonblocking release of an exited kernel worker's pages and slot when no join owns it |
+| `scene_thread_sleep_until(deadline_ns)` | Block until a finite monotonic deadline in nanoseconds. Past deadlines and ordinary expiry return SATISFIED |
+| `scene_thread_join_until(id, deadline_ns)` | Wait for and reap another kernel worker. Allows infinite wait. An exited target can be collected with deadline zero |
+| `scene_thread_join(id)` | Wait indefinitely and return true on collection |
 | `scene_thread_get_info(id, info)` | Copy a snapshot; invalid ID, null output, or missing init fail without changing output; preserve caller IF |
 | `scene_thread_current()` | Current thread ID, or 0 before initialization |
 | `scene_thread_preempt_disable()` | Enter one level of scheduling exclusion. Fails at UINT32_MAX |
@@ -96,5 +99,11 @@ Entry code and context must remain valid until the worker finishes. Preemptible
 workers must protect shared mutable state. Individual [memory operations](../development/early-exceptions-and-memory.md)
 provide internal exclusion. Multi-step operations and object lifetimes still
 require caller coordination. Yield provides no SMP memory
-barrier. Floating-point/SIMD, TLS and sleep/join are
-unsupported. See [implementation and validation](../development/kernel-threads.md).
+barrier.
+
+Sleep and join require a schedulable worker with IF set. Join holds exclusive
+collection rights. Invalid IDs, bootstrap, self, process threads, already claimed
+targets and join cycles return INVALID. Timeout or cancellation releases the
+claim immediately. The target may already have been reaped by another worker
+by the time the call returns. Only the process layer collects process threads.
+See [implementation and validation](../development/kernel-threads.md).

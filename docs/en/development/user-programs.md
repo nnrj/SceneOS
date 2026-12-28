@@ -62,8 +62,15 @@ denied input and display access, bad blit buffers and out-of-bounds rectangles.
 supports single and double quotes, escaping, up to eight pipeline stages,
 input on the first stage and truncating or appending output on the last.
 Bare command names resolve in `/bin`. Builtins are `help`, `cd` and `exit`.
-Programs include `echo`, `cat`, `ls`, `pwd`, `upper` and `wc`. Variable expansion,
-globs, background commands and job control remain pending.
+Programs include `echo`, `cat`, `ls`, `pwd`, `upper`, `wc` and `sleep`. Variable
+expansion, globs, background commands and job control remain pending.
+
+Run `sleep 0.5` to wait half a second. Counter remains usable. Pass one
+nonnegative duration in seconds with up to nine decimal places. Invalid or
+overflowing durations exit with status 2. The runtime's `sleep_until` takes
+absolute monotonic nanoseconds. `--programs` checks past, invalid and future
+deadlines. `--shell` checks fractions, errors, overflow and EOF for
+`sleep 0.001 | wc`.
 
 F9 or Ctrl+Space toggles [offline Pinyin](input-and-ps2.md). Type `echo `
 then F9, `nihao`, Space twice and Enter. F9 restores the previous layout.

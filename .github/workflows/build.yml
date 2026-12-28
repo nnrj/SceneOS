@@ -122,7 +122,7 @@ jobs:
       - name: Validate worker stack guard page in Release
         run: python3 tools/scenectl.py smoke --preset release --thread-guard --timeout 15
 
-      - name: Validate deadlines, cancellation, IRQ subscribers and input queue growth
+      - name: Validate worker sleep, join, cancellation, IRQ subscribers and input queue growth
         run: python3 tools/scenectl.py smoke --thread-wait --timeout 15
 
       - name: Validate input thread wakeup through legacy PIC
@@ -238,6 +238,9 @@ jobs:
 
       - name: Validate shell pipelines and redirection
         run: python3 tools/scenectl.py smoke --shell --timeout 15
+
+      - name: Check user sleep and shell pipelines under local APIC scheduling
+        run: python3 tools/scenectl.py smoke --shell --lapic-scheduler --timeout 20
 
       - name: Validate shell with PIC and TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --shell --pic --tsc-clock --timeout 15

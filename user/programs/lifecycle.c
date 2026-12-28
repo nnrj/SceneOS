@@ -21,6 +21,13 @@ int main(int argc, char **argv) {
     }
     initialized = (uint64_t)getpid();
     if (strcmp(argv[1], "child") == 0) {
+        const uint64_t end = (uint64_t)scene_call(SCENE_SYS_CLOCK_NS, 0, 0, 0, 0) + 25000000U;
+        if (sleep_until(UINT64_MAX) != -SCENE_EINVAL || sleep_until(0) ||
+            sleep_until(end) ||
+            (uint64_t)scene_call(SCENE_SYS_CLOCK_NS, 0, 0, 0, 0) < end) {
+            return 10;
+        }
+        puts("User monotonic sleep: verified");
         const uint64_t parent = (uint64_t)getppid();
         if (parent == 0 || waitpid(parent, 0) != -SCENE_ECHILD ||
             send_message(parent, "hello", 6, 0) != 6) {

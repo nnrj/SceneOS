@@ -9,6 +9,7 @@ int64_t scene_call(uint64_t number, uint64_t a, uint64_t b, uint64_t c, uint64_t
 _Noreturn void _Exit(int code);
 int64_t getpid(void);
 int64_t getppid(void);
+int sleep_until(uint64_t deadline_ns);
 int64_t spawn(size_t argc, const char *const *argv);
 int64_t spawn_io(size_t argc, const char *const *argv, int input, int output);
 int pipe(int ends[2]);

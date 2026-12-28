@@ -14,6 +14,10 @@ int64_t getppid(void) {
     return scene_call(SCENE_SYS_GETPPID, 0, 0, 0, 0);
 }
 
+int sleep_until(uint64_t deadline_ns) {
+    return (int)scene_call(SCENE_SYS_SLEEP_UNTIL, deadline_ns, 0, 0, 0);
+}
+
 int64_t spawn(size_t argc, const char *const *argv) {
     return scene_call(SCENE_SYS_SPAWN, argc, (uintptr_t)argv, 0, 0);
 }

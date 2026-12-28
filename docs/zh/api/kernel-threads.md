@@ -14,7 +14,10 @@
 | `scene_thread_yield()` | 主动轮转到下一个 READY 线程，返回时继续原调用；没有其他候选者也返回 true；初始化前或 IF 关闭时返回 false |
 | `scene_thread_idle_once()` | 仅初始化后、IF 开启的启动线程可调用，不可递归。无效上下文返回 `SCENE_IDLE_INVALID`。跳过硬件等待时返回 `SCENE_IDLE_ACTIVE`，中断等待返回时为 `SCENE_IDLE_WOKE` |
 | `scene_thread_exit()` | 不返回；只允许工作线程调用，入口自然返回也会退出；标记 EXITED 并保留栈和槽位 |
-| `scene_thread_reap(id)` | 只回收其他已 EXITED 工作线程，释放栈页和槽位；启动线程、运行/就绪/阻塞线程、无效或已回收 ID 均失败 |
+| `scene_thread_reap(id)` | 非阻塞回收无 join 持有且不属于进程的已退出工作线程，释放栈页和槽位 |
+| `scene_thread_sleep_until(deadline_ns)` | 工作线程睡到单调纳秒截止时间，已到期或正常醒来返回 SATISFIED。拒绝无限截止值 |
+| `scene_thread_join_until(id, deadline_ns)` | 等待并回收其他内核工作线程。允许无限等待。目标已退出时即使截止为零也可成功 |
+| `scene_thread_join(id)` | 无限等待，成功回收返回 true |
 | `scene_thread_get_info(id, info)` | 复制当前快照；无效 ID、空输出或未初始化时失败且不修改输出；保留调用时 IF |
 | `scene_thread_current()` | 当前线程 ID，初始化前为 0 |
 | `scene_thread_preempt_disable()` | 当前线程进入一层不可抢占区，深度已达 UINT32_MAX 时失败 |
@@ -80,6 +83,9 @@
 入口函数与 context 指向的内容必须保持有效直至线程结束。可抢占的工作线程
 访问共享可变状态需要保护。单次[内存操作](../development/early-exceptions-and-memory.md)
 内部已保护，多步事务和对象生命周期仍由调用方协调。不要依赖
-yield 提供 SMP 内存屏障。浮点/SIMD、TLS 和 sleep/join
-尚无支持。详见
-[实现与验收](../development/kernel-threads.md)。
+yield 提供 SMP 内存屏障。
+
+休眠与 join 都要求工作线程、IF 开启和可调度上下文。join 独占目标直到回收。
+无效 ID、启动线程、自身、进程线程、其他等待者已持有的目标和 join 环返回 INVALID。
+超时或取消立即归还回收权，调用返回时旧目标可能已经被其他线程回收。进程线程
+只由进程层回收。详见[实现与验收](../development/kernel-threads.md)。

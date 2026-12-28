@@ -37,6 +37,10 @@ struct thread {
     size_t wait_next;
     uint64_t deadline_ns;
     enum wake_reason wake_reason;
+    struct scene_wait_queue join_waiters;
+    size_t joining;
+    bool claimed;
+    bool process_owned;
 };
 
 /* Keep continuations and embedded wait links at stable addresses even if a
@@ -53,6 +57,7 @@ static size_t current_slot;
 static size_t thread_count;
 static scene_thread_id next_id;
 static struct scene_preemption_info preemption;
+static struct scene_wait_queue sleepers;
 
 /* One pass visits each eligible slot at most once, then returns to bootstrap.
  * Phase zero admits every READY worker, even under continuous high load. */
@@ -138,6 +143,12 @@ static void unblock(size_t slot, enum wake_reason reason) {
     thread->wait_queue = 0;
     thread->wait_previous = 0;
     thread->wait_next = 0;
+    /* A terminal wake releases the claim immediately. The target may be
+     * reaped or its group freed before this continuation is dispatched. */
+    if (thread->joining && reason != WAKE_RECHECK) {
+        thread_at(thread->joining)->claimed = false;
+        thread->joining = 0;
+    }
     thread->wake_reason = reason;
     thread->info.state = SCENE_THREAD_READY;
 }
@@ -262,7 +273,7 @@ static bool valid_priority(enum scene_thread_priority priority) {
 
 static bool create_worker(
     struct scene_space *space, scene_thread_entry entry, void *context,
-    enum scene_thread_priority priority, scene_thread_id *id, uint64_t state
+    enum scene_thread_priority priority, scene_thread_id *id, uint64_t state, bool process_owned
 ) {
     size_t slot = 1;
     while (slot <= worker_capacity && thread_at(slot)->info.id != 0) {
@@ -306,14 +317,18 @@ static bool create_worker(
     created->wait_queue = 0;
     created->wait_previous = 0;
     created->wait_next = 0;
+    created->join_waiters = (struct scene_wait_queue){0};
+    created->joining = 0;
+    created->claimed = false;
+    created->process_owned = process_owned;
     *id = next_id++;
     ++thread_count;
     return true;
 }
 
-bool scene_thread_create_in_space(
+static bool create_in_space(
     scene_space_id space, scene_thread_entry entry, void *context,
-    enum scene_thread_priority priority, scene_thread_id *id
+    enum scene_thread_priority priority, scene_thread_id *id, bool process_owned
 ) {
     if (!initialized || entry == 0 || id == 0 || !valid_priority(priority) ||
         !scene_arch_interrupts_enabled()) {
@@ -322,12 +337,25 @@ bool scene_thread_create_in_space(
     const uint64_t state = scene_arch_interrupts_save();
     struct scene_space *pinned = space == SCENE_KERNEL_SPACE ? 0 : scene_space_pin(space);
     const bool created = (space == SCENE_KERNEL_SPACE || pinned != 0) &&
-        create_worker(pinned, entry, context, priority, id, state);
+        create_worker(pinned, entry, context, priority, id, state, process_owned);
     if (!created) {
         scene_space_unpin(pinned);
     }
     scene_arch_interrupts_restore(state);
     return created;
+}
+
+bool scene_thread_create_in_space(
+    scene_space_id space, scene_thread_entry entry, void *context,
+    enum scene_thread_priority priority, scene_thread_id *id
+) {
+    return create_in_space(space, entry, context, priority, id, false);
+}
+
+bool scene_thread_create_process(scene_space_id space, scene_thread_entry entry,
+    void *context, scene_thread_id *id) {
+    return space != SCENE_KERNEL_SPACE &&
+        create_in_space(space, entry, context, SCENE_THREAD_PRIORITY_NORMAL, id, true);
 }
 
 bool scene_thread_create_with_priority(
@@ -541,6 +569,9 @@ _Noreturn void scene_thread_exit_locked(void) {
         thread_at(current_slot)->preempt_depth != 0) {
         scene_panic("Invalid locked exit context");
     }
+    if (thread_at(current_slot)->claimed) {
+        (void)scene_wait_queue_wake_one(&thread_at(current_slot)->join_waiters);
+    }
     const size_t next = next_ready();
     if (next == current_slot) {
         scene_panic("Thread exit has no runnable successor");
@@ -550,17 +581,7 @@ _Noreturn void scene_thread_exit_locked(void) {
     scene_panic("Exited thread resumed");
 }
 
-bool scene_thread_reap(scene_thread_id id) {
-    if (!initialized || !scene_arch_interrupts_enabled()) {
-        return false;
-    }
-    const uint64_t state = scene_arch_interrupts_save();
-    const size_t slot = find_slot(id);
-    if (slot == 0 || slot == SCENE_THREAD_SLOTS || slot == current_slot ||
-        thread_at(slot)->info.state != SCENE_THREAD_EXITED) {
-        scene_arch_interrupts_restore(state);
-        return false;
-    }
+static void reap_locked(size_t slot) {
     release_stack(thread_at(slot)->info.stack_bottom, SCENE_THREAD_STACK_PAGES);
     scene_space_unpin(thread_at(slot)->space);
     thread_at(slot)->space = 0;
@@ -574,8 +595,30 @@ bool scene_thread_reap(scene_thread_id id) {
     if (thread_count == 1U) {
         phase = 0;
     }
+}
+
+static bool reap_owned(scene_thread_id id, bool process_owned) {
+    if (!initialized || !scene_arch_interrupts_enabled()) {
+        return false;
+    }
+    const uint64_t state = scene_arch_interrupts_save();
+    const size_t slot = find_slot(id);
+    const bool ok = slot != 0 && slot != SCENE_THREAD_SLOTS && slot != current_slot &&
+        thread_at(slot)->info.state == SCENE_THREAD_EXITED && !thread_at(slot)->claimed &&
+        thread_at(slot)->process_owned == process_owned;
+    if (ok) {
+        reap_locked(slot);
+    }
     scene_arch_interrupts_restore(state);
-    return true;
+    return ok;
+}
+
+bool scene_thread_reap(scene_thread_id id) {
+    return reap_owned(id, false);
+}
+
+bool scene_thread_reap_process(scene_thread_id id) {
+    return reap_owned(id, true);
 }
 
 bool scene_thread_get_info(scene_thread_id id, struct scene_thread_info *info) {
@@ -626,6 +669,93 @@ static bool queue_valid(const struct scene_wait_queue *queue, size_t *count) {
     return queue->tail == last;
 }
 
+/* Enter and resume with IF clear. All callers validate the context, queue
+ * and deadline before inserting a worker. Only unblock() unlinks it. */
+static enum wake_reason block_locked(struct scene_wait_queue *queue, uint64_t deadline_ns) {
+    const size_t next = next_ready();
+    if (next == current_slot) {
+        scene_panic("Thread wait has no runnable bootstrap context");
+    }
+    struct thread *thread = thread_at(current_slot);
+    thread->deadline_ns = deadline_ns;
+    thread->wait_queue = queue;
+    thread->wait_previous = queue->tail;
+    thread->wait_next = 0;
+    if (queue->tail != 0) {
+        thread_at(queue->tail)->wait_next = current_slot;
+    } else {
+        queue->head = current_slot;
+    }
+    queue->tail = current_slot;
+    switch_to(next, SCENE_THREAD_BLOCKED);
+    return thread->wake_reason;
+}
+
+enum scene_wait_result scene_thread_sleep_until(uint64_t deadline_ns) {
+    if (!can_schedule() || !current_slot || !scene_clock_ready() ||
+        deadline_ns == SCENE_WAIT_FOREVER) {
+        return SCENE_WAIT_INVALID;
+    }
+    const uint64_t state = scene_arch_interrupts_save();
+    enum scene_wait_result result = SCENE_WAIT_SATISFIED;
+    if (scene_clock_monotonic_ns() < deadline_ns &&
+        block_locked(&sleepers, deadline_ns) == WAKE_CANCEL) {
+        result = SCENE_WAIT_CANCELLED;
+    }
+    scene_arch_interrupts_restore(state);
+    return result;
+}
+
+static enum scene_wait_result join_locked(size_t slot, uint64_t deadline_ns) {
+    if (slot == 0 || slot == SCENE_THREAD_SLOTS || slot == current_slot) {
+        return SCENE_WAIT_INVALID;
+    }
+    expire_waits();
+    struct thread *target = thread_at(slot);
+    if (target->process_owned || target->claimed) {
+        return SCENE_WAIT_INVALID;
+    }
+    if (target->info.state != SCENE_THREAD_EXITED) {
+        for (size_t link = target->joining; link; link = thread_at(link)->joining) {
+            if (link == current_slot) {
+                return SCENE_WAIT_INVALID;
+            }
+        }
+        if (deadline_ns != SCENE_WAIT_FOREVER && scene_clock_monotonic_ns() >= deadline_ns) {
+            return SCENE_WAIT_TIMED_OUT;
+        }
+        target->claimed = true;
+        thread_at(current_slot)->joining = slot;
+        const enum wake_reason reason = block_locked(&target->join_waiters, deadline_ns);
+        if (reason != WAKE_RECHECK) {
+            return reason == WAKE_TIMEOUT ? SCENE_WAIT_TIMED_OUT : SCENE_WAIT_CANCELLED;
+        }
+        /* Exit is the only notifier. The claim protects the slot through
+         * the scheduling delay between READY and actually reaping it. */
+        if (!target->claimed || target->info.state != SCENE_THREAD_EXITED) {
+            scene_panic("Invalid join notification");
+        }
+        thread_at(current_slot)->joining = 0;
+    }
+    reap_locked(slot);
+    return SCENE_WAIT_SATISFIED;
+}
+
+enum scene_wait_result scene_thread_join_until(scene_thread_id id, uint64_t deadline_ns) {
+    if (!can_schedule() || !current_slot ||
+        (deadline_ns != SCENE_WAIT_FOREVER && !scene_clock_ready())) {
+        return SCENE_WAIT_INVALID;
+    }
+    const uint64_t state = scene_arch_interrupts_save();
+    const enum scene_wait_result result = join_locked(find_slot(id), deadline_ns);
+    scene_arch_interrupts_restore(state);
+    return result;
+}
+
+bool scene_thread_join(scene_thread_id id) {
+    return scene_thread_join_until(id, SCENE_WAIT_FOREVER) == SCENE_WAIT_SATISFIED;
+}
+
 bool scene_thread_wait(
     struct scene_wait_queue *queue, scene_thread_condition condition, void *context
 ) {
@@ -647,31 +777,16 @@ enum scene_wait_result scene_thread_wait_until(
         scene_arch_interrupts_restore(state);
         return SCENE_WAIT_INVALID;
     }
-    struct thread *thread = thread_at(current_slot);
     enum scene_wait_result result = SCENE_WAIT_SATISFIED;
     while (!condition(context)) {
         if (deadline_ns != SCENE_WAIT_FOREVER && scene_clock_monotonic_ns() >= deadline_ns) {
             result = SCENE_WAIT_TIMED_OUT;
             break;
         }
-        const size_t next = next_ready();
-        if (next == current_slot) {
-            scene_panic("Thread wait has no runnable bootstrap context");
-        }
-        thread->deadline_ns = deadline_ns;
-        thread->wait_queue = queue;
-        thread->wait_previous = queue->tail;
-        thread->wait_next = 0;
-        if (queue->tail != 0) {
-            thread_at(queue->tail)->wait_next = current_slot;
-        } else {
-            queue->head = current_slot;
-        }
-        queue->tail = current_slot;
-        switch_to(next, SCENE_THREAD_BLOCKED);
+        const enum wake_reason reason = block_locked(queue, deadline_ns);
         /* Cancellation and expiry must never consume a later resource. */
-        if (thread->wake_reason != WAKE_RECHECK) {
-            result = thread->wake_reason == WAKE_TIMEOUT
+        if (reason != WAKE_RECHECK) {
+            result = reason == WAKE_TIMEOUT
                 ? SCENE_WAIT_TIMED_OUT : SCENE_WAIT_CANCELLED;
             break;
         }

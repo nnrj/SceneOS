@@ -70,6 +70,16 @@ int main(void) {
         return 10;
     }
     puts("Shell multi-stage pipeline and FAT32 redirection verified");
+    const int64_t start = scene_call(SCENE_SYS_CLOCK_NS, 0, 0, 0, 0);
+    if (run("sleep .035") != 0 ||
+        scene_call(SCENE_SYS_CLOCK_NS, 0, 0, 0, 0) - start < 35000000 ||
+        run("sleep 0") != 0 || run("sleep -1") != 2 || run("sleep .") != 2 ||
+        run("sleep 0.0000000001") != 2 || run("sleep 18446744073.709551616") != 2 ||
+        run("sleep 9999999999999999") != 2 || run("sleep 0.001 | wc > /data/nap.txt") != 0 ||
+        !check("/data/nap.txt", "0 0 0\n")) {
+        return 14;
+    }
+    puts("Shell sleep deadlines, bounds and pipeline EOF verified");
     const int fd = open("/data/long.txt", SCENE_O_CREAT | SCENE_O_TRUNC | SCENE_O_WRONLY);
     char block[4096];
     memset(block, 'z', sizeof(block));

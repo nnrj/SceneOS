@@ -366,6 +366,6 @@ static bool verify_input_wait(void) {
 
 bool scene_thread_wait_self_test(void) {
     return verify_wait_queue() && verify_group_waits() &&
-        scene_thread_deadline_self_test() && verify_input_wait() &&
+        scene_thread_deadline_self_test() && scene_thread_join_self_test() && verify_input_wait() &&
         scene_input_queue_self_test();
 }

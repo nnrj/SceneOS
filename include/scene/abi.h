@@ -33,6 +33,7 @@
 #define SCENE_SYS_TRY_WAIT 26
 #define SCENE_SYS_WINDOW_PARENT 27
 #define SCENE_SYS_INPUT_RAW 28
+#define SCENE_SYS_SLEEP_UNTIL 29
 
 struct scene_display_mode {
     uint32_t width;

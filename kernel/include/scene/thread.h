@@ -95,6 +95,12 @@ bool scene_thread_yield(void);
 enum scene_idle_result scene_thread_idle_once(void);
 _Noreturn void scene_thread_exit(void);
 bool scene_thread_reap(scene_thread_id id);
+/* Worker only. Sleep succeeds at a finite monotonic deadline. Join claims
+ * one kernel worker and reaps it on success. Timeout and cancellation leave
+ * it joinable. Process threads are owned by their process, never by join. */
+enum scene_wait_result scene_thread_sleep_until(uint64_t deadline_ns);
+enum scene_wait_result scene_thread_join_until(scene_thread_id id, uint64_t deadline_ns);
+bool scene_thread_join(scene_thread_id id);
 bool scene_thread_get_info(scene_thread_id id, struct scene_thread_info *info);
 scene_thread_id scene_thread_current(void);
 size_t scene_thread_count(void); /* Includes bootstrap and unreaped exits. */

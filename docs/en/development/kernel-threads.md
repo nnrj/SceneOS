@@ -132,9 +132,26 @@ argument and must retain it until the entry finishes. Bootstrap cannot exit
 or be reaped, so a runnable return context always exists.
 
 Removing the final stack mapping also releases empty dynamic intermediate
-tables. Stack data pages are returned each time. Automatic reaping, blocking
-join, sleep, and forced termination remain future work.
+tables. Kernel workers require explicit collection. The process layer owns
+process workers exclusively.
 Input routing remains on the BSP. The heap uses the cross-CPU memory lock.
+
+## Sleep and join
+
+Worker sleep, join and condition waits share blocking, deadline and cancellation
+paths. Sleep succeeds at its monotonic deadline. PIT or the optional local timer
+wakes the CPU. Dispatch may run later. System call 29 uses the same path.
+
+With interrupts masked, join rules out cycles, claims the target and waits
+on its queue. Exit notifies and switches stacks before restoring interrupts.
+Notification retains the claim until collection. Timeout and cancellation
+release it during unlink. The resumed waiter then avoids touching the target.
+Process ownership is recorded at creation for parent wait or orphan cleanup.
+
+`smoke --thread-wait` checks no early wake, cancelled sleep, collection races,
+deadline zero, three-worker cycles, target reuse before a cancelled joiner
+resumes, tail group release and process ownership. Heap and physical page
+counts must recover before real IRQ checks.
 
 ## Wait queues and input wakeup
 

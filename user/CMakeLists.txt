@@ -27,6 +27,7 @@ scene_user_program(ls)
 scene_user_program(pwd)
 scene_user_program(upper)
 scene_user_program(wc)
+scene_user_program(sleep)
 scene_user_program(desktop)
 target_sources(scene-user-desktop PRIVATE graphics/draw.c graphics/cells.c graphics/pinyin.c
     ../common/text/keymap.c ../common/text/utf8.c)

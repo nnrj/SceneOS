@@ -22,6 +22,11 @@ int64_t scene_syscall(uint64_t number, uint64_t a, uint64_t b, uint64_t c,
             return scene_thread_yield() ? 0 : -1;
         case SCENE_SYS_CLOCK_NS:
             return (int64_t)scene_clock_monotonic_ns();
+        case SCENE_SYS_SLEEP_UNTIL: {
+            const enum scene_wait_result result = scene_thread_sleep_until(a);
+            return result == SCENE_WAIT_SATISFIED ? 0 :
+                result == SCENE_WAIT_CANCELLED ? -SCENE_ECANCELED : -SCENE_EINVAL;
+        }
         case SCENE_SYS_SEND:
             return scene_ipc_send(a, b, c, d);
         case SCENE_SYS_RECEIVE:

@@ -88,6 +88,7 @@ observable completion criteria.
   consumers, and real IRQ wakeup. (initial version complete)
 - Monotonic deadlines, wait cancellation by thread ID, and timed blocking
   input. (initial version complete)
+- Worker sleep, exclusive join, process ownership and user sleep. (initial version complete)
 - Interruptible bootstrap idle and bounded timer dispatch. (initial version complete)
 - Nested per-thread non-preemptible regions and scheduling checks. (initial version complete)
 - Optional PIT worker preemption, deferred switching at outermost leave,

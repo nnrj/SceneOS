@@ -524,7 +524,7 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
     programs = {
         f"bin/{name}": (build_directory / "bin" / f"{name}.elf").read_bytes()
         for name in ("init", "echo", "sh", "cat", "ls", "pwd", "upper", "wc",
-                     "desktop", "terminal", "counter")
+                     "desktop", "terminal", "counter", "sleep")
     }
     if getattr(arguments, "programs", False):
         programs["bin/lifecycle"] = (build_directory / "bin" / "lifecycle.elf").read_bytes()
@@ -992,6 +992,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     if arguments.shell:
         expected += (
             "Shell multi-stage pipeline and FAT32 redirection verified",
+            "Shell sleep deadlines, bounds and pipeline EOF verified",
             "Pipe EOF, broken pipe, backpressure and descriptor cleanup verified",
             "Interactive shell command stream verified",
         )
@@ -1017,6 +1018,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     if arguments.programs:
         expected += (
             "Rejected malformed initramfs and ELF64 images",
+            "User monotonic sleep: verified",
             "User parent received child IPC and recovered fault status",
             "Adopted user child completed",
             "ELF64 process trees and orphan reclamation: verified",
@@ -1130,6 +1132,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "FIFO waits across worker growth, shrink and reuse: verified",
             "Wait deadlines and FIFO across expiry: verified",
             "Wait cancellation and slot reuse: verified",
+            "Worker sleep, join and exit ownership: verified",
+            "Join cancellation, deadline, cycle and reuse: verified",
             "Input timeout and cancellation preserve events: verified",
             "Input worker blocked before IRQ injection: verified",
             "Blocking input events consumed: 7",
