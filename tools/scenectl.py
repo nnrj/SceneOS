@@ -19,6 +19,11 @@ import time
 import urllib.request
 import zipfile
 
+if __package__:
+    from . import data_disk
+else:
+    import data_disk
+
 
 ROOT = Path(__file__).resolve().parent.parent
 BUILD_ROOT = ROOT / "build"
@@ -336,6 +341,7 @@ def command_configure(arguments: argparse.Namespace) -> None:
     ipc_test = "ON" if getattr(arguments, "ipc", False) else "OFF"
     program_test = "ON" if getattr(arguments, "programs", False) else "OFF"
     block_test = "ON" if getattr(arguments, "block", False) else "OFF"
+    files_test = "ON" if getattr(arguments, "files", False) else "OFF"
     force_tsc_clock = (
         "ON" if getattr(arguments, "tsc_clock", False) else "OFF"
     )
@@ -370,6 +376,7 @@ def command_configure(arguments: argparse.Namespace) -> None:
             f"-DSCENEOS_IPC_SELF_TEST={ipc_test}",
             f"-DSCENEOS_PROGRAM_SELF_TEST={program_test}",
             f"-DSCENEOS_BLOCK_SELF_TEST={block_test}",
+            f"-DSCENEOS_FILES_SELF_TEST={files_test}",
             f"-DSCENEOS_FORCE_TSC_CLOCK={force_tsc_clock}",
             f"-DSCENEOS_CLOCK_SELF_TEST={clock_test}",
             f"-DSCENEOS_LOCAL_TIMER_SELF_TEST={local_timer_test}",
@@ -507,6 +514,8 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
     }
     if getattr(arguments, "programs", False):
         programs["bin/lifecycle"] = (build_directory / "bin" / "lifecycle.elf").read_bytes()
+    if getattr(arguments, "files", False):
+        programs["bin/files"] = (build_directory / "bin" / "files.elf").read_bytes()
     (image_root / "boot" / "initramfs.cpio").write_bytes(initramfs_bytes(programs))
     shutil.copy2(ROOT / "boot" / "limine.conf", image_root / "boot" / "limine")
     shutil.copy2(ROOT / "boot" / "limine.conf", image_root / "EFI" / "BOOT")
@@ -558,6 +567,7 @@ def run_qemu_iso(emulator: str, image: Path) -> None:
         "-no-shutdown",
         "-cdrom", str(image),
         "-boot", "d",
+        *ata_options(data_disk.persistent(image.parent), data_disk.SERIAL),
     ])
 
 
@@ -573,6 +583,7 @@ def run_qemu_directory(emulator: str, image_root: Path) -> None:
         "-no-reboot",
         "-no-shutdown",
         "-drive", f"format=raw,file=fat:rw:{image_root.as_posix()}",
+        *ata_options(data_disk.persistent(image_root.parent), data_disk.SERIAL),
     ])
 
 
@@ -660,6 +671,12 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         with disk.open("xb") as file:
             file.write(expected_disk)
         command.extend(ata_options(disk, "SCENEOS-TEST-0001"))
+    else:
+        data_path = build_directory / ("files-test.raw" if arguments.files else "smoke-data.raw")
+        if not getattr(arguments, "reboot", False):
+            data_path.unlink(missing_ok=True)
+            data_disk.create(data_path)
+        command.extend(ata_options(data_path, data_disk.SERIAL))
     interactive_input_test = (
         arguments.keyboard or arguments.mouse or arguments.text_input
         or arguments.mouse_wheel or arguments.mouse_basic
@@ -890,6 +907,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         if not arguments.thread_guard:
             expected += (
                 "Boot initramfs: ready",
+                "VFS: boot archive only" if arguments.block else "VFS: mounted FAT32 at /data",
                 "ELF64 entry: /bin/init",
                 "SceneOS user program launched by init",
                 "Init waited for /bin/echo",
@@ -897,6 +915,13 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                 "Bootstrap complete. Entering BSP idle loop.",
                 "BSP idle interrupt wakeup: verified",
             )
+    if arguments.files:
+        expected += (
+            "Found FAT32 file after reboot" if getattr(arguments, "reboot", False)
+            else "FAT32 file created across three clusters",
+            "FAT32 data, shared offsets and checked reads verified",
+            "VFS paths, truncation, inheritance and directory growth verified",
+        )
     if arguments.block:
         expected += (
             "ATA PIO test device and sector signature: verified",
@@ -1052,6 +1077,13 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         raise SceneCtlError(
             "serial smoke test missed: " + ", ".join(missing)
         )
+    if arguments.files:
+        data_disk.verify_test_file(data_path)
+        if not getattr(arguments, "reboot", False):
+            shutil.copy2(serial_log, build_directory / "files-first-boot.log")
+            arguments.reboot = True
+            command_smoke(arguments)
+            return
     print(f"Serial smoke test passed: {serial_log}")
 
 
@@ -1129,6 +1161,11 @@ def parser() -> argparse.ArgumentParser:
     smoke.add_argument("--preset", choices=("dev", "release"), default="dev")
     smoke.add_argument("--timeout", type=int, default=10)
     fault_tests = smoke.add_mutually_exclusive_group()
+    fault_tests.add_argument(
+        "--files",
+        action="store_true",
+        help="boot twice on one isolated FAT32 disk and verify stored data and file descriptors",
+    )
     fault_tests.add_argument(
         "--block",
         action="store_true",
@@ -1251,7 +1288,7 @@ def main() -> int:
         if isinstance(result, Path):
             return 0
         return 0
-    except (SceneCtlError, OSError, json.JSONDecodeError) as error:
+    except (SceneCtlError, OSError, ValueError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
 

@@ -1,0 +1,20 @@
+#ifndef SCENE_VFS_H
+#define SCENE_VFS_H
+
+#include <scene/abi.h>
+#include <scene/image.h>
+
+struct scene_open_file;
+struct scene_files {
+    struct scene_open_file *entries[SCENE_FD_MAX];
+    char cwd[SCENE_PATH_MAX];
+};
+
+void scene_vfs_init(const struct scene_initramfs *root);
+const struct scene_file_image *scene_vfs_executable(const char *path);
+void scene_files_init(struct scene_files *files, const struct scene_files *parent);
+void scene_files_release(struct scene_files *files);
+struct scene_files *scene_process_files(void);
+int64_t scene_vfs_call(uint64_t number, uint64_t a, uint64_t b, uint64_t c);
+
+#endif

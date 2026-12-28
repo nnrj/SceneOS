@@ -155,3 +155,7 @@ Standard output and error currently use serial.
 The M4 [block layer](../api/storage.md) checks requests and serializes
 synchronous transfers on the BSP. The x86-64 layer owns legacy ATA ports,
 identification and PIO commands. The validation disk is separate from boot media.
+The VFS unifies the read-only boot archive, serial console and optional FAT32
+volume. Each process has its own working directory and descriptor table.
+Children inherit entries sharing open-file offsets. Synchronous file operations
+exclude BSP scheduling with interrupts enabled.

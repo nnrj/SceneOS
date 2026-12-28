@@ -150,6 +150,7 @@
 ## 最近关键提交
 
 ```text
+9190a4b feat: add synchronous block I/O and validate ATA PIO on isolated QEMU media
 b1af09e fix: serialize BSP IRQ registration and input publication under preemption
 45bf998 feat: boot static ELF64 programs from initramfs with user runtime and child wait
 be0c805 feat: deliver bounded user IPC with sender grants and interruptible waits
@@ -599,12 +600,21 @@ python tools/scenectl.py smoke --mouse --timeout 10
   后由两个工作线程分别读写，宿主核对全部 4 MiB。Dev/Release 共 10 组 QEMU 通过，
   含块设备 6 组及用户程序、抢占和两组普通启动。未验证真机。
 
+## 2026-12-28 VFS、文件描述符与 FAT32
+
+- QEMU 普通 run 创建或复用 `build/<preset>/data.raw`，清理 build 前请备份。
+  smoke 使用独立测试镜像。内核挂载只读 `/bin` 和可选的 `/data`，不格式化现有盘。
+  每进程 16 个描述符，支持重复、继承、共享偏移、工作目录和相对路径。
+  FAT32 限本项目生成的双 FAT 单扇区簇布局、8.3 短名、可扩展根目录。
+- `--files` 通过两次启动同一张测试盘验证跨簇数据、截断、追加、目录增长、
+  继承和错误出口。宿主另查两份 FAT、簇链和数据。Dev/Release 共 12 组 16 次启动
+  通过，含 4 组双启动、进程、IPC、程序、块设备和两组普通启动。
+
 ## 建议下一步
 
 接续 M4 存储和命令行。单 BSP 抢占审计随新模块持续更新。
 
-1. 按路线实现 VFS、FAT32、文件描述符和路径语义。
-   继续用户态 Shell、管道、重定向和基础工具。
+1. 继续用户态 Shell、管道、重定向和基础工具。
    专项测试门不作为正式系统调用 ABI。启用抢占的模块需核对共享对象生命周期。
 2. 正式窗口系统仍按路线图置于用户态；当前不插入内核期可见光标原型。
 3. 文本消费者/终端形成时，再按交互需要选择布局、焦点和编辑动作策略；不把

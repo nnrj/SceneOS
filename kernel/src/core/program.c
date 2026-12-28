@@ -3,6 +3,7 @@
 #include <scene/process.h>
 #include <scene/program.h>
 #include <scene/thread.h>
+#include <scene/vfs.h>
 #if defined(SCENEOS_PROGRAM_SELF_TEST)
 #include "../tests/program.h"
 #endif
@@ -11,7 +12,7 @@ static struct scene_initramfs root;
 static scene_pid init;
 
 static int64_t launch(size_t argc, const char *const *argv) {
-    const struct scene_file_image *image = scene_initramfs_open(&root, argv[0], true);
+    const struct scene_file_image *image = scene_vfs_executable(argv[0]);
     if (image == 0) {
         return -SCENE_ENOENT;
     }
@@ -54,6 +55,7 @@ bool scene_program_boot(const struct scene_boot_info *info) {
         return false;
     }
     scene_log_line("Boot initramfs: ready");
+    scene_vfs_init(&root);
     if (!scene_thread_preemption_start(2)) {
         return false;
     }

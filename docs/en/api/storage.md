@@ -27,3 +27,35 @@ disposable image. Writes require matching serial, capacity and a sector-zero
 marker. Two workers write sectors 63 and 64 and the last two sectors, flush,
 switch and read back. The host compares every image byte, including untouched
 sectors. Ordinary boot never runs this write test.
+
+## Descriptors and paths
+
+Each process has 16 slots. Descriptors 0 to 2 initially target the console.
+Children inherit the working directory and descriptors. Inherited and duplicated
+entries share offsets. Close drops one reference. Reap releases outstanding
+references. Synchronous filesystem calls exclude BSP preemption, checking
+user buffers page by page. Calls transfer up to 4096 bytes and report actual
+counts. A bad read destination preserves the offset. Errors are negative.
+
+| Number | Interface | Contract |
+| --- | --- | --- |
+| 10 | WRITE(fd, buffer, size) | Write a file or console |
+| 12 | OPEN(path, flags) | Lowest available descriptor, read, write, read/write, create, truncate, append |
+| 13 | READ(fd, buffer, size) | Zero at EOF |
+| 14 | CLOSE(fd) | Zero on success |
+| 15 | SEEK(fd, delta, origin) | From start, current or end, bounded by file size |
+| 16 | LIST(path, index, name) | 128-byte output buffer, 1 for an entry, 0 for end |
+| 17 | CHDIR(path) | Change this process's working directory |
+| 18 | GETCWD(buffer, size) | Length excluding the final zero |
+| 19 | DUP2(old, new) | Replace destination, share open file, return destination |
+
+Paths allow 128 bytes including the final zero. Absolute and relative paths,
+repeated slashes, dot and parent components work with root clamping.
+Read-only `/bin` is case-sensitive. Optional `/data` mounts a project-created
+[FAT32 volume](https://elm-chan.org/docs/fat_e.html) with one 512-byte sector
+per cluster, mirrored FATs and an extensible root. Short names accept ASCII
+letters, digits, underscores and hyphens, stored and listed as uppercase 8.3.
+Files grow across clusters. Truncation frees the old chain. Writes flush the
+device cache. Subdirectories, long names, deletion, rename, sparse files
+and power-loss recovery remain pending. A missing or unsupported disk leaves
+the archive available. The kernel never auto-formats media.

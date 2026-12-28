@@ -47,14 +47,14 @@ return. The focused `int 0x80` gate is absent in ordinary and process builds.
 | 9 | WAIT | Child PID and optional status address, return the reaped PID |
 | 10 | WRITE | Descriptor, buffer address and length, return the byte count |
 | 11 | GETPPID | Return parent PID, zero for init and orphans |
+| 12–19 | File operations | See [descriptors and paths](storage.md) |
 
 `SPAWN` takes 1 to 16 arguments of up to 128 bytes each including the final
-zero. Argument zero is an absolute executable path in the boot filesystem.
+zero. Argument zero is an absolute or relative executable path in the boot archive.
 Pointers and strings are copied before spawning. A missing file returns -2,
 oversized arguments -7 and loader failure -8. Non-child or duplicate waits
 return -10. Invalid output returns -14 and preserves status for retry. FDs 1
-and 2 currently send up to 512 bytes per call to serial. Other descriptors
-return -9. See [user programs](../development/user-programs.md).
+and 2 initially connect to serial. See [user programs](../development/user-programs.md).
 
 ## Interprocess messages
 

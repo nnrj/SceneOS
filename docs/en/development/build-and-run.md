@@ -196,6 +196,14 @@ defaults off. See [user programs](user-programs.md).
 Release are supported. `SCENEOS_BLOCK_SELF_TEST` defaults off and excludes
 other focused modes. See [storage](../api/storage.md).
 
+QEMU run creates a 64 MiB FAT32 disk at `build/<preset>/data.raw` on first use
+and reuses it. Back up this file before removing the build directory. Smoke
+uses independent disposable media. `python tools/scenectl.py smoke --files --timeout 15`
+boots twice on `files-test.raw`, allowing 15 seconds per boot. User code checks
+descriptors, directories, truncation, append and inheritance. The host checks both
+FATs and the data. The first log is `files-first-boot.log`. This focused mode
+defaults off and supports PIC, TSC and Release.
+
 `python tools/scenectl.py smoke --clock-check --timeout 10` validates CPUID
 frequency decoding and diagnostic boundary cases. Add `--tsc-clock` to test
 the TSC fallback with these checks. Actual CPU diagnostics and synthetic edge

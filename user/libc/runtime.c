@@ -34,6 +34,38 @@ int64_t write(int fd, const void *data, size_t size) {
     return scene_call(SCENE_SYS_WRITE, (uint32_t)fd, (uintptr_t)data, size, 0);
 }
 
+int64_t read(int fd, void *data, size_t size) {
+    return scene_call(SCENE_SYS_READ, (uint32_t)fd, (uintptr_t)data, size, 0);
+}
+
+int open(const char *path, unsigned flags) {
+    return (int)scene_call(SCENE_SYS_OPEN, (uintptr_t)path, flags, 0, 0);
+}
+
+int close(int fd) {
+    return (int)scene_call(SCENE_SYS_CLOSE, (uint32_t)fd, 0, 0, 0);
+}
+
+int dup2(int source, int target) {
+    return (int)scene_call(SCENE_SYS_DUP2, (uint32_t)source, (uint32_t)target, 0, 0);
+}
+
+int64_t lseek(int fd, int64_t offset, unsigned origin) {
+    return scene_call(SCENE_SYS_SEEK, (uint32_t)fd, (uint64_t)offset, origin, 0);
+}
+
+int listdir(const char *path, size_t index, char name[SCENE_NAME_MAX]) {
+    return (int)scene_call(SCENE_SYS_LIST, (uintptr_t)path, index, (uintptr_t)name, 0);
+}
+
+int chdir(const char *path) {
+    return (int)scene_call(SCENE_SYS_CHDIR, (uintptr_t)path, 0, 0, 0);
+}
+
+int getcwd(char *path, size_t size) {
+    return (int)scene_call(SCENE_SYS_GETCWD, (uintptr_t)path, size, 0, 0);
+}
+
 int puts(const char *text) {
     size_t left = strlen(text);
     while (left != 0) {

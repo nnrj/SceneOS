@@ -28,6 +28,7 @@ option(SCENEOS_PROCESS_SELF_TEST "Validate user process lifecycle and system cal
 option(SCENEOS_IPC_SELF_TEST "Validate user mailbox delivery and revocation" OFF)
 option(SCENEOS_PROGRAM_SELF_TEST "Validate image rejection and user child lifetimes" OFF)
 option(SCENEOS_BLOCK_SELF_TEST "Validate ATA PIO on a disposable disk" OFF)
+option(SCENEOS_FILES_SELF_TEST "Validate FAT32 and VFS across two boots" OFF)
 
 add_subdirectory(kernel)
 add_subdirectory(user)

@@ -173,6 +173,12 @@ IRQ 唤醒并消费七个事件（含一个预先缓冲的合成事件）。支�
 `build/<preset>/block-test.raw` 验证盘。此选项会覆盖该测试文件。支持 PIC、TSC
 和 Release。`SCENEOS_BLOCK_SELF_TEST` 默认关闭，与其他专项互斥。详见[存储](../api/storage.md)。
 
+普通 QEMU 运行在 `build/<preset>/data.raw` 首次创建 64 MiB FAT32 数据盘。
+后续运行复用它。删除构建目录前请备份该文件。自动 smoke 使用独立的临时盘。
+`python tools/scenectl.py smoke --files --timeout 15` 使用专用的 `files-test.raw`
+启动两次，每次限时 15 秒。用户程序验证描述符、目录、截断、追加和继承，宿主另查
+两份 FAT 和数据。首轮日志保存为 `files-first-boot.log`。专项默认关闭，支持 PIC、TSC 和 Release。
+
 `python tools/scenectl.py smoke --clock-check --timeout 10` 验证 CPUID 频率
 解析和诊断边界；追加 `--tsc-clock` 可验证 TSC 回退与自测共存。日志中的真实
 CPU 诊断与人工输入的边界用例分开报告，详见[中断与时间](interrupts-and-time.md)。

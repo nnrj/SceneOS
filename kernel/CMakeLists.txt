@@ -4,6 +4,8 @@ set(SCENEOS_KERNEL_SOURCES
     src/core/block.c
     src/core/clock.c
     src/core/elf.c
+    src/fs/fat32.c
+    src/fs/vfs.c
     src/core/initramfs.c
     src/core/input.c
     src/core/ipc.c

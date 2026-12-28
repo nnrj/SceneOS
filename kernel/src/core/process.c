@@ -5,6 +5,7 @@
 #include <scene/physical.h>
 #include <scene/process.h>
 #include <scene/thread.h>
+#include <scene/vfs.h>
 
 #include "process_internal.h"
 #include "ipc_internal.h"
@@ -22,6 +23,7 @@ struct process {
     bool exited;
     struct scene_exit_status status;
     struct scene_mailbox inbox;
+    struct scene_files files;
 };
 
 /* BSP list mutations exclude scheduling. IRQ handlers do not walk the list.
@@ -39,6 +41,13 @@ static struct process *current(void) {
         }
     }
     return 0;
+}
+
+struct scene_files *scene_process_files(void) {
+    const uint64_t state = scene_arch_interrupts_save();
+    struct process *p = current();
+    scene_arch_interrupts_restore(state);
+    return p == 0 ? 0 : &p->files;
 }
 
 scene_pid scene_process_current(void) {
@@ -161,6 +170,7 @@ bool scene_process_spawn_args(scene_image_loader loader, const void *image,
             p->orphan = false;
             p->exited = false;
             scene_mailbox_init(&p->inbox);
+            scene_files_init(&p->files, scene_process_files());
             p->next = processes;
             processes = p;
             ++count;
@@ -218,6 +228,7 @@ static void reap(struct process **link) {
     }
     *link = p->next;
     --count;
+    scene_files_release(&p->files);
     release(p);
 }
 

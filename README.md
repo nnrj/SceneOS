@@ -45,6 +45,9 @@ timer dispatch. The user process `/bin/init` spawns `/bin/echo` and waits for
 it. Output currently goes to serial. The framebuffer scene stays static.
 The [block layer](docs/en/api/storage.md) has an ATA PIO validation driver.
 Run `python tools/scenectl.py smoke --block --timeout 15` for isolated disk I/O.
+QEMU runs keep a project-local 64 MiB FAT32 disk at `build/<preset>/data.raw`,
+mounted at `/data`. Back it up before removing the build directory. The
+`--files` smoke test uses a separate image and boots twice to check persistence.
 
 ## Quick start
 
