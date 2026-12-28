@@ -11,7 +11,7 @@ permissions:
 jobs:
   x86_64:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
 
     steps:
       - name: Check out source
@@ -188,6 +188,12 @@ jobs:
       - name: Validate shell with PIC and TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --shell --pic --tsc-clock --timeout 15
 
+      - name: Verify ordinary desktop keyboard, pointer, pixels and process reaping
+        run: python3 tools/scenectl.py smoke --desktop
+
+      - name: Verify the desktop with PIC and TSC in Release
+        run: python3 tools/scenectl.py smoke --preset release --desktop --pic --tsc-clock
+
       - name: Build ordinary bootable image
         run: python3 tools/scenectl.py image
 
@@ -209,7 +215,7 @@ jobs:
           grep -F "ELF64 entry: /bin/init" build/dev/serial.log
           grep -F "SceneOS user program launched by init" build/dev/serial.log
           grep -F "Init waited for /bin/echo" build/dev/serial.log
-          grep -F "Init process reaped" build/dev/serial.log
+          grep -F "Desktop ready" build/dev/serial.log
           grep -F "BSP idle interrupt wakeup: verified" build/dev/serial.log
           if grep -E '\[(PANIC|EXCEPTION)\]' build/dev/serial.log; then exit 1; fi
 
@@ -220,3 +226,4 @@ jobs:
           path: |
             build/dev/sceneos.iso
             build/dev/serial.log
+            build/dev/desktop-clicked.png

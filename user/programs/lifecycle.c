@@ -29,7 +29,7 @@ int main(int argc, char **argv) {
         return 37;
     }
     if (strcmp(argv[1], "fault") == 0) {
-        __asm__ volatile ("movb $0, (%%rax)" : : "a"(UINT64_C(0x400000)) : "memory");
+        *(volatile uint8_t *)(uintptr_t)0x400000 = 0;
         return 4;
     }
     if (strcmp(argv[1], "orphan") == 0) {
@@ -41,6 +41,12 @@ int main(int argc, char **argv) {
     }
     const char *missing[] = {"/bin/missing"};
     const char *invalid[] = {(const char *)UINTPTR_MAX};
+    if (scene_call(SCENE_SYS_DISPLAY, 0, 0, 0, 0) != -SCENE_EACCES ||
+        scene_call(SCENE_SYS_INPUT, 0, 0, 0, 0) != -SCENE_EACCES ||
+        scene_call(SCENE_SYS_PRESENT, 0, 0, 0, 0) != -SCENE_EACCES ||
+        scene_call(SCENE_SYS_WINDOW_PARENT, 0, 0, 0, 0) != -SCENE_EACCES) {
+        return 9;
+    }
     if (spawn(1, missing) != -SCENE_ENOENT || spawn(1, invalid) != -SCENE_EFAULT ||
         spawn(SCENE_ARG_MAX + 1, missing) != -SCENE_E2BIG) {
         return 5;
@@ -51,7 +57,10 @@ int main(int argc, char **argv) {
     if (pid <= 0 || receive_message(&message, UINT64_MAX) != 6 ||
         message.sender != (uint64_t)pid || memcmp(message.bytes, "hello", 6) != 0 ||
         waitpid((uint64_t)pid, (struct scene_exit_status *)UINTPTR_MAX) != -SCENE_EFAULT ||
-        waitpid((uint64_t)pid, &status) != pid || status.code != 37 || status.fault != 0 ||
+        scene_call(SCENE_SYS_TRY_WAIT, (uint64_t)pid, UINTPTR_MAX, 0, 0) != -SCENE_EFAULT ||
+        scene_call(SCENE_SYS_TRY_WAIT, (uint64_t)pid, (uintptr_t)&status, 0, 0) != pid ||
+        status.code != 37 || status.fault != 0 ||
+        scene_call(SCENE_SYS_TRY_WAIT, (uint64_t)pid, 0, 0, 0) != -SCENE_ECHILD ||
         waitpid((uint64_t)pid, 0) != -SCENE_ECHILD) {
         return 6;
     }
@@ -62,5 +71,6 @@ int main(int argc, char **argv) {
         return 7;
     }
     puts("User parent received child IPC and recovered fault status");
-    return child("orphan") > 0 ? 0 : 8;
+    const int64_t orphan = child("orphan");
+    return orphan > 0 && scene_call(SCENE_SYS_TRY_WAIT, (uint64_t)orphan, 0, 0, 0) == 0 ? 0 : 8;
 }

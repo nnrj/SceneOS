@@ -16,17 +16,20 @@ Get-Content build/dev/serial.log -Tail 10
 
 启动线程开启两个 PIT tick 的时间片，从只读根加载 `/bin/init`。
 用户运行库在私有栈读取参数，调用 C 的 `main` 并将返回码传给 `_Exit`。
-初始进程创建并等待 `/bin/echo`，启动线程最终回收初始进程。串口依次出现
+初始进程创建并回收 `/bin/echo`，随后等待 `/bin/desktop`。串口依次出现
 
 ```text
 ELF64 entry: /bin/init
 SceneOS user program launched by init
 Init waited for /bin/echo
-Init process reaped
+Desktop ready
 ```
 
-当前屏幕仍是静态启动画面。串口输出由真实用户程序通过[系统调用](../api/process.md)
-写出。运行库位于 `user/libc`，提供入口、字符串与内存操作、输出、进程和消息函数。
+桌面通过[窗口协议](../api/desktop.md)与独立的终端和计数器通信。终端连接
+Shell 的输入、输出和错误流。应用通过[系统调用](../api/process.md)访问文件、
+进程和消息。`--shell` 和 `--files` 用专项程序替换桌面，结束后启动线程回收
+init，串口报告 `Init process reaped`。运行库的架构入口、系统调用和整数复制
+位于 `user/arch/x86_64`，`user/libc` 提供字符串与内存操作、输出、进程和消息函数。
 它使用 SceneOS 早期接口，尚未提供完整 POSIX 兼容性。
 
 ## 加载边界
@@ -43,7 +46,8 @@ x86-64 静态 ET_EXEC。最多 64 个程序头和 4096 个映像页。PT_LOAD �
 `python tools/scenectl.py smoke --programs --timeout 15` 增加独立的
 `/bin/lifecycle`。它在两个进程树中检查参数、数据段、跨页 BSS、父子消息、
 访问错误后重试等待、只读代码页错误和孤儿收养。内核另行验证损坏归档和
-17 种 ELF 字段错误、物理页与堆占用恢复。专项结束仍运行普通启动链。
+17 种 ELF 字段错误、物理页与堆占用恢复。专项还检查非阻塞等待、拒绝未授权
+显示和输入访问，以及桌面提交错误缓冲区或越界矩形的错误返回。
 
 ## 用户态命令行
 
@@ -51,6 +55,11 @@ x86-64 静态 ET_EXEC。最多 64 个程序头和 4096 个映像页。PT_LOAD �
 最多八段管道、首段输入重定向和末段覆盖或追加。无斜杠的程序名在 `/bin` 查找。
 内建命令有 `help`、`cd`、`exit`。工具包括 `echo`、`cat`、`ls`、`pwd`、
 `upper` 和 `wc`。当前没有变量展开、通配符、后台任务和作业控制。
+
+终端使用 US 布局和 ASCII 字体。左右键、Home、End、退格和 Delete 编辑行，
+上键取回上一条，Esc、下键或 Ctrl+C 清空编辑行。Ctrl+C 暂不向程序发信号。
+Ctrl+D 关闭整个会话的输入。用任务栏启动图形程序，直接输入 `counter`
+或 `terminal` 会返回操作提示。
 
 ```sh
 cd /data

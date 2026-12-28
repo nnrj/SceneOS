@@ -1,14 +1,6 @@
 #include <scene.h>
 #include <string.h>
 
-int64_t scene_call(uint64_t number, uint64_t a, uint64_t b, uint64_t c, uint64_t d) {
-    register uint64_t fourth __asm__("r10") = d;
-    int64_t result;
-    __asm__ volatile ("int $0x81" : "=a"(result)
-        : "a"(number), "D"(a), "S"(b), "d"(c), "r"(fourth) : "memory", "cc");
-    return result;
-}
-
 _Noreturn void _Exit(int code) {
     (void)scene_call(SCENE_SYS_EXIT, (uint32_t)code, 0, 0, 0);
     __builtin_trap();

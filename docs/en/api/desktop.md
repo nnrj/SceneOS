@@ -1,0 +1,60 @@
+# Display, input and window protocol
+
+## Processes and permissions
+
+On ordinary boot `/bin/init` launches `/bin/desktop` from the immutable archive.
+The kernel checks init's identity and the archive file object. BSP scheduling
+is excluded across process publication and the grant. PIDs are never reused.
+A single process consumes global input. Terminal and Counter each have a private
+address space and send drawing commands through [mailboxes](process.md).
+Clients have no direct access to the input queue or framebuffer.
+
+`include/scene/abi.h` defines these calls. Only the desktop can use 23–25.
+Missing permission returns `-EACCES`, an unavailable 32-bit RGB display returns
+`-ENOENT`, and invalid user memory returns `-EFAULT`.
+
+| Number | Name | Arguments and result |
+| --- | --- | --- |
+| 23 | DISPLAY | Write pixel width and height to a `scene_display_mode`. Return 0 |
+| 24 | PRESENT | Read a `scene_blit`, copy its rectangle and return 0 |
+| 25 | INPUT | Output `scene_event` pointer and absolute monotonic nanosecond deadline. Return 1 for an event, 0 on timeout or `-ECANCELED` on cancellation |
+| 26 | TRY_WAIT | Available to all parents with WAIT arguments. Return 0 for a live child or the PID on reap |
+| 27 | WINDOW_PARENT | Return the server PID to direct children of the desktop, otherwise `-EACCES` |
+
+`scene_blit.pixels` addresses the first source pixel in user memory. The stride
+in pixels is at least the width and at most 4096. The destination rectangle
+`x, y, width, height` must be nonempty and wholly on screen. Set `reserved` to
+zero. Invalid geometry returns `-EINVAL`. Pixels use 0xAARRGGBB with alpha
+already composited by user space. The kernel checks and copies each scanline
+in chunks and writes RGB in framebuffer channel order. A later source fault may
+leave earlier rows visible. Presentation has no frame atomicity guarantee.
+
+A deadline of zero polls INPUT. `UINT64_MAX` waits indefinitely. Keys carry
+a printable US code point, an editing action or Ctrl+C or Ctrl+D, along with
+modifiers. Pointer events carry relative motion, wheel, buttons and transitions.
+Failed output copies preserve the pending event. Drivers and IRQs publish
+[raw input](input-events.md). The desktop owns pointer position, hit testing,
+focus and event routing.
+
+## User-space windows
+
+`user/include/window.h` defines a 124-byte `window_packet`. Each client owns
+one window. The desktop checks the kernel-supplied sender PID and packet
+length. Clients send OPEN, FILL, TEXT and COMMIT. Coordinates are local and
+drawing is clipped to the client area. TEXT accepts up to 95 ASCII bytes at
+scales 1 through 8. Drawing goes to staging buffers. COMMIT publishes changed
+rows to the compositor. A separate pointer overlay restores its previous
+region from the composed image. Moving, switching or closing windows triggers
+recomposition.
+
+The desktop routes KEY by focus. Left presses produce a client CLICK or a title
+bar action. CLOSE requests client exit. Each window holds up to 64 pending
+events and drops new ones on overflow. The desktop uses nonblocking sends,
+nonblocking child collection and short input deadlines to avoid waiting on a
+blocked client. Terminal closes input, drains output and reaps the shell before
+exiting. The taskbar can launch a fresh instance after collection.
+
+The desktop supports 640×480 through 1280×800, using the top left on larger
+screens. The default is 1024×768. Two fixed-size window slots are available.
+General window registration, scaling, Unicode fonts and input methods remain on
+the roadmap. See [build and run](../development/build-and-run.md) for screen checks.

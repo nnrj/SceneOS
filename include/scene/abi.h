@@ -27,6 +27,47 @@
 #define SCENE_SYS_PIPE 20
 #define SCENE_SYS_SPAWN_IO 21
 #define SCENE_SYS_POLL 22
+#define SCENE_SYS_DISPLAY 23
+#define SCENE_SYS_PRESENT 24
+#define SCENE_SYS_INPUT 25
+#define SCENE_SYS_TRY_WAIT 26
+#define SCENE_SYS_WINDOW_PARENT 27
+
+struct scene_display_mode {
+    uint32_t width;
+    uint32_t height;
+};
+
+struct scene_blit {
+    uint64_t pixels;
+    uint32_t stride;
+    uint32_t x;
+    uint32_t y;
+    uint32_t width;
+    uint32_t height;
+    uint32_t reserved;
+};
+
+#define SCENE_EVENT_KEY 1U
+#define SCENE_EVENT_POINTER 2U
+#define SCENE_SPECIAL_LEFT 0x110000U
+#define SCENE_SPECIAL_RIGHT 0x110001U
+#define SCENE_SPECIAL_UP 0x110002U
+#define SCENE_SPECIAL_DOWN 0x110003U
+#define SCENE_SPECIAL_DELETE 0x110004U
+#define SCENE_SPECIAL_HOME 0x110005U
+#define SCENE_SPECIAL_END 0x110006U
+
+struct scene_event {
+    uint32_t type;
+    uint32_t key;
+    int32_t dx;
+    int32_t dy;
+    int32_t wheel;
+    uint32_t buttons;
+    uint32_t changed;
+    uint32_t modifiers;
+};
 
 #define SCENE_POLL_READ 1U
 #define SCENE_POLL_WRITE 2U

@@ -12,6 +12,11 @@
 保留内核、用户态基础、存储及命令行等既定工作，按阶段验证并本地提交，不推送。
 完成一个阶段后主动接续下一项，确需重大调整时与用户讨论。
 
+本次普通启动交互目标已通过 QEMU 端到端验收。运行 `.\run.ps1`，待启动画面
+切换为山景桌面。终端输入 `echo hello | upper`，点击 Counter 的 `+ 1`。
+复验用 `python tools/scenectl.py smoke --desktop`。下文早期条目中的静态画面、
+串口输出与尚无终端均记录当时状态。后续工作仍按原路线图推进。
+
 ## 新会话首先执行
 
 1. 确认当前目录确实是新路径，不要继续使用已失效的
@@ -48,6 +53,10 @@
    - `docs/zh/api/input-events.md`
    - `docs/zh/development/kernel-threads.md`
    - `docs/zh/api/kernel-threads.md`
+   - `docs/zh/development/user-programs.md`
+   - `docs/zh/api/process.md`
+   - `docs/zh/api/storage.md`
+   - `docs/zh/api/desktop.md`
 
 ## 项目定位与已确定原则
 
@@ -93,7 +102,7 @@
 已补单 BSP 下单次物理分配、页表及堆操作的抢占保护。
 仍待完成：中间页表回收、保留区登记、连续页分配、SMP 堆并发和 slab/对象缓存等。
 
-### M2：时间、中断与输入（当前阶段）
+### M2：时间、中断与输入（初版）
 
 - 8259A 兼容启动，ACPI RSDP/XSDT/RSDT/MADT/HPET 查询。
 - Local APIC + IOAPIC，MADT IRQ override 路由。
@@ -117,10 +126,10 @@
 
 当前输入队列依赖单 BSP、可屏蔽中断 handler 不嵌套和 x86 有序内存模型，尚不
 是 SMP 安全通用队列。更多布局、死键/AltGr、输入法与组合文本、五键/水平滚轮、
-绝对坐标设备、焦点路由和多消费者分发尚未实现。普通启动没有文本框或终端，
-文本转换目前由独立验收消费者使用；UTF-8 编码能力不等于中文输入法已完成。
+绝对坐标设备及内核队列的多消费者分发尚未实现。普通启动由桌面进程调用
+INPUT，按焦点通过 IPC 分发到应用。终端使用 US 布局和 ASCII 位图字体。
 
-### M3：线程、进程与用户态（已开始）
+### M3：线程、进程与用户态（初版）
 
 - BSP 协作式线程：1 个常驻启动上下文，初始 8 个工作槽位，内核堆按需每次
   增加 8 个，上限 32 个。回收连续空闲尾组，共享内核页表。
@@ -145,11 +154,21 @@
   普通启动在加载用户程序前显式启动两 tick 抢占。无独立 sleep/join、
   FPU/SIMD/TLS 或 SMP。输入队列仍是单消费者。内核高半区空中间页表尚不回收。
 - `--process` 验证正式进程执行和系统调用。每进程一条线程和私有根，父方等待并回收。
-- 普通启动从 CPIO newc 只读模块加载独立的 `/bin/init` 与 `/bin/echo`，输出到串口。
+- 普通启动从 CPIO newc 只读模块加载独立的 `/bin/init` 与 `/bin/echo`。
+  init 回收 echo 后负责启动和等待桌面。系统调用走 `int 0x81`，消息带发送方 PID。
+
+### M4 和 M5：存储、Shell 与桌面（初版）
+
+- 传统 ATA PIO、VFS、只读启动文件、可选 FAT32 数据盘、路径、继承的描述符、
+  阻塞管道及重定向。普通 QEMU 使用 `build/<preset>/data.raw`，清理前请备份。
+- `/bin/desktop` 负责合成、焦点、指针与任务栏。终端进程使用管道连接
+  `/bin/sh` 和命令行工具。计数器进程管理自己的状态。鼠标支持拖动、最小化、
+  关闭与重新打开，Tab 切换焦点。输入 `exit` 后终端回收 Shell，桌面回收终端。
 
 ## 最近关键提交
 
 ```text
+a3995a5 feat: run a user shell with blocking pipelines, redirection and Unix tools
 1c016b1 feat: mount persistent FAT32 data and share VFS descriptors across user processes
 9190a4b feat: add synchronous block I/O and validate ATA PIO on isolated QEMU media
 b1af09e fix: serialize BSP IRQ registration and input publication under preemption
@@ -200,7 +219,7 @@ python tools/scenectl.py smoke --mouse --timeout 10
 
 截至提交 `22cae93`，以上构建和 QEMU 测试均通过。键盘测试通过 QEMU Monitor
 注入 `A`，鼠标测试注入相对移动，分别验证 IRQ1/IRQ12、解码器和统一事件队列。
-普通 `run.ps1` 中暂时看不到光标移动或键盘反馈，因为底层输入尚未接到 GUI。
+该提交时的 `run.ps1` 尚未接入 GUI。当前行为见下方 M5 验收。
 
 ### 2026-10-29 新路径验证（后续已由用户提交）
 
@@ -618,19 +637,35 @@ python tools/scenectl.py smoke --mouse --timeout 10
   在子进程中选择标准流。退出立即关闭描述符，等待方取得 EOF 或断管错误。
 - `--shell` 覆盖输入命令流、8193 字节三段管道、文件重定向、异常命令清理。
   Dev/Release 12 组回归通过，含 4 组 Shell、2 组双次启动文件测试和普通启动。
-  普通启动尚未连接屏幕终端。
+  该阶段的普通启动尚未连接屏幕终端。
+
+## 2026-12-28 M5 普通启动桌面与交互验收
+
+- 从 init 启动受权的桌面 ELF。显示、矩形复制、输入、非阻塞等待与窗口父进程
+  查询使用 ABI 23–27。合成、指针和命中测试均在用户态完成。窗口提交暂存，
+  前台编辑只更新改动行。用户入口、调用约定和整数复制位于 `user/arch/x86_64`。
+- `smoke --desktop` 仅在宿主侧驱动 QEMU，默认上限 60 秒，成功后立即结束。用 PS/2 键盘编辑、
+  运行 `echo hello | upper`，写入 `/data/t.txt` 后再用 `cat` 和 `upper` 读回。
+  截图核对 HELLO 字形、提示符、指针位置和背景恢复、计数器加一与清零。
+  拖动、最小化、恢复、关闭和重开同时核对画面与串口回收记录。测试盘独立。
+- 首轮 Dev/Release 回归 32 组、34 次启动，含四组桌面、两组双启动文件系统，
+  覆盖进程、用户程序、IPC、抢占、等待、输入、内存、异常、计时和存储。
+  日志保存在 `build/verify/process-20261228/gui/`。CI 已配置，未运行远端 CI、ISO 或真机。
+- 将用户汇编集中到架构目录并扩展画面用例后，Dev/Release 复验 18 组、20 次
+  启动均通过，日志位于 `build/verify/process-20261228/final/`。核对两种普通介质的
+  内核和 11 个 ELF64 程序，24 个专项及强制选项全部为 OFF，未打包测试程序。
+  两种构建的点击画面一致，见 `build/<preset>/desktop-clicked.png`。
 
 ## 建议下一步
 
-接续 M5 用户态图形与交互。单 BSP 抢占审计随新模块持续更新。
+交互目标已达到。保留 M1–M5 的未完项，单 BSP 抢占审计随新模块持续更新。
 
-1. 将正式用户态 Shell 连接到用户态终端、窗口服务器和合成器，验证普通启动真实键鼠交互。
-   专项测试门不作为正式系统调用 ABI。启用抢占的模块需核对共享对象生命周期。
-2. 正式窗口系统仍按路线图置于用户态；当前不插入内核期可见光标原型。
-3. 文本消费者/终端形成时，再按交互需要选择布局、焦点和编辑动作策略；不把
-   输入法、组合文本或布局规则放入 PS/2 驱动。
-4. 进入调度/唤醒阶段时，再将本地定时器接入时钟事件源选择与 deadline 编程；
-   当前保留 PIT 默认路径，不因可选自测通过就承诺跨 CPU 或电源状态可靠性。
+1. 继续内核高半区中间页表回收、保留区、连续页和本地定时器与调度唤醒集成。
+   保留 PIT 默认路径。FPU/SIMD、TLS 与多核并发仍待实现。
+2. 存储仍限短名及数据卷根目录。补齐子目录与文件操作后再扩展文件管理器。
+3. 窗口协议目前仅有两个固定尺寸窗口位。接续通用注册、事件分发与流量控制、
+   Unicode 字体、输入法、剪贴板、拖放、DPI、主题、开始入口和设置。
+   编辑策略仍归客户端和输入服务，PS/2 驱动只负责原始事件。
 
 每个阶段都应同步：实现、自动化 QEMU 验收、CI、中英文项目/开发/API 文档。
 用户已授权在适当阶段执行 `git add .` 与 `git commit`，完成必要验收后可直接

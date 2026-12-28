@@ -1,0 +1,18 @@
+#ifndef SCENE_DRAW_H
+#define SCENE_DRAW_H
+
+#include <stdint.h>
+
+struct surface {
+    uint32_t *pixels;
+    int width;
+    int height;
+};
+
+void box(struct surface s, int x, int y, int w, int h, uint32_t color);
+void round_box(struct surface s, int x, int y, int w, int h, int radius, uint32_t color);
+void label(struct surface s, int x, int y, const char *text, int scale, uint32_t color);
+void wallpaper(struct surface s);
+void pointer(struct surface s, int x, int y);
+
+#endif

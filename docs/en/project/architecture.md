@@ -150,7 +150,7 @@ Limine supplies a [boot filesystem](../development/user-programs.md) as a
 separate module. The kernel indexes read-only files, maps static ELF64 segments
 and builds the argument stack. The runtime calls `main` from `_start`.
 Ordinary boot runs `/bin/init`, which spawns and waits for `/bin/echo`.
-Standard output and error currently use serial.
+Init then launches and waits for the desktop.
 
 The M4 [block layer](../api/storage.md) checks requests and serializes
 synchronous transfers on the BSP. The x86-64 layer owns legacy ATA ports,
@@ -162,3 +162,11 @@ exclude BSP scheduling with interrupts enabled.
 Pipe endpoints close on exit. Pipe transfers wait outside scheduling exclusion
 and recheck readiness after entering it. The standalone `/bin/sh` parses
 commands, sets up pipes and redirections and waits for children in user space.
+
+The M5 [window server](../api/desktop.md) runs in its own `/bin/desktop`
+process. The kernel restricts mode queries, rectangle transfers and input
+to that service. It composites windows and the pointer in user space and
+routes keys and clicks to clients through IPC. Two pipes connect
+`/bin/terminal` to `/bin/sh`. The separate `/bin/counter` owns its state.
+Without a usable framebuffer the system retains serial diagnostics and idle
+scheduling. An interactive rescue console remains future work.

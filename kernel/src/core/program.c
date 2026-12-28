@@ -1,4 +1,5 @@
 #include <scene/image.h>
+#include <scene/display.h>
 #include <scene/log.h>
 #include <scene/process.h>
 #include <scene/program.h>
@@ -16,9 +17,19 @@ static int64_t launch(size_t argc, const char *const *argv, const struct scene_s
     if (image == 0) {
         return -SCENE_ENOENT;
     }
+    const bool desktop = init != 0 && scene_process_current() == init &&
+        image == scene_initramfs_open(&root, "/bin/desktop", true);
+    if (!scene_thread_preempt_disable()) {
+        return -SCENE_EINVAL;
+    }
     scene_pid pid;
-    return scene_process_spawn_streams(scene_elf_load, image, argc, argv, streams, &pid)
-        ? (int64_t)pid : -SCENE_ENOEXEC;
+    const bool launched = scene_process_spawn_streams(scene_elf_load, image,
+        argc, argv, streams, &pid);
+    if (launched && desktop) {
+        scene_display_grant(pid);
+    }
+    (void)scene_thread_preempt_enable();
+    return launched ? (int64_t)pid : -SCENE_ENOEXEC;
 }
 
 int64_t scene_program_spawn_user(size_t argc, uintptr_t argv,
@@ -61,6 +72,7 @@ bool scene_program_boot(const struct scene_boot_info *info) {
     }
     scene_log_line("Boot initramfs: ready");
     scene_vfs_init(&root);
+    scene_display_init(info->framebuffer);
     if (!scene_thread_preemption_start(2)) {
         return false;
     }

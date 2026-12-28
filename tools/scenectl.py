@@ -20,9 +20,9 @@ import urllib.request
 import zipfile
 
 if __package__:
-    from . import data_disk
+    from . import data_disk, desktop_check
 else:
-    import data_disk
+    import data_disk, desktop_check
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -512,7 +512,8 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
     shutil.copy2(kernel, image_root / "boot" / kernel.name)
     programs = {
         f"bin/{name}": (build_directory / "bin" / f"{name}.elf").read_bytes()
-        for name in ("init", "echo", "sh", "cat", "ls", "pwd", "upper", "wc")
+        for name in ("init", "echo", "sh", "cat", "ls", "pwd", "upper", "wc",
+                     "desktop", "terminal", "counter")
     }
     if getattr(arguments, "programs", False):
         programs["bin/lifecycle"] = (build_directory / "bin" / "lifecycle.elf").read_bytes()
@@ -646,6 +647,8 @@ def ata_options(image: Path, serial: str) -> list[str]:
 
 
 def command_smoke(arguments: argparse.Namespace) -> None:
+    if arguments.timeout is None:
+        arguments.timeout = 60 if arguments.desktop else 10
     emulator = find_tool("qemu")
     if emulator is None:
         raise SceneCtlError("QEMU was not found; run doctor for details")
@@ -686,10 +689,12 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         or arguments.mouse_wheel or arguments.mouse_basic
         or arguments.thread_wait or arguments.thread_preempt
     )
-    if interactive_input_test:
+    if interactive_input_test or arguments.desktop:
         command.extend(["-monitor", "stdio"])
     print("+", " ".join(command))
-    if interactive_input_test:
+    if arguments.desktop:
+        desktop_check.verify(command, serial_log, arguments.timeout)
+    elif interactive_input_test:
         process = subprocess.Popen(
             command,
             cwd=ROOT,
@@ -915,10 +920,12 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                 "ELF64 entry: /bin/init",
                 "SceneOS user program launched by init",
                 "Init waited for /bin/echo",
-                "Init process reaped",
+                "Desktop ready" if not (arguments.shell or arguments.files) else "Init process reaped",
                 "Bootstrap complete. Entering BSP idle loop.",
                 "BSP idle interrupt wakeup: verified",
             )
+    if arguments.desktop:
+        expected += ("Desktop reaped counter", "Terminal reaped shell", "Desktop reaped terminal")
     if arguments.shell:
         expected += (
             "Shell multi-stage pipeline and FAT32 redirection verified",
@@ -950,6 +957,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "User parent received child IPC and recovered fault status",
             "Adopted user child completed",
             "ELF64 process trees and orphan reclamation: verified",
+            "Desktop checked invalid mode and blit buffers",
         )
     if arguments.ipc:
         expected += (
@@ -1078,6 +1086,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             )
     if "[PANIC]" in output:
         raise SceneCtlError("kernel panic during serial smoke test")
+    if any(marker in output for marker in desktop_check.FAILURES):
+        raise SceneCtlError("desktop or window client failed during serial smoke test")
     if "[EXCEPTION]" in output and not (
         arguments.exception or arguments.page_fault or arguments.thread_guard
     ):
@@ -1169,8 +1179,13 @@ def parser() -> argparse.ArgumentParser:
         help="run a bounded headless QEMU UEFI serial test",
     )
     smoke.add_argument("--preset", choices=("dev", "release"), default="dev")
-    smoke.add_argument("--timeout", type=int, default=10)
+    smoke.add_argument("--timeout", type=int, help="seconds per boot (10, or 60 for --desktop)")
     fault_tests = smoke.add_mutually_exclusive_group()
+    fault_tests.add_argument(
+        "--desktop",
+        action="store_true",
+        help="drive the ordinary desktop via PS/2 and verify actual QEMU screen pixels",
+    )
     fault_tests.add_argument(
         "--shell",
         action="store_true",

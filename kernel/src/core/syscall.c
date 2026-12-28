@@ -1,5 +1,6 @@
 #include <scene/abi.h>
 #include <scene/clock.h>
+#include <scene/display.h>
 #include <scene/process.h>
 #include <scene/program.h>
 #include <scene/thread.h>
@@ -32,7 +33,13 @@ int64_t scene_syscall(uint64_t number, uint64_t a, uint64_t b, uint64_t c,
         case SCENE_SYS_SPAWN_IO:
             return scene_program_spawn_user(a, b, true, c, d);
         case SCENE_SYS_WAIT:
-            return scene_process_wait_user(a, b);
+        case SCENE_SYS_TRY_WAIT:
+            return scene_process_wait_user(a, b, number == SCENE_SYS_WAIT);
+        case SCENE_SYS_DISPLAY:
+        case SCENE_SYS_PRESENT:
+        case SCENE_SYS_INPUT:
+        case SCENE_SYS_WINDOW_PARENT:
+            return scene_display_call(number, a, b);
         case SCENE_SYS_WRITE:
         case SCENE_SYS_OPEN:
         case SCENE_SYS_READ:

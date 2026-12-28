@@ -5,8 +5,13 @@ environment combines Unix-style command-line semantics, a first-class
 Windows-style desktop experience, and a structured automation interface for
 AI agents.
 
-The project is in its bootstrap stage. The current kernel starts through the
-Limine boot protocol, initializes a serial debug console, reports boot
+Ordinary QEMU boot opens **Terminal** and **Counter** with a visible mouse
+pointer. Type `echo hello | upper` and press Enter to run two ELF64 programs
+and see `HELLO`. Click **+ 1** or **Reset**, drag the title bars, or press Tab
+to switch focus. Type `exit` to close the shell and click Terminal on the
+taskbar to launch a fresh session. See [Quick start](#quick-start).
+
+The kernel starts through the Limine boot protocol, initializes a serial debug console, reports boot
 information, installs its own GDT/TSS/IDT and CR3, manages physical pages with
 per-region bitmaps, maps and unmaps 4 KiB pages, provides a reusable
 higher-half kernel heap, discovers APIC topology through ACPI MADT, routes a
@@ -24,8 +29,8 @@ trailing groups on reap. Worker priorities weight dispatch opportunities
 1:2:4 while preserving equal-priority rotation and a bootstrap turn on each pass.
 Wait queues support IRQ-driven blocking input, monotonic deadlines
 and cancellation. Nested non-preemptible regions reject scheduling while
-allowing hardware interrupts. PIT-driven worker preemption is opt-in and
-tested by `python tools/scenectl.py smoke --thread-preempt --timeout 15`.
+allowing hardware interrupts. The kernel enables PIT-driven worker preemption
+before launching init. Test it with `python tools/scenectl.py smoke --thread-preempt --timeout 15`.
 On x86-64, each switch selects the incoming thread's privilege-entry stack
 in the TSS. The optional [Ring 3 test](docs/en/development/ring3.md) runs
 built-in code with user privileges and checks PIT delivery, page permissions
@@ -42,7 +47,9 @@ worker preemption. Callers retain responsibility for object lifetime.
 Normal boot enables two-tick preemption and loads [static ELF64 programs](docs/en/development/user-programs.md)
 from an initramfs. The bootstrap thread drives interruptible idle and bounded
 timer dispatch. The user process `/bin/init` spawns `/bin/echo` and waits for
-it. Output currently goes to serial. The framebuffer scene stays static.
+it, then runs the [user-space desktop](docs/en/api/desktop.md).
+The terminal connects the shell's standard streams to pipes. Boot diagnostics
+still go to serial. The current UI supports a US keyboard and ASCII text.
 The [block layer](docs/en/api/storage.md) has an ATA PIO validation driver.
 Run `python tools/scenectl.py smoke --block --timeout 15` for isolated disk I/O.
 QEMU runs keep a project-local 64 MiB FAT32 disk at `build/<preset>/data.raw`,
@@ -78,6 +85,11 @@ On Linux:
 modify the registry, global `PATH`, shell profiles, or system directories.
 Run `python tools/scenectl.py doctor` to see missing host tools before
 building.
+
+For a repeatable screen check, run `python tools/scenectl.py smoke --desktop`.
+It boots the ordinary image, injects PS/2 input and verifies screen pixels and
+child exits. With PNG support, QEMU saves the clicked view in
+`build/dev/desktop-clicked.png`. This test uses a disposable disk.
 
 Documentation is available in [Chinese](docs/zh/README.md) and
 [English](docs/en/README.md).

@@ -99,11 +99,15 @@ observable completion criteria.
 - User shell, pipelines, redirection and basic Unix tools. (initial version
   complete, on-screen terminal in M5)
 
-## M5: first-class desktop
+## M5: first-class desktop (in progress)
 
-- User-space window server, 32-bit ARGB compositor, and window protocol.
+- User-space window server, 32-bit ARGB compositor and window protocol.
+  (initial version complete with two fixed window slots)
+- Taskbar, terminal, counter, focus, dragging, minimize, close and relaunch.
+  (initial version complete)
+- Ordinary-boot keyboard, mouse, screen and process-reaping checks. (`smoke --desktop`)
 - Unicode fonts, input methods, clipboard, drag-and-drop, DPI, and themes.
-- Taskbar, start surface, file manager, settings, and terminal.
+- Start surface, file manager, settings and general window registration.
 
 ## M6 and beyond
 

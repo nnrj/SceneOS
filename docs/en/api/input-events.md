@@ -93,6 +93,7 @@ all output as NUL-terminated strings. Chinese and supplementary-plane scalars
 can be encoded, but this does not provide an input method, fonts, UTF-8 decoding,
 or text composition.
 
-Normal boot has no text-consumer UI. Automated tests consume and verify text;
-no interactive terminal or text box has been added. Layout selection, focus,
-dead keys, AltGr, input methods, and cross-process routing remain future work.
+On normal boot the [desktop input interface](desktop.md) uses this translator
+and handles editing keys and Ctrl+C/D separately. The desktop routes presses
+by focus. The terminal displays printable ASCII. Layout selection, dead keys,
+AltGr and input methods remain future work.

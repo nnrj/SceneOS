@@ -18,18 +18,22 @@ missing trailers, duplicates, dot components, links and out-of-range records.
 Bootstrap enables two-tick PIT slices and loads `/bin/init` from the read-only
 root. The runtime reads arguments on the private stack, calls C `main` and
 passes its return code to `_Exit`. Init spawns and waits for `/bin/echo`.
-Bootstrap reaps init. The serial log shows these lines in order.
+Init then spawns and waits for `/bin/desktop`. The serial log includes these lines in order.
 
 ```text
 ELF64 entry: /bin/init
 SceneOS user program launched by init
 Init waited for /bin/echo
-Init process reaped
+Desktop ready
 ```
 
-The framebuffer still shows the static boot scene. User programs write serial
-output via [system calls](../api/process.md). The runtime in `user/libc`
-provides startup, string and memory operations, output, process and messaging
+The desktop talks to separate terminal and counter clients over the
+[window protocol](../api/desktop.md). Terminal connects the shell's three
+standard streams. Programs access files, processes and messaging via
+[system calls](../api/process.md). In `--shell` and `--files` a focused
+program replaces the desktop. Bootstrap then logs `Init process reaped`.
+The runtime keeps entry, system calls and integer copies in `user/arch/x86_64`.
+`user/libc` provides string and memory operations, output, process and messaging
 functions. It implements early SceneOS interfaces with limited POSIX coverage.
 
 ## Loader limits
@@ -49,7 +53,8 @@ Spawn rolls back the unpublished address space after any loading failure.
 `/bin/lifecycle`. Two process trees check arguments, data, multi-page BSS,
 parent-child messages, a wait retry after bad output, a read-only code fault
 and orphan adoption. Kernel checks cover malformed archives, 17 ELF field
-mutations, free pages and heap recovery. The normal boot chain still follows.
+mutations, free pages and heap recovery. Tests also check nonblocking wait,
+denied input and display access, bad blit buffers and out-of-bounds rectangles.
 
 ## User shell
 
@@ -59,6 +64,12 @@ input on the first stage and truncating or appending output on the last.
 Bare command names resolve in `/bin`. Builtins are `help`, `cd` and `exit`.
 Programs include `echo`, `cat`, `ls`, `pwd`, `upper` and `wc`. Variable expansion,
 globs, background commands and job control remain pending.
+
+Terminal uses a US layout and ASCII font. Use Left, Right, Home, End,
+Backspace and Delete for editing, Up to recall the previous command and
+Esc, Down or Ctrl+C to clear the edit line. Ctrl+C does not signal programs
+yet. Ctrl+D closes session input. Use the taskbar to launch graphical clients.
+Typing `counter` or `terminal` directly prints a hint.
 
 ```sh
 cd /data

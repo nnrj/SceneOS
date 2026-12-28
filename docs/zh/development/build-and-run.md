@@ -97,8 +97,21 @@ GitHub Actions 会在临时 Linux runner 中安装工具、构建 ISO，并通�
 
 QEMU 串口应输出 `SceneOS kernel bootstrap`、GDT/TSS/IDT、bootloader、内存
 映射、`Local APIC + IOAPIC`、IRQ 注册、PIT GSI、硬件 tick、HPET/TSC 时钟源、
-定时器队列、首次物理页和 framebuffer 信息。图形窗口应显示深蓝桌面、任务栏
-和一个验证窗口，串口还应报告 PS/2 键盘已就绪。
+定时器队列、首次物理页、PS/2 键盘和 framebuffer 信息。启动画面之后应出现
+山景桌面、白色指针、任务栏、Terminal 和 Counter，串口出现 `Desktop ready`。
+
+在 QEMU 窗口内点击以接收输入。终端初始获得焦点。输入 `echo hello | upper`
+并回车，应看到 `HELLO` 和新的提示符。点击 **+ 1** 递增，再点 **Reset** 清零。
+可拖动标题栏、点击最小化和关闭按钮，按 Tab 切换，或点任务栏恢复或重开窗口。
+输入 `exit` 可结束 Shell 和终端。更多命令见[用户程序](user-programs.md)。
+
+`python tools/scenectl.py smoke --desktop` 以普通构建执行整体验收，默认限时
+60 秒。该选项仅在宿主侧运行，与其他专项互斥，可追加 `--preset release`、
+`--pic` 和 `--tsc-clock`。脚本通过 QEMU Monitor 注入 PS/2 键鼠，读取
+1024×768 原始画面，逐字形核对管道输出、FAT32 写入后读回的结果、计数及提示符，
+验证指针移动、点击、拖动、最小化、恢复、关闭、回收与重开。最后一次画面为
+`build/<preset>/desktop-check.ppm`。
+QEMU 支持 PNG 时另存点击加一后的 `desktop-clicked.png`。详见[窗口协议](../api/desktop.md)。
 
 使用 `python tools/scenectl.py smoke --keyboard --timeout 10` 执行输入自动验收。
 脚本等待内核进入测试点，通过 QEMU monitor 发送 `A`，并要求 IRQ1 交付语义
@@ -141,7 +154,7 @@ IRQ 唤醒并消费七个事件（含一个预先缓冲的合成事件）。支�
 `python tools/scenectl.py smoke --thread-idle --timeout 15` 验证空闲等待、限时唤醒
 和限量回调。支持 PIC/TSC/Release，`SCENEOS_THREAD_IDLE_SELF_TEST` 默认 OFF。
 普通启动也进入空闲循环，首次观察到中断唤醒且 PIT 前进后打印
-`BSP idle interrupt wakeup: verified`，画面仍静止。
+`BSP idle interrupt wakeup: verified`。显示由用户态桌面负责。
 
 `python tools/scenectl.py smoke --thread-preempt --timeout 15` 验证可选的 PIT
 工作线程抢占、忙线程加权轮转、延迟调度、超时、键盘 IRQ 与内存隔离。支持 PIC/TSC/Release，与其他专项
@@ -164,7 +177,7 @@ IRQ 唤醒并消费七个事件（含一个预先缓冲的合成事件）。支�
 覆盖满队列等待、撤权、超时、跨页缓冲区和对端退出。支持 PIC、TSC 和 Release。
 `SCENEOS_IPC_SELF_TEST` 默认关闭，与其他专项互斥。
 
-普通启动从只读启动文件系统加载独立的 `/bin/init` 和 `/bin/echo`，输出在串口。
+普通启动从只读启动文件系统加载独立的 `/bin/init` 和 `/bin/echo`，随后运行桌面。
 `python tools/scenectl.py smoke --programs --timeout 15` 额外验证错误映像、
 父子进程通信、异常退出和孤儿回收，支持 PIC、TSC 和 Release。
 `SCENEOS_PROGRAM_SELF_TEST` 默认关闭，与其他专项互斥。详见[用户程序](user-programs.md)。

@@ -1,0 +1,175 @@
+"""Drive the ordinary 1024x768 boot through QEMU's PS/2 devices and read back VGA."""
+
+from __future__ import annotations
+
+from pathlib import Path
+import subprocess
+import time
+
+
+# Sample the centres of character cells, including the background between strokes.
+GLYPHS = {
+    "0": (14, 17, 19, 21, 25, 17, 14),
+    "1": (4, 12, 4, 4, 4, 4, 14),
+    "H": (17, 17, 17, 31, 17, 17, 17),
+    "E": (31, 16, 16, 30, 16, 16, 31),
+    "L": (16, 16, 16, 16, 16, 16, 31),
+    "O": (14, 17, 17, 17, 17, 17, 14),
+    "$": (4, 15, 20, 14, 5, 30, 4),
+}
+TERM = 0x102536
+PAPER = 0xF8F3E9
+FAILURES = ("Desktop unavailable", "Desktop process failed", "Desktop client abnormal exit")
+
+
+def pixel(frame: bytes, x: int, y: int) -> int:
+    offset = (y * 1024 + x) * 3
+    return int.from_bytes(frame[offset:offset + 3], "big")
+
+
+def text_at(frame, x, y, text, scale, ink, paper):
+    for char in text:
+        for row, bits in enumerate(GLYPHS[char]):
+            for col in range(5):
+                expected = ink if bits & (16 >> col) else paper
+                if pixel(frame, x + col * scale + scale // 2,
+                         y + row * scale + scale // 2) != expected:
+                    return False
+        x += 6 * scale
+    return True
+
+
+def prompt(frame, row):
+    y = 161 + 20 * row
+    return (text_at(frame, 88, y, "$", 2, 0xE3EDF0, TERM)
+            and pixel(frame, 112, y + 15) == 0x79E1C2)
+
+
+def digit(frame, value, dx=0, dy=0):
+    return text_at(frame, 828 + dx, 347 + dy, value, 6, 0x162F45, PAPER)
+
+
+def pointer(frame, x, y):
+    return pixel(frame, x, y) == 0x091520 and pixel(frame, x + 1, y + 2) == 0xFFFFFF
+
+
+def verify(command: list[str], serial: Path, timeout: int) -> None:
+    directory = serial.parent
+    dump = directory / "desktop-check.ppm"
+    preview = directory / "desktop-clicked.png"
+    preview.unlink(missing_ok=True)
+    deadline = time.monotonic() + timeout
+    process = subprocess.Popen(command, cwd=directory, stdin=subprocess.PIPE,
+                               stdout=subprocess.DEVNULL, text=True)
+
+    def check(stage):
+        log = serial.read_text(encoding="utf-8", errors="replace") if serial.exists() else ""
+        for marker in ("[PANIC]", "[EXCEPTION]", *FAILURES):
+            if marker in log:
+                raise ValueError(f"desktop failed during {stage}: {marker}")
+        if time.monotonic() >= deadline or process.poll() is not None:
+            raise ValueError(f"desktop did not reach {stage}, see {serial} and {dump}")
+        return log
+
+    def send(line, delay=0.08):
+        check(line)
+        process.stdin.write(line + "\n")
+        process.stdin.flush()
+        time.sleep(delay)
+
+    def expect(stage, predicate, marker=None):
+        # PPM works even in QEMU builds without libpng. Wait for a complete,
+        # fresh frame, then retry while the guest is still painting.
+        while True:
+            log = check(stage)
+            if marker and marker not in log.splitlines():
+                time.sleep(0.05)
+                continue
+            dump.unlink(missing_ok=True)
+            send(f"screendump {dump.name}", 0.04)
+            while True:
+                check(stage)
+                if dump.is_file():
+                    parts = dump.read_bytes().split(b"\n", 3)
+                    if len(parts) == 4:
+                        if parts[:3] != [b"P6", b"1024 768", b"255"]:
+                            raise ValueError(f"unexpected QEMU screen mode: {parts[:3]}")
+                        if len(parts[3]) == 1024 * 768 * 3:
+                            break
+                time.sleep(0.03)
+            if predicate(parts[3]):
+                print(f"Desktop verified: {stage}", flush=True)
+                return
+            time.sleep(0.08)
+
+    def keys(sequence):
+        for key in sequence.split():
+            send(f"sendkey {key} 30", 0.09)
+
+    x, y = 512, 384
+
+    def move(tx, ty):
+        nonlocal x, y
+        while (x, y) != (tx, ty):
+            dx = max(-85, min(85, tx - x))
+            dy = max(-85, min(85, ty - y))
+            send(f"mouse_move {dx} {dy}")
+            x += dx
+            y += dy
+        expect(f"pointer at {x},{y}", lambda f: pointer(f, x, y))
+
+    def click():
+        send("mouse_button 1")
+        send("mouse_button 0")
+
+    try:
+        expect("shell prompt, pointer and zero", lambda f: prompt(f, 3)
+               and pointer(f, x, y) and digit(f, "0"), "Desktop ready")
+        keys("e c h o spc h e l l o x backspace spc shift-backslash spc u p p e r ret")
+        expect("pipeline printed HELLO", lambda f: prompt(f, 5)
+               and text_at(f, 64, 241, "HELLO", 2, 0xE3EDF0, TERM))
+        keys("e c h o spc h e l l o spc shift-dot spc slash d a t a slash t dot t x t ret")
+        expect("redirected output", lambda f: prompt(f, 6))
+        keys("c a t spc slash d a t a slash t dot t x t spc shift-backslash spc u p p e r ret")
+        expect("read back FAT32 via cat", lambda f: prompt(f, 8)
+               and text_at(f, 64, 301, "HELLO", 2, 0xE3EDF0, TERM))
+        move(898, 442)
+        expect("old cursor area restored", lambda f: pixel(f, 513, 386) == TERM)
+        click()
+        expect("click incremented counter", lambda f: digit(f, "1") and pointer(f, x, y))
+        # Optional human-readable copy. Assertions only use the raw PPM.
+        send(f"screendump {preview.name} -f png")
+        move(780, 442)
+        click()
+        expect("reset restored zero", lambda f: digit(f, "0"))
+        move(824, 275)
+        send("mouse_button 1")
+        move(774, 325)
+        send("mouse_button 0")
+        expect("title bar drag", lambda f: digit(f, "0", -50, 50))
+        move(867, 325)
+        click()
+        expect("counter minimized", lambda f: pixel(f, 750, 400) != PAPER)
+        move(392, 739)
+        click()
+        expect("counter restored", lambda f: digit(f, "0", -50, 50))
+        move(906, 325)
+        click()
+        expect("counter closed", lambda f: pixel(f, 750, 400) != PAPER,
+               "Desktop reaped counter")
+        move(392, 739)
+        click()
+        expect("counter relaunched", lambda f: digit(f, "0", -50, 50))
+        keys("tab e x i t ret")
+        expect("terminal closed", lambda f: pixel(f, 100, 180) != TERM,
+               "Desktop reaped terminal")
+        move(234, 739)
+        click()
+        expect("new shell prompt", lambda f: prompt(f, 3) and not prompt(f, 5))
+        keys("c o u n t e r ret")
+        expect("shell survived direct GUI command", lambda f: prompt(f, 5))
+    finally:
+        if process.poll() is None:
+            process.kill()
+        process.wait()
+        process.stdin.close()

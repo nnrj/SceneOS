@@ -265,12 +265,12 @@ bool scene_process_wait(scene_pid pid, struct scene_exit_status *status) {
         scene_process_try_wait(pid, status);
 }
 
-int64_t scene_process_wait_user(scene_pid pid, uintptr_t address) {
-    if (!scene_thread_wait(&exits, child_done, &pid) || !scene_thread_preempt_disable()) {
+int64_t scene_process_wait_user(scene_pid pid, uintptr_t address, bool block) {
+    if ((block && !scene_thread_wait(&exits, child_done, &pid)) || !scene_thread_preempt_disable()) {
         return -SCENE_ECANCELED;
     }
     struct process **link = child_link(pid);
-    int64_t result = -SCENE_ECHILD;
+    int64_t result = link == 0 ? -SCENE_ECHILD : 0;
     if (link != 0 && (*link)->exited) {
         if (address != 0 && !scene_space_write(scene_space_current(), address,
             &(*link)->status, sizeof((*link)->status))) {

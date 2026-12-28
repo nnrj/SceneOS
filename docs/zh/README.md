@@ -30,5 +30,6 @@
 - [分页与权限查询](api/paging.md)
 - [进程与系统调用](api/process.md)
 - [块设备与存储](api/storage.md)
+- [显示、输入与窗口协议](api/desktop.md)
 - [AI 操作协议草案](api/ai-operation-protocol.md)
 - [运行库与动态依赖策略](api/runtime-linking.md)

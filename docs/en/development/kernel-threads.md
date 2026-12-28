@@ -15,6 +15,7 @@ user process.
 | Software timers | Mask heap operations and restore IF before callbacks. Failed cancellation cannot establish callback completion |
 | Memory and paging | Exclude preemption per operation and pin worker roots through reap. Callers own multi-step references |
 | Processes and IPC | Exclude scheduling on creation and reap. Mask exit, unlink and notification. Retain peer IDs over waits |
+| Display and input | Exclude scheduling across desktop publication and grant. A sole desktop worker owns the pending event and framebuffer writes |
 | Serial | Exclude scheduling per kernel record or user write. Fatal diagnostics can interrupt ordinary output |
 | Boot resources | Complete clock calibration, device initialization and read-only indexing before publishing user programs |
 
@@ -155,7 +156,7 @@ availability. Update the condition before waking; state also modified by IRQs
 needs the same interrupt exclusion. NMI and SMP use are outside the contract.
 
 Bootstrap cannot block on a queue. It drives idle and remains runnable even
-when all workers wait. Normal boot still creates no background consumer.
+when all workers wait. On ordinary boot the desktop consumes input through INPUT.
 `scene_input_wait(event)` is an optional blocking API for the sole input
 consumer. Its condition pops with IF clear, immediately consuming queued data
 or waiting until a successful IRQ1/IRQ12 enqueue wakes it. Nonblocking pop,
@@ -194,7 +195,8 @@ Each pass runs up to 32 due callbacks in normal context then yields once,
 rechecking wait deadlines. A quiet system relies on the 100 Hz PIT or device
 IRQs. Hardware is not programmed per deadline. Dispatch can lag by more than
 one tick. After returning from a hardware wait with PIT progress, bootstrap
-prints `BSP idle interrupt wakeup: verified` once. The scene stays static.
+prints `BSP idle interrupt wakeup: verified` once. The [desktop](../api/desktop.md)
+handles visible interaction.
 
 ## Validation
 

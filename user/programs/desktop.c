@@ -1,0 +1,425 @@
+#include <draw.h>
+#include <window.h>
+
+#define MAX_WIDTH 1280
+#define MAX_HEIGHT 800
+#define TITLE 38
+#define BAR 58
+#define TERMINAL 0
+#define COUNTER 1
+#define WINDOWS 2
+#define QUEUE 64
+
+struct window {
+    struct surface client;
+    uint32_t *staging;
+    int pending_top, pending_end;
+    const char *name;
+    const char *path;
+    int x, y;
+    uint64_t pid;
+    int open, ready, minimized;
+    struct window_packet events[QUEUE];
+    int head, count;
+};
+
+static uint32_t pixels[MAX_WIDTH * MAX_HEIGHT];
+static uint32_t background[MAX_WIDTH * MAX_HEIGHT];
+static uint32_t terminal[TERMINAL_W * TERMINAL_H];
+static uint32_t counter[COUNTER_W * COUNTER_H];
+static uint32_t terminal_back[TERMINAL_W * TERMINAL_H];
+static uint32_t counter_back[COUNTER_W * COUNTER_H];
+static struct window windows[WINDOWS] = {
+    {.client = {terminal, TERMINAL_W, TERMINAL_H}, .staging = terminal_back,
+        .name = "Terminal", .path = "/bin/terminal"},
+    {.client = {counter, COUNTER_W, COUNTER_H}, .staging = counter_back,
+        .name = "Counter", .path = "/bin/counter"}
+};
+static struct surface screen;
+static int focus;
+static int mx, my;
+static int drag = -1;
+static int drag_x, drag_y;
+static int redraw;
+static int dirty = -1;
+static int dirty_top, dirty_end;
+static int ready;
+
+static int clamp(int value, int lo, int hi) {
+    return value < lo ? lo : (value > hi ? hi : value);
+}
+
+static void present(struct surface src, int x, int y, int w, int h, int dest_x, int dest_y) {
+    if (w <= 0 || h <= 0) {
+        return;
+    }
+    struct scene_blit area = {
+        .pixels = (uintptr_t)(src.pixels + y * src.width + x),
+        .stride = (uint32_t)src.width, .x = (uint32_t)dest_x, .y = (uint32_t)dest_y,
+        .width = (uint32_t)w, .height = (uint32_t)h
+    };
+    if (scene_call(SCENE_SYS_PRESENT, (uintptr_t)&area, 0, 0, 0) != 0) {
+        _Exit(8);
+    }
+}
+
+static void restore_cursor(void) {
+    present(screen, mx, my, clamp(screen.width - mx, 0, 16),
+        clamp(screen.height - my, 0, 24), mx, my);
+}
+
+static void paint_cursor(void) {
+    uint32_t cursor[16 * 24];
+    const int w = clamp(screen.width - mx, 0, 16);
+    const int h = clamp(screen.height - my, 0, 24);
+    struct surface overlay = {cursor, w, h};
+    for (int j = 0; j < h; ++j) {
+        memcpy(cursor + j * w, screen.pixels + (my + j) * screen.width + mx,
+            (size_t)w * sizeof(uint32_t));
+    }
+    pointer(overlay, 0, 0);
+    present(overlay, 0, 0, w, h, mx, my);
+}
+
+static void client(struct window *window, int top, int end) {
+    const struct surface src = window->client;
+    for (int y = top; y < end; ++y) {
+        memcpy(screen.pixels + (y + window->y + TITLE) * screen.width + window->x,
+            src.pixels + y * src.width, (size_t)src.width * sizeof(uint32_t));
+    }
+}
+
+static void frame(int id) {
+    struct window *win = &windows[id];
+    if (!win->ready || win->minimized) {
+        return;
+    }
+    const int w = win->client.width;
+    const int h = win->client.height + TITLE;
+    const int x = win->x;
+    const int y = win->y;
+    for (int i = 10; i > 0; i -= 2) {
+        round_box(screen, x - i, y - i + 6, w + 2 * i, h + 2 * i, 9 + i, 0x18031c34);
+    }
+    round_box(screen, x - 2, y - 2, w + 4, h + 6, 9,
+        focus == id ? 0xff92e4d6 : 0xff8ba6ae);
+    round_box(screen, x, y, w, h + 2, 8, focus == id ? 0xfff1f7f4 : 0xffd9e5e6);
+    round_box(screen, x + 13, y + 10, 19, 18, 4, id == TERMINAL ? 0xff176b70 : 0xffc35332);
+    label(screen, x + 17, y + 15, id == TERMINAL ? ">_" : "+1", 1, 0xffffffff);
+    label(screen, x + 44, y + 12, win->name, 2, 0xff152e40);
+    box(screen, x + w - 68, y + 22, 14, 2, 0xff365161);
+    for (int i = 0; i < 12; ++i) {
+        box(screen, x + w - 28 + i, y + 13 + i, 2, 2, 0xff365161);
+        box(screen, x + w - 28 + i, y + 24 - i, 2, 2, 0xff365161);
+    }
+    client(win, 0, win->client.height);
+}
+
+static void panel(void) {
+    const int y = screen.height - BAR;
+    box(screen, 0, y, screen.width, BAR, 0xf5091d2e);
+    box(screen, 0, y, screen.width, 1, 0x80547b8e);
+    for (int i = 0; i < 3; ++i) {
+        box(screen, 20 + i * 7, y + 19 - i * 3, 5, 19, 0xff7fe5c4);
+    }
+    label(screen, 54, y + 22, "SceneOS", 2, 0xfff2f9fa);
+    for (int id = 0; id < WINDOWS; ++id) {
+        const int x = 164 + id * 158;
+        const int active = focus == id && windows[id].ready && !windows[id].minimized;
+        round_box(screen, x, y + 9, 148, 40, 8, active ? 0xff295064 : 0xff183448);
+        box(screen, x + 13, y + 23, 10, 11, id == TERMINAL ? 0xff62d7bd : 0xfffa8c62);
+        label(screen, x + 34, y + 22, windows[id].name, 2, 0xffeaf3f3);
+        if (windows[id].pid != 0) {
+            box(screen, x + 50, y + 46, 48, 3, active ? 0xff7fe5c4 : 0xff7095a7);
+        }
+    }
+    if (screen.width >= 800) {
+        label(screen, screen.width - 198, y + 22, "Tab  switch app", 2, 0xffabc9d5);
+    }
+}
+
+static void compose(void) {
+    if (!redraw && dirty == focus && dirty >= 0 && !windows[dirty].minimized) {
+        struct window *w = &windows[dirty];
+        client(w, dirty_top, dirty_end);
+        const int y = w->y + TITLE + dirty_top;
+        present(screen, w->x, y, w->client.width, dirty_end - dirty_top, w->x, y);
+    } else {
+        memcpy(pixels, background, (size_t)screen.width * (size_t)screen.height * sizeof(uint32_t));
+        frame(focus == 0 ? 1 : 0);
+        frame(focus);
+        panel();
+        present(screen, 0, 0, screen.width, screen.height, 0, 0);
+    }
+    paint_cursor();
+    dirty = -1;
+    redraw = 0;
+}
+
+static int launch(int id) {
+    struct window *win = &windows[id];
+    if (win->pid != 0) {
+        return 1;
+    }
+    const char *args[] = {win->path};
+    const int64_t pid = spawn(1, args);
+    if (pid <= 0) {
+        return 0;
+    }
+    win->pid = (uint64_t)pid;
+    win->open = win->ready = win->minimized = win->count = win->head = 0;
+    struct surface stage = {win->staging, win->client.width, win->client.height};
+    box(stage, 0, 0, stage.width, stage.height, 0xff102536);
+    win->pending_top = 0;
+    win->pending_end = stage.height;
+    return 1;
+}
+
+static void activate(int id) {
+    if (launch(id)) {
+        focus = id;
+        windows[id].minimized = 0;
+        redraw = 1;
+    }
+}
+
+static void enqueue(int id, uint32_t operation, uint32_t key, int x, int y) {
+    struct window *w = &windows[id];
+    if (!w->ready || w->minimized || w->count >= QUEUE) {
+        return;
+    }
+    struct window_packet *event = &w->events[(w->head + w->count) % QUEUE];
+    event->operation = operation;
+    event->key = key;
+    event->x = (uint32_t)x;
+    event->y = (uint32_t)y;
+    ++w->count;
+}
+
+static void service(int id) {
+    struct window *w = &windows[id];
+    if (w->pid == 0) {
+        return;
+    }
+    struct scene_exit_status status;
+    if (scene_call(SCENE_SYS_TRY_WAIT, w->pid, (uintptr_t)&status, 0, 0) > 0) {
+        w->pid = 0;
+        w->ready = 0;
+        if (drag == id) {
+            drag = -1;
+        }
+        if (focus == id) {
+            focus = 1 - id;
+        }
+        redraw = 1;
+        if (status.fault || status.code) {
+            puts("Desktop client abnormal exit");
+        } else {
+            puts(id == COUNTER ? "Desktop reaped counter" : "Desktop reaped terminal");
+        }
+        return;
+    }
+    while (w->count != 0 && send_message(w->pid, &w->events[w->head],
+        sizeof(struct window_packet), 0) > 0) {
+        w->head = (w->head + 1) % QUEUE;
+        --w->count;
+    }
+}
+
+/* Stage drawing separately. Switching focus or dragging must never reveal
+ * half of a client update, even if a mailbox filled before COMMIT. */
+static void damage(struct window *w, int y, int height) {
+    if (y < w->pending_top) {
+        w->pending_top = y;
+    }
+    if (y + height > w->pending_end) {
+        w->pending_end = clamp(y + height, 0, w->client.height);
+    }
+}
+
+static void commit(struct window *w, int id) {
+    const int top = w->pending_top;
+    const int end = w->pending_end;
+    if (end <= top) {
+        return;
+    }
+    const int offset = top * w->client.width;
+    memcpy(w->client.pixels + offset, w->staging + offset,
+        (size_t)(end - top) * (size_t)w->client.width * sizeof(uint32_t));
+    w->pending_top = w->client.height;
+    w->pending_end = 0;
+    if (!w->ready || (dirty != -1 && dirty != id)) {
+        redraw = 1;
+    }
+    w->ready = 1;
+    if (dirty != id || top < dirty_top) {
+        dirty_top = top;
+    }
+    if (dirty != id || end > dirty_end) {
+        dirty_end = end;
+    }
+    dirty = id;
+}
+
+static void receive(void) {
+    struct scene_message message;
+    for (int i = 0; i < 64; ++i) {
+        const int64_t n = receive_message(&message, 0);
+        if (n < 0) {
+            break;
+        }
+        const int id = windows[0].pid == message.sender ? 0 : 1;
+        struct window *w = &windows[id];
+        if (message.sender != w->pid || n != sizeof(struct window_packet)) {
+            continue;
+        }
+        struct window_packet p;
+        memcpy(&p, message.bytes, sizeof(p));
+        struct surface stage = {w->staging, w->client.width, w->client.height};
+        if (p.operation == WINDOW_OPEN) {
+            w->open = 1;
+        } else if (w->open && p.operation == WINDOW_COMMIT) {
+            commit(w, id);
+        } else if (w->open && p.x < (uint32_t)w->client.width && p.y < (uint32_t)w->client.height) {
+            if (p.operation == WINDOW_FILL && p.width <= (uint32_t)w->client.width &&
+                p.height <= (uint32_t)w->client.height) {
+                box(stage, (int)p.x, (int)p.y, (int)p.width, (int)p.height, p.color);
+                damage(w, (int)p.y, (int)p.height);
+            } else if (p.operation == WINDOW_TEXT && p.width > 0 && p.width <= 8) {
+                p.text[sizeof(p.text) - 1U] = 0;
+                label(stage, (int)p.x, (int)p.y, p.text, (int)p.width, p.color);
+                damage(w, (int)p.y, 7 * (int)p.width);
+            }
+        }
+    }
+}
+
+static void press(void) {
+    if (my >= screen.height - BAR) {
+        for (int id = 0; id < WINDOWS; ++id) {
+            if (mx >= 164 + 158 * id && mx < 312 + 158 * id) {
+                activate(id);
+                return;
+            }
+        }
+    }
+    for (int i = 0; i < WINDOWS; ++i) {
+        const int id = i == 0 ? focus : 1 - focus;
+        struct window *w = &windows[id];
+        const int x = mx - w->x;
+        const int y = my - w->y;
+        if (!w->ready || w->minimized || x < 0 || y < 0 || x >= w->client.width ||
+            y >= w->client.height + TITLE) {
+            continue;
+        }
+        if (id != focus) {
+            activate(id);
+        }
+        if (y >= TITLE) {
+            enqueue(id, WINDOW_CLICK, 0, x, y - TITLE);
+        } else if (x >= w->client.width - 42) {
+            enqueue(id, WINDOW_CLOSE, 0, 0, 0);
+        } else if (x >= w->client.width - 82) {
+            w->minimized = 1;
+            focus = 1 - id;
+            redraw = 1;
+        } else {
+            drag = id;
+            drag_x = x;
+            drag_y = y;
+        }
+        return;
+    }
+}
+
+static void input(struct scene_event *event) {
+    if (event->type == SCENE_EVENT_KEY) {
+        if (event->key == '\t') {
+            activate(1 - focus);
+        } else {
+            enqueue(focus, WINDOW_KEY, event->key, 0, 0);
+        }
+        return;
+    }
+    restore_cursor();
+    mx = clamp(mx + event->dx, 0, screen.width - 1);
+    my = clamp(my + event->dy, 0, screen.height - 1);
+    if (drag >= 0 && (event->buttons & 1U) != 0) {
+        struct window *w = &windows[drag];
+        w->x = clamp(mx - drag_x, 2, screen.width - w->client.width - 2);
+        w->y = clamp(my - drag_y, 2, screen.height - BAR - TITLE - w->client.height - 4);
+        redraw = 1;
+    }
+    if ((event->changed & 1U) != 0) {
+        if ((event->buttons & 1U) != 0) {
+            press();
+        } else {
+            drag = -1;
+        }
+    }
+    paint_cursor();
+}
+
+int main(void) {
+    struct scene_display_mode mode;
+    if (scene_call(SCENE_SYS_DISPLAY, (uintptr_t)&mode, 0, 0, 0) < 0 ||
+        mode.width < 640 || mode.height < 480) {
+        puts("Desktop unavailable");
+        return 0;
+    }
+    screen = (struct surface){pixels, clamp((int)mode.width, 640, MAX_WIDTH),
+        clamp((int)mode.height, 480, MAX_HEIGHT)};
+#if defined(SCENEOS_PROGRAM_SELF_TEST)
+    struct scene_blit invalid = {.x = mode.width, .width = 1, .height = 1, .stride = 1};
+    if (scene_call(SCENE_SYS_DISPLAY, UINTPTR_MAX, 0, 0, 0) != -SCENE_EFAULT ||
+        scene_call(SCENE_SYS_PRESENT, UINTPTR_MAX, 0, 0, 0) != -SCENE_EFAULT ||
+        scene_call(SCENE_SYS_PRESENT, (uintptr_t)&invalid, 0, 0, 0) != -SCENE_EINVAL) {
+        return 3;
+    }
+    invalid.x = 0;
+    if (scene_call(SCENE_SYS_PRESENT, (uintptr_t)&invalid, 0, 0, 0) != -SCENE_EFAULT) {
+        return 4;
+    }
+    puts("Desktop checked invalid mode and blit buffers");
+#endif
+    struct surface wall = {background, screen.width, screen.height};
+    wallpaper(wall);
+    windows[0].x = clamp(screen.width / 22, 2, screen.width - (int)TERMINAL_W - 2);
+    windows[0].y = screen.height / 7;
+    windows[0].y = clamp(windows[0].y, 2, screen.height - BAR - TITLE - (int)TERMINAL_H - 4);
+    windows[1].x = screen.width - (int)COUNTER_W - screen.width / 22;
+    windows[1].y = screen.height / 3;
+    mx = screen.width / 2;
+    my = screen.height / 2;
+    if (!launch(TERMINAL) || !launch(COUNTER)) {
+        return 1;
+    }
+    for (;;) {
+        receive();
+        service(TERMINAL);
+        service(COUNTER);
+        if (!ready && (windows[0].pid == 0 || windows[1].pid == 0)) {
+            return 2;
+        }
+        if ((ready || (windows[0].ready && windows[1].ready)) && (redraw || dirty != -1)) {
+            compose();
+            if (!ready) {
+                ready = 1;
+                puts("Desktop ready");
+            }
+        }
+        if (!ready) {
+            (void)scene_call(SCENE_SYS_YIELD, 0, 0, 0, 0);
+            continue;
+        }
+        struct scene_event event;
+        for (int i = 0; i < 64; ++i) {
+            const uint64_t deadline = i == 0 ? now_ns() + 8000000U : 0;
+            const int64_t got = scene_call(SCENE_SYS_INPUT, (uintptr_t)&event, deadline, 0, 0);
+            if (got <= 0) {
+                break;
+            }
+            input(&event);
+        }
+    }
+}

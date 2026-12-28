@@ -5,13 +5,17 @@ boot/                 Limine configuration and future boot resources
 cmake/toolchains/     host-independent cross-toolchain descriptions
 docs/zh, docs/en      peer bilingual documentation
 include/scene         ABI shared by the kernel and user programs
-user/libc             static user runtime and entry
+user/arch/x86_64      user entry, system calls and integer memory copies
+user/libc             static user runtime
+user/graphics         user drawing, font, wallpaper and pointer
+user/include          runtime, drawing and window protocol headers
 user/programs         independent ELF64 programs
 kernel/include/scene  kernel module interfaces
 kernel/src/arch       architecture-specific implementation
 kernel/src/boot       boot protocol adapters
 kernel/src/core       kernel foundations
-kernel/src/graphics   current framebuffer validation layer
+kernel/src/graphics   early boot scene, restricted display and input calls
+kernel/src/fs         VFS, FAT32, pipes and descriptors
 kernel/src/tests      kernel edge cases enabled by self-test build options
 kernel/linker         architecture linker scripts
 third_party/          pinned third-party sources and provenance

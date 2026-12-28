@@ -32,5 +32,14 @@ int main(int argc, char **argv) {
     }
     return status.code;
 #endif
+    const char *gui[] = {"/bin/desktop"};
+    const int64_t desktop = spawn(1, gui);
+    if (desktop <= 0 || waitpid((uint64_t)desktop, &status) != desktop) {
+        return 4;
+    }
+    if (status.fault != 0 || status.code != 0) {
+        puts("Desktop process failed");
+        return 5;
+    }
     return 0;
 }

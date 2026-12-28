@@ -10,6 +10,7 @@ Current contracts cover boot, the kernel and initial system calls.
 - [Paging and permission queries](paging.md)
 - [Processes and system calls](process.md)
 - [Block devices and storage](storage.md)
+- [Display, input and window protocol](desktop.md)
 - [AI operation protocol draft](ai-operation-protocol.md)
 - [Runtime linking and dependency policy](runtime-linking.md)
 

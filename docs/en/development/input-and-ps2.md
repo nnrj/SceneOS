@@ -10,9 +10,9 @@ increments a visible counter.
 This first implementation assumes non-nested maskable interrupt handlers, one
 consumer, one BSP, and x86's ordered memory model. Although two devices publish
 events, the interrupt gate serializes their producer execution. It is not an
-SMP-safe general-purpose queue. Before adding other CPUs, producers, or
-user-space consumers, introduce explicit atomic ordering and a fan-out or
-focus-routing policy.
+SMP-safe general-purpose queue. A worker serving the desktop's INPUT call
+consumes it with interrupt exclusion. Other CPUs or concurrent producers
+would need explicit atomic ordering. The desktop handles focus routing.
 
 The i8042 driver disables the first port while configuring it, flushes stale
 output, enables first-port interrupts and translation, enables scanning, then
@@ -121,8 +121,8 @@ Success requires `aAAa!b Z`, exactly eight text events, correct source sequences
 ordered raw events, and no queue loss. IRQ/device drivers still publish only
 raw events; the test consumes them and calls the translator. Missing markers,
 kernel faults, early process exit, or timeout fail the test and clean up its
-QEMU process. Normal builds do not enable this test and still offer no visible
-text-box or terminal input feedback.
+QEMU process. Ordinary builds use the [desktop input interface](../api/desktop.md).
+Run `smoke --desktop` for the visible pointer and terminal checks.
 
 A worker can use `scene_input_wait()` or `scene_input_wait_until()` with
 a monotonic deadline. The wait queue

@@ -28,15 +28,6 @@ int memcmp(const void *a, const void *b, size_t size) {
     return 0;
 }
 
-void *memcpy(void *dst, const void *src, size_t size) {
-    unsigned char *out = dst;
-    const unsigned char *in = src;
-    for (size_t i = 0; i < size; ++i) {
-        out[i] = in[i];
-    }
-    return dst;
-}
-
 void *memmove(void *dst, const void *src, size_t size) {
     if ((uintptr_t)dst <= (uintptr_t)src) {
         return memcpy(dst, src, size);

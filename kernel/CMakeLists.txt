@@ -21,6 +21,7 @@ set(SCENEOS_KERNEL_SOURCES
     src/memory/heap.c
     src/memory/physical.c
     src/graphics/framebuffer.c
+    src/graphics/display.c
     src/drivers/input/ps2_keyboard.c
     src/drivers/input/ps2_controller.c
     src/drivers/input/ps2_mouse.c

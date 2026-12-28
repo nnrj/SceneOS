@@ -100,7 +100,24 @@ The QEMU serial console should report `SceneOS kernel bootstrap`, GDT/TSS/IDT,
 bootloader, memory-map, `Local APIC + IOAPIC`, IRQ registration, PIT GSI,
 hardware ticks, the HPET/TSC clock source, timer-queue verification, first
 physical page, PS/2 keyboard readiness, and framebuffer information. The
-display should show a dark blue desktop, taskbar, and validation window.
+boot scene gives way to a mountain backdrop, a white pointer, a taskbar,
+Terminal and Counter. The serial log reports `Desktop ready`.
+
+Click inside QEMU to capture input. Terminal starts with focus. Enter
+`echo hello | upper` and expect `HELLO` and a fresh prompt. Click **+ 1**
+to increment and **Reset** to clear the count. Drag title bars, minimize
+or close windows, press Tab to switch, and use taskbar buttons to restore
+or relaunch. Type `exit` to close the shell and terminal.
+See [user programs](user-programs.md) for more commands.
+
+`python tools/scenectl.py smoke --desktop` drives the ordinary build with a
+60-second default timeout. This host-only option excludes other focused tests
+and accepts `--preset release`, `--pic` and `--tsc-clock`. The runner injects
+PS/2 input through QEMU Monitor. It checks pipeline and FAT32 readback output,
+counter and prompt glyphs on the 1024×768 display. It also verifies pointer
+motion, clicks, dragging, minimize, restore, close, reap and relaunch. The latest raw frame is
+`build/<preset>/desktop-check.ppm`. QEMU with PNG support also saves the
+incremented view as `desktop-clicked.png`. See the [window protocol](../api/desktop.md).
 
 Run `python tools/scenectl.py smoke --keyboard --timeout 10` for the automated
 input acceptance test. The runner waits for the kernel, sends `A` through the
@@ -155,7 +172,7 @@ to OFF. This does not enable preemptive scheduling.
 wakeups and bounded callback dispatch. PIC/TSC/Release are supported.
 `SCENEOS_THREAD_IDLE_SELF_TEST` defaults to OFF. Ordinary boot also enters idle
 and reports `BSP idle interrupt wakeup: verified` on a wake with PIT progress.
-The framebuffer stays static.
+The desktop owns display updates in user space.
 
 `python tools/scenectl.py smoke --thread-preempt --timeout 15` checks optional
 PIT worker preemption, weighted busy workers, deferral, timeout, keyboard IRQs
@@ -186,7 +203,7 @@ and peer exit. PIC, TSC and Release work with this exclusive mode.
 `SCENEOS_IPC_SELF_TEST` defaults off.
 
 Ordinary boot loads `/bin/init` and `/bin/echo` from a read-only boot filesystem.
-Output goes to serial. `python tools/scenectl.py smoke --programs --timeout 15`
+Init then runs the desktop. `python tools/scenectl.py smoke --programs --timeout 15`
 also checks image rejection, user child IPC, fault exits and orphan reaping.
 PIC, TSC and Release work with this exclusive mode. `SCENEOS_PROGRAM_SELF_TEST`
 defaults off. See [user programs](user-programs.md).
