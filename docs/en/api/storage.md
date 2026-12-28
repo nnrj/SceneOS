@@ -61,7 +61,9 @@ precedes publication of the child and leaves the parent's table unchanged.
 
 Paths allow 128 bytes including the final zero. Absolute and relative paths,
 repeated slashes, dot and parent components work with root clamping.
-Read-only `/bin` is case-sensitive. Optional `/data` mounts a project-created
+Read-only `/bin` and `/share` are case-sensitive. The latter holds bitmap,
+width and Pinyin data and two notices. Listing and reading are allowed.
+Execution and writing are denied. Optional `/data` mounts a project-created
 [FAT32 volume](https://elm-chan.org/docs/fat_e.html) with one 512-byte sector
 per cluster, mirrored FATs and an extensible root. Short names accept ASCII
 letters, digits, underscores and hyphens, stored and listed as uppercase 8.3.

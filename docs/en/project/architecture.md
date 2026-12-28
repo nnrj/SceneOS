@@ -112,7 +112,9 @@ state and modifiers, and publishes press/release/repeat events. INPUT_RAW delive
 US translation. Key maps and UTF-8 codecs are shared across kernel and user space.
 The desktop manages US, INTL and DE layouts, AltGr and dead keys. Focus changes
 cancel pending accents. Terminal edits scalars and sends UTF-8 through pipes.
-More scripts and input methods remain pending.
+The desktop loads read-only bitmaps and a Pinyin index. Composition stays with
+the current focus and commits in one message to clients opting into text.
+Terminal and compositor use the same width data.
 A shared i8042 controller layer also
 enables the second port. The mouse probes IntelliMouse and Explorer during boot.
 IRQ12 reads three or four bytes per packet according to the ID and publishes

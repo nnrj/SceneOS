@@ -93,3 +93,10 @@ to the raw queue. The desktop uses the following shared interfaces.
 See [RFC 3629 §3](https://www.rfc-editor.org/rfc/rfc3629#section-3) for the
 encoding range. The [desktop](desktop.md) owns layout and focus. Terminal edits
 scalars. General normalization and grapheme segmentation remain pending.
+
+`user/include/pinyin.h` is user-space only. After loading cell widths,
+`pinyin_init` validates the little-endian PY01 index with a 16-byte header,
+16-byte syllable records and 16-bit candidates. `pinyin_key` and `pinyin_click`
+return whether the event was consumed. Provide IME_OUTPUT bytes. Nonempty
+output indicates one complete commit. `pinyin_cancel` resets composition
+and preserves the enabled flag.

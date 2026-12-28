@@ -21,6 +21,7 @@ GLYPHS = {
     "z": (0, 0, 31, 2, 4, 8, 31),
     "y": (0, 0, 17, 17, 15, 1, 14),
     "ü": (10, 0, 17, 17, 17, 17, 15),
+    "P": (30, 17, 17, 30, 16, 16, 16),
     "U": (17, 17, 17, 17, 17, 17, 14),
     "S": (15, 16, 16, 14, 1, 1, 30),
     "I": (14, 4, 4, 4, 4, 4, 14),
@@ -35,7 +36,8 @@ GLYPHS = {
 }
 TERM = 0x102536
 PAPER = 0xF8F3E9
-FAILURES = ("Desktop unavailable", "Desktop process failed", "Desktop client abnormal exit")
+FAILURES = ("Desktop unavailable", "Desktop process failed", "Desktop client abnormal exit",
+            "Desktop font load failed", "Desktop pinyin data failed")
 
 
 def pixel(frame: bytes, x: int, y: int) -> int:
@@ -74,6 +76,29 @@ def verify(command: list[str], serial: Path, timeout: int) -> None:
     dump = directory / "desktop-check.ppm"
     preview = directory / "desktop-clicked.png"
     preview.unlink(missing_ok=True)
+    composition = directory / "desktop-pinyin.png"
+    composition.unlink(missing_ok=True)
+    plane = (Path(__file__).resolve().parents[1] / "third_party/text/plane.bin").read_bytes()
+
+    def han_at(frame, x, y, text, ink, paper=TERM):
+        # At scale 2 each wide cell pair contains a centred 16x16 bitmap.
+        for char in text:
+            offset = ord(char) * 32
+            for row in range(16):
+                bits = int.from_bytes(plane[offset:offset + 2], "big")
+                for col in range(16):
+                    expected = ink if bits & (0x8000 >> col) else paper
+                    if pixel(frame, x + 4 + col, y + row) != expected:
+                        return False
+                offset += 2
+            x += 24
+        return True
+
+    def first_item(frame, char):
+        return han_at(frame, 280, 669, char, 0xF2F9FA, 0x276255)
+
+    def candidate(char):
+        expect(f"pinyin candidate U+{ord(char):04X}", lambda f: first_item(f, char))
     deadline = time.monotonic() + timeout
     process = subprocess.Popen(command, cwd=directory, stdin=subprocess.PIPE,
                                stdout=subprocess.PIPE, text=True)
@@ -113,7 +138,7 @@ def verify(command: list[str], serial: Path, timeout: int) -> None:
                             break
                 time.sleep(0.03)
             if predicate(parts[3]):
-                print(f"Desktop verified: {stage}", flush=True)
+                print(f"Desktop verified: {stage} ({timeout + time.monotonic() - deadline:.1f}s)", flush=True)
                 return
             time.sleep(0.08)
 
@@ -224,6 +249,50 @@ def verify(command: list[str], serial: Path, timeout: int) -> None:
         move(937, 736)
         click()
         move(760, 616)
+        layout("US")
+        keys("e c h o spc f9")
+        layout("PIN")
+        keys("n i h a o")
+        candidate("你")
+        keys("equal")
+        candidate("伱")
+        keys("minus spc")
+        candidate("好")
+        keys("backspace")
+        candidate("你")
+        keys("1")
+        candidate("好")
+        move(308, 677)
+        click()
+        expect("mouse selection inserted both characters", lambda f:
+               han_at(f, 172, 341, "你好", 0x79E1C2) and pixel(f, 220, 356) == 0x79E1C2)
+        keys("left backspace end")
+        expect("wide character editing", lambda f:
+               han_at(f, 172, 341, "好", 0x79E1C2) and pixel(f, 196, 356) == 0x79E1C2)
+        keys("left n i spc ret")
+        expect("UTF-8 Chinese through shell pipes", lambda f:
+               prompt(f, 11) and han_at(f, 64, 361, "你好", 0xE3EDF0))
+        move(760, 616)
+        keys("x i apostrophe a n")
+        candidate("西")
+        keys("spc")
+        candidate("安")
+        try:
+            send(f"screendump {composition.name} -f png")
+        except ValueError as error:
+            print(f"Optional preview unavailable: {error}")
+        keys("esc")
+        expect("cancel pending selection", lambda f: prompt(f, 11) and not first_item(f, "安"))
+        keys("n i")
+        candidate("你")
+        keys("tab tab h a o")
+        candidate("好")
+        keys("esc ctrl-spc")
+        layout("US")
+        move(816, 736)
+        click()
+        layout("PIN")
+        keys("f9")
         layout("US")
     finally:
         if process.poll() is None:

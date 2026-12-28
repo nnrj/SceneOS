@@ -77,7 +77,8 @@ static bool prefix(const char *path, const char *part) {
 }
 
 static bool directory(const char *path) {
-    return same(path, "/") || same(path, "/bin") || (mounted && same(path, "/data"));
+    return same(path, "/") || same(path, "/bin") || same(path, "/share") ||
+        (mounted && same(path, "/data"));
 }
 
 static int resolve(const struct scene_files *files, const char *path, char *out) {
@@ -451,15 +452,16 @@ static int64_t list(struct scene_files *files, uintptr_t address, size_t index, 
     }
     char name[SCENE_NAME_MAX];
     if (same(path, "/")) {
-        if (index > 1U || (index == 1U && !mounted)) {
+        if (index > (mounted ? 2U : 1U)) {
             return 0;
         }
-        copy_name(name, index == 0 ? "bin" : "data");
-    } else if (same(path, "/bin")) {
+        copy_name(name, index == 0 ? "bin" : index == 1U && mounted ? "data" : "share");
+    } else if (same(path, "/bin") || same(path, "/share")) {
+        const bool bin = same(path, "/bin");
         size_t i = 0;
         for (; i < archive->count; ++i) {
-            if (prefix(archive->files[i].name, "bin/") && index-- == 0) {
-                copy_name(name, archive->files[i].name + 4);
+            if (prefix(archive->files[i].name, bin ? "bin/" : "share/") && index-- == 0) {
+                copy_name(name, archive->files[i].name + (bin ? 4 : 6));
                 break;
             }
         }

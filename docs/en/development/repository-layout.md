@@ -8,7 +8,7 @@ include/scene         ABI and text interfaces shared with user programs
 common/text           shared key maps, composition and UTF-8 implementation
 user/arch/x86_64      user entry, system calls and integer memory copies
 user/libc             static user runtime
-user/graphics         user drawing, font, wallpaper and pointer
+user/graphics         user drawing, font, Pinyin, wallpaper and pointer
 user/include          runtime, drawing and window protocol headers
 user/programs         independent ELF64 programs
 kernel/include/scene  kernel module interfaces
@@ -20,6 +20,8 @@ kernel/src/fs         VFS, FAT32, pipes and descriptors
 kernel/src/tests      kernel edge cases enabled by self-test build options
 kernel/linker         architecture linker scripts
 third_party/          pinned third-party sources and provenance
+third_party/text      bitmap, width and Pinyin data with license notices
+tools/text_assets.py  offline verification and pinned asset conversion
 tools/                build, image, diagnosis, and bootstrap orchestration
 ```
 

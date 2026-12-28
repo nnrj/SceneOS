@@ -71,5 +71,16 @@ exiting. The taskbar can launch a fresh instance after collection.
 
 The desktop supports 640×480 through 1280×800, using the top left on larger
 screens. The default is 1024×768. Two fixed-size window slots are available.
-Extended Latin glyphs are available. Registration, scaling, more fonts and input methods remain on
-the roadmap. See [build and run](../development/build-and-run.md) for screen checks.
+Registration, scaling and more fonts remain on the roadmap.
+
+## Composed text
+
+OPEN key bit 0 (WINDOW_ACCEPT_TEXT) opts into text via `window_open_text()`.
+Other clients retain ordinary keys. The desktop owns the focused Pinyin edit
+and candidate panel. Selection sends one WINDOW_INSERT (9) containing up to
+84 UTF-8 bytes plus NUL in text. A full outgoing queue restores the edit for
+another selection. Terminal checks the entire record, rejecting truncation,
+U+FFFD, controls and overflow. It inserts at the cursor. Cursor, wrapping
+and rendering share one or two cells per scalar via `cell_width`. The protocol
+has no insertion acknowledgement from Terminal.
+See [build and run](../development/build-and-run.md) for screen checks.

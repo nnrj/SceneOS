@@ -1,9 +1,8 @@
 # Processes and system calls
 
-| 28 | INPUT_RAW | Desktop-only [key positions and pointer events](desktop.md) |
 ## Kernel contract
 
-`scene_process_spawn` in `scene/process.h` requires ordinary context and active PIT
+`scene_process_spawn` in `scene/process.h` requires ordinary context and active timer
 preemption. A synchronous loader populates a fresh space and returns an executable
 user entry. It must not retain references or attach workers. The kernel maps a
 64 KiB writable NX stack with an unmapped guard on either side. Stack top is
@@ -52,6 +51,7 @@ return. The focused `int 0x80` gate is absent in ordinary and process builds.
 | 23–25 | DISPLAY, PRESENT, INPUT | See [desktop permissions and arguments](desktop.md) |
 | 26 | TRY_WAIT | Nonblocking WAIT, returning 0 for a live child |
 | 27 | WINDOW_PARENT | Query server PID from a direct desktop child |
+| 28 | INPUT_RAW | Desktop-only [key positions and pointer events](desktop.md) |
 
 `SPAWN` takes 1 to 16 arguments of up to 128 bytes each including the final
 zero. Argument zero is an absolute or relative executable path in the boot archive.

@@ -1,4 +1,5 @@
 #include <window.h>
+#include <cells.h>
 #include <scene/utf8.h>
 
 #define ROWS 17U
@@ -11,6 +12,7 @@
 /* Keep editing coordinates in Unicode scalars. Only IPC and pipes carry
  * UTF-8 bytes. A partial scalar from a pipe can span multiple reads. */
 static uint32_t lines[ROWS][COLS + 1U];
+static unsigned line_length[ROWS];
 static uint32_t line_color[ROWS];
 static unsigned row;
 static unsigned column;
@@ -33,12 +35,14 @@ static struct scene_utf8_stream decoder;
 static void newline(void) {
     if (row + 1U == ROWS) {
         memmove(lines, lines + 1, sizeof(lines) - sizeof(lines[0]));
+        memmove(line_length, line_length + 1, sizeof(line_length) - sizeof(line_length[0]));
         memmove(line_color, line_color + 1, sizeof(line_color) - sizeof(line_color[0]));
         changed = 0;
     } else {
         ++row;
     }
     lines[row][0] = 0;
+    line_length[row] = 0;
     line_color[row] = TEXT;
     column = 0;
 }
@@ -47,11 +51,14 @@ static void append(uint32_t scalar) {
     if (scalar == '\n') {
         newline();
     } else if (scalar != '\r') {
-        if (column == COLS) {
+        const uint32_t value = scalar >= 32 && scalar != 127 ? scalar : SCENE_UTF8_INVALID;
+        const unsigned cells = cell_width(value);
+        if (column + cells > COLS) {
             newline();
         }
-        lines[row][column++] = scalar >= 32 && scalar != 127 ? scalar : SCENE_UTF8_INVALID;
-        lines[row][column] = 0;
+        lines[row][line_length[row]++] = value;
+        lines[row][line_length[row]] = 0;
+        column += cells;
     }
 }
 
@@ -78,7 +85,7 @@ static void paint_text(unsigned col, unsigned line, const uint32_t *scalars, siz
                 break;
             }
             offset += n;
-            ++col;
+            col += cell_width(*scalars);
             ++scalars;
             --count;
         }
@@ -96,10 +103,18 @@ static void paint(void) {
         paint_text(0, i, lines[i], COLS, line_color[i]);
     }
     const unsigned available = COLS - column;
-    const size_t start = available && cursor >= available ? cursor - available + 1U : 0;
-    const size_t visible = length - start < available ? length - start : available;
+    size_t start = cursor;
+    unsigned left = 0;
+    while (start > 0 && left + cell_width(edit[start - 1U]) < available) {
+        left += cell_width(edit[--start]);
+    }
+    size_t visible = cursor - start;
+    unsigned cells = left;
+    while (start + visible < length && cells + cell_width(edit[start + visible]) <= available) {
+        cells += cell_width(edit[start + visible++]);
+    }
     paint_text(column, row, edit + start, visible, MINT);
-    window_fill(18U + (column + (uint32_t)(cursor - start)) * 12U,
+    window_fill(18U + (column + left) * 12U,
         29U + row * 20U, 10, 2, MINT);
     window_control(WINDOW_COMMIT);
     changed = row;
@@ -160,6 +175,36 @@ static void edit_key(uint32_t key) {
     }
 }
 
+/* Reject the whole commit on invalid UTF-8, control characters or a full
+ * line. An IME cannot synthesize Enter or a terminal editing action. */
+static int insert_text(const struct window_packet *packet) {
+    struct scene_utf8_stream stream = {0};
+    uint32_t scalars[sizeof(packet->text)];
+    size_t count = 0;
+    size_t bytes = 0;
+    while (bytes < sizeof(packet->text) && packet->text[bytes]) {
+        uint32_t decoded[2];
+        const size_t n = scene_utf8_feed(&stream, (uint8_t)packet->text[bytes++], decoded);
+        if (n != 0) {
+            if (n != 1U || decoded[0] == SCENE_UTF8_INVALID || decoded[0] < 32U ||
+                (decoded[0] >= 127U && decoded[0] < 160U)) {
+                return 0;
+            }
+            scalars[count++] = decoded[0];
+        }
+    }
+    if (!count || bytes == sizeof(packet->text) || stream.remaining ||
+        bytes + line_bytes >= sizeof(command)) {
+        return 0;
+    }
+    memmove(edit + cursor + count, edit + cursor, (length - cursor) * sizeof(*edit));
+    memcpy(edit + cursor, scalars, count * sizeof(*edit));
+    length += count;
+    cursor += count;
+    line_bytes += bytes;
+    return 1;
+}
+
 static int start_shell(void) {
     int in[2], out[2];
     if (pipe(in) != 0 || pipe(out) != 0 || dup2(out[1], 2) != 2) {
@@ -184,10 +229,10 @@ int main(void) {
         puts("Open Terminal from the taskbar.");
         return 1;
     }
-    if (start_shell() != 0) {
+    if (!cells_init() || start_shell() != 0) {
         return 1;
     }
-    window_control(WINDOW_OPEN);
+    window_open_text();
     window_fill(0, 0, TERMINAL_W, TERMINAL_H, BG);
     banner("SceneOS  /  Shell", MINT);
     banner("Type help for commands. Try ls /bin", 0xffa7c3d2);
@@ -211,6 +256,8 @@ int main(void) {
             } else if (event.operation == WINDOW_KEY) {
                 edit_key(event.key);
                 dirty = 1;
+            } else if (event.operation == WINDOW_INSERT) {
+                dirty |= insert_text(&event);
             }
         }
         /* The terminal is the only input writer. A single write after POLL_WRITE

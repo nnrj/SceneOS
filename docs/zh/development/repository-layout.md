@@ -8,7 +8,7 @@ include/scene         内核与用户程序共享的 ABI 及文本接口
 common/text           两侧共享的键位、组合输入和 UTF-8 实现
 user/arch/x86_64      用户程序入口、系统调用和整数内存复制
 user/libc             静态用户运行库
-user/graphics         用户态绘图、字体、壁纸和指针
+user/graphics         用户态绘图、字体、拼音、壁纸和指针
 user/include          运行库、绘图与窗口协议头文件
 user/programs         独立 ELF64 程序
 kernel/include/scene  内核公开的模块间接口
@@ -20,6 +20,8 @@ kernel/src/fs         VFS、FAT32、管道和描述符
 kernel/src/tests      按自测构建选项启用的内核边界测试
 kernel/linker         架构链接脚本
 third_party/          固定来源和许可证的第三方内容
+third_party/text      只读点阵、字宽、拼音表及许可声明
+tools/text_assets.py  离线校验与定版资源转换
 tools/                构建、镜像、诊断和 bootstrap 编排
 ```
 

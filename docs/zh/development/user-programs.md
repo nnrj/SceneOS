@@ -56,6 +56,8 @@ x86-64 静态 ET_EXEC。最多 64 个程序头和 4096 个映像页。PT_LOAD �
 内建命令有 `help`、`cd`、`exit`。工具包括 `echo`、`cat`、`ls`、`pwd`、
 `upper` 和 `wc`。当前没有变量展开、通配符、后台任务和作业控制。
 
+F9 或 Ctrl+空格切换[离线拼音](input-and-ps2.md)。在终端输入 `echo ` 后按 F9，
+输入 `nihao`，两次空格确认，再回车。再次按 F9 恢复原布局。宽字符占两个终端格。
 F8 或任务栏布局按钮切换 US、INTL 和 DE。INTL 下单引号再按 E 得到 é，
 DE 下右 Alt 加 E 得到 €。终端按 Unicode 标量编辑，最多提交 511 个 UTF-8 字节
 和换行。程序每个参数仍限 127 字节加终止符。左右键、Home、End、退格和 Delete 编辑行，

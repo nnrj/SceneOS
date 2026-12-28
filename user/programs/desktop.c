@@ -1,4 +1,5 @@
 #include <draw.h>
+#include <pinyin.h>
 #include <scene/keymap.h>
 #include <window.h>
 
@@ -19,7 +20,7 @@ struct window {
     const char *path;
     int x, y;
     uint64_t pid;
-    int open, ready, minimized;
+    int open, ready, minimized, accepts_text;
     struct window_packet events[QUEUE];
     int head, count;
 };
@@ -46,9 +47,15 @@ static int dirty = -1;
 static int dirty_top, dirty_end;
 static int ready;
 static struct scene_composition composition = {.layout = SCENE_KEYBOARD_LAYOUT_US};
+static struct pinyin ime;
+static int ime_dirty;
 static uint64_t last_drop_count;
 
 static void cancel_composition(void) {
+    if (ime.length) {
+        pinyin_cancel(&ime);
+        redraw = 1;
+    }
     if (composition.accent != 0) {
         composition.accent = 0;
         redraw = 1;
@@ -143,7 +150,8 @@ static void panel(void) {
             box(screen, x + 50, y + 46, 48, 3, active ? 0xff7fe5c4 : 0xff7095a7);
         }
     }
-    const char *layout = composition.layout == SCENE_KEYBOARD_LAYOUT_US ? "US" :
+    const char *layout = ime.enabled ? "PIN" :
+        composition.layout == SCENE_KEYBOARD_LAYOUT_US ? "US" :
         composition.layout == SCENE_KEYBOARD_LAYOUT_INTL ? "INTL" : "DE";
     const int lx = screen.width - 136;
     round_box(screen, lx, y + 10, 116, 38, 8, 0xff183448);
@@ -153,13 +161,22 @@ static void panel(void) {
         char preview[2] = {(char)(composition.accent == 0xb4 ? 0x27 : composition.accent), 0};
         label(screen, lx + 92, y + 22, preview, 2, 0xff7fe5c4);
     }
-    if (screen.width >= 880) {
-        label(screen, lx - 206, y + 22, "Tab  switch app", 2, 0xffabc9d5);
+    if (screen.width >= 760) {
+        label(screen, lx - 122, y + 22, "F9 Pinyin", 2, 0xffabc9d5);
     }
+    if (screen.width >= 928) {
+        label(screen, lx - 288, y + 22, "Tab  switch", 2, 0xffabc9d5);
+    }
+    pinyin_panel(&ime, screen, y - 8);
 }
 
 static void compose(void) {
-    if (!redraw && dirty == focus && dirty >= 0 && !windows[dirty].minimized) {
+    if (!redraw && dirty == -1 && ime_dirty && ime.length) {
+        const int x = (screen.width - IME_PANEL_WIDTH) / 2;
+        const int y = screen.height - BAR - 8 - IME_PANEL_HEIGHT;
+        pinyin_panel(&ime, screen, y + IME_PANEL_HEIGHT);
+        present(screen, x, y, IME_PANEL_WIDTH, IME_PANEL_HEIGHT, x, y);
+    } else if (!redraw && !ime.length && dirty == focus && dirty >= 0 && !windows[dirty].minimized) {
         struct window *w = &windows[dirty];
         client(w, dirty_top, dirty_end);
         const int y = w->y + TITLE + dirty_top;
@@ -173,6 +190,7 @@ static void compose(void) {
     }
     paint_cursor();
     dirty = -1;
+    ime_dirty = 0;
     redraw = 0;
 }
 
@@ -187,7 +205,7 @@ static int launch(int id) {
         return 0;
     }
     win->pid = (uint64_t)pid;
-    win->open = win->ready = win->minimized = win->count = win->head = 0;
+    win->accepts_text = win->open = win->ready = win->minimized = win->count = win->head = 0;
     struct surface stage = {win->staging, win->client.width, win->client.height};
     box(stage, 0, 0, stage.width, stage.height, 0xff102536);
     win->pending_top = 0;
@@ -300,6 +318,7 @@ static void receive(void) {
         struct surface stage = {w->staging, w->client.width, w->client.height};
         if (p.operation == WINDOW_OPEN) {
             w->open = 1;
+            w->accepts_text = (p.key & WINDOW_ACCEPT_TEXT) != 0;
         } else if (w->open && p.operation == WINDOW_COMMIT) {
             commit(w, id);
         } else if (w->open && p.x < (uint32_t)w->client.width && p.y < (uint32_t)w->client.height) {
@@ -310,7 +329,7 @@ static void receive(void) {
             } else if (p.operation == WINDOW_TEXT && p.width > 0 && p.width <= 8) {
                 p.text[sizeof(p.text) - 1U] = 0;
                 label(stage, (int)p.x, (int)p.y, p.text, (int)p.width, p.color);
-                damage(w, (int)p.y, 7 * (int)p.width);
+                damage(w, (int)p.y, 8 * (int)p.width);
             }
         }
     }
@@ -318,15 +337,54 @@ static void receive(void) {
 
 static void change_layout(void) {
     cancel_composition();
+    ime.enabled = false;
     composition.layout = composition.layout == SCENE_KEYBOARD_LAYOUT_DE
         ? SCENE_KEYBOARD_LAYOUT_US : composition.layout + 1;
     redraw = 1;
 }
 
+static void toggle_pinyin(void) {
+    cancel_composition();
+    ime.enabled = !ime.enabled;
+    redraw = 1;
+}
+
+/* A commit is one mailbox record. On backpressure retain the edit for
+ * another selection rather than queuing part of the chosen phrase. */
+static void commit_pinyin(const struct pinyin *before, const char *out) {
+    if (ime.length) {
+        ime_dirty = 1;
+    } else {
+        redraw = 1;
+    }
+    if (out[0]) {
+        struct window_packet *packet = enqueue(focus, WINDOW_INSERT, 0, 0, 0);
+        if (!packet) {
+            ime = *before;
+            return;
+        }
+        _Static_assert(IME_OUTPUT <= sizeof(packet->text), "Pinyin commit too large");
+        memcpy(packet->text, out, strlen(out) + 1U);
+    }
+}
+
 static void route_pointer(const struct scene_event *event) {
     const int press = (event->changed & event->buttons & SCENE_BUTTON_LEFT) != 0;
+    if (ime.length && press) {
+        const struct pinyin before = ime;
+        char out[IME_OUTPUT];
+        if (pinyin_click(&ime, mx, my, screen.width, screen.height - BAR - 8, out)) {
+            commit_pinyin(&before, out);
+            return;
+        }
+        cancel_composition();
+    }
     if (my >= screen.height - BAR) {
         if (!press) {
+            return;
+        }
+        if (screen.width >= 760 && mx >= screen.width - 258 && mx < screen.width - 146) {
+            toggle_pinyin();
             return;
         }
         if (mx >= screen.width - 136 && mx < screen.width - 20 &&
@@ -415,6 +473,13 @@ static void keyboard(const struct scene_raw_event *raw) {
     if (!(raw->flags & SCENE_RAW_PRESSED)) {
         return;
     }
+    if (code == SCENE_KEY_F9 ||
+        (code == SCENE_KEY_SPACE && (modifiers & SCENE_KEY_MODIFIER_CONTROL))) {
+        if (!repeat) {
+            toggle_pinyin();
+        }
+        return;
+    }
     if (code == SCENE_KEY_F8 || code == SCENE_KEY_TAB) {
         if (!repeat && code == SCENE_KEY_F8) {
             change_layout();
@@ -424,6 +489,24 @@ static void keyboard(const struct scene_raw_event *raw) {
         return;
     }
     const uint32_t action = edit_action(code, modifiers);
+    if (ime.enabled && windows[focus].accepts_text && windows[focus].ready &&
+        !windows[focus].minimized) {
+        const uint32_t key = action ? action :
+            scene_key_symbol(SCENE_KEYBOARD_LAYOUT_US, code, modifiers);
+        const struct pinyin before = ime;
+        char out[IME_OUTPUT];
+        if (key && pinyin_key(&ime, key, out)) {
+            commit_pinyin(&before, out);
+            return;
+        }
+        if (before.length && !ime.length) {
+            redraw = 1;
+        }
+        if (key) {
+            enqueue(focus, WINDOW_KEY, key, 0, 0);
+        }
+        return;
+    }
     if (action != 0) {
         const int cancel = composition.accent && (action == 27 || action == '\b');
         cancel_composition();
@@ -482,7 +565,22 @@ int main(void) {
     }
     screen = (struct surface){pixels, clamp((int)mode.width, 640, MAX_WIDTH),
         clamp((int)mode.height, 480, MAX_HEIGHT)};
+    if (!font_init()) {
+        puts("Desktop font load failed");
+        return 6;
+    }
+    puts("Desktop bitmap font ready");
+    if (!pinyin_init()) {
+        puts("Desktop pinyin data failed");
+        return 7;
+    }
+    puts("Desktop pinyin index ready");
 #if defined(SCENEOS_PROGRAM_SELF_TEST)
+    if (!pinyin_test()) {
+        puts("Desktop pinyin test failed");
+        return 8;
+    }
+    puts("Desktop pinyin candidates and bounds: verified");
     struct scene_blit invalid = {.x = mode.width, .width = 1, .height = 1, .stride = 1};
     if (scene_call(SCENE_SYS_DISPLAY, UINTPTR_MAX, 0, 0, 0) != -SCENE_EFAULT ||
         scene_call(SCENE_SYS_PRESENT, UINTPTR_MAX, 0, 0, 0) != -SCENE_EFAULT ||
@@ -532,7 +630,7 @@ int main(void) {
         if (!ready && (windows[0].pid == 0 || windows[1].pid == 0)) {
             return 2;
         }
-        if ((ready || (windows[0].ready && windows[1].ready)) && (redraw || dirty != -1)) {
+        if ((ready || (windows[0].ready && windows[1].ready)) && (redraw || ime_dirty || dirty != -1)) {
             compose();
             if (!ready) {
                 ready = 1;

@@ -65,6 +65,9 @@ Bare command names resolve in `/bin`. Builtins are `help`, `cd` and `exit`.
 Programs include `echo`, `cat`, `ls`, `pwd`, `upper` and `wc`. Variable expansion,
 globs, background commands and job control remain pending.
 
+F9 or Ctrl+Space toggles [offline Pinyin](input-and-ps2.md). Type `echo `
+then F9, `nihao`, Space twice and Enter. F9 restores the previous layout.
+Wide characters occupy two terminal cells.
 F8 or the taskbar layout button cycles US, INTL and DE. In INTL type apostrophe
 then E for é. In DE press right Alt with E for €. Terminal edits Unicode
 scalars, sends up to 511 UTF-8 bytes plus newline and recalls the previous

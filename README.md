@@ -61,7 +61,10 @@ it, then runs the [user-space desktop](docs/en/api/desktop.md).
 The terminal connects the shell's standard streams to pipes. Boot diagnostics
 still go to serial. Press F8 or click the taskbar layout button to cycle US, INTL and DE.
 The terminal edits Unicode scalars and sends UTF-8. Try apostrophe then E in
-INTL for é, or right Alt plus E in DE for €.
+INTL for é, or right Alt plus E in DE for €. For Chinese, type `echo ` with
+a trailing space, press F9, type `nihao`, press Space twice, then Enter.
+F9 returns to your previous layout. The [offline input method](docs/en/development/input-and-ps2.md)
+uses [redistributed font and dictionary data](THIRD_PARTY.md).
 The [block layer](docs/en/api/storage.md) has an ATA PIO validation driver.
 Run `python tools/scenectl.py smoke --block --timeout 15` for isolated disk I/O.
 QEMU runs keep a project-local 64 MiB FAT32 disk at `build/<preset>/data.raw`,

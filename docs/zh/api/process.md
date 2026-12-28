@@ -1,9 +1,8 @@
 # 进程与系统调用
 
-| 28 | INPUT_RAW | 受权桌面读取[语义键位和指针](desktop.md) |
 ## 内核契约
 
-`scene/process.h` 的 `scene_process_spawn` 需要普通上下文和已启用的 PIT 抢占。
+`scene/process.h` 的 `scene_process_spawn` 需要普通上下文和已启用的定时抢占。
 同步加载器在新地址空间中填充映像，返回可执行用户入口。加载器不保留引用，
 不绑定其他线程。内核映射 64 KiB 可写、不可执行、两侧带保护页的用户栈。
 栈顶为 `0x7ffffffff000`，RDI 为 PID，其余通用寄存器清零。ELF64 入口的 RSP
@@ -46,6 +45,7 @@ RAX 为调用号，RDI、RSI、RDX、R10、R8、R9 依次传参。RAX 返回结�
 | 23–25 | DISPLAY、PRESENT、INPUT | 见[桌面权限和参数](desktop.md) |
 | 26 | TRY_WAIT | WAIT 的非阻塞形式，子进程仍在运行时返回 0 |
 | 27 | WINDOW_PARENT | 桌面直接子进程查询服务 PID |
+| 28 | INPUT_RAW | 受权桌面读取[语义键位和指针](desktop.md) |
 
 `SPAWN` 接收 1 到 16 个参数，每个参数含末尾零字节最多 128 字节。
 首参数为启动归档的绝对或相对可执行路径。内核先复制参数和字符串再创建子进程。

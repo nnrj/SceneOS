@@ -73,3 +73,8 @@ IF 关闭；错误设备、空读取目标或超时会失败，失败读取不�
 
 编码范围见 [RFC 3629 §3](https://www.rfc-editor.org/rfc/rfc3629#section-3)。
 [桌面](desktop.md)管理布局和焦点，终端按标量编辑。尚无通用规范化和字素簇分段。
+
+`user/include/pinyin.h` 仅在用户态使用。`pinyin_init` 在字宽加载后校验 PY01
+索引，按小端序读取 16 字节头、定长 16 字节音节记录和 16 位候选码点。
+`pinyin_key` 和 `pinyin_click` 返回是否消费事件，输出缓冲区至少 IME_OUTPUT
+字节。输出非空表示一次完整提交。`pinyin_cancel` 清空当前组合并保留启用状态。

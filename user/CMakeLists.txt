@@ -27,10 +27,10 @@ scene_user_program(pwd)
 scene_user_program(upper)
 scene_user_program(wc)
 scene_user_program(desktop)
-target_sources(scene-user-desktop PRIVATE graphics/draw.c
+target_sources(scene-user-desktop PRIVATE graphics/draw.c graphics/cells.c graphics/pinyin.c
     ../common/text/keymap.c ../common/text/utf8.c)
 scene_user_program(terminal)
-target_sources(scene-user-terminal PRIVATE ../common/text/utf8.c)
+target_sources(scene-user-terminal PRIVATE graphics/cells.c ../common/text/utf8.c)
 scene_user_program(counter)
 if(SCENEOS_SHELL_SELF_TEST)
     scene_user_program(commands)

@@ -9,6 +9,8 @@ struct surface {
     int height;
 };
 
+int font_init(void);
+
 void box(struct surface s, int x, int y, int w, int h, uint32_t color);
 void round_box(struct surface s, int x, int y, int w, int h, int radius, uint32_t color);
 void label(struct surface s, int x, int y, const char *text, int scale, uint32_t color);

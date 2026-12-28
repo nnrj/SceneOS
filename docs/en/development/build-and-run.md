@@ -117,7 +117,13 @@ PS/2 input through QEMU Monitor. It checks pipeline and FAT32 readback output,
 counter and prompt glyphs on the 1024×768 display. It also verifies pointer
 motion, clicks, dragging, minimize, restore, close, reap and relaunch. The latest raw frame is
 `build/<preset>/desktop-check.ppm`. QEMU with PNG support also saves the
-incremented view as `desktop-clicked.png`. See the [window protocol](../api/desktop.md).
+incremented view as `desktop-clicked.png` and the candidate panel as
+`desktop-pinyin.png`. Pixel checks cover Pinyin paging, keyboard and mouse
+selection, double-width editing, Chinese pipe output and focus changes.
+See the [window protocol](../api/desktop.md). Packaging verifies the five
+`third_party/text` assets offline. Run `python tools/text_assets.py` separately
+to check them. See [third-party data](../../../THIRD_PARTY.md) for pinned
+sources and rebuilding from cache.
 
 Run `python tools/scenectl.py smoke --keyboard --timeout 10` for the automated
 input acceptance test. The runner waits for the kernel, sends `A` through the

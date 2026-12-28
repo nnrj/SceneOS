@@ -75,7 +75,7 @@ observable completion criteria.
   screen checks. (initial version complete)
 - US, INTL and DE switching, AltGr, Latin dead keys and UTF-8 terminal
   round trips. (initial version complete)
-- Input methods, candidate selection and multi-character composition.
+- Offline Pinyin, keyboard and mouse selection and multi-character commits. (initial version complete)
 
 ## M3: threads, processes, and user space (in progress)
 
@@ -123,7 +123,7 @@ observable completion criteria.
 - Taskbar, terminal, counter, focus, dragging, minimize, close and relaunch.
   (initial version complete)
 - Ordinary-boot keyboard, mouse, screen and process-reaping checks. (`smoke --desktop`)
-- Unicode fonts, input methods, clipboard, drag-and-drop, DPI, and themes.
+- Unicode BMP bitmaps and Pinyin are available. Expand fonts and input methods, add clipboard, drag-and-drop, DPI and themes.
 - Start surface, file manager, settings and general window registration.
 
 ## M6 and beyond

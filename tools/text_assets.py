@@ -1,0 +1,144 @@
+"""Rebuild the committed, offline desktop text assets from pinned local inputs."""
+
+from __future__ import annotations
+
+import argparse
+from collections import defaultdict
+import gzip
+import hashlib
+from pathlib import Path
+import re
+import struct
+import tarfile
+import unicodedata
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+CACHE = ROOT / ".scene-sdk" / "downloads"
+DEST = ROOT / "third_party" / "text"
+SOURCES = {
+    "unifont-16.0.04.hex.gz": "f9c8c7802453f47be02677176aeac2342ee96d354fad7a26cedcce48e68e1d9f",
+    "unifont-16.0.04.tar.gz": "2bd4e4679757126f48e1bf2c1be40b09aa92162bfedda4683ce5fbc70a2a5972",
+    "Unihan-16.0.0.zip": "b8f000df69de7828d21326a2ffea462b04bc7560022989f7cc704f10521ef3e0",
+    "Unicode-License.txt": "e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96",
+}
+ASSETS = {
+    "plane.bin": "cffbb89ce8f854b3aed66a9461cdbc8aa546214efe9d2564046d6f29439274b5",
+    "width.bin": "bbffc7d94ffcb1ccb891754691b7874af64c3b9e921dda4f1f6fb80b9950f085",
+    "pinyin.bin": "f99be64c6f5018db19f63865a209bd5a2dc0692c4ae677251b0a9b20d255285c",
+    "font.txt": "91e3225aca524095bfd5d3a87ea57140952fc5d441ad9ebdc4ed18f9662b84ee",
+    "unicode.txt": "e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96",
+}
+
+
+def checked(path: Path, digest: str) -> bytes:
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != digest:
+        raise ValueError(f"text resource digest mismatch: {path}")
+    return data
+
+
+def resources() -> dict[str, bytes]:
+    return {f"share/{name}": checked(DEST / name, digest) for name, digest in ASSETS.items()}
+
+
+def font() -> tuple[bytes, bytes, set[int]]:
+    rows = bytearray(65536 * 32)
+    wide = bytearray(65536 // 8)
+    available = set()
+    with gzip.open(CACHE / "unifont-16.0.04.hex.gz", "rt", encoding="ascii") as src:
+        for line in src:
+            code, pattern = line.strip().split(":")
+            scalar = int(code, 16)
+            data = bytes.fromhex(pattern)
+            if scalar > 65535 or scalar in available or len(data) not in (16, 32):
+                raise ValueError(f"invalid font record {code}")
+            available.add(scalar)
+            if len(data) == 32:
+                wide[scalar // 8] |= 1 << (scalar % 8)
+            rows[scalar * 32:scalar * 32 + len(data)] = data
+    print(f"{len(available)} BMP glyphs")
+    return bytes(rows), bytes(wide), available
+
+
+def spelling(text: str) -> str:
+    # Drop tone marks but preserve the distinction between u and umlaut-u.
+    raw = unicodedata.normalize("NFD", text).replace("u\u0308", "v")
+    word = "".join(c for c in raw if not unicodedata.combining(c))
+    if not re.fullmatch("[a-z]{1,7}", word):
+        raise ValueError(f"unexpected pinyin {text!r}")
+    return word
+
+
+def pinyin(available: set[int]) -> bytes:
+    entries = defaultdict(dict)
+    with zipfile.ZipFile(CACHE / "Unihan-16.0.0.zip") as archive:
+        readings = archive.read("Unihan_Readings.txt").decode("utf-8").splitlines()
+    for line in readings:
+        if not line.startswith("U+"):
+            continue
+        code, category, text = line.split("\t")
+        scalar = int(code[2:], 16)
+        if not 0x3400 <= scalar <= 0x9fff or scalar not in available:
+            continue
+        if category == "kHanyuPinlu":
+            values = [(s, int(n) + 2) for s, n in re.findall(r"([^ ()]+)\((\d+)\)", text)]
+        elif category == "kMandarin":
+            values = [(s, 2) for s in text.split()]
+        elif category == "kHanyuPinyin":
+            values = [(s, 1) for item in text.split() for s in item.split(":")[1].split(",")]
+        else:
+            continue
+        for value, rank in values:
+            scores = entries[spelling(value)]
+            scores[scalar] = max(scores.get(scalar, 0), rank)
+    candidates = []
+    index = bytearray()
+    for key, scores in sorted(entries.items()):
+        order = sorted(scores, key=lambda cp: (-scores[cp], cp < 0x4e00, cp))
+        index.extend(struct.pack("<8sII", key.encode("ascii"), len(candidates), len(order)))
+        candidates.extend(order)
+    if len(entries) > 512 or len(candidates) > 65536:
+        raise ValueError("pinyin table exceeds the reader's bounds")
+    print(f"{len(entries)} spellings, {len(set(candidates))} characters, {len(candidates)} pairs")
+    header = struct.pack("<4sIII", b"PY01", len(entries), len(candidates), 0)
+    return header + index + struct.pack(f"<{len(candidates)}H", *candidates)
+
+
+def rebuild() -> dict[str, bytes]:
+    for name, digest in SOURCES.items():
+        checked(CACHE / name, digest)
+    with tarfile.open(CACHE / "unifont-16.0.04.tar.gz") as tar:
+        prefix = "unifont-16.0.04/"
+        makefile = tar.extractfile(prefix + "font/otfsrc/Makefile").read().decode()
+        notice = makefile.split('COPYRIGHT = "', 1)[1].split('"', 1)[0].replace("\\\n", "")
+        license_text = tar.extractfile(prefix + "OFL-1.1.txt").read().decode()
+    license_text = "\n".join(line.rstrip() for line in license_text.splitlines()).strip()
+    font_notice = ("Scene Bitmap, converted from GNU Unifont 16.0.04.\n"
+                   f"{notice}\n\n{license_text}\n")
+    plane, width, available = font()
+    return {
+        "plane.bin": plane, "width.bin": width, "pinyin.bin": pinyin(available),
+        "font.txt": font_notice.encode("utf-8"),
+        "unicode.txt": (CACHE / "Unicode-License.txt").read_bytes(),
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--rebuild", action="store_true", help="rebuild from verified cache")
+    args = parser.parse_args()
+    if args.rebuild:
+        data = rebuild()
+        for name, value in data.items():
+            if hashlib.sha256(value).hexdigest() != ASSETS[name]:
+                raise ValueError(f"unexpected generated output for {name}")
+        DEST.mkdir(parents=True, exist_ok=True)
+        for name, value in data.items():
+            (DEST / name).write_bytes(value)
+    resources()
+    print("Desktop text assets verified")
+
+
+if __name__ == "__main__":
+    main()

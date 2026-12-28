@@ -111,7 +111,11 @@ QEMU 串口应输出 `SceneOS kernel bootstrap`、GDT/TSS/IDT、bootloader、内
 1024×768 原始画面，逐字形核对管道输出、FAT32 写入后读回的结果、计数及提示符，
 验证指针移动、点击、拖动、最小化、恢复、关闭、回收与重开。最后一次画面为
 `build/<preset>/desktop-check.ppm`。
-QEMU 支持 PNG 时另存点击加一后的 `desktop-clicked.png`。详见[窗口协议](../api/desktop.md)。
+逐像素检查拼音翻页、键鼠选字、双格编辑、中文管道回显及焦点切换。
+QEMU 支持 PNG 时另存 `desktop-clicked.png` 和 `desktop-pinyin.png`。
+详见[窗口协议](../api/desktop.md)。打包前离线校验 `third_party/text` 的五项资源。
+可用 `python tools/text_assets.py` 单独验证。定版来源及缓存重建见
+[第三方说明](../../../THIRD_PARTY.md)。
 
 使用 `python tools/scenectl.py smoke --keyboard --timeout 10` 执行输入自动验收。
 脚本等待内核进入测试点，通过 QEMU monitor 发送 `A`，并要求 IRQ1 交付语义

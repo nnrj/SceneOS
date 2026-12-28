@@ -17,6 +17,9 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
+      - name: Verify offline glyph and input data
+        run: python3 tools/text_assets.py
+
       - name: Install ephemeral host tools
         run: |
           sudo apt-get update
@@ -275,3 +278,4 @@ jobs:
             build/dev/sceneos.iso
             build/dev/serial.log
             build/dev/desktop-clicked.png
+            build/dev/desktop-pinyin.png

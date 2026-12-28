@@ -20,9 +20,9 @@ import urllib.request
 import zipfile
 
 if __package__:
-    from . import data_disk, desktop_check, qemu_monitor
+    from . import data_disk, desktop_check, qemu_monitor, text_assets
 else:
-    import data_disk, desktop_check, qemu_monitor
+    import data_disk, desktop_check, qemu_monitor, text_assets
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -494,7 +494,7 @@ def initramfs_bytes(programs: dict[str, bytes]) -> bytes:
     for inode, path in enumerate([*sorted(programs), "TRAILER!!!"], 1):
         name = path.encode("ascii") + b"\0"
         data = programs.get(path, b"")
-        mode = 0 if path == "TRAILER!!!" else 0o100755
+        mode = 0 if path == "TRAILER!!!" else (0o100755 if path.startswith("bin/") else 0o100444)
         fields = (inode, mode, 0, 0, 1, 0, len(data), 0, 0, 0, 0, len(name), 0)
         archive.extend(b"070701")
         archive.extend("".join(f"{value:08x}" for value in fields).encode("ascii"))
@@ -532,6 +532,7 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
         programs["bin/files"] = (build_directory / "bin" / "files.elf").read_bytes()
     if getattr(arguments, "shell", False):
         programs["bin/commands"] = (build_directory / "bin" / "commands.elf").read_bytes()
+    programs.update(text_assets.resources())
     (image_root / "boot" / "initramfs.cpio").write_bytes(initramfs_bytes(programs))
     shutil.copy2(ROOT / "boot" / "limine.conf", image_root / "boot" / "limine")
     shutil.copy2(ROOT / "boot" / "limine.conf", image_root / "EFI" / "BOOT")
@@ -966,6 +967,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                 "Bootstrap complete. Entering BSP idle loop.",
                 "BSP idle interrupt wakeup: verified",
             )
+            if not (arguments.shell or arguments.files):
+                expected += ("Desktop bitmap font ready", "Desktop pinyin index ready")
     if arguments.lapic_scheduler and not (arguments.exception or arguments.page_fault):
         if arguments.pic:
             expected += ("Local scheduler unavailable, retaining PIT",)
@@ -1011,6 +1014,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "Adopted user child completed",
             "ELF64 process trees and orphan reclamation: verified",
             "Desktop checked invalid mode and blit buffers",
+            "Desktop pinyin candidates and bounds: verified",
             "Desktop raw and legacy input retry: verified",
         )
     if arguments.ipc:

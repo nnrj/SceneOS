@@ -8,7 +8,7 @@
  * The desktop binds the sender PID to the window it launched. */
 enum window_operation {
     WINDOW_OPEN = 1, WINDOW_FILL, WINDOW_TEXT, WINDOW_COMMIT,
-    WINDOW_KEY, WINDOW_CLICK, WINDOW_CLOSE, WINDOW_POINTER
+    WINDOW_KEY, WINDOW_CLICK, WINDOW_CLOSE, WINDOW_POINTER, WINDOW_INSERT
 };
 
 struct window_packet {
@@ -32,6 +32,7 @@ _Static_assert(sizeof(struct window_packet) == 124U, "Window wire size changed")
 #define TERMINAL_H 374U
 #define COUNTER_W 264U
 #define COUNTER_H 200U
+#define WINDOW_ACCEPT_TEXT 1U
 
 static inline uint64_t now_ns(void) {
     return (uint64_t)scene_call(SCENE_SYS_CLOCK_NS, 0, 0, 0, 0);
@@ -69,6 +70,11 @@ static inline void window_text(uint32_t x, uint32_t y, const char *text, uint32_
 
 static inline void window_control(uint32_t operation) {
     struct window_packet packet = {.operation = operation};
+    window_send(&packet);
+}
+
+static inline void window_open_text(void) {
+    struct window_packet packet = {.operation = WINDOW_OPEN, .key = WINDOW_ACCEPT_TEXT};
     window_send(&packet);
 }
 

@@ -1,6 +1,15 @@
 #include <draw.h>
+#include <cells.h>
 #include <scene/keymap.h>
 #include <scene/utf8.h>
+
+/* Read-only font data in the boot archive. Each BMP code point occupies a
+ * fixed 32-byte slot with one or two bytes per scanline, MSB first. */
+static uint8_t plane[65536][32];
+
+int font_init(void) {
+    return cells_init() && read_resource("/share/plane.bin", plane, sizeof(plane));
+}
 
 /* Five columns, seven rows, MSB at the left. Lowercase has a five-row body. */
 static const uint8_t glyphs[128][7] = {
@@ -125,8 +134,7 @@ static const uint8_t *glyph_for(uint32_t scalar, uint8_t scratch[7]) {
     uint32_t base;
     uint32_t accent;
     if (!scene_latin_parts(scalar, &base, &accent)) {
-        static const uint8_t missing[] = {31,17,21,17,21,17,31};
-        return missing;
+        return 0;
     }
     const uint8_t *letter = glyphs[base];
     if (accent == 0xb8) {
@@ -147,9 +155,37 @@ static const uint8_t *glyph_for(uint32_t scalar, uint8_t scratch[7]) {
     return scratch;
 }
 
+static void bitmap(struct surface s, int x, int y, uint32_t scalar, int scale, uint32_t color) {
+    const int cells = (int)cell_width(scalar);
+    const int step = scale == 1 ? 2 : 1;
+    const int dot = scale > 1 ? scale / 2 : 1;
+    const int left = x + cells * (3 * scale - (4 * dot) / step);
+    const int top = y + 4 * scale - (8 * dot) / step;
+    const uint8_t *rows = plane[scalar > 0xffffU ? SCENE_UTF8_INVALID : scalar];
+    int ink = 0;
+    for (int row = 0; row < 16; ++row) {
+        for (int bit = 0; bit < cells * 8; ++bit) {
+            if (rows[row * cells + bit / 8] & (0x80U >> (bit % 8))) {
+                box(s, left + (bit / step) * dot, top + (row / step) * dot, dot, dot, color);
+                ink = 1;
+            }
+        }
+    }
+    if (!ink && scalar != 0x3000U && scalar != 0xa0U && scalar != 0x200bU) {
+        box(s, left, top, 8 * cells * dot / step, dot, color);
+        box(s, left, top + (16 / step - 1) * dot, 8 * cells * dot / step, dot, color);
+        box(s, left, top, dot, 16 * dot / step, color);
+        box(s, left + (8 * cells / step - 1) * dot, top, dot, 16 * dot / step, color);
+    }
+}
+
 static void glyph_at(struct surface s, int x, int y, uint32_t scalar, int scale, uint32_t color) {
     uint8_t scratch[7];
     const uint8_t *glyph = glyph_for(scalar, scratch);
+    if (glyph == 0) {
+        bitmap(s, x, y, scalar, scale, color);
+        return;
+    }
     for (int row = 0; row < 7; ++row) {
         for (int bit = 0; bit < 5; ++bit) {
             if ((glyph[row] & (16U >> bit)) != 0) {
@@ -166,7 +202,7 @@ void label(struct surface s, int x, int y, const char *text, int scale, uint32_t
         const size_t count = scene_utf8_feed(&stream, (uint8_t)*text++, scalars);
         for (size_t i = 0; i < count; ++i) {
             glyph_at(s, x, y, scalars[i], scale, color);
-            x += 6 * scale;
+            x += 6 * scale * (int)cell_width(scalars[i]);
         }
     }
     if (scene_utf8_finish(&stream, scalars) != 0) {

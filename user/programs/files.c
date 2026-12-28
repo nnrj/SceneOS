@@ -58,6 +58,14 @@ int main(int argc, char **argv) {
         close(fd) != 0) {
         return 2;
     }
+    fd = open("/share/pinyin.bin", SCENE_O_RDONLY);
+    if (fd != 3 || read(fd, actual, 4) != 4 || memcmp(actual, "PY01", 4) != 0 ||
+        close(fd) != 0 || open("/share/plane.bin", SCENE_O_WRONLY) != -SCENE_EROFS ||
+        listdir("/share", 0, name) != 1 || strcmp(name, "font.txt") != 0 ||
+        listdir("/share", 4, name) != 1 || strcmp(name, "width.bin") != 0 ||
+        listdir("/share", 5, name) != 0) {
+        return 31;
+    }
     const int result = round_trip();
     if (result != 0) {
         return result;

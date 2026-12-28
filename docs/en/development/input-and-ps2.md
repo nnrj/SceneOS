@@ -51,9 +51,29 @@ its source sequence and repeat flag. Ordinary desktop receives INPUT_RAW and
 composes in user space before routing by focus. Terminal edits Unicode scalars
 and uses [UTF-8](https://www.rfc-editor.org/rfc/rfc3629) for pipes and windows.
 A streaming decoder carries prefixes across reads and replaces malformed or
-truncated input. The font covers ASCII, Latin letters and symbols from these
-layouts. Missing glyphs use a box. Normalization, grapheme clusters, more
-scripts and input methods remain pending.
+truncated input. Built-in glyphs handle ASCII and layout-specific Latin symbols.
+Other text uses read-only bitmap and width tables. Non-BMP characters use the
+replacement glyph. Missing glyphs use a box. Normalization, grapheme editing
+and complex shaping remain pending.
+
+### Offline Pinyin
+
+In Terminal type `echo ` including the space, press F9, type `nihao`, press
+Space twice to select 你好, then Enter to execute. F9, Ctrl+Space and the
+Pinyin taskbar button toggle PIN mode. Use US positions, lowercase letters
+without tones and v for ü. Apostrophe forces a syllable boundary as in
+`xi'an`. The limit is 28 letters and separators. Complete segmentations favor
+fewer syllables, then the longest first match. For unfinished text the first
+longest available syllable remains selectable. Entries are ranked by reading
+frequency and source. Selection is per syllable. Word prediction is pending.
+
+Each page has five candidates. Space picks the first. Use 1 to 5 or left-click
+to select, minus/equal, arrows or the two page controls to navigate. Backspace
+undoes a selection before deleting letters. Enter commits selected characters
+and the remaining literal spelling. Esc cancels. Changing focus, clicking
+outside the panel, changing layouts or seeing a drop cancels composition.
+Terminal edits only after a complete commit. Counter still receives ordinary
+keys. See [third-party data](../../../THIRD_PARTY.md).
 
 PS/2
 still lacks Pause/Print Screen sequences, LEDs, hot-plug recovery, and multiple
@@ -153,7 +173,10 @@ raw events; the test consumes them and calls the translator. Missing markers,
 kernel faults, early process exit, or timeout fail the test and clean up its
 QEMU process. Ordinary builds use the [desktop input interface](../api/desktop.md).
 Run `smoke --desktop` to check the pointer, layout switcher, accent editing,
-pipe round trips and actual German `zyü€` glyphs.
+pipe round trips, German `zyü€`, Pinyin paging, undo, keyboard and mouse
+selection, Chinese editing and echo, cancellation and focus isolation.
+`--programs` traverses every installed candidate and checks the length limit,
+ü spelling and literal commits.
 
 A worker can use `scene_input_wait()` or `scene_input_wait_until()` with
 a monotonic deadline. The wait queue

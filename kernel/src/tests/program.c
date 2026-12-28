@@ -83,6 +83,8 @@ bool scene_program_self_test(const struct scene_boot_info *info,
     const size_t heap = scene_heap_allocated_bytes();
     const uint64_t free = scene_physical_free_pages();
     if (file == 0 || scene_initramfs_open(root, "/bin/../bin/init", true) != 0 ||
+        scene_initramfs_open(root, "/share/pinyin.bin", false) == 0 ||
+        scene_initramfs_open(root, "/share/pinyin.bin", true) != 0 ||
         !malformed(info, file) || scene_heap_allocated_bytes() != heap ||
         scene_physical_free_pages() != free) {
         return false;
