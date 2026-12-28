@@ -23,6 +23,7 @@ struct thread {
     scene_thread_entry entry;
     void *context;
     uint64_t initial_interrupt_state;
+    uint32_t preempt_depth;
     struct scene_wait_queue *wait_queue;
     size_t wait_previous;
     size_t wait_next;
@@ -205,6 +206,7 @@ bool scene_thread_create(scene_thread_entry entry, void *context, scene_thread_i
     created->entry = entry;
     created->context = context;
     created->initial_interrupt_state = state;
+    created->preempt_depth = 0;
     created->wait_queue = 0;
     created->wait_previous = 0;
     created->wait_next = 0;
@@ -214,8 +216,45 @@ bool scene_thread_create(scene_thread_entry entry, void *context, scene_thread_i
     return true;
 }
 
-bool scene_thread_yield(void) {
+bool scene_thread_preempt_disable(void) {
     if (!initialized || !scene_arch_interrupts_enabled()) {
+        return false;
+    }
+    const uint64_t state = scene_arch_interrupts_save();
+    struct thread *thread = &threads[current_slot];
+    const bool valid = thread->preempt_depth != UINT32_MAX;
+    if (valid) {
+        ++thread->preempt_depth;
+    }
+    scene_arch_interrupts_restore(state);
+    return valid;
+}
+
+bool scene_thread_preempt_enable(void) {
+    if (!initialized || !scene_arch_interrupts_enabled()) {
+        return false;
+    }
+    const uint64_t state = scene_arch_interrupts_save();
+    struct thread *thread = &threads[current_slot];
+    const bool valid = thread->preempt_depth != 0;
+    if (valid) {
+        --thread->preempt_depth;
+    }
+    scene_arch_interrupts_restore(state);
+    return valid;
+}
+
+uint32_t scene_thread_preempt_depth(void) {
+    return initialized ? threads[current_slot].preempt_depth : 0;
+}
+
+static bool can_schedule(void) {
+    return initialized && scene_arch_interrupts_enabled() &&
+        threads[current_slot].preempt_depth == 0;
+}
+
+bool scene_thread_yield(void) {
+    if (!can_schedule()) {
         return false;
     }
     const uint64_t state = scene_arch_interrupts_save();
@@ -228,7 +267,7 @@ bool scene_thread_yield(void) {
 }
 
 enum scene_idle_result scene_thread_idle_once(void) {
-    if (!initialized || current_slot != 0 || in_idle || !scene_arch_interrupts_enabled()) {
+    if (!can_schedule() || current_slot != 0 || in_idle) {
         return SCENE_IDLE_INVALID;
     }
     in_idle = true;
@@ -252,7 +291,7 @@ enum scene_idle_result scene_thread_idle_once(void) {
 }
 
 _Noreturn void scene_thread_exit(void) {
-    if (!initialized || current_slot == 0 || !scene_arch_interrupts_enabled()) {
+    if (!can_schedule() || current_slot == 0) {
         scene_panic("Invalid thread exit context");
     }
     (void)scene_arch_interrupts_save();
@@ -337,9 +376,8 @@ enum scene_wait_result scene_thread_wait_until(
     struct scene_wait_queue *queue, scene_thread_condition condition,
     void *context, uint64_t deadline_ns
 ) {
-    if (!initialized || current_slot == 0 || condition == 0 ||
-        (deadline_ns != SCENE_WAIT_FOREVER && !scene_clock_ready()) ||
-        !scene_arch_interrupts_enabled()) {
+    if (!can_schedule() || current_slot == 0 || condition == 0 ||
+        (deadline_ns != SCENE_WAIT_FOREVER && !scene_clock_ready())) {
         return SCENE_WAIT_INVALID;
     }
     const uint64_t state = scene_arch_interrupts_save();

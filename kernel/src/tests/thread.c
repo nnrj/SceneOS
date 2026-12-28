@@ -24,6 +24,34 @@ static void empty_worker(void *context) {
     (void)context;
 }
 
+static bool record_condition(void *context) {
+    bool *called = context;
+    *called = true;
+    return true;
+}
+
+static bool check_regions(void) {
+    struct scene_wait_queue queue = {0};
+    bool called = false;
+    if (scene_thread_preempt_depth() != 0 || scene_thread_preempt_enable() ||
+        !scene_thread_preempt_disable() || !scene_thread_preempt_disable() ||
+        scene_thread_preempt_depth() != 2U || !scene_arch_interrupts_enabled() ||
+        scene_thread_yield() || scene_thread_idle_once() != SCENE_IDLE_INVALID ||
+        scene_thread_wait(&queue, record_condition, &called) ||
+        scene_thread_wait_until(&queue, record_condition, &called, 0) != SCENE_WAIT_INVALID ||
+        called || scene_wait_queue_pending(&queue) != 0) {
+        return false;
+    }
+    const uint64_t state = scene_arch_interrupts_save();
+    const bool rejected = !scene_thread_preempt_disable() && !scene_thread_preempt_enable() &&
+        scene_thread_preempt_depth() == 2U && !scene_arch_interrupts_enabled();
+    scene_arch_interrupts_restore(state);
+    return rejected && scene_thread_preempt_enable() && scene_thread_preempt_depth() == 1U &&
+        !scene_thread_yield() && scene_timer_wait_ticks(2U) && scene_arch_interrupts_enabled() &&
+        scene_thread_preempt_enable() && scene_thread_preempt_depth() == 0 &&
+        !scene_thread_preempt_enable() && scene_arch_interrupts_enabled();
+}
+
 static void worker(void *context) {
     struct worker_probe *probe = context;
     volatile uint64_t canaries[64];
@@ -31,7 +59,8 @@ static void worker(void *context) {
         canaries[index] = probe->id * 1000U + index;
     }
     struct scene_thread_info info;
-    if (scene_thread_current() != probe->id ||
+    if ((probe->index == 0 && !check_regions()) ||
+        scene_thread_current() != probe->id ||
         !scene_thread_get_info(probe->id, &info) || info.state != SCENE_THREAD_RUNNING ||
         (uintptr_t)&canaries[0] < info.stack_bottom ||
         (uintptr_t)(&canaries[63] + 1) > info.stack_top ||
@@ -143,6 +172,9 @@ bool scene_thread_self_test(void) {
         return false;
     }
     scene_log_line("Thread API rejection and bootstrap yield: verified");
+    if (!check_regions()) {
+        return false;
+    }
     uint64_t warm_free_pages = 0;
     scene_thread_id retired = 0;
     uintptr_t first_bottom = 0;
@@ -243,6 +275,7 @@ bool scene_thread_self_test(void) {
     scene_log_line("Thread stack isolation and guard mappings: verified");
     scene_log_line("Thread capacity, exit, stale IDs and page reclamation: verified");
     scene_log_line("Thread IRQ exclusion and PIT progress: verified");
+    scene_log_line("Nested scheduling exclusion with PIT enabled: verified");
     scene_log_u64("Thread workers completed: ", 3U * SCENE_THREAD_CAPACITY);
     scene_log_u64("Thread live records: ", scene_thread_count());
     return true;

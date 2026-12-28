@@ -3,8 +3,8 @@
 `scene/thread.h` provides pre-stable kernel-internal APIs for cooperative BSP
 threads sharing one kernel address space. Initialization, create, yield, wait, exit,
 and reap require ordinary context with IF set. Invalid calls return false or
-`SCENE_WAIT_INVALID`;
-invalid exit calls panic. NMI/exception handlers must not call these operations.
+`SCENE_WAIT_INVALID`. Invalid exit calls panic. NMI/exception handlers must not
+call these operations.
 
 | Interface | Contract |
 | --- | --- |
@@ -16,6 +16,9 @@ invalid exit calls panic. NMI/exception handlers must not call these operations.
 | `scene_thread_reap(id)` | Release another EXITED worker's stack pages and slot; bootstrap, running/ready/blocked threads, invalid or already reaped IDs fail |
 | `scene_thread_get_info(id, info)` | Copy a snapshot; invalid ID, null output, or missing init fail without changing output; preserve caller IF |
 | `scene_thread_current()` | Current thread ID, or 0 before initialization |
+| `scene_thread_preempt_disable()` | Enter one level of scheduling exclusion. Fails at UINT32_MAX |
+| `scene_thread_preempt_enable()` | Leave one level. Fails at depth 0 |
+| `scene_thread_preempt_depth()` | Current nesting depth, 0 before initialization. Preserves IF |
 | `scene_thread_count()` | Allocated records, including bootstrap and unreaped exits; 0 before initialization |
 | `scene_thread_wait(queue, condition, context)` | Workers only; check/enqueue atomically with IF clear and return true only when the condition succeeds; recheck after waking and block again if false |
 | `scene_thread_wait_until(queue, condition, context, deadline_ns)` | Worker wait with an absolute monotonic nanosecond deadline. Returns `enum scene_wait_result` |
@@ -31,6 +34,12 @@ and exclusive `stack_top`. Worker stacks are 32 KiB with unmapped guards on
 both sides. Both bounds are 0 for bootstrap, whose stack is externally owned.
 A snapshot does not extend lifetime. Callers must not use its addresses to
 modify another thread's stack or treat it as a stable user-space ABI.
+
+Enter and leave require initialized thread context with IF set. Failure returns
+false with depth unchanged. Nonzero depth rejects yield, idle and all waits
+before testing conditions or consuming input. Exiting or returning from entry
+with unmatched levels panics. IRQs still run and other waiters can be notified
+or cancelled. IRQ-shared data still requires interrupt exclusion.
 
 Queries, wake and cancellation never schedule, may run with IF clear, and preserve
 IF. Other mutations require IF set. Initialize `scene_wait_queue` with `{0}`;

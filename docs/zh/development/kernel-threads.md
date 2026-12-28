@@ -20,6 +20,13 @@ RBP、R12–R15 与栈上的返回地址；调用者保存寄存器依照编译�
 [x86-64 psABI](https://gitlab.com/x86-psABIs/x86-64-ABI/-/blob/master/x86-64-ABI/low-level-sys-info.tex)。
 当前不切换 FPU/SIMD、TLS、CR3 或用户态状态，线程禁止使用浮点/SIMD。
 
+## 不可抢占区
+
+启动线程和工作线程各自维护 32 位嵌套深度。在普通上下文配对调用
+`scene_thread_preempt_disable()` 和 `scene_thread_preempt_enable()`。仅修改计数
+期间短暂关中断。深度非零时所有会切栈的普通调度入口都拒绝调用。它不能覆盖
+中断共享数据或提供 SMP 互斥。保持区间简短，禁止未配平就返回工作线程入口。
+
 ## 栈与生命周期
 
 线程栈虚拟区为 `[0xffffc10000000000, 0xffffc10000050000)`。每个槽位保留 40 KiB：
@@ -128,5 +135,8 @@ python tools/scenectl.py smoke --preset release --thread-idle --pic --tsc-clock 
 跳过硬件等待，PIT 前进、超时、回调通知和自重排回调的单轮上限。普通非故障
 测试同样要求空闲中断唤醒标记。
 
-后续补明确的不可抢占区，再接入时钟抢占；进入 Ring 3 时还必须
+`--threads` 在启动线程和每轮第一个工作线程中验证两层保护、过度释放拒绝、
+关中断操作拒绝、禁止调度和等待、条件无副作用及区内 PIT 前进。
+
+后续接入时钟抢占；进入 Ring 3 时还必须
 增加完整中断现场、TSS RSP0 切换、地址空间和系统调用。当前完成软件切栈与等待唤醒基础。

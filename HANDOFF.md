@@ -125,12 +125,14 @@
   由 IRQ1/IRQ12 的成功入队标记 READY，不在 IRQ 中调度。
 - 等待与阻塞输入支持绝对单调纳秒截止时间、按 ID 取消当前阻塞和四种结果。
 - 启动线程在初始化后驱动空闲循环，IRQ 唤醒后限量处理定时器回调并让出 CPU。
+- 逐线程不可抢占区支持嵌套，深度非零时拒绝调度，区内保留中断交付。
 - 普通启动仅登记启动线程，不创建后台任务。无时钟抢占、sleep/join、
   FPU/SIMD/TLS、SMP 或用户态；输入队列仍是单消费者。空中间页表尚不回收。
 
 ## 最近关键提交
 
 ```text
+117b73b feat: drive interruptible BSP idle and bounded timer dispatch after boot
 6193d67 feat: add cancellable monotonic waits and timed input on the BSP
 9cb3458 feat: add wait queues and IRQ-driven blocking input
 b45b86f feat: add cooperative BSP threads with guarded kernel stacks
@@ -406,11 +408,19 @@ python tools/scenectl.py smoke --mouse --timeout 10
   （默认/PIC/TSC）、等待（默认/PIC）、线程与普通启动；Release 空闲
   （默认/PIC+TSC）、等待 TSC、保护页与普通启动。未运行远端 CI、ISO 或真机。
 
+### 2026-12-28 不可抢占区
+
+- `scene_thread_preempt_disable/enable/depth` 支持逐线程嵌套。深度非零拒绝
+  yield、wait、idle，未配平就退出会 panic。区内仍能接收中断，不能替代 IRQ 保护。
+- `--threads` 扩充启动线程和工作线程检查。12 组 QEMU 回归通过，见
+  `build/verify/m3-20261228/regions/`。Dev 线程（默认/PIC/TSC）、等待、空闲、
+  保护页和普通启动；Release 线程（默认/PIC+TSC）、等待、空闲和普通启动。
+
 ## 建议下一步
 
 继续进入 M3 的内核线程基础，不要过早进入完整桌面：
 
-1. 在已验证的限时等待和空闲循环基础上明确不可抢占区，再接入时钟抢占与用户态。
+1. 在已验证的限时等待、空闲循环和不可抢占区基础上接入时钟抢占及用户态。
 2. 正式窗口系统仍按路线图置于用户态；当前不插入内核期可见光标原型。
 3. 文本消费者/终端形成时，再按交互需要选择布局、焦点和编辑动作策略；不把
    输入法、组合文本或布局规则放入 PS/2 驱动。

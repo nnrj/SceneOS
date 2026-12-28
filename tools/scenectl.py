@@ -848,6 +848,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "Thread stack isolation and guard mappings: verified",
             "Thread capacity, exit, stale IDs and page reclamation: verified",
             "Thread IRQ exclusion and PIT progress: verified",
+            "Nested scheduling exclusion with PIT enabled: verified",
             "Thread workers completed: 24",
             "Cooperative kernel threads: verified",
         )

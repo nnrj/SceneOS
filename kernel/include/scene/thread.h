@@ -48,6 +48,11 @@ struct scene_thread_info {
  * blocking join, preemption, or concurrent input consumers are provided. */
 bool scene_thread_init(void);
 bool scene_thread_create(scene_thread_entry entry, void *context, scene_thread_id *id);
+/* Nestable BSP scheduling exclusion. Interrupts remain enabled in the region.
+ * Balance on the same thread before yielding, blocking, returning or exiting. */
+bool scene_thread_preempt_disable(void);
+bool scene_thread_preempt_enable(void);
+uint32_t scene_thread_preempt_depth(void);
 bool scene_thread_yield(void);
 /* Bootstrap only. Service a bounded timer batch and yield to READY workers,
  * waiting first only if no work is currently runnable. */

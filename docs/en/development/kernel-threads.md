@@ -28,6 +28,15 @@ registers normally. RET enters the new C trampoline with `RSP + 8` aligned to
 FPU/SIMD, TLS, CR3, and user-mode state are not switched. Threads must not use
 floating-point or SIMD operations.
 
+## Non-preemptible regions
+
+Each worker and bootstrap have their own 32-bit nesting depth. Pair
+`scene_thread_preempt_disable()` and `scene_thread_preempt_enable()` in
+ordinary context. Only updates briefly mask interrupts. Nonzero depth rejects
+ordinary scheduling entries that could switch stacks. IRQ-shared data and SMP
+still need separate protection. Keep regions short and balance all levels
+before returning from a worker.
+
 ## Stacks and lifetime
 
 The stack region is `[0xffffc10000000000, 0xffffc10000050000)`. Each slot reserves
@@ -164,7 +173,10 @@ idle, ready-worker and due-timer fast paths, PIT progress, timeout, callback
 wake and the per-pass limit on immediate rearming. Every ordinary non-fault
 smoke run also requires the idle wakeup marker.
 
-Next add explicit non-preemptible regions before integrating
-timer preemption. Ring 3 also needs full interrupt-state handling, TSS RSP0
+`--threads` tests two levels on bootstrap and the first worker of each round,
+extra leave and IF-clear rejection, scheduling and wait rejection, condition
+side effects, and PIT progress inside a region.
+
+Next integrate timer preemption. Ring 3 also needs full interrupt-state handling, TSS RSP0
 switching, address spaces, and system calls. This stage supplies software stack
 switching and wait/wakeup foundations.

@@ -129,7 +129,7 @@ QEMU 串口应输出 `SceneOS kernel bootstrap`、GDT/TSS/IDT、bootloader、内
 真实工作线程写入保护页后出现预期缺页异常。两者与其他专项自测互斥，支持
 `--pic`、`--tsc-clock` 和 `--preset release`。`SCENEOS_THREAD_SELF_TEST` 与
 `SCENEOS_THREAD_GUARD_SELF_TEST` 默认 OFF；普通启动只初始化启动线程。
-说明与限制见[协作式内核线程](kernel-threads.md)。
+`--threads` 还检查嵌套不可抢占区和区内 PIT 进度。详见[内核线程](kernel-threads.md)。
 
 `python tools/scenectl.py smoke --thread-wait --timeout 15` 检查等待队列、超时、
 取消和阻塞输入。脚本只在消费者 BLOCKED 后注入键盘、鼠标、滚轮和按键，要求通过

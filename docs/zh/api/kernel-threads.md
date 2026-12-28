@@ -14,6 +14,9 @@
 | `scene_thread_reap(id)` | 只回收其他已 EXITED 工作线程，释放栈页和槽位；启动线程、运行/就绪/阻塞线程、无效或已回收 ID 均失败 |
 | `scene_thread_get_info(id, info)` | 复制当前快照；无效 ID、空输出或未初始化时失败且不修改输出；保留调用时 IF |
 | `scene_thread_current()` | 当前线程 ID，初始化前为 0 |
+| `scene_thread_preempt_disable()` | 当前线程进入一层不可抢占区，深度已达 UINT32_MAX 时失败 |
+| `scene_thread_preempt_enable()` | 当前线程退出一层不可抢占区，深度已为 0 时失败 |
+| `scene_thread_preempt_depth()` | 查询当前线程嵌套深度，初始化前为 0，保留 IF |
 | `scene_thread_count()` | 已分配记录数，包含启动线程和退出未回收线程，初始化前为 0 |
 | `scene_thread_wait(queue, condition, context)` | 仅工作线程可等待；条件检查与入队在 IF 关闭时原子完成，条件为真才返回 true；唤醒后会重检，条件仍为假就再次 BLOCKED |
 | `scene_thread_wait_until(queue, condition, context, deadline_ns)` | 工作线程按绝对单调纳秒截止时间等待，返回 `enum scene_wait_result` |
@@ -27,6 +30,11 @@
 `stack_bottom` 和不包含的 `stack_top`。工作栈为 32 KiB，前后保护页不映射；
 启动栈不归此模块管理，因此快照的两个界限均为 0。快照不会延长线程生命周期，
 调用方不得借其地址修改其他线程栈或把它当作稳定用户态 ABI。
+
+进入与退出要求已初始化且 IF 开启的普通线程，失败返回 false 并保持深度不变。
+深度非零时拒绝 yield、idle 和所有等待（包括已满足条件），不会调用条件或取走
+输入。未配平就退出或从入口返回会 panic。区内仍可响应 IRQ、通知或取消其他等待。
+共享 IRQ 数据仍需关中断保护。
 
 查询、唤醒与取消不会调度，可在 IF 关闭时调用，保留原 IF；其他修改接口要求 IF 开启。
 `scene_wait_queue` 用 `{0}` 初始化，内部字段不可修改，活动队列不可复制或重置。

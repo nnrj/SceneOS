@@ -124,5 +124,6 @@ later yields to them while bootstrap stays runnable. Normal boot has no
 background workers and PIT does not preempt. Absolute monotonic deadlines and
 cancellation by ID share the same interrupt-disabled unlink path. Bootstrap
 idles until an interrupt when no worker or timer is due, dispatches a bounded
-timer batch and yields. Private address spaces, FPU/SIMD, TLS, SMP, and Ring 3
+timer batch and yields. Per-thread scheduling exclusion nests with interrupts
+enabled. Private address spaces, FPU/SIMD, TLS, SMP, and Ring 3
 remain future work.

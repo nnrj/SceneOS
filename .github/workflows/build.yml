@@ -92,7 +92,7 @@ jobs:
       - name: Validate keyboard text in Release
         run: python3 tools/scenectl.py smoke --preset release --text-input --timeout 15
 
-      - name: Validate cooperative kernel threads
+      - name: Validate cooperative threads and nested scheduling exclusion
         run: python3 tools/scenectl.py smoke --threads --timeout 15
 
       - name: Validate threads with the legacy PIC
