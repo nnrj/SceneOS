@@ -1,3 +1,4 @@
+#include <scene/console.h>
 #include <scene/image.h>
 #include <scene/heap.h>
 #include <scene/display.h>
@@ -87,7 +88,16 @@ bool scene_program_boot(const struct scene_boot_info *info) {
     }
     scene_log_line("Boot initramfs: ready");
     scene_vfs_init(&root);
-    scene_display_init(info->framebuffer);
+    const char *mode = 0;
+    if (info->console) {
+        if (scene_console_start()) {
+            mode = "console";
+            scene_log_line("COM1 input: IRQ 4 ready");
+        } else {
+            mode = "idle";
+            scene_log_line("No console input available");
+        }
+    }
     if (!scene_thread_preemption_start(2)) {
         return false;
     }
@@ -96,8 +106,8 @@ bool scene_program_boot(const struct scene_boot_info *info) {
         scene_panic("ELF64 and initramfs self-test failed");
     }
 #endif
-    const char *args[] = {"/bin/init"};
-    const int64_t pid = launch(1, args, 0);
+    const char *args[] = {"/bin/init", mode};
+    const int64_t pid = launch(mode != 0 ? 2U : 1U, args, 0);
     if (pid < 0) {
         (void)scene_thread_preemption_stop();
         return false;

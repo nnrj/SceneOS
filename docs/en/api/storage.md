@@ -41,6 +41,22 @@ references. Synchronous filesystem calls exclude BSP preemption, checking
 user buffers page by page. Calls transfer up to 4096 bytes and report actual
 counts. A bad read destination preserves the offset. Errors are negative.
 
+Direct console reads in desktop mode return `-EAGAIN`. The graphical terminal
+uses pipes. In serial mode reads from inherited or duplicated console input
+block for a line. A zero-length read returns zero immediately. The call releases
+VFS scheduling exclusion before queuing for exclusive reader access.
+Bad destinations return `-EFAULT` and preserve unread data. Cancelled waits
+return `-ECANCELED`. Console endpoints do not support SEEK or pipe POLL.
+
+[COM1](https://wiki.osdev.org/Serial_Ports) runs at 115200 8N1. IRQ4 on the
+BSP takes up to 256 bytes at a time and wakes a thread for editing and echo.
+The ring holds 8192 bytes. Lines hold up to 4095 bytes plus LF. CR, LF and
+CRLF each end one line. Ctrl+D on an empty line returns EOF once.
+Receive overflow flushes the queue and requires a fresh line boundary.
+Input loss, overlong lines, invalid UTF-8 and unsupported controls discard the
+whole line with `-EIO`. Signals, cursor movement and wide-glyph erase
+correction remain unavailable.
+
 | Number | Interface | Contract |
 | --- | --- | --- |
 | 10 | WRITE(fd, buffer, size) | Write a file or console |

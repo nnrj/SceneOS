@@ -112,7 +112,7 @@ observable completion criteria.
   processes on ordinary boot. (initial version complete)
 - Static TLS, FS/GS state, thread-local errno, rollback and guard pages. (initial version complete)
 
-## M4: storage and Unix command line (in progress)
+## M4: storage and Unix command line (initial version complete)
 
 - Synchronous block layer and ATA PIO validation driver. (initial version complete,
   AHCI or virtio to follow)
@@ -125,7 +125,8 @@ observable completion criteria.
   (initial QEMU version complete, physical power loss unverified)
 - VFAT names, Unicode paths, short aliases, recovery across directory clusters
   and Chinese input in the desktop. (initial version complete)
-- Provide an interactive rescue console for display-less boots.
+- Interactive COM1 rescue shell, boot option and fallback without VGA or PS/2.
+  (initial QEMU version complete)
 - User shell, pipelines, redirection and basic Unix tools. (initial version
   complete, on-screen terminal in M5)
 

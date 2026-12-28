@@ -1,5 +1,6 @@
 #include <scene/boot.h>
 #include <scene/arch.h>
+#include <scene/memory.h>
 
 #include <limine.h>
 
@@ -12,6 +13,12 @@ static volatile uint64_t base_revision[] = LIMINE_BASE_REVISION(6);
 __attribute__((used, section(".limine_requests")))
 static volatile struct limine_bootloader_info_request bootloader_request = {
     .id = LIMINE_BOOTLOADER_INFO_REQUEST_ID,
+    .revision = 0
+};
+
+__attribute__((used, section(".limine_requests")))
+static volatile struct limine_executable_cmdline_request command_request = {
+    .id = LIMINE_EXECUTABLE_CMDLINE_REQUEST_ID,
     .revision = 0
 };
 
@@ -79,6 +86,25 @@ bool scene_boot_protocol_supported(void) {
     return LIMINE_BASE_REVISION_SUPPORTED(base_revision);
 }
 
+static bool console_requested(const char *command) {
+    const char option[] = "console";
+    while (command != 0 && *command != 0) {
+        if (*command == ' ' || *command == '\t') {
+            ++command;
+            continue;
+        }
+        size_t n = 0;
+        while (command[n] != 0 && command[n] != ' ' && command[n] != '\t') {
+            ++n;
+        }
+        if (n == sizeof(option) - 1U && memcmp(command, option, n) == 0) {
+            return true;
+        }
+        command += n;
+    }
+    return false;
+}
+
 bool scene_boot_collect(struct scene_boot_info *info) {
     if (info == 0 || !scene_boot_protocol_supported()) {
         return false;
@@ -88,6 +114,8 @@ bool scene_boot_collect(struct scene_boot_info *info) {
     info->bootloader_version = 0;
     info->rsdp = 0;
     info->framebuffer = 0;
+    info->console = command_request.response != 0 &&
+        console_requested(command_request.response->cmdline);
     info->initramfs = 0;
     info->initramfs_size = 0;
     const struct limine_module_response *modules = module_request.response;
@@ -152,6 +180,7 @@ bool scene_boot_collect(struct scene_boot_info *info) {
     }
 
     if (framebuffer_request.response != 0 &&
+        framebuffer_request.response->framebuffers != 0 &&
         framebuffer_request.response->framebuffer_count != 0) {
         const struct limine_framebuffer *source =
             framebuffer_request.response->framebuffers[0];

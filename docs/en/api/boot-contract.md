@@ -4,6 +4,7 @@ SceneOS currently boots with Limine protocol base revision 6. The kernel
 requests:
 
 - bootloader name and version;
+- optional executable command line
 - HHDM offset;
 - ACPI RSDP;
 - memory map;
@@ -18,6 +19,14 @@ are optional. A missing framebuffer produces a log and a headless boot; a
 missing or invalid RSDP prevents APIC activation and retains the 8259A
 compatibility path. The physical page allocator claims `USABLE` memory-map
 regions on a per-region basis.
+
+The adapter splits the [Limine configuration](https://github.com/Limine-Bootloader/Limine/blob/trunk/CONFIG.md)
+`cmdline` on spaces or tabs and recognizes the exact lowercase word `console`.
+By default the desktop requires a 32-bit framebuffer at least 640×480 pixels
+with three disjoint 8-bit color channels, each dimension at most 4096 and
+a pitch covering the row up to 65536 bytes. Otherwise serial mode is automatic.
+In serial mode the second argument to `/bin/init` is `console` or, when COM1
+is unavailable, `idle`.
 
 Following the [Limine MP protocol](https://github.com/limine-bootloader/limine-protocol/blob/trunk/PROTOCOL.md#mp-multiprocessor-feature),
 the adapter assigns slot zero to the BSP and collects up to seven additional

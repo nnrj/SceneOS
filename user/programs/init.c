@@ -1,8 +1,22 @@
 #include <scene.h>
 #include <string.h>
 
+static int console(void) {
+    const char *args[] = {"/bin/sh"};
+    puts("SceneOS serial console    help for commands    exit to restart shell");
+    for (;;) {
+        struct scene_exit_status status;
+        const int64_t shell = spawn(1, args);
+        if (shell <= 0 || waitpid((uint64_t)shell, &status) != shell) {
+            return 6;
+        }
+        puts(status.fault == 0 ? "Console shell exited" : "Console shell fault");
+    }
+}
+
 int main(int argc, char **argv) {
-    if (argc != 1 || strcmp(argv[0], "/bin/init") != 0 || argv[1] != 0 || getppid() != 0) {
+    if ((argc != 1 && argc != 2) || strcmp(argv[0], "/bin/init") != 0 ||
+        argv[argc] != 0 || getppid() != 0) {
         return 1;
     }
     puts("ELF64 entry: /bin/init");
@@ -16,6 +30,12 @@ int main(int argc, char **argv) {
         return 3;
     }
     puts("Init waited for /bin/echo");
+    if (argc == 2) {
+        if (strcmp(argv[1], "console") == 0) {
+            return console();
+        }
+        return strcmp(argv[1], "idle") == 0 ? 0 : 1;
+    }
 #if defined(SCENEOS_SHELL_SELF_TEST)
     const char *commands[] = {"/bin/commands"};
     const int64_t shell = spawn(1, commands);

@@ -197,5 +197,7 @@ process. The kernel restricts mode queries, rectangle transfers and input
 to that service. It composites windows and the pointer in user space and
 routes keys and clicks to clients through IPC. Two pipes connect
 `/bin/terminal` to `/bin/sh`. The separate `/bin/counter` owns its state.
-Without a usable framebuffer the system retains serial diagnostics and idle
-scheduling. An interactive rescue console remains future work.
+An explicit console request or an unusable framebuffer skips PS/2 probing
+and display grants. COM1 wakes readers through IRQ4. Init launches, reaps
+and restarts the same `/bin/sh` with standard streams, files and pipes.
+If serial input is unavailable too, init exits and the kernel keeps scheduling.

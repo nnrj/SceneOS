@@ -1,0 +1,96 @@
+"""Drive the ordinary user shell over COM1, without a guest test build."""
+
+from pathlib import Path
+import socket
+import subprocess
+import time
+from typing import BinaryIO
+
+
+def verify(command: list[str], serial_log: Path, timeout: int) -> None:
+    # Redirected QEMU stdio on Windows consumes CR and can drop burst input.
+    # A loopback socket preserves octets and supplies UART backpressure.
+    with socket.socket() as endpoint:
+        endpoint.bind(("127.0.0.1", 0))
+        endpoint.listen(1)
+        endpoint.settimeout(min(10, timeout))
+        command = [*command, "-serial", f"tcp:127.0.0.1:{endpoint.getsockname()[1]}"]
+        deadline = time.monotonic() + timeout
+        with subprocess.Popen(command, stdin=subprocess.DEVNULL) as guest:
+            try:
+                channel, _ = endpoint.accept()
+                endpoint.close()
+                with channel, serial_log.open("wb", buffering=0) as log:
+                    exercise(channel, log, deadline)
+            finally:
+                guest.kill()
+                guest.wait(timeout=5)
+    print("COM1 shell editing, pipelines, EOF, respawn and UTF-8 disk paths verified")
+
+
+def exercise(channel: socket.socket, log: BinaryIO, deadline: float) -> None:
+    pending = bytearray()
+
+    def until(marker: bytes) -> bytes:
+        while marker not in pending:
+            try:
+                channel.settimeout(max(0.001, deadline - time.monotonic()))
+                chunk = channel.recv(4096)
+            except TimeoutError:
+                raise ValueError(f"COM1 waiting for {marker!r}, tail {pending[-120:]!r}") from None
+            if not chunk or time.monotonic() > deadline:
+                raise ValueError(f"COM1 stopped before {marker!r}, tail {pending[-120:]!r}")
+            log.write(chunk)
+            pending.extend(chunk)
+            if b"[PANIC]" in pending or b"[EXCEPTION]" in pending:
+                raise ValueError("kernel fault on COM1")
+        end = pending.index(marker) + len(marker)
+        seen = bytes(pending[:end])
+        del pending[:end]
+        return seen
+
+    send = channel.sendall
+
+    def check(data: str | bytes, result: str, prompt: str = "/") -> None:
+        send(data.encode() if isinstance(data, str) else data)
+        reply = until((prompt + " $ ").encode())
+        # Require the command's output on its own line, never just the echo.
+        if result and ("\r\n" + result + "\r\n").encode() not in reply:
+            raise ValueError(f"COM1 missing {result!r}, tail {reply[-140:]!r}")
+        if not result and (b"sh: " in reply or b"cannot " in reply):
+            raise ValueError(f"COM1 unexpected error: {reply[-140:]!r}")
+
+    until(b"SceneOS serial console")
+    until(b"/ $ ")
+    check("echo serial | upper\r\n", "SERIAL")
+    check("calc (1.5+2)*3\n", "10.5")
+    check("exit\x15echo 删除\x08\x7fkept\r", "kept")
+    check("exit\x03", "")
+    check("mkdir '/data/急救 目录'\r", "")
+    folder = "/data/急救 目录"
+    check("cd '/data/急救 目录'\r", "", folder)
+    check("echo on-disk > résumé.txt\r", "", folder)
+    check("cat RÉSUMÉ.TXT | upper\r", "ON-DISK", folder)
+    check("cd /\n", "")
+    check("sleep 0.04\r", "")
+    send(b"cat | upper\r")
+    until(b"cat | upper\r\n")
+    send(b"read from stdin\r")
+    until(b"\r\nREAD FROM STDIN\r\n")
+    send(b"\x04")
+    until(b"/ $ ")
+    check("exit\x00echo bad\r", "sh: input line discarded")
+    check(b"exit\xff\r", "sh: input line discarded")
+    check(b"exit\xe4\xb8\r", "sh: input line discarded")
+    check("echo replacement-\ufffd\r", "replacement-\ufffd")
+    check("echo limit".ljust(4095) + "\r", "limit")
+    check("exit".ljust(4096) + "\r", "sh: input line discarded")
+    send(b"sleep 0.8\r")
+    until(b"sleep 0.8\r\n")
+    send(b"x" * 9000 + b"exit\r")
+    until(b"/ $ ")
+    if until(b"/ $ ") != b"\r\nsh: input line discarded\r\n/ $ ":
+        raise ValueError("COM1 ring overflow allowed a partial line through")
+    check("exit\r", "Console shell exited")
+    check("\x04", "Console shell exited")
+    check("echo resumed | upper\n", "RESUMED")

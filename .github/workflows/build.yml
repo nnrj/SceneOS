@@ -266,6 +266,12 @@ jobs:
       - name: Validate shell with PIC and TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --shell --pic --tsc-clock --timeout 15
 
+      - name: Exercise the serial shell with a framebuffer and a local scheduler
+        run: python3 tools/scenectl.py smoke --console --lapic-scheduler --cpus 2
+
+      - name: Verify serial fallback without VGA or PS/2 in Release
+        run: python3 tools/scenectl.py smoke --preset release --headless --pic --tsc-clock
+
       - name: Verify Pinyin file paths, desktop transfers, pointer and process reaping
         run: python3 tools/scenectl.py smoke --desktop
 

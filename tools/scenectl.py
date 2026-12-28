@@ -20,9 +20,9 @@ import urllib.request
 import zipfile
 
 if __package__:
-    from . import data_disk, desktop_check, qemu_monitor, text_assets
+    from . import console_check, data_disk, desktop_check, qemu_monitor, text_assets
 else:
-    import data_disk, desktop_check, qemu_monitor, text_assets
+    import console_check, data_disk, desktop_check, qemu_monitor, text_assets
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -535,8 +535,11 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
         programs["bin/commands"] = (build_directory / "bin" / "commands.elf").read_bytes()
     programs.update(text_assets.resources())
     (image_root / "boot" / "initramfs.cpio").write_bytes(initramfs_bytes(programs))
-    shutil.copy2(ROOT / "boot" / "limine.conf", image_root / "boot" / "limine")
-    shutil.copy2(ROOT / "boot" / "limine.conf", image_root / "EFI" / "BOOT")
+    config = (ROOT / "boot" / "limine.conf").read_bytes()
+    if getattr(arguments, "console", False):
+        config += b"\ncmdline: console\n"
+    for directory in ("boot/limine", "EFI/BOOT"):
+        (image_root / directory / "limine.conf").write_bytes(config)
 
     for name in ("limine-bios.sys", "limine-bios-cd.bin", "limine-uefi-cd.bin"):
         shutil.copy2(package / name, image_root / "boot" / "limine")
@@ -575,13 +578,20 @@ def find_qemu_firmware(emulator: str) -> Path:
     )
 
 
-def run_qemu_iso(emulator: str, image: Path, cpus: int) -> None:
+def qemu_display(console: bool) -> list[str]:
+    if console:
+        print("SceneOS console on COM1. Press Ctrl+A then X to exit QEMU.", flush=True)
+        return ["-display", "none", "-serial", "mon:stdio"]
+    return ["-serial", "stdio"]
+
+
+def run_qemu_iso(emulator: str, image: Path, cpus: int, console: bool) -> None:
     run([
         emulator,
         "-machine", "q35",
         "-smp", str(cpus),
         "-m", "256M",
-        "-serial", "stdio",
+        *qemu_display(console),
         "-no-reboot",
         "-no-shutdown",
         "-cdrom", str(image),
@@ -590,7 +600,7 @@ def run_qemu_iso(emulator: str, image: Path, cpus: int) -> None:
     ])
 
 
-def run_qemu_directory(emulator: str, image_root: Path, cpus: int) -> None:
+def run_qemu_directory(emulator: str, image_root: Path, cpus: int, console: bool) -> None:
     firmware = find_qemu_firmware(emulator)
     run([
         emulator,
@@ -599,7 +609,7 @@ def run_qemu_directory(emulator: str, image_root: Path, cpus: int) -> None:
         "-m", "256M",
         "-drive",
         f"if=pflash,format=raw,readonly=on,file={firmware.as_posix()}",
-        "-serial", "stdio",
+        *qemu_display(console),
         "-no-reboot",
         "-no-shutdown",
         "-drive", f"format=raw,file=fat:rw:{image_root.as_posix()}",
@@ -621,12 +631,14 @@ def command_run(arguments: argparse.Namespace) -> None:
         if use_directory:
             _, image_root = prepare_boot_tree(arguments)
             print("Using QEMU UEFI virtual FAT media (no ISO tool required).")
-            run_qemu_directory(emulator, image_root, arguments.cpus)
+            run_qemu_directory(emulator, image_root, arguments.cpus, arguments.console)
         else:
             image = command_image(arguments)
-            run_qemu_iso(emulator, image, arguments.cpus)
+            run_qemu_iso(emulator, image, arguments.cpus, arguments.console)
         return
 
+    if arguments.console:
+        raise SceneCtlError("Interactive serial console requires QEMU")
     if arguments.cpus != 1:
         raise SceneCtlError("Multiple CPUs require QEMU")
     if arguments.media == "directory":
@@ -665,6 +677,7 @@ def ata_options(image: Path, serial: str, slow: bool = False) -> list[str]:
 
 
 def command_smoke(arguments: argparse.Namespace) -> None:
+    console = arguments.console or arguments.headless
     if arguments.slow_disk and not arguments.block:
         raise SceneCtlError("--slow-disk requires --block")
     if arguments.accel != "tcg" and not (arguments.process or arguments.programs):
@@ -674,7 +687,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     if arguments.smp and (arguments.cpus < 2 or arguments.pic):
         raise SceneCtlError("--smp requires APIC and at least two CPUs")
     if arguments.timeout is None:
-        arguments.timeout = 75 if arguments.desktop else (25 if arguments.cpus > 1 else 10)
+        arguments.timeout = 75 if arguments.desktop else (25 if arguments.cpus > 1 or console else 10)
     emulator = find_tool("qemu")
     if emulator is None:
         raise SceneCtlError("QEMU was not found; run doctor for details")
@@ -685,18 +698,23 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     serial_log.unlink(missing_ok=True)
     command = [
         emulator,
-        "-machine", "q35",
+        "-machine", "q35,i8042=off" if arguments.headless else "q35",
         "-accel", arguments.accel,
         "-smp", str(arguments.cpus),
         "-m", "256M",
         "-drive",
         f"if=pflash,format=raw,readonly=on,file={firmware.as_posix()}",
         "-display", "none",
-        "-serial", f"file:{serial_log}",
         "-no-reboot",
         "-no-shutdown",
         "-drive", f"format=raw,file=fat:rw:{image_root.as_posix()}",
     ]
+    if arguments.headless:
+        command.extend(["-vga", "none"])
+    if console:
+        command.extend(["-monitor", "none"])
+    else:
+        command.extend(["-serial", f"file:{serial_log}"])
     if arguments.block:
         disk = build_directory / "block-test.raw"
         expected_disk = bytearray(8192 * 512)
@@ -723,7 +741,9 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     elif interactive_input_test:
         command.extend(["-monitor", "stdio"])
     print("+", " ".join(command))
-    if arguments.desktop:
+    if console:
+        console_check.verify(command, serial_log, arguments.timeout)
+    elif arguments.desktop:
         desktop_check.verify(command, serial_log, arguments.timeout)
     elif interactive_input_test:
         process = subprocess.Popen(
@@ -931,8 +951,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             f"Interrupt controller: {interrupt_controller}",
             "IRQ registration lifecycle: verified",
             "Registered IRQ handlers: 1",
-            "PS/2 keyboard: ready",
-            "PS/2 mouse: ready",
+            "Registered IRQ handlers after input: 1" if console else
             "Registered IRQ handlers after input: 3",
             "PIT timer frequency: 100",
             "Hardware timer ticks observed:",
@@ -947,6 +966,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "Kernel heap committed pages:",
             "Kernel heap allocated bytes: 0",
         )
+        if not console:
+            expected += ("PS/2 keyboard: ready", "PS/2 mouse: ready")
     if not arguments.exception:
         if not arguments.pic:
             expected += ("PIT interrupt GSI:",)
@@ -978,12 +999,25 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                 "ELF64 entry: /bin/init",
                 "SceneOS user program launched by init",
                 "Init waited for /bin/echo",
-                "Desktop ready" if not (arguments.shell or arguments.files) else "Init process reaped",
                 "Bootstrap complete. Entering BSP idle loop.",
-                "BSP idle interrupt wakeup: verified",
             )
-            if not (arguments.shell or arguments.files):
-                expected += ("Desktop bitmap font ready", "Desktop pinyin index ready")
+            if console:
+                expected += (
+                    "COM1 input: IRQ 4 ready", "SceneOS serial console", "Console shell exited",
+                    "No usable display, selecting console" if arguments.headless else
+                    "Console requested by boot command line",
+                    "Framebuffer: unavailable" if arguments.headless else "Framebuffer width: 1024",
+                )
+                if output.count("Console shell exited") != 2 or any(marker in output for marker in (
+                    "Desktop ready", "Console shell fault", "PS/2 keyboard: ready", "PS/2 mouse: ready"
+                )):
+                    raise SceneCtlError("unexpected desktop, input device or shell lifecycle in console")
+            else:
+                expected += ("BSP idle interrupt wakeup: verified",)
+                if arguments.shell or arguments.files:
+                    expected += ("Init process reaped",)
+                else:
+                    expected += ("Desktop ready", "Desktop bitmap font ready", "Desktop pinyin index ready")
     if arguments.lapic_scheduler and not (arguments.exception or arguments.page_fault):
         if arguments.pic:
             expected += ("Local scheduler unavailable, retaining PIT",)
@@ -1310,6 +1344,7 @@ def parser() -> argparse.ArgumentParser:
         if name != "clean":
             command.add_argument("--lapic-scheduler", action="store_true")
         if name == "image":
+            command.add_argument("--console", action="store_true", help="boot to COM1")
             command.add_argument(
                 "--image-tool",
                 choices=("auto", "xorriso"),
@@ -1318,6 +1353,7 @@ def parser() -> argparse.ArgumentParser:
         command.set_defaults(handler=handler)
 
     run_command = subcommands.add_parser("run")
+    run_command.add_argument("--console", action="store_true", help="use the QEMU serial shell")
     run_command.add_argument("--cpus", type=int, choices=range(1, 9), default=1)
     run_command.add_argument("--lapic-scheduler", action="store_true")
     run_command.add_argument("--preset", choices=("dev", "release"), default="dev")
@@ -1343,12 +1379,16 @@ def parser() -> argparse.ArgumentParser:
     smoke.add_argument("--cpus", type=int, choices=range(1, 9), help="QEMU CPUs (1, or 4 for --smp)")
     smoke.add_argument("--lapic-scheduler", action="store_true",
                        help="prefer local APIC slices and one-shot idle wakeups, with PIT fallback")
-    smoke.add_argument("--timeout", type=int, help="seconds per boot (10, 25 for multiple CPUs, 75 for --desktop)")
+    smoke.add_argument("--timeout", type=int, help="seconds per boot (10, 25 for multiple CPUs or serial console, 75 for --desktop)")
     smoke.add_argument("--slow-disk", action="store_true",
                        help="limit disposable --block media to two write requests per second")
     smoke.add_argument("--accel", choices=("tcg", "whpx", "kvm"), default="tcg",
                        help="use hardware for --process (all SIMD traps required) or --programs")
     fault_tests = smoke.add_mutually_exclusive_group()
+    fault_tests.add_argument("--console", action="store_true",
+                             help="exercise COM1 and the shell with a usable framebuffer")
+    fault_tests.add_argument("--headless", action="store_true",
+                             help="boot without VGA or PS/2 and exercise console fallback")
     fault_tests.add_argument(
         "--desktop",
         action="store_true",

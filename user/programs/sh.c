@@ -244,6 +244,11 @@ int main(int argc, char **argv) {
         for (;;) {
             char c;
             const int64_t n = read(0, &c, 1);
+            if (n == -SCENE_EIO) {
+                error("input line discarded");
+                length = 0;
+                break;
+            }
             if (n <= 0) {
                 return n == 0 ? status : 1;
             }

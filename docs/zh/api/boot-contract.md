@@ -3,6 +3,7 @@
 SceneOS 当前通过 Limine protocol base revision 6 启动。内核请求：
 
 - bootloader 名称和版本；
+- 可选内核命令行
 - HHDM 偏移；
 - ACPI RSDP；
 - 内存映射；
@@ -15,6 +16,12 @@ SceneOS 当前通过 Limine protocol base revision 6 启动。内核请求：
 framebuffer 缺失时内核记录日志并继续 headless；RSDP 缺失或校验失败时不能
 启用 APIC 路径，将保留 8259A 兼容路径。内存映射中的 `USABLE` 区域由物理页
 分配器按区域接管。
+
+[Limine 配置](https://github.com/Limine-Bootloader/Limine/blob/trunk/CONFIG.md)的
+`cmdline` 按空格或制表符分词，独立小写 `console` 请求串口。缺省尝试桌面，
+需要至少 640×480 的 32 位帧缓冲，三个不重叠的 8 位颜色通道，每边至多
+4096 像素，行距须覆盖整行且不超过 65536 字节。不满足时自动转入串口模式。
+在该模式下 `/bin/init` 的第二个参数为 `console`，COM1 不可用时为 `idle`。
 
 启动适配层按 [Limine MP 协议](https://github.com/limine-bootloader/limine-protocol/blob/trunk/PROTOCOL.md#mp-multiprocessor-feature)
 将 BSP 放在槽 0，再收集最多七个 xAPIC 辅助处理器。启动令牌只由适配层解引用。

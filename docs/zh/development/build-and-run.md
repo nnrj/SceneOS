@@ -93,6 +93,26 @@ python tools/scenectl.py build --preset release --fresh
 GitHub Actions 会在临时 Linux runner 中安装工具、构建 ISO，并通过 QEMU 串口
 执行启动冒烟测试。该 CI 环境与物理开发机隔离。
 
+## 串口救援模式
+
+```powershell
+.\run.ps1 --console
+python tools/scenectl.py smoke --console
+python tools/scenectl.py smoke --headless
+```
+
+运行命令打开 QEMU 串口，等待 `/ $ ` 后输入 `help` 或 `echo hello | upper`。
+用 [QEMU 复用键](https://www.qemu.org/docs/master/system/mux-chardev.html)
+Ctrl+A 再按 X 退出虚拟机。Windows 宿主键盘编码和快速粘贴受
+[QEMU stdio 后端](https://github.com/qemu/qemu/blob/master/chardev/char-win-stdio.c)
+限制，建议手动输入 ASCII。串口本身接受 UTF-8。使用 `image --console` 可为 ISO
+写入相同启动参数。日常运行与桌面共用项目数据盘。
+
+两项回归均用普通构建与一次性磁盘，默认限时 25 秒。前者在保留显卡时指定模式，
+后者移除 VGA 和 i8042 并保留默认配置。脚本通过仅绑定本机的
+[QEMU 串口连接](https://www.qemu.org/docs/master/system/invocation.html)
+逐轮比对实际输出，覆盖编辑、UTF-8 路径、输入溢出、管道、EOF 和 Shell 重启。
+
 ## 验收
 
 QEMU 串口应输出 `SceneOS kernel bootstrap`、GDT/TSS/IDT、bootloader、内存

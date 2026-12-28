@@ -27,6 +27,12 @@ Init waited for /bin/echo
 Desktop ready
 ```
 
+In [serial mode](build-and-run.md), init launches `/bin/sh`, waits and restarts
+it on exit. Backspace or DEL erases a Unicode scalar. Ctrl+U clears the line.
+Ctrl+C cancels editing without killing a running program. Ctrl+D returns EOF
+on an empty line and submits a nonempty one. Run `cat | upper`, type a line,
+check its uppercase output and press Ctrl+D on an empty line to return.
+
 The desktop talks to separate terminal and counter clients over the
 [window protocol](../api/desktop.md). Terminal connects the shell's three
 standard streams. Programs access files, processes and messaging via

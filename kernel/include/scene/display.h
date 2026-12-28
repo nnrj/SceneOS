@@ -6,7 +6,7 @@
 
 /* Only the trusted desktop launched by init receives display/input access.
  * Process IDs are never reused. No framebuffer address crosses the ABI. */
-void scene_display_init(const struct scene_framebuffer *framebuffer);
+bool scene_display_init(const struct scene_framebuffer *framebuffer);
 void scene_display_grant(scene_pid pid);
 int64_t scene_display_call(uint64_t number, uintptr_t address, uint64_t deadline);
 

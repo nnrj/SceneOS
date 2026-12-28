@@ -94,6 +94,29 @@ GitHub Actions installs tools in an ephemeral Linux runner, builds the ISO, and
 checks boot progress through the QEMU serial console. This CI environment is
 isolated from physical development machines.
 
+## Serial rescue mode
+
+```powershell
+.\run.ps1 --console
+python tools/scenectl.py smoke --console
+python tools/scenectl.py smoke --headless
+```
+
+Wait for `/ $ ` on QEMU serial, then try `help` or `echo hello | upper`.
+Use the [QEMU multiplexer](https://www.qemu.org/docs/master/system/mux-chardev.html)
+shortcut Ctrl+A then X to quit. Type ASCII manually on Windows because
+the [QEMU stdio backend](https://github.com/qemu/qemu/blob/master/chardev/char-win-stdio.c)
+limits keyboard encoding and burst pastes. COM1 itself accepts UTF-8.
+Use `image --console` to embed the same boot option in an ISO. Interactive
+runs share the project's data disk with the desktop.
+
+Both checks use ordinary builds and disposable disks with a 25-second
+default deadline. The first explicitly selects the mode with VGA present.
+The second removes VGA and i8042 and retains the default boot configuration.
+The harness compares replies on a loopback-only
+[QEMU serial connection](https://www.qemu.org/docs/master/system/invocation.html),
+covering editing, UTF-8 paths, input overflow, pipes, EOF and shell restart.
+
 ## Acceptance signal
 
 The QEMU serial console should report `SceneOS kernel bootstrap`, GDT/TSS/IDT,

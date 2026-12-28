@@ -25,6 +25,11 @@ Init waited for /bin/echo
 Desktop ready
 ```
 
+[串口模式](build-and-run.md)下 init 直接启动和等待 `/bin/sh`，退出后重启。
+Backspace 或 DEL 删除一个 Unicode 标量，Ctrl+U 清空本行，Ctrl+C 放弃编辑，
+Ctrl+D 在空行结束当前输入，非空时提交该行。Ctrl+C 不终止正在运行的程序。
+输入 `cat | upper`，再输入一行，确认大写结果后在空行按 Ctrl+D 回到提示符。
+
 桌面通过[窗口协议](../api/desktop.md)与独立的终端和计数器通信。终端连接
 Shell 的输入、输出和错误流。应用通过[系统调用](../api/process.md)访问文件、
 进程和消息。`--shell` 和 `--files` 用专项程序替换桌面，结束后启动线程回收

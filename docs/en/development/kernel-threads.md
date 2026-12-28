@@ -219,8 +219,9 @@ Each pass runs up to 32 due callbacks in normal context then yields once,
 rechecking wait deadlines. A quiet system relies on PIT, device IRQs or
 the local timer's earliest deadline. Dispatch can lag by more than
 one tick. After returning from a hardware wait with PIT progress, bootstrap
-prints `BSP idle interrupt wakeup: verified` once. The [desktop](../api/desktop.md)
-handles visible interaction.
+prints `BSP idle interrupt wakeup: verified` once. Interactive serial mode
+omits this message to preserve the prompt. The [desktop](../api/desktop.md)
+handles graphical interaction.
 
 ## Validation
 

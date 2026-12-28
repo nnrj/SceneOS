@@ -173,7 +173,8 @@ NMI 不在该保证内。异常和 panic 仍永久停机。
 每轮在普通上下文最多执行 32 个到期回调，然后 yield 一次，重新检查等待截止时间。
 无工作时依赖 100 Hz PIT、设备 IRQ 或本地定时器最早截止唤醒，回调或
 线程延迟可能超过一个 tick。启动后首次从等待返回且 PIT 已前进时，串口仅报告
-一次 `BSP idle interrupt wakeup: verified`。可见交互由[桌面服务](../api/desktop.md)提供。
+一次 `BSP idle interrupt wakeup: verified`。串口交互模式省略这条消息以免覆盖提示符。
+图形交互由[桌面服务](../api/desktop.md)提供。
 
 ## 验证
 

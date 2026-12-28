@@ -1,4 +1,5 @@
 #include <scene/ata.h>
+#include <scene/console.h>
 #include <scene/fat32.h>
 #include <scene/heap.h>
 #include <scene/log.h>
@@ -827,6 +828,10 @@ int64_t scene_vfs_call(uint64_t number, uint64_t a, uint64_t b, uint64_t c, uint
     struct scene_files *files = scene_process_files();
     if (files == 0 || !scene_thread_preempt_disable()) {
         return -SCENE_EINVAL;
+    }
+    if (number == SCENE_SYS_READ && a < SCENE_FD_MAX && files->entries[a] == &console_in) {
+        (void)scene_thread_preempt_enable();
+        return scene_console_read(b, c);
     }
     if ((number == SCENE_SYS_READ || number == SCENE_SYS_WRITE) &&
         a < SCENE_FD_MAX && files->entries[a] != 0 && files->entries[a]->kind == PIPE) {

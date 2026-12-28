@@ -319,7 +319,10 @@ int main(int argc, char **argv) {
         return getcwd(name, sizeof(name)) == 5 && strcmp(name, "/data") == 0 &&
             write(3, "child", 5) == 5 ? 0 : 30;
     }
-    if (chdir("/bin//.././data/") != 0 || getcwd(name, sizeof(name)) != 5 ||
+    if (read(0, actual, 0) != 0 || read(0, actual, 1) != -SCENE_EAGAIN ||
+        read(1, actual, 1) != -SCENE_EBADF || write(0, actual, 1) != -SCENE_EBADF ||
+        dup2(0, 3) != 3 || read(3, actual, 1) != -SCENE_EAGAIN || close(3) != 0 ||
+        chdir("/bin//.././data/") != 0 || getcwd(name, sizeof(name)) != 5 ||
         strcmp(name, "/data") != 0 || open("../bin/init", SCENE_O_WRONLY) != -SCENE_EROFS ||
         open("/data/too-long-name.txt", SCENE_O_RDONLY) != -SCENE_ENOENT ||
         open("/data", SCENE_O_RDONLY) != -SCENE_EISDIR ||

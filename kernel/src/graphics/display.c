@@ -10,14 +10,21 @@ static bool pending;
 static bool parallel_reported;
 static struct scene_input_event buffered;
 
-void scene_display_init(const struct scene_framebuffer *fb) {
-    if (fb != 0 && fb->address != 0 && fb->bits_per_pixel == 32U && fb->width > 0 &&
-        fb->height > 0 && fb->width <= 4096U && fb->height <= 4096U &&
+bool scene_display_init(const struct scene_framebuffer *fb) {
+    if (fb != 0 && fb->address != 0 && fb->bits_per_pixel == 32U && fb->width >= 640U &&
+        fb->height >= 480U && fb->width <= 4096U && fb->height <= 4096U &&
         fb->pitch >= fb->width * 4U && fb->pitch <= 65536U &&
         fb->red_mask_size == 8U && fb->green_mask_size == 8U && fb->blue_mask_size == 8U &&
         fb->red_mask_shift <= 24U && fb->green_mask_shift <= 24U && fb->blue_mask_shift <= 24U) {
-        screen = fb;
+        const uint32_t red = 255U << fb->red_mask_shift;
+        const uint32_t green = 255U << fb->green_mask_shift;
+        const uint32_t blue = 255U << fb->blue_mask_shift;
+        if ((red & green) == 0 && (red & blue) == 0 && (blue & green) == 0) {
+            screen = fb;
+            return true;
+        }
     }
+    return false;
 }
 
 void scene_display_grant(scene_pid pid) {

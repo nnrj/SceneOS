@@ -11,6 +11,11 @@ and see `HELLO`. Click **+ 1** or **Reset**, drag the title bars, or press Tab
 to switch focus. Type `exit` to close the shell and click Terminal on the
 taskbar to launch a fresh session. See [Quick start](#quick-start).
 
+Run `python tools/scenectl.py run --console` for the same shell on COM1.
+Without a usable framebuffer SceneOS selects this mode automatically.
+Type `help` at the `/ $ ` prompt. Press Ctrl+A then X to quit QEMU.
+Use `smoke --console` and `smoke --headless` for interactive serial checks.
+
 The kernel starts through the Limine boot protocol, initializes a serial debug console, reports boot
 information, installs its own GDT/TSS/IDT and CR3, manages physical pages with
 per-region bitmaps, maps and unmaps 4 KiB pages, provides a reusable

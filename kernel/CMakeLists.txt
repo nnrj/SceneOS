@@ -3,6 +3,7 @@ set(SCENEOS_KERNEL_SOURCES
     src/boot/limine_boot.c
     src/core/block.c
     src/core/clock.c
+    src/core/console.c
     src/core/elf.c
     src/fs/fat32.c
     src/fs/fat_name.c

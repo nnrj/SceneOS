@@ -3,6 +3,7 @@
 #include <scene/clock.h>
 #include <scene/cpu.h>
 #include <scene/descriptors.h>
+#include <scene/display.h>
 #include <scene/exceptions.h>
 #include <scene/framebuffer.h>
 #include <scene/heap.h>
@@ -263,22 +264,29 @@ void kmain(void) {
         scene_irq_registered_count()
     );
     scene_input_init();
-    if (!scene_ps2_controller_init()) {
-        scene_panic("PS/2 controller initialization failed");
+    if (boot_info.console) {
+        scene_log_line("Console requested by boot command line");
+    } else if (!scene_display_init(boot_info.framebuffer)) {
+        boot_info.console = true;
+        scene_log_line("No usable display, selecting console");
+    } else {
+        if (!scene_ps2_controller_init()) {
+            scene_panic("PS/2 controller initialization failed");
+        }
+        if (!scene_ps2_keyboard_init()) {
+            scene_panic("PS/2 keyboard initialization failed");
+        }
+        scene_log_line("PS/2 keyboard: ready");
+        if (!scene_ps2_mouse_init()) {
+            scene_panic("PS/2 mouse initialization failed");
+        }
+        scene_log_line("PS/2 mouse: ready");
+        scene_log_line(scene_ps2_mouse_has_extra_buttons()
+            ? "PS/2 mouse protocol: Explorer (4 bytes, 5 buttons)"
+            : scene_ps2_mouse_has_wheel()
+            ? "PS/2 mouse protocol: IntelliMouse (4 bytes)"
+            : "PS/2 mouse protocol: standard (3 bytes)");
     }
-    if (!scene_ps2_keyboard_init()) {
-        scene_panic("PS/2 keyboard initialization failed");
-    }
-    scene_log_line("PS/2 keyboard: ready");
-    if (!scene_ps2_mouse_init()) {
-        scene_panic("PS/2 mouse initialization failed");
-    }
-    scene_log_line("PS/2 mouse: ready");
-    scene_log_line(scene_ps2_mouse_has_extra_buttons()
-        ? "PS/2 mouse protocol: Explorer (4 bytes, 5 buttons)"
-        : scene_ps2_mouse_has_wheel()
-        ? "PS/2 mouse protocol: IntelliMouse (4 bytes)"
-        : "PS/2 mouse protocol: standard (3 bytes)");
     scene_log_u64(
         "Registered IRQ handlers after input: ",
         scene_irq_registered_count()
@@ -522,7 +530,9 @@ void kmain(void) {
     if (boot_info.framebuffer != 0) {
         scene_log_u64("Framebuffer width: ", boot_info.framebuffer->width);
         scene_log_u64("Framebuffer height: ", boot_info.framebuffer->height);
-        scene_framebuffer_draw_boot_scene(boot_info.framebuffer);
+        if (!boot_info.console) {
+            scene_framebuffer_draw_boot_scene(boot_info.framebuffer);
+        }
     } else {
         scene_log_line("Framebuffer: unavailable; continuing in headless mode");
     }
@@ -684,7 +694,10 @@ void kmain(void) {
         }
         if (!reported_wakeup && result == SCENE_IDLE_WOKE &&
             scene_timer_ticks() != idle_start) {
-            scene_log_line("BSP idle interrupt wakeup: verified");
+            /* The console now owns the terminal, including its prompt. */
+            if (!boot_info.console) {
+                scene_log_line("BSP idle interrupt wakeup: verified");
+            }
             reported_wakeup = true;
         }
     }
