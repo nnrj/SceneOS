@@ -52,7 +52,7 @@ x86-64 continuation 单独记录特权级切换所需的内核栈顶。每次关
 每次选中工作线程重新装入时间片。启动线程不参与倒计时，仍负责主动 idle/yield。
 普通输入 IRQ 只标记就绪，Local APIC timer 向量 48 不计入时间片。
 
-架构层先完成 IRQ0 handler 和 EOI，只在从 IF 开启的 Ring 0 返回时调用调度钩子。
+架构层先完成 IRQ0 handler 和 EOI，在保存的 IF 开启时调用调度钩子，覆盖 Ring 0 和 Ring 3。
 进入时中断仍关闭，汇编已保存通用寄存器。时间片耗尽时复用原 continuation
 切栈，被打断线程的 IRQ 帧留在自己的保护栈上。下次选中后从同一调用点恢复，
 经汇编恢复通用寄存器并 `iretq` 返回。中断处理期间不调用定时器回调或等待条件。
@@ -60,7 +60,7 @@ x86-64 continuation 单独记录特权级切换所需的内核栈顶。每次关
 
 可抢占代码必须保护共享可变对象。线程状态变更和软件定时器堆操作已用本地
 中断保护。物理分配、页表和内核堆已对单次调用提供[不可抢占保护](early-exceptions-and-memory.md)，
-调用方仍需协调多步操作与资源生命期。普通启动暂不自动开启抢占，仍限单 BSP、Ring 0 和整数现场。
+调用方仍需协调多步操作与资源生命期。普通启动暂不自动开启抢占，仍限单 BSP 和整数现场。
 
 ## 栈与生命周期
 
@@ -198,4 +198,4 @@ python tools/scenectl.py smoke --preset release --thread-preempt --pic --tsc-clo
 保护页、异常和缺页专项仍独立运行。
 
 [Ring 3 专项](ring3.md)复用工作栈验证跨特权级返回。另有
-[私有地址空间](early-exceptions-and-memory.md)测试。通用用户线程和系统调用仍待实现。
+[私有地址空间](early-exceptions-and-memory.md)测试及[用户进程与系统调用](../api/process.md)测试。

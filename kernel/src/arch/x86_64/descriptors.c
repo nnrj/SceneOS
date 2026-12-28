@@ -33,11 +33,7 @@ struct __attribute__((packed)) task_state_segment {
 _Static_assert(sizeof(struct task_state_segment) == 104U, "invalid x86-64 TSS");
 _Static_assert(offsetof(struct task_state_segment, rsp0) == 4U, "invalid TSS RSP0 offset");
 
-#if defined(SCENEOS_RING3_SELF_TEST)
 static uint64_t global_descriptor_table[7];
-#else
-static uint64_t global_descriptor_table[5];
-#endif
 static struct task_state_segment kernel_tss;
 static uint8_t ring0_stack[SCENE_RING0_STACK_SIZE]
     __attribute__((aligned(16)));
@@ -84,11 +80,9 @@ void scene_arch_descriptors_init(void) {
     global_descriptor_table[0] = UINT64_C(0x0000000000000000);
     global_descriptor_table[1] = UINT64_C(0x00af9b000000ffff);
     global_descriptor_table[2] = UINT64_C(0x00cf93000000ffff);
-#if defined(SCENEOS_RING3_SELF_TEST)
     /* User data (0x2b) and 64-bit code (0x33) follow the two TSS slots. */
     global_descriptor_table[5] = UINT64_C(0x00cff3000000ffff);
     global_descriptor_table[6] = UINT64_C(0x00affb000000ffff);
-#endif
 
     scene_arch_select_kernel_stack(0);
     kernel_tss.ist1 = stack_top(double_fault_stack, sizeof(double_fault_stack));

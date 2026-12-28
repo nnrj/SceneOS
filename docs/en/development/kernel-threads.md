@@ -71,7 +71,7 @@ does not count down and still drives idle or yield. Device IRQs mark workers
 ready. Local APIC timer vector 48 does not charge the slice.
 
 After the IRQ0 handler and EOI, the architecture calls the scheduler hook
-only for a Ring 0 return with saved IF set. Interrupts remain masked and
+on Ring 0 and Ring 3 returns with saved IF set. Interrupts remain masked and
 assembly has saved the GPRs. An expired slice uses the existing continuation
 switch. The interrupted worker keeps its IRQ frame on its own guarded stack.
 When selected again it returns through the same call chain, restores GPRs and
@@ -83,7 +83,7 @@ Preemptible code must protect shared mutable objects. Local interrupt exclusion
 covers scheduler mutations and software timer heap operations. Individual
 [memory operations](early-exceptions-and-memory.md) exclude BSP preemption.
 Workers coordinate multi-step transactions and object lifetimes. Preemption
-is off on ordinary boot and limited to integer context on one BSP in Ring 0.
+is off on ordinary boot and limited to integer context on one BSP.
 
 ## Stacks and lifetime
 
@@ -258,4 +258,4 @@ exception and page-fault tests remain separate.
 
 The [Ring 3 test](ring3.md) reuses worker stacks for hardware privilege returns.
 [Private address spaces](early-exceptions-and-memory.md) have a separate test.
-General user threads and system calls remain future work.
+See also [user processes and system calls](../api/process.md).

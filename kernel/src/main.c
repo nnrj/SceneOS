@@ -11,6 +11,7 @@
 #include <scene/log.h>
 #include <scene/paging.h>
 #include <scene/physical.h>
+#include <scene/process.h>
 #include <scene/ps2_controller.h>
 #include <scene/ps2_keyboard.h>
 #include <scene/ps2_mouse.h>
@@ -48,6 +49,9 @@
 #endif
 #if defined(SCENEOS_SPACE_SELF_TEST)
 #include "tests/address_space.h"
+#endif
+#if defined(SCENEOS_PROCESS_SELF_TEST)
+#include "tests/process.h"
 #endif
 
 static uint32_t timer_callback_results[2];
@@ -587,10 +591,18 @@ void kmain(void) {
     scene_log_line("Private address spaces: verified");
 #endif
 
+#if defined(SCENEOS_PROCESS_SELF_TEST)
+    if (!scene_process_self_test()) {
+        scene_panic("User process self-test failed");
+    }
+    scene_log_line("User process lifecycle: verified");
+#endif
+
     scene_log_line("Bootstrap complete. Entering BSP idle loop.");
     const uint64_t idle_start = scene_timer_ticks();
     bool reported_wakeup = false;
     for (;;) {
+        scene_process_reap_orphans();
         const enum scene_idle_result result = scene_thread_idle_once();
         if (result == SCENE_IDLE_INVALID) {
             scene_panic("Invalid bootstrap idle context");

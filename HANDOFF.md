@@ -136,19 +136,20 @@
 - 等待与阻塞输入支持绝对单调纳秒截止时间、按 ID 取消当前阻塞和四种结果。
 - 启动线程在初始化后驱动空闲循环，IRQ 唤醒后限量处理定时器回调并让出 CPU。
 - 逐线程不可抢占区支持嵌套，深度非零时拒绝调度，区内保留中断交付。
-- 可选 PIT 抢占限 Ring 0 工作线程，嵌套保护区内时间片用完会推迟到最外层退出。
+- 可选 PIT 抢占覆盖 Ring 0 和 Ring 3，嵌套保护区内时间片用完会推迟到最外层退出。
 - TSS RSP0 按目标工作线程切换，回到启动线程时恢复独立的 Ring 0 入口栈。
 - 私有地址空间有独占低半区，支持共享高半内核映射、跨页复制、调度切换与回收。
 - 工作线程低、普通、高三级调度机会比为 1∶2∶4，默认普通。每轮返回启动线程，
   FIFO 通知顺序独立于调度等级。
 - `--ring3` 仅在专项构建执行内置用户程序，验证硬件切栈、PIT 返回和页保护。
   普通启动保持 Ring 0 协作模式，仅登记启动线程，不创建后台任务。无 sleep/join、
-  FPU/SIMD/TLS、SMP、独立进程或通用系统调用。输入队列仍是单消费者。
-  空中间页表尚不回收。
+  FPU/SIMD/TLS 或 SMP。输入队列仍是单消费者。内核高半区空中间页表尚不回收。
+- `--process` 验证正式进程执行和系统调用。每进程一条线程和私有根，父方等待并回收。
 
 ## 最近关键提交
 
 ```text
+cb25c97 feat: isolate worker address spaces and validate cross-page user copies
 82d51f5 feat: exercise x86-64 Ring 3 transitions and user page protections in QEMU
 2b7e082 feat: switch x86-64 TSS entry stacks with BSP continuations
 af31190 feat: grow BSP worker records on demand and reclaim empty tail groups
@@ -547,12 +548,22 @@ python tools/scenectl.py smoke --mouse --timeout 10
   扩充共享引用验收后，`build/verify/process-20261228/space/` 20 组本地 QEMU
   回归均通过（时限 18 秒），两种普通构建已恢复。未运行远端 CI、ISO 或真机。
 
+## 2026-12-28 进程生命周期与系统调用
+
+- `scene/process.h` 提供同步映像加载、独立入口、64 KiB NX 保护栈、单调 PID 和
+  一次性等待。用户进程要求先启动 PIT 抢占。系统调用走 `int 0x81`，共享编号在
+  `include/scene/abi.h`。用户异常退出保留向量、错误码与地址。内核异常仍致命。
+- `--process` 两轮核对同址忙循环抢占、进程身份、让出、时钟、非法调用、
+  阻塞等待、六类用户异常和资源回收。测试映像为内置字节，尚未引入 ELF 和 initramfs。
+- Dev/Release 共 18 组 QEMU 回归通过，含进程 6 组、Ring 3、抢占、地址空间、
+  保护页、异常、等待、页故障和普通启动。普通构建已恢复，未运行远端 CI、ISO 或真机。
+
 ## 建议下一步
 
 继续沿 M3 进入进程和用户态，不要过早进入完整桌面。
 
-1. 接入进程生命周期、用户线程、系统调用与 IPC。保留原有协作启动路径，
-   验证用户程序真实运行和异常退出时的资源回收。
+1. 接入进程间通信与权限、ELF64 加载器、initramfs、基础 libc 和普通启动用户程序。
+   验证真实父子程序运行、等待、收养与资源回收。
    专项测试门不作为正式系统调用 ABI。启用抢占的模块需核对共享对象生命周期。
 2. 正式窗口系统仍按路线图置于用户态；当前不插入内核期可见光标原型。
 3. 文本消费者/终端形成时，再按交互需要选择布局、焦点和编辑动作策略；不把

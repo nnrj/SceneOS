@@ -27,5 +27,6 @@
 - [输入事件接口](api/input-events.md)
 - [内核线程接口](api/kernel-threads.md)
 - [分页与权限查询](api/paging.md)
+- [进程与系统调用](api/process.md)
 - [AI 操作协议草案](api/ai-operation-protocol.md)
 - [运行库与动态依赖策略](api/runtime-linking.md)

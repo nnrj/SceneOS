@@ -24,6 +24,8 @@ bool scene_arch_context_prepare(
 void scene_arch_context_switch(
     struct scene_arch_context *previous, const struct scene_arch_context *next
 );
+/* Discard the initial kernel continuation. The next trap uses TSS.RSP0. */
+_Noreturn void scene_arch_enter_user(uintptr_t code, uintptr_t top, uint64_t argument);
 
 bool scene_arch_irq_enable(uint32_t irq);
 bool scene_arch_irq_disable(uint32_t irq);

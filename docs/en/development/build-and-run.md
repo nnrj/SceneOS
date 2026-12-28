@@ -172,7 +172,12 @@ defaults off. See [address spaces](early-exceptions-and-memory.md).
 user code and checks hardware stack switching, PIT return, four page faults and
 cleanup. Combine it with `--pic`, `--tsc-clock` or `--preset release`. It excludes
 other focused tests. `SCENEOS_RING3_SELF_TEST` defaults to OFF. Ordinary builds
-omit the user gate and test program. See the [Ring 3 test](ring3.md).
+omit the test gate and payload. See the [Ring 3 test](ring3.md).
+
+`python tools/scenectl.py smoke --process --timeout 15` checks user preemption,
+system calls, wait, fault isolation and cleanup. PIC, TSC and Release work
+with this exclusive mode. `SCENEOS_PROCESS_SELF_TEST` defaults off.
+See the [process API](../api/process.md).
 
 `python tools/scenectl.py smoke --clock-check --timeout 10` validates CPUID
 frequency decoding and diagnostic boundary cases. Add `--tsc-clock` to test

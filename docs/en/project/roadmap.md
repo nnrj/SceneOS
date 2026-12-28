@@ -83,7 +83,9 @@ observable completion criteria.
   (initial focused validation complete)
 - Private lower halves, shared kernel mappings, root switching, cross-page
   copying and private table reclamation. (initial version complete)
-- Process lifetime, general user threads, system calls, and IPC.
+- Single-threaded processes, user preemption, exit, wait, fault isolation and
+  initial system calls. (initial version complete)
+- IPC, interprocess permissions and further system calls.
 - ELF64 user programs, initramfs, and a small libc.
 
 ## M4: storage and Unix command line

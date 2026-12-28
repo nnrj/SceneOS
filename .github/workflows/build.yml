@@ -152,6 +152,12 @@ jobs:
       - name: Validate address space switching with PIC and TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --address-space --pic --tsc-clock --timeout 15
 
+      - name: Validate user processes and system calls
+        run: python3 tools/scenectl.py smoke --process --timeout 15
+
+      - name: Validate user processes with PIC and TSC in Release
+        run: python3 tools/scenectl.py smoke --preset release --process --pic --tsc-clock --timeout 15
+
       - name: Build ordinary bootable image
         run: python3 tools/scenectl.py image
 

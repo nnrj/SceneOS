@@ -5,6 +5,8 @@ set(SCENEOS_KERNEL_SOURCES
     src/core/input.c
     src/core/irq.c
     src/core/log.c
+    src/core/process.c
+    src/core/syscall.c
     src/core/local_timer.c
     src/core/text_input.c
     src/core/thread.c
@@ -32,12 +34,14 @@ set(SCENEOS_KERNEL_SOURCES
     src/arch/x86_64/exceptions.asm
     src/arch/x86_64/halt.asm
     src/arch/x86_64/interrupts.asm
+    src/arch/x86_64/user.asm
 )
 
 add_executable(scene-kernel ${SCENEOS_KERNEL_SOURCES})
 
 target_include_directories(scene-kernel PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${PROJECT_SOURCE_DIR}/include"
     "${PROJECT_SOURCE_DIR}/third_party/limine"
 )
 
@@ -132,6 +136,11 @@ if(SCENEOS_THREAD_PREEMPT_SELF_TEST)
     target_compile_definitions(scene-kernel PRIVATE SCENEOS_THREAD_PREEMPT_SELF_TEST=1)
     target_sources(scene-kernel PRIVATE src/tests/thread_preempt.c
         src/tests/preempt_memory.c src/arch/x86_64/preempt_test.asm)
+endif()
+
+if(SCENEOS_PROCESS_SELF_TEST)
+    target_compile_definitions(scene-kernel PRIVATE SCENEOS_PROCESS_SELF_TEST=1)
+    target_sources(scene-kernel PRIVATE src/tests/process.c src/arch/x86_64/process_test.asm)
 endif()
 
 if(SCENEOS_SPACE_SELF_TEST)

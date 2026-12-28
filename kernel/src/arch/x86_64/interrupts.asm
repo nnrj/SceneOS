@@ -41,6 +41,12 @@ scene_apic_spurious_stub:
     push qword 255
     jmp scene_interrupt_common
 
+global scene_syscall_stub
+scene_syscall_stub:
+    push qword 0
+    push qword 0x81
+    jmp scene_interrupt_common
+
 %ifdef SCENEOS_RING3_SELF_TEST
 global scene_ring3_fault_stub
 scene_ring3_fault_stub:
@@ -72,6 +78,13 @@ scene_interrupt_common:
     push r14
     push r15
 
+    ; Kernel code uses flat data selectors. This ABI does not expose TLS.
+    test byte [rsp + 18 * 8], 3
+    jz .kernel
+    mov ax, 0x10
+    mov ds, ax
+    mov es, ax
+.kernel:
     mov rdi, rsp
     mov rax, rsp
     and rsp, -16
@@ -80,6 +93,12 @@ scene_interrupt_common:
     call scene_arch_interrupt_dispatch
     mov rsp, [rsp]
 
+    test byte [rsp + 18 * 8], 3
+    jz .restore
+    mov ax, 0x2b
+    mov ds, ax
+    mov es, ax
+.restore:
     pop r15
     pop r14
     pop r13

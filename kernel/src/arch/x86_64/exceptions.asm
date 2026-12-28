@@ -98,6 +98,9 @@ scene_exception_common:
     push r14
     push r15
 
+    mov ax, 0x10
+    mov ds, ax
+    mov es, ax
     mov rdi, rsp
     and rsp, -16
     call scene_arch_exception_dispatch

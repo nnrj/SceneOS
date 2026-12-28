@@ -1,0 +1,201 @@
+#include <scene/arch.h>
+#include <scene/heap.h>
+#include <scene/log.h>
+#include <scene/paging.h>
+#include <scene/physical.h>
+#include <scene/process.h>
+#include <scene/thread.h>
+
+#include "process_internal.h"
+#include "thread_internal.h"
+
+struct process {
+    struct process *next;
+    scene_pid pid;
+    scene_pid parent;
+    scene_space_id space;
+    scene_thread_id thread;
+    uintptr_t entry;
+    bool orphan;
+    bool exited;
+    struct scene_exit_status status;
+};
+
+/* BSP list mutations exclude scheduling. IRQ handlers do not walk the list.
+ * Waiters retain a PID, never a child pointer, across a blocking operation. */
+static struct process *processes;
+static struct scene_wait_queue exits;
+static scene_pid next_pid = 1;
+static size_t count;
+
+static struct process *current(void) {
+    const scene_thread_id id = scene_thread_current();
+    for (struct process *p = processes; p != 0; p = p->next) {
+        if (p->thread == id) {
+            return p;
+        }
+    }
+    return 0;
+}
+
+scene_pid scene_process_current(void) {
+    const uint64_t state = scene_arch_interrupts_save();
+    const struct process *p = current();
+    const scene_pid pid = p == 0 ? SCENE_KERNEL_PID : p->pid;
+    scene_arch_interrupts_restore(state);
+    return pid;
+}
+
+size_t scene_process_count(void) {
+    return count;
+}
+
+static void start(void *context) {
+    const struct process *p = context;
+    if (scene_space_current() != p->space || scene_process_current() != p->pid) {
+        scene_panic("Wrong user process context");
+    }
+    scene_arch_enter_user(p->entry, SCENE_USER_STACK_TOP, p->pid);
+}
+
+static bool prepare_stack(const struct process *p) {
+    uint64_t physical;
+    uint64_t flags;
+    const uintptr_t bottom = SCENE_USER_STACK_TOP - SCENE_USER_STACK_SIZE;
+    if (!scene_space_query(p->space, p->entry, &physical, &flags) ||
+        flags != (SCENE_PAGE_USER | SCENE_PAGE_EXECUTABLE) ||
+        scene_space_query(p->space, bottom - SCENE_PAGE_SIZE, &physical, &flags) ||
+        scene_space_query(p->space, SCENE_USER_STACK_TOP, &physical, &flags)) {
+        return false;
+    }
+    for (uintptr_t page = bottom; page < SCENE_USER_STACK_TOP; page += SCENE_PAGE_SIZE) {
+        if (!scene_space_map(p->space, page, SCENE_PAGE_USER | SCENE_PAGE_WRITABLE, 0, 0)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static void release(struct process *p) {
+    if ((p->space != SCENE_KERNEL_SPACE && !scene_space_destroy(p->space)) ||
+        !scene_heap_free(p)) {
+        scene_panic("Process teardown failed");
+    }
+}
+
+bool scene_process_spawn(scene_image_loader loader, const void *image, scene_pid *pid) {
+    struct scene_preemption_info info;
+    if (loader == 0 || pid == 0 || !scene_thread_preemption_get_info(&info) ||
+        info.quantum_ticks == 0 || !scene_thread_preempt_disable()) {
+        return false;
+    }
+    bool created = false;
+    struct process *p = scene_heap_allocate(sizeof(*p), _Alignof(struct process));
+    if (p != 0) {
+        p->space = SCENE_KERNEL_SPACE;
+        p->entry = 0;
+        if (next_pid <= INT64_MAX && scene_space_create(&p->space) &&
+            loader(p->space, image, &p->entry) && prepare_stack(p) &&
+            scene_thread_create_in_space(p->space, start, p, SCENE_THREAD_PRIORITY_NORMAL,
+                &p->thread)) {
+            p->pid = next_pid++;
+            p->parent = scene_process_current();
+            p->orphan = false;
+            p->exited = false;
+            p->next = processes;
+            processes = p;
+            ++count;
+            *pid = p->pid;
+            created = true;
+        } else {
+            release(p);
+        }
+    }
+    (void)scene_thread_preempt_enable();
+    return created;
+}
+
+static _Noreturn void finish(struct scene_exit_status status) {
+    (void)scene_arch_interrupts_save();
+    struct process *p = current();
+    if (p == 0 || p->exited || scene_space_current() != p->space) {
+        scene_panic("Invalid process exit");
+    }
+    for (struct process *child = processes; child != 0; child = child->next) {
+        if (child->parent == p->pid) {
+            child->parent = SCENE_KERNEL_PID;
+            child->orphan = true;
+        }
+    }
+    p->status = status;
+    p->exited = true;
+    (void)scene_wait_queue_wake_all(&exits);
+    /* No scheduling gap between the status becoming visible and EXITED. */
+    scene_thread_exit_locked();
+}
+
+_Noreturn void scene_process_exit(int32_t code) {
+    finish((struct scene_exit_status){.code = code});
+}
+
+_Noreturn void scene_process_fault(uint32_t vector, uint64_t error, uintptr_t address) {
+    finish((struct scene_exit_status){.fault = vector + 1U, .error = error, .address = address});
+}
+
+static struct process **child_link(scene_pid pid) {
+    struct process **link = &processes;
+    while (*link != 0 && (*link)->pid != pid) {
+        link = &(*link)->next;
+    }
+    return *link != 0 && (*link)->parent == scene_process_current() ? link : 0;
+}
+
+static void reap(struct process **link) {
+    struct process *p = *link;
+    if (!p->exited || !scene_thread_reap(p->thread)) {
+        scene_panic("Process worker still live");
+    }
+    *link = p->next;
+    --count;
+    release(p);
+}
+
+bool scene_process_try_wait(scene_pid pid, struct scene_exit_status *status) {
+    if (status == 0 || !scene_thread_preempt_disable()) {
+        return false;
+    }
+    struct process **link = child_link(pid);
+    const bool ready = link != 0 && (*link)->exited;
+    if (ready) {
+        *status = (*link)->status;
+        reap(link);
+    }
+    (void)scene_thread_preempt_enable();
+    return ready;
+}
+
+static bool child_done(void *context) {
+    struct process **link = child_link(*(const scene_pid *)context);
+    return link == 0 || (*link)->exited;
+}
+
+bool scene_process_wait(scene_pid pid, struct scene_exit_status *status) {
+    return status != 0 && scene_thread_wait(&exits, child_done, &pid) &&
+        scene_process_try_wait(pid, status);
+}
+
+void scene_process_reap_orphans(void) {
+    if (count == 0 || scene_process_current() != SCENE_KERNEL_PID ||
+        !scene_thread_preempt_disable()) {
+        return;
+    }
+    struct process **link = &processes;
+    while (*link != 0) {
+        if ((*link)->orphan && (*link)->exited) {
+            reap(link);
+        } else {
+            link = &(*link)->next;
+        }
+    }
+    (void)scene_thread_preempt_enable();
+}

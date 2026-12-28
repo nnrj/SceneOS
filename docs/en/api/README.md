@@ -1,15 +1,14 @@
 # API documentation
 
 This documentation targets driver, system-service, and application developers.
-Only boot and early kernel contracts exist today. System calls, the driver
-model, GUI protocol, and libc interfaces will be added with their
-implementations.
+Current contracts cover boot, the kernel and initial system calls.
 
 - [Boot contract](boot-contract.md)
 - [Interrupt and time interfaces](interrupt-and-time.md)
 - [Input event interfaces](input-events.md)
 - [Kernel thread interfaces](kernel-threads.md)
 - [Paging and permission queries](paging.md)
+- [Processes and system calls](process.md)
 - [AI operation protocol draft](ai-operation-protocol.md)
 - [Runtime linking and dependency policy](runtime-linking.md)
 

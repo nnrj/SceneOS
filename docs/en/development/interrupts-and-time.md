@@ -27,7 +27,7 @@ call stack for the SysV ABI, invokes the dispatcher, restores state, and
 returns with `iretq`. IRQ0 increments the 64-bit tick count before sending a
 Local APIC or 8259A EOI according to the active controller.
 With [worker preemption](kernel-threads.md) enabled, only a handled IRQ0
-after EOI charges a time slice on Ring 0 interrupt return. Input IRQs and
+after EOI charges a time slice on Ring 0 or Ring 3 interrupt return. Input IRQs and
 vector 48 never trigger switching.
 
 The core owns a fixed 16-entry legacy IRQ registry. Drivers attach a handler

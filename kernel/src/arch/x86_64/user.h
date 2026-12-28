@@ -1,0 +1,8 @@
+#ifndef SCENE_X86_64_USER_H
+#define SCENE_X86_64_USER_H
+
+#define SCENE_SYSCALL_VECTOR 0x81U
+#define SCENE_USER_CS 0x33U
+#define SCENE_USER_SS 0x2bU
+
+#endif

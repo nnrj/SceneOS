@@ -25,7 +25,6 @@ extern const uint8_t scene_ring3_begin[], scene_ring3_reply[], scene_ring3_poll[
 extern const uint8_t scene_ring3_done[], scene_ring3_end[];
 extern const uint8_t scene_ring3_write[], scene_ring3_read[], scene_ring3_guard[];
 extern const uint8_t scene_ring3_jump[], scene_ring3_resume[];
-extern _Noreturn void scene_ring3_enter(uintptr_t code, uintptr_t top, scene_thread_id id);
 extern _Noreturn void scene_ring3_finish(void);
 
 struct probe {
@@ -89,7 +88,7 @@ static void enter_user(void *context) {
         scene_panic("Wrong Ring 3 worker");
     }
     active = probe;
-    scene_ring3_enter(USER_CODE, probe->user_top, probe->id);
+    scene_arch_enter_user(USER_CODE, probe->user_top, probe->id);
 }
 
 static struct probe *check_frame(const struct scene_interrupt_frame *frame) {

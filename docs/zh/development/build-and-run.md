@@ -154,7 +154,11 @@ IRQ 唤醒并消费七个事件（含一个预先缓冲的合成事件）。支�
 `python tools/scenectl.py smoke --ring3 --timeout 15` 运行两轮内置用户代码，
 检查真实跨特权级切栈、PIT 返回、四种页故障和回收。可叠加 `--pic`、
 `--tsc-clock`、`--preset release`，与其他专项互斥。`SCENEOS_RING3_SELF_TEST`
-默认 OFF。普通构建不包含用户门和测试程序。详见 [Ring 3 专项](ring3.md)。
+默认 OFF。普通构建不包含测试门和测试程序。详见 [Ring 3 专项](ring3.md)。
+
+`python tools/scenectl.py smoke --process --timeout 15` 验证用户态抢占、
+系统调用、等待、异常隔离与回收。可叠加 PIC、TSC 和 Release，专项互斥。
+`SCENEOS_PROCESS_SELF_TEST` 默认关闭。详见[进程接口](../api/process.md)。
 
 `python tools/scenectl.py smoke --clock-check --timeout 10` 验证 CPUID 频率
 解析和诊断边界；追加 `--tsc-clock` 可验证 TSC 回退与自测共存。日志中的真实

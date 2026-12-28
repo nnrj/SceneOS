@@ -500,6 +500,14 @@ _Noreturn void scene_thread_exit(void) {
         scene_panic("Invalid thread exit context");
     }
     (void)scene_arch_interrupts_save();
+    scene_thread_exit_locked();
+}
+
+_Noreturn void scene_thread_exit_locked(void) {
+    if (!initialized || current_slot == 0 || scene_arch_interrupts_enabled() ||
+        thread_at(current_slot)->preempt_depth != 0) {
+        scene_panic("Invalid locked exit context");
+    }
     const size_t next = next_ready();
     if (next == current_slot) {
         scene_panic("Thread exit has no runnable successor");

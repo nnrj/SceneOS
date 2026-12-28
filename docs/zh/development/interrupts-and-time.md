@@ -21,7 +21,7 @@ NASM 为 legacy IRQ0–15 生成向量 32–47 的入口，另设向量 48 为�
 向量 255 为 APIC spurious vector。公共入口保存通用寄存器、按 SysV ABI 对齐 C 调用栈，调用
 分派器后恢复现场并执行 `iretq`。IRQ0 更新 64 位 tick，再按当前控制器发送
 Local APIC EOI 或 8259A EOI。启用[工作线程抢占](kernel-threads.md)后，只有完成
-分派且已 EOI 的 IRQ0 可以在 Ring 0 中断返回路径扣减时间片。输入 IRQ 和
+分派且已 EOI 的 IRQ0 可以在 Ring 0 或 Ring 3 中断返回路径扣减时间片。输入 IRQ 和
 向量 48 不触发切换。
 
 核心层维护固定 16 项 legacy IRQ 注册表。驱动通过 `scene_irq_attach()` 注册

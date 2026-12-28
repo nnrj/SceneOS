@@ -13,9 +13,9 @@ Success includes `Ring 3 round trip: verified` followed by
 
 ## Execution
 
-1. The focused build adds user data and code segments to the GDT. Bootstrap
-   temporarily installs one DPL 3 interrupt gate for `int 0x80`. Other gates
-   stay closed to user software interrupts.
+1. The test uses the regular GDT user data and code segments. Bootstrap
+   temporarily installs a DPL 3 interrupt gate for `int 0x80`.
+   [Process system calls](../api/process.md) use a separate `int 0x81` gate.
 2. The kernel copies built-in position-independent code to a staging page.
    After unmapping it, the same frame is mapped read-only and executable in
    the lower half. Each of two workers gets a writable, non-executable user
@@ -51,6 +51,6 @@ across two rounds must complete all 16 checks.
 ## Limits
 
 Only built-in instructions run. Both workers run sequentially on the same CR3.
-There are no private processes, external program loader, user preemption or
-general syscall ABI. Do not run untrusted code here. Ordinary builds omit the
+This probe excludes private processes, external loading, user preemption and
+regular system calls. Do not run untrusted code here. Ordinary builds omit the
 user payload, DPL 3 test gate and user fault recovery path.

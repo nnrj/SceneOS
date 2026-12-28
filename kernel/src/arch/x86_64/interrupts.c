@@ -4,8 +4,13 @@
 #endif
 #include "../../core/local_timer_internal.h"
 #include "../../core/thread_internal.h"
+#include "../../core/process_internal.h"
+#include "user.h"
 
 #include <scene/arch.h>
+#include <scene/descriptors.h>
+#include <scene/log.h>
+#include <scene/process.h>
 #include <scene/exceptions.h>
 #include <scene/interrupts.h>
 #include <scene/irq.h>
@@ -199,7 +204,7 @@ bool scene_arch_interrupts_enabled(void) {
 void scene_arch_interrupt_dispatch(
     struct scene_interrupt_frame *frame
 ) {
-    if (frame == 0 || frame->vector == UINT8_MAX) {
+    if (frame == 0) {
         return;
     }
 #if defined(SCENEOS_RING3_SELF_TEST)
@@ -208,33 +213,45 @@ void scene_arch_interrupt_dispatch(
         return;
     }
 #endif
-    if (frame->vector == SCENE_LOCAL_TIMER_VECTOR) {
+    const bool user = (frame->code_segment & 3U) == 3U;
+    if (user && ((uintptr_t)(frame + 1) != scene_arch_kernel_stack_top() ||
+        frame->code_segment != SCENE_USER_CS || frame->stack_segment != SCENE_USER_SS ||
+        (frame->flags & 0x3200U) != 0x200U)) {
+        scene_panic("Invalid hardware user frame");
+    }
+    if (frame->vector == SCENE_SYSCALL_VECTOR) {
+        if (!user || scene_process_current() == SCENE_KERNEL_PID) {
+            scene_panic("System call outside a user process");
+        }
+        scene_arch_interrupts_enable();
+        frame->rax = (uint64_t)scene_syscall(frame->rax, frame->rdi, frame->rsi,
+            frame->rdx, frame->r10, frame->r8, frame->r9);
+        scene_arch_interrupts_disable();
+    } else if (frame->vector == SCENE_LOCAL_TIMER_VECTOR) {
         scene_local_timer_on_interrupt();
         scene_arch_apic_eoi();
-        return;
-    }
-    if (
-        frame->vector < SCENE_PIC_IRQ_BASE ||
-        frame->vector >= SCENE_PIC_IRQ_BASE + SCENE_PIC_IRQ_COUNT) {
-        return;
-    }
-
-    const uint8_t irq = (uint8_t)(frame->vector - SCENE_PIC_IRQ_BASE);
-    const bool handled = scene_irq_dispatch(irq);
-    if (scene_arch_apic_ready()) {
-        scene_arch_apic_eoi();
-    } else {
-        end_of_interrupt(irq);
-    }
+    } else if (frame->vector >= SCENE_PIC_IRQ_BASE &&
+        frame->vector < SCENE_PIC_IRQ_BASE + SCENE_PIC_IRQ_COUNT) {
+        const uint8_t irq = (uint8_t)(frame->vector - SCENE_PIC_IRQ_BASE);
+        const bool handled = scene_irq_dispatch(irq);
+        if (scene_arch_apic_ready()) {
+            scene_arch_apic_eoi();
+        } else {
+            end_of_interrupt(irq);
+        }
 #if defined(SCENEOS_RING3_SELF_TEST)
-    if (handled && irq == 0 && (frame->code_segment & 3U) == 3U) {
-        scene_ring3_test_tick(frame);
-    }
+        if (handled && irq == 0 && user) {
+            scene_ring3_test_tick(frame);
+        }
 #endif
-    /* Complete the device handler and acknowledge the controller before
-     * suspending this interrupt return on its owner's Ring 0 stack. */
-    if (handled && irq == 0 && (frame->code_segment & 3U) == 0 &&
-        (frame->flags & (UINT64_C(1) << 9U)) != 0) {
-        scene_thread_on_timer_return();
+        /* EOI before suspending either kind of frame on the worker stack. */
+        if (handled && irq == 0 && (frame->flags & (UINT64_C(1) << 9U)) != 0) {
+            scene_thread_on_timer_return();
+        }
+    }
+    if (user && (frame->stack_pointer >= SCENE_USER_LIMIT ||
+        frame->instruction_pointer >= SCENE_USER_LIMIT)) {
+        /* A user-controlled noncanonical RSP must never fault in kernel IRET. */
+        scene_process_fault(13U, 0, frame->instruction_pointer);
     }
 }

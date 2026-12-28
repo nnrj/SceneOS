@@ -2,6 +2,9 @@
 #include <scene/descriptors.h>
 #include <scene/exceptions.h>
 #include <scene/log.h>
+#include <scene/process.h>
+#include "../../core/process_internal.h"
+#include "user.h"
 #if defined(SCENEOS_RING3_SELF_TEST)
 #include "ring3_test.h"
 #endif
@@ -27,6 +30,7 @@ struct __attribute__((packed)) descriptor_table_pointer {
 static struct idt_entry interrupt_descriptor_table[256];
 
 extern const uintptr_t scene_exception_stubs[32];
+extern void scene_syscall_stub(void);
 extern void scene_arch_load_idt(
     const struct descriptor_table_pointer *pointer
 );
@@ -84,6 +88,8 @@ void scene_arch_exceptions_init(void) {
         );
     }
 
+    scene_arch_idt_set_gate(SCENE_SYSCALL_VECTOR, (uintptr_t)scene_syscall_stub, 0);
+    interrupt_descriptor_table[SCENE_SYSCALL_VECTOR].attributes = 0xee;
     const struct descriptor_table_pointer pointer = {
         .limit = (uint16_t)(sizeof(interrupt_descriptor_table) - 1U),
         .base = (uint64_t)(uintptr_t)interrupt_descriptor_table
@@ -94,6 +100,18 @@ void scene_arch_exceptions_init(void) {
 _Noreturn void scene_arch_exception_dispatch(
     const struct scene_exception_frame *frame
 ) {
+    /* NMI, double fault, machine check and faults inside the kernel keep
+     * their fatal diagnostics. Never abandon an IST stack as a worker. */
+    if (frame != 0 && frame->code_segment == SCENE_USER_CS &&
+        (uintptr_t)(frame + 1) + 2U * sizeof(uint64_t) == scene_arch_kernel_stack_top() &&
+        frame->vector != 2U && frame->vector != 8U && frame->vector != 18U &&
+        scene_process_current() != SCENE_KERNEL_PID) {
+        uintptr_t address = frame->instruction_pointer;
+        if (frame->vector == 14U) {
+            __asm__ volatile ("mov %%cr2, %0" : "=r"(address));
+        }
+        scene_process_fault((uint32_t)frame->vector, frame->error_code, address);
+    }
     scene_log_line("");
     scene_log_line("[EXCEPTION] processor exception");
     if (frame != 0) {
