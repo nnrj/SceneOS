@@ -58,8 +58,11 @@ observable completion criteria.
 - BSP Local APIC timer calibration against HPET/PIT, one-shot/periodic delivery,
   stop and pending-interrupt drain, plus PIC compatibility regression.
   (initial optional evaluation complete; PIT remains the default)
-- Local APIC timer scheduling/wakeup integration, power-state validation,
-  and dynamic timer capacity.
+- Optional BSP local timer preemption, one-shot deadline wakeup and PIT
+  fallback on counter stall. (initial version complete)
+- Power-state validation and dynamic timer capacity. ARAT diagnostics and
+  injected counter stops are covered. Hardware deep C-state and frequency
+  transition testing is still pending.
 - Minimal US keyboard layout, Shift/Caps rules, derived Unicode text events,
   and UTF-8 encoding. (initial version complete, on the input consumer side)
 - IntelliMouse wheel negotiation, three/four-byte packets, nine-bit motion

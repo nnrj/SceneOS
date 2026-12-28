@@ -364,6 +364,6 @@ bool scene_space_self_test(void) {
         scene_heap_allocated_bytes() != heap || !scene_arch_interrupts_enabled()) {
         return false;
     }
-    scene_log_line("PIT preemption across private roots: verified");
+    scene_log_line("Timer preemption across private roots: verified");
     return true;
 }

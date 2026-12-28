@@ -254,7 +254,14 @@ frequency decoding and diagnostic boundary cases. Add `--tsc-clock` to test
 the TSC fallback with these checks. Actual CPU diagnostics and synthetic edge
 cases are reported separately; see [interrupts and time](interrupts-and-time.md).
 
-Optional Local APIC timer acceptance:
+Start local dispatch with `.\run.ps1 --lapic-scheduler`, optionally adding
+`--cpus 4`. Configure, build, image, run and smoke all accept the option.
+`SCENEOS_USE_LAPIC_SCHEDULER` defaults off. Serial reports `Scheduler timer: Local APIC`
+on selection or PIT on PIC fallback. Check workers with `smoke --thread-preempt
+--lapic-scheduler` and the desktop with `smoke --desktop --lapic-scheduler`.
+
+The focused test also verifies dispatch and wakeup with IRQ0 masked and
+watchdog recovery after restoring IRQ0.
 
 ```powershell
 python tools/scenectl.py smoke --lapic-timer --timeout 10

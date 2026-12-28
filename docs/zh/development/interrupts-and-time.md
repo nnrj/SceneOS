@@ -20,9 +20,9 @@ IA32_APIC_BASE 全局关闭固件可能遗留的 Local APIC，避免其屏蔽的
 NASM 为 legacy IRQ0–15 生成向量 32–47 的入口，另设向量 48 为本地定时器、
 向量 255 为 APIC spurious vector。公共入口保存通用寄存器、按 SysV ABI 对齐 C 调用栈，调用
 分派器后恢复现场并执行 `iretq`。IRQ0 更新 64 位 tick，再按当前控制器发送
-Local APIC EOI 或 8259A EOI。启用[工作线程抢占](kernel-threads.md)后，只有完成
-分派且已 EOI 的 IRQ0 可以在 Ring 0 或 Ring 3 中断返回路径扣减时间片。输入 IRQ 和
-向量 48 不触发切换。
+Local APIC EOI 或 8259A EOI。启用[工作线程抢占](kernel-threads.md)后，
+只有当前调度源已完成 EOI 的周期事件可以在 Ring 0 或 Ring 3 返回时扣减时间片。
+输入 IRQ 只发布事件。向量 49 和 50 用于[处理器间通信](../api/cpu.md)。
 
 核心层维护固定 16 项 legacy IRQ 注册表。驱动通过 `scene_irq_attach()` 注册
 handler；只有架构路由成功后注册才生效。重复注册、越界 line 和不匹配的注销
@@ -70,7 +70,8 @@ invariant 标志均不构成跨 CPU 同步、迁移安全或真机长期精度�
 ## 可选 BSP Local APIC timer
 
 `scene/local_timer.h` 提供硬件中断事件计数器，独立于单调时钟和软件定时器队列。
-普通启动不校准或启动它；`smoke --lapic-timer` 编入独立自测，完成后停止硬件。
+默认启动不校准或启动它。`--lapic-scheduler` 是普通内核的可选调度路径。
+`smoke --lapic-timer` 编入独立自测，完成后释放硬件。
 固定向量 48 走公共保存/返回路径，分派器更新本地定时器状态并发送 Local APIC
 EOI，不占用 legacy IRQ0–15 的注册项，也不在 IRQ 中调用任意回调。
 
@@ -88,9 +89,23 @@ count；停止时屏蔽 LVT 并将 initial count 清零，遵循
 中断清理后重试。活动中再次启动也失败，不隐式替换现有定时器。配置与快照读取
 保存并恢复调用方的 IF 状态，不会无条件开中断。
 
-这仍是单 BSP、串行普通内核上下文的评估接口，短窗口测量不证明长期速率精度。
-尚未实现每 CPU 状态、TSC-deadline、ARAT/省电状态验证、调度与睡眠唤醒集成；
-不能据此宣称在真机深度休眠或 SMP 下可靠。默认 PIT 与软件定时器队列保持原路径。
+### 调度与唤醒
+
+BSP 可在启动抢占之前独占本地定时器。周期频率跟随 PIT 配置，向量 48 在
+EOI 后扣减时间片。IRQ0 继续更新兼容计数并监视本地计数器，不重复计费。
+在周期模式下超过 40 ms 没有进展且无待处理中断时，IRQ0 停止本地计数，
+从本次中断起接管调度。PIC 路径和校准失败保留原有 PIT 调度。
+
+空闲线程关中断检查工作队列时取等待者和软件定时器中最早的有限截止时间，
+能用 32 位计数表示时编程为单次事件。外部设备或 PIT 提前唤醒时也会恢复
+周期模式，重新检查单调时间。重装遇到旧中断则等待其 EOI 后重试。到期回调
+只在普通上下文分派。没有关闭兼容 PIT，仍会有周期性唤醒。
+
+`--lapic-timer` 临时屏蔽 IRQ0，验证本地时钟抢占忙线程、分别唤醒软件回调与
+等待者，随后恢复 IRQ0，模拟本地计数器停止并检查 PIT 接管忙线程。按
+[Intel SDM 第 3 卷](https://cdrdv2-public.intel.com/671200/325462-sdm-vol-1-2abcd-3abcd.pdf#page=3404)
+记录 CPUID.06H:EAX 位 2 的 ARAT 声明。QEMU 的 HLT 与停计注入不能证明真机
+深度 C 状态、变频或跨 CPU 精度，相关验证及 TSC-deadline 仍待完成。
 
 ## 早期定时器队列
 

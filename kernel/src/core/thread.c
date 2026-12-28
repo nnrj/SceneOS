@@ -9,6 +9,7 @@
 #include <scene/timer_queue.h>
 
 #include "thread_internal.h"
+#include "local_timer_internal.h"
 #include "../memory/space_internal.h"
 
 #define SCENE_THREAD_SLOTS (SCENE_THREAD_CAPACITY + 1U)
@@ -360,6 +361,20 @@ static bool can_change_preemption(void) {
     return can_schedule() && current_slot == 0 && !in_idle && thread_count == 1U;
 }
 
+bool scene_thread_use_local_timer(bool enable) {
+    if (!can_change_preemption() || preemption.quantum_ticks != 0) {
+        return false;
+    }
+    const uint64_t state = scene_arch_interrupts_save();
+    const bool changed = scene_local_timer_claim(enable);
+    scene_arch_interrupts_restore(state);
+    return changed;
+}
+
+bool scene_thread_uses_local_timer(void) {
+    return scene_local_timer_owned();
+}
+
 bool scene_thread_preemption_start(uint32_t quantum_ticks) {
     if (!can_change_preemption() || quantum_ticks == 0 || scene_timer_frequency() == 0 ||
         preemption.quantum_ticks != 0) {
@@ -470,6 +485,18 @@ bool scene_thread_yield(void) {
     return true;
 }
 
+static uint64_t idle_deadline(void) {
+    uint64_t earliest = SCENE_WAIT_FOREVER;
+    (void)scene_timer_next_deadline(&earliest);
+    for (size_t slot = 1; slot <= worker_capacity; ++slot) {
+        const struct thread *thread = thread_at(slot);
+        if (thread->info.state == SCENE_THREAD_BLOCKED && thread->deadline_ns < earliest) {
+            earliest = thread->deadline_ns;
+        }
+    }
+    return earliest;
+}
+
 enum scene_idle_result scene_thread_idle_once(void) {
     if (!can_schedule() || current_slot != 0 || in_idle) {
         return SCENE_IDLE_INVALID;
@@ -480,7 +507,13 @@ enum scene_idle_result scene_thread_idle_once(void) {
     const bool wait = first_ready(1, SCENE_THREAD_PRIORITY_LOW) == 0 && !scene_timer_due();
     if (wait) {
         /* No IF-enabled gap between observing empty queues and sleeping. */
+        if (scene_local_timer_owned()) {
+            scene_local_timer_begin_idle(idle_deadline());
+        }
         scene_arch_enable_and_wait();
+        (void)scene_arch_interrupts_save();
+        scene_local_timer_end_idle();
+        scene_arch_interrupts_restore(state);
     } else {
         scene_arch_interrupts_restore(state);
     }

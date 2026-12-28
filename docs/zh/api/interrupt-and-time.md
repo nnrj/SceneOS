@@ -80,7 +80,7 @@ ppm（5%），以声明频率为基准。该状态只用于诊断，不改变时
 
 ## 本地硬件定时器
 
-头文件为 `scene/local_timer.h`。当前仅支持 BSP 的 xAPIC 评估路径；调用限于
+头文件为 `scene/local_timer.h`。当前仅支持 BSP 的 xAPIC 路径，调用限于
 单 CPU 串行的普通内核上下文，不是稳定 ABI，也不接受用户回调。
 
 - `scene_local_timer_init(calibration_ticks)`：时钟与 PIT 就绪、当前 IF 开启时，
@@ -91,7 +91,9 @@ ppm（5%），以声明频率为基准。该状态只用于诊断，不改变时
   零延迟、装载值超过 32 位等无效请求返回 `false`。
 - `scene_local_timer_start_periodic(frequency_hz)`：按最近整数装载值启动周期
   模式；频率必须非零且不超过分频后的计数频率，实际速率可能与请求值不同。
-- `scene_local_timer_stop()`：停止倒计数、屏蔽中断并置停止态；可重复调用。
+- `scene_local_timer_stop()` 停止倒计数、屏蔽中断并置停止态，可重复调用。
+  调度器持有硬件时该调用无效，外部启动调用均失败。由
+  [启动线程](kernel-threads.md)切回 PIT 后才能重新使用。
 - `scene_local_timer_get_info(out)`：复制一致的状态快照；未校准或空指针返回
   `false` 且不修改目标。快照归调用方持有。
 
@@ -110,6 +112,11 @@ ppm（5%），以声明频率为基准。该状态只用于诊断，不改变时
 | `reload_count` | 最近一次成功启动的装载值；停止后保留，不是实时剩余值 |
 | `mode` | `SCENE_LOCAL_TIMER_STOPPED`、`ONE_SHOT` 或 `PERIODIC`（同一枚举前缀） |
 | `calibrated_with_hpet` | `true` 表示 HPET 参考，`false` 表示 PIT 参考 |
+| `always_running` | CPUID 声明 ARAT |
+| `scheduler_owned` | 当前由 BSP 调度器持有 |
+| `scheduler_ticks` | 持有期间接受的周期中断累计数 |
+| `idle_wakeups` | 空闲等待期间接受的单次中断累计数 |
+| `fallbacks` | 看门狗切回 PIT 的累计次数 |
 
 事件计数不是单调时钟，周期中断也不能保证记录每次硬件到期（屏蔽中断会合并
 待处理事件）。这里不调度软件队列、不替换 `scene_timer_ticks()`，不承诺跨休眠
@@ -128,6 +135,8 @@ ppm（5%），以声明频率为基准。该状态只用于诊断，不改变时
   调度。
 - `scene_timer_cancel(id)`：取消仍在队列中的项目。
 - `scene_timer_due()` 只查看堆顶是否到期，不取出项目。
+- `scene_timer_next_deadline(out)` 返回最早的绝对截止时间，队列为空或指针为空
+  返回 `false`，失败时不修改输出。
 - `scene_timer_run_due_limit(limit)` 返回本次实际执行的回调数。上限为零时不执行，
   回调新加的到期项也计入同一上限。
 - `scene_timer_run_due()`：在调用方上下文运行所有已到期回调并返回数量。

@@ -99,7 +99,7 @@ TSC measurement failure does not fail initialization when HPET is available.
 
 ## Local hardware timer
 
-The header is `scene/local_timer.h`. The current xAPIC evaluation path covers
+The header is `scene/local_timer.h`. The current xAPIC path covers
 only the BSP. Calls are restricted to serial ordinary kernel context on one
 CPU. This is not a stable ABI and accepts no user callbacks.
 
@@ -116,7 +116,9 @@ CPU. This is not a stable ABI and accepts no user callbacks.
   reload. Frequency must be nonzero and no greater than the divided counter
   rate; the actual rate may differ from the request.
 - `scene_local_timer_stop()` stops counting, masks interrupts, and sets stopped
-  mode. Repeated calls are allowed.
+  mode. Repeated calls are allowed. Stop has no effect and both starts fail
+  while the scheduler owns the device. [Bootstrap](kernel-threads.md) must
+  return to PIT first.
 - `scene_local_timer_get_info(out)` copies a consistent snapshot. An
   uncalibrated timer or null pointer returns `false` without writing the
   destination. The caller owns the snapshot.
@@ -139,6 +141,11 @@ local critical sections do not provide SMP/NMI safety.
 | `reload_count` | Last successful start's reload, retained after stop; not a live remaining count |
 | `mode` | `SCENE_LOCAL_TIMER_STOPPED`, `ONE_SHOT`, or `PERIODIC` with the same enum prefix |
 | `calibrated_with_hpet` | `true` for an HPET reference, `false` for PIT |
+| `always_running` | CPUID advertises ARAT |
+| `scheduler_owned` | Currently held by the BSP scheduler |
+| `scheduler_ticks` | Cumulative periodic events accepted during scheduler ownership |
+| `idle_wakeups` | Cumulative one-shot events accepted during idle |
+| `fallbacks` | Cumulative watchdog returns to PIT |
 
 Event counts are not a monotonic clock. Periodic interrupts need not record
 every hardware expiration because pending events coalesce while interrupts
@@ -160,6 +167,8 @@ architecture entry calls internal `on_interrupt`, then sends EOI centrally.
   relative delay.
 - `scene_timer_cancel(id)` removes an item that is still queued.
 - `scene_timer_due()` checks whether the heap root is due without removing it.
+- `scene_timer_next_deadline(out)` copies the earliest absolute deadline. A null
+  destination or empty queue returns `false` without changing the output.
 - `scene_timer_run_due_limit(limit)` returns the number of callbacks invoked.
   Zero runs none. Newly scheduled due items count towards the same limit.
 - `scene_timer_run_due()` invokes all due callbacks in the caller's context

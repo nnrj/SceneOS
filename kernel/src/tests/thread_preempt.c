@@ -5,6 +5,7 @@
 #include <scene/descriptors.h>
 #include <scene/input.h>
 #include <scene/irq.h>
+#include <scene/local_timer.h>
 #include <scene/log.h>
 #include <scene/thread.h>
 #include <scene/timer.h>
@@ -68,14 +69,21 @@ static bool verify_spinning_workers(void) {
     scene_thread_id first;
     scene_thread_id second;
     struct scene_preemption_info info;
-    const uint64_t ticks = scene_timer_ticks();
+    struct scene_local_timer_info local;
+    const bool lapic = scene_thread_uses_local_timer();
+    if (lapic && !scene_local_timer_get_info(&local)) {
+        return false;
+    }
+    const uint64_t ticks = lapic ? local.scheduler_ticks : scene_timer_ticks();
     if (!scene_thread_create(spin_worker, &a, &first) ||
         !scene_thread_create(spin_worker, &b, &second) || scene_thread_preemption_stop() ||
         !run_workers(first, second) || !a.complete || !b.complete ||
         a.progress != PREEMPT_ROUNDS || b.progress != PREEMPT_ROUNDS ||
         !scene_thread_preemption_get_info(&info) || info.quantum_ticks != 2U ||
         info.timer_switches < PREEMPT_ROUNDS || info.deferred_switches != 0 ||
-        scene_timer_ticks() - ticks < info.timer_switches * info.quantum_ticks) {
+        (lapic && (!scene_local_timer_get_info(&local) || !local.scheduler_owned)) ||
+        (lapic ? local.scheduler_ticks : scene_timer_ticks()) - ticks <
+            info.timer_switches * info.quantum_ticks) {
         return false;
     }
     scene_log_u64("CPU-bound worker timer switches: ", info.timer_switches);
@@ -402,8 +410,8 @@ bool scene_thread_preempt_self_test(void) {
     if (!verify_weighted_preemption()) {
         return false;
     }
-    scene_log_line("Weighted PIT dispatch with busy workers: verified");
-    scene_log_line("PIT worker and bootstrap entry stack selection: verified");
+    scene_log_line("Weighted timer dispatch with busy workers: verified");
+    scene_log_line("Timer worker and bootstrap entry stack selection: verified");
     if (!verify_deferred()) {
         return false;
     }
@@ -430,6 +438,6 @@ bool scene_thread_preempt_self_test(void) {
     if (!scene_preempt_memory_self_test() || !scene_thread_preemption_stop()) {
         return false;
     }
-    scene_log_line("PIT preemption stop and restart: verified");
+    scene_log_line("Timer preemption stop and restart: verified");
     return scene_arch_interrupts_enabled() && scene_thread_count() == 1U;
 }

@@ -86,9 +86,13 @@ if(SCENEOS_CLOCK_SELF_TEST)
     target_sources(scene-kernel PRIVATE src/tests/clock.c)
 endif()
 
+if(SCENEOS_USE_LAPIC_SCHEDULER)
+    target_compile_definitions(scene-kernel PRIVATE SCENEOS_USE_LAPIC_SCHEDULER=1)
+endif()
+
 if(SCENEOS_LOCAL_TIMER_SELF_TEST)
     target_compile_definitions(scene-kernel PRIVATE SCENEOS_LOCAL_TIMER_SELF_TEST=1)
-    target_sources(scene-kernel PRIVATE src/tests/local_timer.c)
+    target_sources(scene-kernel PRIVATE src/tests/local_timer.c src/tests/local_dispatch.c)
 endif()
 
 if(SCENEOS_FORCE_PIC)

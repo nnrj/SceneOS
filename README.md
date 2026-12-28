@@ -17,7 +17,7 @@ per-region bitmaps, maps and unmaps 4 KiB pages, provides a reusable
 higher-half kernel heap, discovers APIC topology through ACPI MADT, routes a
 PIT hardware timer through Local APIC/IOAPIC, selects an HPET monotonic clock
 with a calibrated-TSC fallback and CPUID frequency diagnostics, offers an
-optional BSP Local APIC timer with one-shot/periodic validation, dispatches
+optional BSP Local APIC scheduler with one-shot idle wakeups, dispatches
 hardware lines through a fixed IRQ registry, provides fixed-capacity timer and
 input queues, decodes a PS/2 keyboard through IRQ1 and a PS/2 mouse through
 IRQ12 with IntelliMouse wheel negotiation and three-byte fallback, translates
@@ -29,7 +29,7 @@ trailing groups on reap. Worker priorities weight dispatch opportunities
 1:2:4 while preserving equal-priority rotation and a bootstrap turn on each pass.
 Wait queues support IRQ-driven blocking input, monotonic deadlines
 and cancellation. Nested non-preemptible regions reject scheduling while
-allowing hardware interrupts. The kernel enables PIT-driven worker preemption
+allowing hardware interrupts. By default the kernel enables PIT-driven worker preemption
 before launching init. Test it with `python tools/scenectl.py smoke --thread-preempt --timeout 15`.
 On x86-64, each switch selects the incoming thread's privilege-entry stack
 in the TSS. The optional [Ring 3 test](docs/en/development/ring3.md) runs
@@ -39,7 +39,9 @@ and return to the kernel. Workers can pin
 shared kernel mappings and checked cross-page copies. Removing the last leaf
 reclaims empty dynamic page tables, including shared higher-half branches.
 Run `python tools/scenectl.py smoke --address-space --timeout 15` for this path.
-[User processes](docs/en/api/process.md) have guarded stacks, PIT preemption,
+Use `python tools/scenectl.py run --lapic-scheduler` for local timer
+scheduling with PIT fallback.
+[User processes](docs/en/api/process.md) have guarded stacks, timer preemption,
 an integer system call ABI, isolated fault exits and parent-owned wait status.
 Run `python tools/scenectl.py smoke --process --timeout 15` to exercise these
 paths with built-in payloads. `--ipc` exercises bounded process mailboxes,

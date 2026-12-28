@@ -3,8 +3,8 @@
 The first M3 stage provides cooperative BSP threads. The boot context becomes
 a permanent thread alongside eight initial worker slots. All share higher-half
 kernel mappings. Initial switches occur on yield, blocking waits or exit.
-Normal boot explicitly activates PIT preemption before creating the first
-user process.
+Normal boot enables preemption before creating the first user process.
+PIT is the default.
 
 ## BSP shared resource audit
 
@@ -80,14 +80,14 @@ ordinary scheduling entries that could switch stacks. IRQ-shared data and SMP
 still need separate protection. Keep regions short and balance all levels
 before returning from a worker.
 
-## Optional PIT preemption
+## Optional timer preemption
 
 With all worker slots empty, bootstrap can set a nonzero slice measured in
-delivered 100 Hz PIT ticks. Each worker dispatch reloads the slice. Bootstrap
+delivered periodic events from the selected 100 Hz timer. Dispatch reloads the slice. Bootstrap
 does not count down and still drives idle or yield. Device IRQs mark workers
-ready. Local APIC timer vector 48 does not charge the slice.
+ready. [Local scheduling](interrupts-and-time.md) charges slices on vector 48.
 
-After the IRQ0 handler and EOI, the architecture calls the scheduler hook
+After the timer handler and EOI, the architecture calls the scheduler hook
 on Ring 0 and Ring 3 returns with saved IF set. Interrupts remain masked and
 assembly has saved the GPRs. An expired slice uses the existing continuation
 switch. The interrupted worker keeps its IRQ frame on its own guarded stack.
@@ -192,8 +192,8 @@ gap for maskable interrupts. The guarantee excludes NMIs. Exceptions and panic
 still halt permanently.
 
 Each pass runs up to 32 due callbacks in normal context then yields once,
-rechecking wait deadlines. A quiet system relies on the 100 Hz PIT or device
-IRQs. Hardware is not programmed per deadline. Dispatch can lag by more than
+rechecking wait deadlines. A quiet system relies on PIT, device IRQs or
+the local timer's earliest deadline. Dispatch can lag by more than
 one tick. After returning from a hardware wait with PIT progress, bootstrap
 prints `BSP idle interrupt wakeup: verified` once. The [desktop](../api/desktop.md)
 handles visible interaction.

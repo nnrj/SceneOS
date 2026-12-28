@@ -4,5 +4,6 @@
 #include <stdbool.h>
 
 bool scene_local_timer_self_test(void);
+bool scene_local_dispatch_self_test(void);
 
 #endif

@@ -158,6 +158,18 @@ jobs:
       - name: Validate kernel heap and slab caches with PIC and TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --heap --pic --tsc-clock --timeout 20
 
+      - name: Validate local APIC preemption and deferred switching
+        run: python3 tools/scenectl.py smoke --lapic-scheduler --thread-preempt --timeout 20
+
+      - name: Validate local timer deadlines with calibrated TSC
+        run: python3 tools/scenectl.py smoke --lapic-scheduler --thread-idle --tsc-clock --timeout 20
+
+      - name: Validate PIT scheduler fallback in PIC mode
+        run: python3 tools/scenectl.py smoke --lapic-scheduler --thread-wait --pic --timeout 20
+
+      - name: Validate local timer dispatch in the Release desktop
+        run: python3 tools/scenectl.py smoke --preset release --lapic-scheduler --desktop --timeout 60
+
       - name: Validate parallel memory operations and TLB invalidation on four CPUs
         run: python3 tools/scenectl.py smoke --smp --timeout 35
 

@@ -32,7 +32,7 @@ enum scene_thread_state {
     SCENE_THREAD_BLOCKED
 };
 
-/* Dispatch opportunities per four passes, independent of PIT slice length. */
+/* Dispatch opportunities per four passes, independent of slice length. */
 enum scene_thread_priority {
     SCENE_THREAD_PRIORITY_LOW = 1,
     SCENE_THREAD_PRIORITY_NORMAL,
@@ -76,7 +76,11 @@ bool scene_thread_set_priority(scene_thread_id id, enum scene_thread_priority pr
 bool scene_thread_preempt_disable(void);
 bool scene_thread_preempt_enable(void);
 uint32_t scene_thread_preempt_depth(void);
-/* Opt-in PIT preemption for workers. Start/stop only from bootstrap with
+/* Select a calibrated BSP local timer or return ownership to PIT. Bootstrap
+ * only, with no workers and preemption stopped. */
+bool scene_thread_use_local_timer(bool enable);
+bool scene_thread_uses_local_timer(void);
+/* Opt-in preemption for workers. Start/stop only from bootstrap with
  * no worker records. A zero quantum denotes inactive in a snapshot. */
 struct scene_preemption_info {
     uint32_t quantum_ticks;

@@ -238,8 +238,12 @@ void scene_arch_interrupt_dispatch(
         /* Only wake the target. Jobs run in normal kernel context. */
         scene_arch_apic_eoi();
     } else if (frame->vector == SCENE_LOCAL_TIMER_VECTOR) {
-        scene_local_timer_on_interrupt();
+        const bool tick = scene_local_timer_on_interrupt();
         scene_arch_apic_eoi();
+        scene_local_timer_after_eoi();
+        if (tick && (frame->flags & (UINT64_C(1) << 9U)) != 0) {
+            scene_thread_on_timer_return();
+        }
     } else if (frame->vector >= SCENE_PIC_IRQ_BASE &&
         frame->vector < SCENE_PIC_IRQ_BASE + SCENE_PIC_IRQ_COUNT) {
         const uint8_t irq = (uint8_t)(frame->vector - SCENE_PIC_IRQ_BASE);
@@ -255,7 +259,8 @@ void scene_arch_interrupt_dispatch(
         }
 #endif
         /* EOI before suspending either kind of frame on the worker stack. */
-        if (handled && irq == 0 && (frame->flags & (UINT64_C(1) << 9U)) != 0) {
+        if (handled && irq == 0 && (frame->flags & (UINT64_C(1) << 9U)) != 0 &&
+            scene_local_timer_accept_pit()) {
             scene_thread_on_timer_return();
         }
     }

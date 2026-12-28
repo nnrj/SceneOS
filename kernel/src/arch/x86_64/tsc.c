@@ -27,6 +27,10 @@ uint64_t scene_arch_timestamp_counter(void) {
     return ((uint64_t)high << 32U) | low;
 }
 
+bool scene_arch_local_timer_always_running(void) {
+    return read_cpuid(0).eax >= 6U && (read_cpuid(6U).eax & (1U << 2U)) != 0;
+}
+
 bool scene_arch_timestamp_counter_invariant(void) {
     if (read_cpuid(0x80000000U).eax < 0x80000007U) {
         return false;

@@ -22,7 +22,9 @@ call these operations.
 | `scene_thread_preempt_disable()` | Enter one level of scheduling exclusion. Fails at UINT32_MAX |
 | `scene_thread_preempt_enable()` | Leave one level. Fails at depth 0 |
 | `scene_thread_preempt_depth()` | Current nesting depth, 0 before initialization. Preserves IF |
-| `scene_thread_preemption_start(quantum_ticks)` | Enable PIT time slices for workers and reset counters. Reject zero, unconfigured PIT, repeated start or invalid context |
+| `scene_thread_use_local_timer(enable)` | Select a source from schedulable bootstrap outside idle, with no workers and preemption stopped. Enabling requires an idle calibrated device. Duplicate selection fails |
+| `scene_thread_uses_local_timer()` | Whether the local timer drives scheduling. False after watchdog fallback |
+| `scene_thread_preemption_start(quantum_ticks)` | Count periodic events from the selected source and reset counters. Reject zero, unconfigured PIT, repeated start or invalid context |
 | `scene_thread_preemption_stop()` | Return to cooperative scheduling and keep counters. Reject inactive mode or invalid context |
 | `scene_thread_preemption_get_info(info)` | Copy a snapshot preserving IF. Returns false without modifying output for null destination or missing init |
 | `scene_thread_count()` | Allocated records, including bootstrap and unreaped exits; 0 before initialization |

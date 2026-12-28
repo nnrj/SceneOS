@@ -40,6 +40,7 @@ bool scene_arch_interrupts_enabled(void);
  * returning with interrupts enabled. Only for CPU idle paths. */
 void scene_arch_enable_and_wait(void);
 bool scene_arch_local_timer_available(void);
+bool scene_arch_local_timer_always_running(void);
 bool scene_arch_local_timer_pending(void);
 bool scene_arch_local_timer_configure(
     uint32_t initial_count, bool periodic, bool masked

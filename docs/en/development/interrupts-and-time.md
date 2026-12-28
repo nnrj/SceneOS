@@ -26,9 +26,9 @@ and APIC spurious vector 255. The common entry saves general registers, aligns t
 call stack for the SysV ABI, invokes the dispatcher, restores state, and
 returns with `iretq`. IRQ0 increments the 64-bit tick count before sending a
 Local APIC or 8259A EOI according to the active controller.
-With [worker preemption](kernel-threads.md) enabled, only a handled IRQ0
-after EOI charges a time slice on Ring 0 or Ring 3 interrupt return. Input IRQs and
-vector 48 never trigger switching.
+With [worker preemption](kernel-threads.md) enabled, only periodic events from
+the selected source charge time slices after EOI on Ring 0 or Ring 3 return.
+Input IRQs publish events. Vectors 49 and 50 handle [IPIs](../api/cpu.md).
 
 The core owns a fixed 16-entry legacy IRQ registry. Drivers attach a handler
 through `scene_irq_attach()`, and registration becomes visible only after the
@@ -90,9 +90,10 @@ checks remain future work.
 ## Optional BSP Local APIC timer
 
 `scene/local_timer.h` provides a hardware-interrupt event counter separate from
-the monotonic clock and software timer queue. Normal boot neither calibrates
-nor starts it. `smoke --lapic-timer` compiles a separate self-test and stops the
-hardware afterward. Dedicated vector 48 uses the common save/return path; the
+the monotonic clock and software timer queue. It is off by default.
+`--lapic-scheduler` selects it for ordinary dispatch. `smoke --lapic-timer`
+adds a separate test and releases the hardware afterward.
+Dedicated vector 48 uses the common save/return path. The
 dispatcher updates local-timer state and sends Local APIC EOI. It consumes no
 legacy IRQ0–15 slot and invokes no arbitrary callbacks inside the IRQ.
 
@@ -114,11 +115,28 @@ after allowing interrupts to drain. Starting an active timer also fails
 without replacing it. Configuration and snapshots save/restore the caller's
 IF state instead of unconditionally enabling interrupts.
 
-This remains a BSP-serial evaluation interface for ordinary kernel context.
-A short calibration does not establish long-term rate accuracy. Per-CPU state,
-TSC-deadline, ARAT/power-state validation, and scheduling/sleep-wakeup integration
-remain pending. These tests do not prove deep-sleep or SMP reliability on real
-hardware. The default PIT and software timer queue retain their existing path.
+### Scheduling and wakeup
+
+Before preemption starts, the BSP can reserve the local timer. Its periodic
+rate follows the PIT setting. Vector 48 charges slices after EOI. IRQ0 keeps
+counting compatibility ticks and acts as a watchdog without double charging.
+After 40 ms without periodic progress and no pending interrupt, IRQ0 stops
+the local counter and takes over scheduling on that interrupt. PIC mode and
+calibration failure retain PIT dispatch.
+
+With IF clear, idle takes the earliest finite deadline among blocked workers
+and queued timers. If representable in 32 bits it programs a one-shot wake.
+Any wake, including early device or PIT delivery, restores periodic operation
+and rechecks monotonic time. If an old interrupt prevents rearm, its EOI
+triggers a retry. Callbacks execute only in ordinary context. The compatibility
+PIT remains active and still wakes the CPU periodically.
+
+`--lapic-timer` temporarily masks IRQ0 and checks local preemption of a busy
+worker and separate callback and waiter wakeups. It then restores IRQ0, stops
+the counter and verifies PIT takeover during busy work. The ARAT diagnostic
+uses CPUID.06H:EAX bit 2 per [Intel SDM Volume 3](https://cdrdv2-public.intel.com/671200/325462-sdm-vol-1-2abcd-3abcd.pdf#page=3404).
+HLT and a simulated stall in QEMU cannot verify hardware deep C-states,
+frequency changes or cross-CPU accuracy. These checks and TSC-deadline remain open.
 
 ## Early timer queue
 

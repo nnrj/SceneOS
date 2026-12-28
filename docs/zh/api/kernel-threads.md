@@ -20,7 +20,9 @@
 | `scene_thread_preempt_disable()` | 当前线程进入一层不可抢占区，深度已达 UINT32_MAX 时失败 |
 | `scene_thread_preempt_enable()` | 当前线程退出一层不可抢占区，深度已为 0 时失败 |
 | `scene_thread_preempt_depth()` | 查询当前线程嵌套深度，初始化前为 0，保留 IF |
-| `scene_thread_preemption_start(quantum_ticks)` | 允许工作线程按 PIT 时间片抢占，成功重置统计。零时间片、PIT 未配置、重复启动或调用环境不符均返回 false |
+| `scene_thread_use_local_timer(enable)` | 在抢占已停止、无工作线程且未进入 idle 时由可调度的启动线程切换。启用需已校准、空闲的本地定时器。重复选择失败 |
+| `scene_thread_uses_local_timer()` | 是否由本地定时器驱动。看门狗回退后为 false |
+| `scene_thread_preemption_start(quantum_ticks)` | 允许按所选定时器的周期事件抢占，成功重置统计。零时间片、PIT 未配置、重复启动或调用环境不符均返回 false |
 | `scene_thread_preemption_stop()` | 恢复协作模式，保留统计。未启动或调用环境不符返回 false |
 | `scene_thread_preemption_get_info(info)` | 复制快照并保留 IF。未初始化或空目标返回 false，不修改输出 |
 | `scene_thread_count()` | 已分配记录数，包含启动线程和退出未回收线程，初始化前为 0 |

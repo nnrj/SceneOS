@@ -218,7 +218,13 @@ Release，与其他专项互斥。`SCENEOS_HEAP_SELF_TEST` 默认关闭。
 解析和诊断边界；追加 `--tsc-clock` 可验证 TSC 回退与自测共存。日志中的真实
 CPU 诊断与人工输入的边界用例分开报告，详见[中断与时间](interrupts-and-time.md)。
 
-Local APIC timer 的可选验收：
+使用 `.\run.ps1 --lapic-scheduler` 启动本地定时调度，也可组合
+`--cpus 4`。configure、build、image、run 和 smoke 均支持该开关。
+`SCENEOS_USE_LAPIC_SCHEDULER` 默认关闭。串口 `Scheduler timer: Local APIC`
+表示已选择本地定时器，PIC 回退则显示 PIT。用 `smoke --thread-preempt
+--lapic-scheduler` 验证工作线程，用 `smoke --desktop --lapic-scheduler` 验证桌面。
+
+本地定时器专项另行验证屏蔽 IRQ0 后的调度、唤醒和恢复 IRQ0 后的故障接管。
 
 ```powershell
 python tools/scenectl.py smoke --lapic-timer --timeout 10

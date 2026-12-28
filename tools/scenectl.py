@@ -351,6 +351,7 @@ def command_configure(arguments: argparse.Namespace) -> None:
     )
     clock_test = "ON" if getattr(arguments, "clock_check", False) else "OFF"
     local_timer_test = "ON" if getattr(arguments, "lapic_timer", False) else "OFF"
+    lapic_scheduler = "ON" if getattr(arguments, "lapic_scheduler", False) else "OFF"
     force_pic = "ON" if getattr(arguments, "pic", False) else "OFF"
     configure_options = []
     if getattr(arguments, "fresh", False):
@@ -388,6 +389,7 @@ def command_configure(arguments: argparse.Namespace) -> None:
             f"-DSCENEOS_FORCE_TSC_CLOCK={force_tsc_clock}",
             f"-DSCENEOS_CLOCK_SELF_TEST={clock_test}",
             f"-DSCENEOS_LOCAL_TIMER_SELF_TEST={local_timer_test}",
+            f"-DSCENEOS_USE_LAPIC_SCHEDULER={lapic_scheduler}",
             f"-DSCENEOS_FORCE_PIC={force_pic}",
         ],
         environment=environment,
@@ -930,6 +932,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         expected += (
             "Cooperative BSP threads: ready", "Thread live records: 1",
             f"Online CPUs: {1 if arguments.pic else arguments.cpus}",
+            "Scheduler timer: Local APIC" if arguments.lapic_scheduler and not arguments.pic
+            else "Scheduler timer: PIT",
         )
         if not arguments.thread_guard:
             expected += (
@@ -942,6 +946,13 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                 "Bootstrap complete. Entering BSP idle loop.",
                 "BSP idle interrupt wakeup: verified",
             )
+    if arguments.lapic_scheduler and not (arguments.exception or arguments.page_fault):
+        if arguments.pic:
+            expected += ("Local scheduler unavailable, retaining PIT",)
+        else:
+            expected += ("Local timer ARAT:",)
+            if "Scheduler watchdog switched to PIT" in output:
+                raise SceneCtlError("local scheduler stopped during normal use")
     if arguments.desktop:
         expected += ("Desktop reaped counter", "Terminal reaped shell", "Desktop reaped terminal")
         if arguments.cpus > 1 and not arguments.pic:
@@ -1026,7 +1037,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "Cross-page user copy validation: verified",
             "Private roots, shared kernel and blocked lifetime: verified",
             "Shared address space pins and creation rollback: verified",
-            "PIT preemption across private roots: verified",
+            "Timer preemption across private roots: verified",
             "Private address spaces: verified",
         )
     if arguments.ring3:
@@ -1041,16 +1052,16 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     if arguments.thread_preempt:
         expected += (
             "Non-yielding workers and interrupt register restore: verified",
-            "Weighted PIT dispatch with busy workers: verified",
-            "PIT worker and bootstrap entry stack selection: verified",
+            "Weighted timer dispatch with busy workers: verified",
+            "Timer worker and bootstrap entry stack selection: verified",
             "Deferred preemption at outermost leave: verified",
             "Wait timeout during CPU-bound work: verified",
             "Input IRQ wake with a CPU-bound peer: verified",
             "Preempted IRQ owner and exclusive dispatch: verified",
             "Preemptible physical pages, mappings and heap: verified",
             "Preemptible shared slab cache: verified",
-            "PIT preemption stop and restart: verified",
-            "PIT worker preemption: verified",
+            "Timer preemption stop and restart: verified",
+            "Timer worker preemption: verified",
         )
     if arguments.thread_idle:
         expected += (
@@ -1130,6 +1141,9 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                 "Local timer one-shot delivery: verified",
                 "Local timer pending interrupt drain/rearm: verified",
                 "PIT compatibility ticks: verified",
+                "Local timer preemption without IRQ0: verified",
+                "Local timer idle wait and callback without IRQ0: verified",
+                "Local timer stall and PIT recovery: verified",
             )
     if "[PANIC]" in output:
         raise SceneCtlError("kernel panic during serial smoke test")
@@ -1197,6 +1211,8 @@ def parser() -> argparse.ArgumentParser:
                 action="store_true",
                 help="regenerate CMake cache after moving the repository",
             )
+        if name != "clean":
+            command.add_argument("--lapic-scheduler", action="store_true")
         if name == "image":
             command.add_argument(
                 "--image-tool",
@@ -1207,6 +1223,7 @@ def parser() -> argparse.ArgumentParser:
 
     run_command = subcommands.add_parser("run")
     run_command.add_argument("--cpus", type=int, choices=range(1, 9), default=1)
+    run_command.add_argument("--lapic-scheduler", action="store_true")
     run_command.add_argument("--preset", choices=("dev", "release"), default="dev")
     run_command.add_argument("--emulator", choices=("qemu", "bochs"), default="qemu")
     run_command.add_argument(
@@ -1228,6 +1245,8 @@ def parser() -> argparse.ArgumentParser:
     )
     smoke.add_argument("--preset", choices=("dev", "release"), default="dev")
     smoke.add_argument("--cpus", type=int, choices=range(1, 9), help="QEMU CPUs (1, or 4 for --smp)")
+    smoke.add_argument("--lapic-scheduler", action="store_true",
+                       help="prefer local APIC slices and one-shot idle wakeups, with PIT fallback")
     smoke.add_argument("--timeout", type=int, help="seconds per boot (10, 25 for multiple CPUs, 60 for --desktop)")
     fault_tests = smoke.add_mutually_exclusive_group()
     fault_tests.add_argument(
@@ -1293,7 +1312,7 @@ def parser() -> argparse.ArgumentParser:
     fault_tests.add_argument(
         "--thread-preempt",
         action="store_true",
-        help="validate PIT worker preemption, interrupt returns and deferred switching",
+        help="validate worker preemption, interrupt returns and deferred switching",
     )
     fault_tests.add_argument(
         "--thread-idle",

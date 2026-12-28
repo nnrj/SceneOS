@@ -99,8 +99,9 @@ interrupt dispatcher. An optional BSP Local APIC timer uses dedicated vector
 48, calibrates against HPET or PIT, and supports one-shot/periodic delivery,
 stop, and pending-interrupt drain without consuming legacy IRQ slots. Normal
 boot still uses PIT. PIC fallback disables any firmware-enabled Local APIC to
-restore direct 8259A delivery. Cross-CPU clock synchronization, local-timer
-scheduling/wakeup integration, dynamic queue capacity, and shared IRQ handlers
+restore direct 8259A delivery. Optional local scheduling uses periodic slices
+and one-shot idle deadlines. PIT takes over on counter stall. Cross-CPU clock
+synchronization, hardware power-state validation, dynamic capacity and shared IRQ handlers
 remain pending. The
 input core adds a hardware-neutral semantic key-event queue. The initial i8042
 driver configures PS/2 translation, consumes Set 1 bytes on IRQ1, tracks key
@@ -135,8 +136,8 @@ later yields to them while bootstrap stays runnable. Normal boot enables
 two-tick preemption before starting user code. Cooperative and preemptive scheduling
 share three weighted priority levels. Each pass visits eligible workers once at
 most before returning to bootstrap. Wakeups retain FIFO order.
-Opt-in PIT preemption rotates workers
-on IRQ0 return after EOI. The interrupted stack retains its frame until the
+Preemption rotates workers on return from the selected timer after EOI.
+The interrupted stack retains its frame until the
 worker resumes through the original return path. Scheduling exclusion defers
 rotation until the outermost leave. Absolute monotonic deadlines and
 cancellation by ID share the same interrupt-disabled unlink path. Bootstrap
@@ -147,7 +148,7 @@ shared tables to check hardware stack switching, PIT returns and user page
 protection. One or more workers can pin a
 [private address space](../api/paging.md). The scheduler selects the incoming
 root before switching stacks. Each [user process](../api/process.md) owns one
-private root and worker. PIT preemption covers both user execution and system
+private root and worker. Timer preemption covers both user execution and system
 calls. The parent waits for and reaps normal and fault exits. Each process
 owns a bounded mailbox. Parent and child can send directly. Other senders
 need the receiver's grant. FPU/SIMD, TLS and SMP scheduling remain future work.

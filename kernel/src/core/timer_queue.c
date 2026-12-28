@@ -162,6 +162,19 @@ static bool root_due(void) {
     return timer_count != 0 && timer_heap[0].deadline_ns <= scene_clock_monotonic_ns();
 }
 
+bool scene_timer_next_deadline(uint64_t *deadline_ns) {
+    if (deadline_ns == 0) {
+        return false;
+    }
+    const uint64_t state = scene_arch_interrupts_save();
+    const bool present = timer_count != 0;
+    if (present) {
+        *deadline_ns = timer_heap[0].deadline_ns;
+    }
+    scene_arch_interrupts_restore(state);
+    return present;
+}
+
 bool scene_timer_due(void) {
     const uint64_t state = scene_arch_interrupts_save();
     const bool due = root_due();

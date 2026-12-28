@@ -16,6 +16,11 @@ struct scene_local_timer_info {
     uint32_t reload_count;
     enum scene_local_timer_mode mode;
     bool calibrated_with_hpet;
+    bool always_running;
+    bool scheduler_owned;
+    uint64_t scheduler_ticks;
+    uint64_t idle_wakeups;
+    uint64_t fallbacks;
 };
 
 bool scene_local_timer_init(uint64_t calibration_ticks);

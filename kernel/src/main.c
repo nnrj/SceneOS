@@ -9,6 +9,7 @@
 #include <scene/interrupts.h>
 #include <scene/input.h>
 #include <scene/irq.h>
+#include <scene/local_timer.h>
 #include <scene/log.h>
 #include <scene/paging.h>
 #include <scene/physical.h>
@@ -25,7 +26,6 @@
 #include "tests/clock.h"
 #endif
 #if defined(SCENEOS_LOCAL_TIMER_SELF_TEST)
-#include <scene/local_timer.h>
 #include "tests/local_timer.h"
 #endif
 #if defined(SCENEOS_TEXT_INPUT_SELF_TEST)
@@ -579,6 +579,23 @@ void kmain(void) {
         scene_panic("CPU initialization failed");
     }
     scene_log_u64("Online CPUs: ", scene_cpu_count());
+#if defined(SCENEOS_LOCAL_TIMER_SELF_TEST)
+    if (!scene_local_dispatch_self_test()) {
+        scene_panic("Local timer dispatch self-test failed");
+    }
+#endif
+#if defined(SCENEOS_USE_LAPIC_SCHEDULER)
+    if ((!scene_local_timer_ready() && !scene_local_timer_init(8U)) ||
+        !scene_thread_use_local_timer(true)) {
+        scene_log_line("Local scheduler unavailable, retaining PIT");
+    }
+#endif
+    scene_log_line(scene_thread_uses_local_timer() ?
+        "Scheduler timer: Local APIC" : "Scheduler timer: PIT");
+    if (scene_local_timer_ready()) {
+        scene_log_line(scene_arch_local_timer_always_running() ?
+            "Local timer ARAT: yes" : "Local timer ARAT: unavailable");
+    }
 #if defined(SCENEOS_SMP_SELF_TEST)
     if (!scene_test_smp()) {
         scene_panic("SMP allocation self-test failed");
@@ -629,9 +646,9 @@ void kmain(void) {
 
 #if defined(SCENEOS_THREAD_PREEMPT_SELF_TEST)
     if (!scene_thread_preempt_self_test()) {
-        scene_panic("PIT worker preemption self-test failed");
+        scene_panic("Timer worker preemption self-test failed");
     }
-    scene_log_line("PIT worker preemption: verified");
+    scene_log_line("Timer worker preemption: verified");
 #endif
 
 #if defined(SCENEOS_RING3_SELF_TEST)
@@ -673,12 +690,17 @@ void kmain(void) {
     scene_log_line("Bootstrap complete. Entering BSP idle loop.");
     const uint64_t idle_start = scene_timer_ticks();
     bool reported_wakeup = false;
+    bool using_local_timer = scene_thread_uses_local_timer();
     for (;;) {
         scene_program_collect();
         scene_process_reap_orphans();
         const enum scene_idle_result result = scene_thread_idle_once();
         if (result == SCENE_IDLE_INVALID) {
             scene_panic("Invalid bootstrap idle context");
+        }
+        if (using_local_timer && !scene_thread_uses_local_timer()) {
+            using_local_timer = false;
+            scene_log_line("Scheduler watchdog switched to PIT");
         }
         if (!reported_wakeup && result == SCENE_IDLE_WOKE &&
             scene_timer_ticks() != idle_start) {
