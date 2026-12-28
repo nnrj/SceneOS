@@ -342,6 +342,7 @@ def command_configure(arguments: argparse.Namespace) -> None:
     program_test = "ON" if getattr(arguments, "programs", False) else "OFF"
     block_test = "ON" if getattr(arguments, "block", False) else "OFF"
     files_test = "ON" if getattr(arguments, "files", False) else "OFF"
+    shell_test = "ON" if getattr(arguments, "shell", False) else "OFF"
     force_tsc_clock = (
         "ON" if getattr(arguments, "tsc_clock", False) else "OFF"
     )
@@ -377,6 +378,7 @@ def command_configure(arguments: argparse.Namespace) -> None:
             f"-DSCENEOS_PROGRAM_SELF_TEST={program_test}",
             f"-DSCENEOS_BLOCK_SELF_TEST={block_test}",
             f"-DSCENEOS_FILES_SELF_TEST={files_test}",
+            f"-DSCENEOS_SHELL_SELF_TEST={shell_test}",
             f"-DSCENEOS_FORCE_TSC_CLOCK={force_tsc_clock}",
             f"-DSCENEOS_CLOCK_SELF_TEST={clock_test}",
             f"-DSCENEOS_LOCAL_TIMER_SELF_TEST={local_timer_test}",
@@ -510,12 +512,14 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
     shutil.copy2(kernel, image_root / "boot" / kernel.name)
     programs = {
         f"bin/{name}": (build_directory / "bin" / f"{name}.elf").read_bytes()
-        for name in ("init", "echo")
+        for name in ("init", "echo", "sh", "cat", "ls", "pwd", "upper", "wc")
     }
     if getattr(arguments, "programs", False):
         programs["bin/lifecycle"] = (build_directory / "bin" / "lifecycle.elf").read_bytes()
     if getattr(arguments, "files", False):
         programs["bin/files"] = (build_directory / "bin" / "files.elf").read_bytes()
+    if getattr(arguments, "shell", False):
+        programs["bin/commands"] = (build_directory / "bin" / "commands.elf").read_bytes()
     (image_root / "boot" / "initramfs.cpio").write_bytes(initramfs_bytes(programs))
     shutil.copy2(ROOT / "boot" / "limine.conf", image_root / "boot" / "limine")
     shutil.copy2(ROOT / "boot" / "limine.conf", image_root / "EFI" / "BOOT")
@@ -915,6 +919,12 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                 "Bootstrap complete. Entering BSP idle loop.",
                 "BSP idle interrupt wakeup: verified",
             )
+    if arguments.shell:
+        expected += (
+            "Shell multi-stage pipeline and FAT32 redirection verified",
+            "Pipe EOF, broken pipe, backpressure and descriptor cleanup verified",
+            "Interactive shell command stream verified",
+        )
     if arguments.files:
         expected += (
             "Found FAT32 file after reboot" if getattr(arguments, "reboot", False)
@@ -1161,6 +1171,11 @@ def parser() -> argparse.ArgumentParser:
     smoke.add_argument("--preset", choices=("dev", "release"), default="dev")
     smoke.add_argument("--timeout", type=int, default=10)
     fault_tests = smoke.add_mutually_exclusive_group()
+    fault_tests.add_argument(
+        "--shell",
+        action="store_true",
+        help="validate the user shell, pipelines, tools and FAT32 redirection",
+    )
     fault_tests.add_argument(
         "--files",
         action="store_true",

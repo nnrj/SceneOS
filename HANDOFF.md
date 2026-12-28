@@ -150,6 +150,7 @@
 ## 最近关键提交
 
 ```text
+1c016b1 feat: mount persistent FAT32 data and share VFS descriptors across user processes
 9190a4b feat: add synchronous block I/O and validate ATA PIO on isolated QEMU media
 b1af09e fix: serialize BSP IRQ registration and input publication under preemption
 45bf998 feat: boot static ELF64 programs from initramfs with user runtime and child wait
@@ -610,11 +611,20 @@ python tools/scenectl.py smoke --mouse --timeout 10
   继承和错误出口。宿主另查两份 FAT、簇链和数据。Dev/Release 共 12 组 16 次启动
   通过，含 4 组双启动、进程、IPC、程序、块设备和两组普通启动。
 
+## 2026-12-28 用户态 Shell、管道、重定向
+
+- `/bin/sh` 接受 `-c` 或标准输入，支持引用、转义、八段管道、重定向、内建 cd、
+  help 和 exit。工具有 echo、cat、ls、pwd、wc、upper。用户程序可通过 spawn_io
+  在子进程中选择标准流。退出立即关闭描述符，等待方取得 EOF 或断管错误。
+- `--shell` 覆盖输入命令流、8193 字节三段管道、文件重定向、异常命令清理。
+  Dev/Release 12 组回归通过，含 4 组 Shell、2 组双次启动文件测试和普通启动。
+  普通启动尚未连接屏幕终端。
+
 ## 建议下一步
 
-接续 M4 存储和命令行。单 BSP 抢占审计随新模块持续更新。
+接续 M5 用户态图形与交互。单 BSP 抢占审计随新模块持续更新。
 
-1. 继续用户态 Shell、管道、重定向和基础工具。
+1. 将正式用户态 Shell 连接到用户态终端、窗口服务器和合成器，验证普通启动真实键鼠交互。
    专项测试门不作为正式系统调用 ABI。启用抢占的模块需核对共享对象生命周期。
 2. 正式窗口系统仍按路线图置于用户态；当前不插入内核期可见光标原型。
 3. 文本消费者/终端形成时，再按交互需要选择布局、焦点和编辑动作策略；不把

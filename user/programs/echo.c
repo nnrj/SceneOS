@@ -3,13 +3,13 @@
 
 int main(int argc, char **argv) {
     for (int i = 1; i < argc; ++i) {
-        if (i > 1 && write(1, " ", 1) != 1) {
+        if (i > 1 && write_all(1, " ", 1) != 0) {
             return 1;
         }
         const size_t length = strlen(argv[i]);
-        if (write(1, argv[i], length) != (int64_t)length) {
+        if (write_all(1, argv[i], length) != 0) {
             return 1;
         }
     }
-    return write(1, "\n", 1) == 1 ? 0 : 1;
+    return write_all(1, "\n", 1) == 0 ? 0 : 1;
 }

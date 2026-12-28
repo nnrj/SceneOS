@@ -182,6 +182,12 @@ jobs:
       - name: Validate VFS and FAT32 with PIC and TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --files --pic --tsc-clock --timeout 15
 
+      - name: Validate shell pipelines and redirection
+        run: python3 tools/scenectl.py smoke --shell --timeout 15
+
+      - name: Validate shell with PIC and TSC in Release
+        run: python3 tools/scenectl.py smoke --preset release --shell --pic --tsc-clock --timeout 15
+
       - name: Build ordinary bootable image
         run: python3 tools/scenectl.py image
 

@@ -149,6 +149,11 @@ bool scene_process_spawn(scene_image_loader loader, const void *image, scene_pid
 
 bool scene_process_spawn_args(scene_image_loader loader, const void *image,
     size_t argc, const char *const *argv, scene_pid *pid) {
+    return scene_process_spawn_streams(loader, image, argc, argv, 0, pid);
+}
+
+bool scene_process_spawn_streams(scene_image_loader loader, const void *image,
+    size_t argc, const char *const *argv, const struct scene_streams *streams, scene_pid *pid) {
     struct scene_preemption_info info;
     if (loader == 0 || pid == 0 || argc > SCENE_ARG_MAX || (argc != 0 && argv == 0) ||
         !scene_thread_preemption_get_info(&info) ||
@@ -160,7 +165,9 @@ bool scene_process_spawn_args(scene_image_loader loader, const void *image,
     if (p != 0) {
         p->space = SCENE_KERNEL_SPACE;
         p->entry = 0;
-        if (next_pid <= INT64_MAX && scene_space_create(&p->space) &&
+        scene_files_init(&p->files, scene_process_files());
+        if ((streams == 0 || scene_files_redirect(&p->files, streams->input, streams->output)) &&
+            next_pid <= INT64_MAX && scene_space_create(&p->space) &&
             loader(p->space, image, &p->entry) && prepare_stack(p) &&
             arguments(p, argc, argv) &&
             scene_thread_create_in_space(p->space, start, p, SCENE_THREAD_PRIORITY_NORMAL,
@@ -170,13 +177,13 @@ bool scene_process_spawn_args(scene_image_loader loader, const void *image,
             p->orphan = false;
             p->exited = false;
             scene_mailbox_init(&p->inbox);
-            scene_files_init(&p->files, scene_process_files());
             p->next = processes;
             processes = p;
             ++count;
             *pid = p->pid;
             created = true;
         } else {
+            scene_files_release(&p->files);
             release(p);
         }
     }
@@ -197,6 +204,9 @@ static _Noreturn void finish(struct scene_exit_status status) {
             child->orphan = true;
         }
     }
+    /* Pipe peers need EOF even when this zombie has no active waiter.
+     * Descriptor release never sleeps or performs I/O. */
+    scene_files_release(&p->files);
     p->status = status;
     p->exited = true;
     scene_ipc_notify_exit();
@@ -228,7 +238,6 @@ static void reap(struct process **link) {
     }
     *link = p->next;
     --count;
-    scene_files_release(&p->files);
     release(p);
 }
 

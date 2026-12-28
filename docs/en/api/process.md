@@ -47,7 +47,7 @@ return. The focused `int 0x80` gate is absent in ordinary and process builds.
 | 9 | WAIT | Child PID and optional status address, return the reaped PID |
 | 10 | WRITE | Descriptor, buffer address and length, return the byte count |
 | 11 | GETPPID | Return parent PID, zero for init and orphans |
-| 12–19 | File operations | See [descriptors and paths](storage.md) |
+| 12–22 | Files, pipes and redirection | See [descriptors and paths](storage.md) |
 
 `SPAWN` takes 1 to 16 arguments of up to 128 bytes each including the final
 zero. Argument zero is an absolute or relative executable path in the boot archive.

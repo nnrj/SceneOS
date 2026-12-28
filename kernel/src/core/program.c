@@ -11,17 +11,18 @@
 static struct scene_initramfs root;
 static scene_pid init;
 
-static int64_t launch(size_t argc, const char *const *argv) {
+static int64_t launch(size_t argc, const char *const *argv, const struct scene_streams *streams) {
     const struct scene_file_image *image = scene_vfs_executable(argv[0]);
     if (image == 0) {
         return -SCENE_ENOENT;
     }
     scene_pid pid;
-    return scene_process_spawn_args(scene_elf_load, image, argc, argv, &pid)
+    return scene_process_spawn_streams(scene_elf_load, image, argc, argv, streams, &pid)
         ? (int64_t)pid : -SCENE_ENOEXEC;
 }
 
-int64_t scene_program_spawn_user(size_t argc, uintptr_t argv) {
+int64_t scene_program_spawn_user(size_t argc, uintptr_t argv,
+    bool redirect, uint64_t input, uint64_t output) {
     if (argc == 0 || argc > SCENE_ARG_MAX) {
         return -SCENE_E2BIG;
     }
@@ -47,7 +48,11 @@ int64_t scene_program_spawn_user(size_t argc, uintptr_t argv) {
             return -SCENE_E2BIG;
         }
     }
-    return launch(argc, args);
+    const struct scene_streams streams = {input, output};
+    if (redirect && !scene_files_valid_streams(scene_process_files(), input, output)) {
+        return -SCENE_EBADF;
+    }
+    return launch(argc, args, redirect ? &streams : 0);
 }
 
 bool scene_program_boot(const struct scene_boot_info *info) {
@@ -65,7 +70,7 @@ bool scene_program_boot(const struct scene_boot_info *info) {
     }
 #endif
     const char *args[] = {"/bin/init"};
-    const int64_t pid = launch(1, args);
+    const int64_t pid = launch(1, args, 0);
     if (pid < 0) {
         (void)scene_thread_preemption_stop();
         return false;

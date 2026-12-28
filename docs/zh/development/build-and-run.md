@@ -179,6 +179,9 @@ IRQ 唤醒并消费七个事件（含一个预先缓冲的合成事件）。支�
 启动两次，每次限时 15 秒。用户程序验证描述符、目录、截断、追加和继承，宿主另查
 两份 FAT 和数据。首轮日志保存为 `files-first-boot.log`。专项默认关闭，支持 PIC、TSC 和 Release。
 
+`python tools/scenectl.py smoke --shell --timeout 15` 验证用户态 Shell、命令流、
+三段管道和 FAT32 重定向。专项互斥，支持 PIC、TSC 和 Release。详见[用户程序](user-programs.md)。
+
 `python tools/scenectl.py smoke --clock-check --timeout 10` 验证 CPUID 频率
 解析和诊断边界；追加 `--tsc-clock` 可验证 TSC 回退与自测共存。日志中的真实
 CPU 诊断与人工输入的边界用例分开报告，详见[中断与时间](interrupts-and-time.md)。

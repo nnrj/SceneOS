@@ -16,6 +16,14 @@ int main(int argc, char **argv) {
         return 3;
     }
     puts("Init waited for /bin/echo");
+#if defined(SCENEOS_SHELL_SELF_TEST)
+    const char *commands[] = {"/bin/commands"};
+    const int64_t shell = spawn(1, commands);
+    if (shell <= 0 || waitpid((uint64_t)shell, &status) != shell || status.fault != 0) {
+        return 101;
+    }
+    return status.code;
+#endif
 #if defined(SCENEOS_FILES_SELF_TEST)
     const char *test[] = {"/bin/files"};
     const int64_t files = spawn(1, test);

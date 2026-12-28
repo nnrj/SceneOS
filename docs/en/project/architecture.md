@@ -159,3 +159,6 @@ The VFS unifies the read-only boot archive, serial console and optional FAT32
 volume. Each process has its own working directory and descriptor table.
 Children inherit entries sharing open-file offsets. Synchronous file operations
 exclude BSP scheduling with interrupts enabled.
+Pipe endpoints close on exit. Pipe transfers wait outside scheduling exclusion
+and recheck readiness after entering it. The standalone `/bin/sh` parses
+commands, sets up pipes and redirections and waits for children in user space.

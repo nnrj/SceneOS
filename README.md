@@ -48,6 +48,8 @@ Run `python tools/scenectl.py smoke --block --timeout 15` for isolated disk I/O.
 QEMU runs keep a project-local 64 MiB FAT32 disk at `build/<preset>/data.raw`,
 mounted at `/data`. Back it up before removing the build directory. The
 `--files` smoke test uses a separate image and boots twice to check persistence.
+User utilities include `sh`, `echo`, `cat`, `ls`, `pwd`, `wc` and `upper`.
+Use `--shell` to exercise pipelines, redirection and the prompt through pipes.
 
 ## Quick start
 

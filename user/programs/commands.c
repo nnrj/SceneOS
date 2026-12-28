@@ -1,0 +1,99 @@
+#include <scene.h>
+#include <string.h>
+
+static int run(const char *line) {
+    const char *args[] = {"/bin/sh", "-c", line};
+    const int64_t pid = spawn_io(3, args, 0, 1);
+    struct scene_exit_status status;
+    return pid > 0 && waitpid((uint64_t)pid, &status) == pid && status.fault == 0
+        ? status.code : -1;
+}
+
+static int check(const char *path, const char *expected) {
+    const int fd = open(path, SCENE_O_RDONLY);
+    char bytes[128];
+    if (fd < 0) {
+        return 0;
+    }
+    const int64_t n = read(fd, bytes, sizeof(bytes));
+    close(fd);
+    return (int64_t)strlen(expected) == n && memcmp(bytes, expected, (size_t)n) == 0;
+}
+
+static int interactive(void) {
+    const char *args[] = {"/bin/sh"};
+    int input[2];
+    int output[2];
+    if (pipe(input) != 0 || pipe(output) != 0) {
+        return 0;
+    }
+    const int64_t pid = spawn_io(1, args, input[0], output[1]);
+    close(input[0]);
+    close(output[1]);
+    static const char script[] = "cd /data\npwd\necho test|upper\nexit\n";
+    if (pid < 0 || write_all(input[1], script, sizeof(script) - 1U) != 0) {
+        return 0;
+    }
+    close(input[1]);
+    char result[256];
+    size_t used = 0;
+    while (used < sizeof(result) - 1U) {
+        const int64_t n = read(output[0], result + used, sizeof(result) - 1U - used);
+        if (n < 0) {
+            return 0;
+        }
+        if (n == 0) {
+            break;
+        }
+        used += (size_t)n;
+    }
+    result[used] = 0;
+    close(output[0]);
+    struct scene_exit_status status;
+    return waitpid((uint64_t)pid, &status) == pid && status.code == 0 && status.fault == 0 &&
+        strcmp(result, "/ $ /data $ /data\n/data $ TEST\n/data $ ") == 0;
+}
+
+int main(void) {
+    const char *args[] = {"/bin/echo"};
+    if (spawn_io(1, args, 1, 0) != -SCENE_EBADF ||
+        spawn_io(1, args, 0, (int)SCENE_FD_MAX) != -SCENE_EBADF) {
+        return 9;
+    }
+    if (run("echo 'hello world'|cat|upper > /data/msg.txt") != 0 ||
+        run("echo next >> /data/msg.txt") != 0 ||
+        run("cat < /data/msg.txt | wc > /data/wc.txt") != 0 ||
+        !check("/data/msg.txt", "HELLO WORLD\nnext\n") ||
+        !check("/data/wc.txt", "2 3 17\n") || run("echo ok |") != 2 ||
+        run("echo x | missing | cat") != 127 ||
+        run("cat </data/none.txt") != 1) {
+        return 10;
+    }
+    puts("Shell multi-stage pipeline and FAT32 redirection verified");
+    const int fd = open("/data/long.txt", SCENE_O_CREAT | SCENE_O_TRUNC | SCENE_O_WRONLY);
+    char block[4096];
+    memset(block, 'z', sizeof(block));
+    if (fd < 0 || write_all(fd, block, sizeof(block)) != 0 ||
+        write_all(fd, block, sizeof(block)) != 0 || write_all(fd, "z", 1) != 0 ||
+        close(fd) != 0 || run("cat /data/long.txt | upper | wc -c > /data/size.txt") != 0 ||
+        !check("/data/size.txt", "8193\n")) {
+        return 11;
+    }
+    int ends[2];
+    if (pipe((int *)UINTPTR_MAX) != -SCENE_EFAULT || pipe(ends) != 0 ||
+        ends[0] != 3 || ends[1] != 4 || write(ends[1], block, sizeof(block)) != sizeof(block) ||
+        pollfd(ends[1]) != 0 || pollfd(ends[0]) != SCENE_POLL_READ ||
+        read(ends[0], (void *)UINTPTR_MAX, 1) != -SCENE_EFAULT ||
+        read(ends[0], block, 1) != 1 || block[0] != 'z' ||
+        close(ends[0]) != 0 || write(ends[1], "a", 1) != -SCENE_EPIPE ||
+        close(ends[1]) != 0 || pipe(ends) != 0 || close(ends[1]) != 0 ||
+        read(ends[0], block, 1) != 0 || close(ends[0]) != 0) {
+        return 12;
+    }
+    puts("Pipe EOF, broken pipe, backpressure and descriptor cleanup verified");
+    if (!interactive()) {
+        return 13;
+    }
+    puts("Interactive shell command stream verified");
+    return 0;
+}

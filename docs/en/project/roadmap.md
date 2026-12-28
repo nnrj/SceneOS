@@ -96,7 +96,8 @@ observable completion criteria.
   AHCI or virtio to follow)
 - VFS, FAT32 read/write, file descriptors and native paths. (initial version
   complete, FAT32 short names in the root directory)
-- Shell, pipelines, redirection, and foundational Unix tools.
+- User shell, pipelines, redirection and basic Unix tools. (initial version
+  complete, on-screen terminal in M5)
 
 ## M5: first-class desktop
 

@@ -32,7 +32,7 @@ sectors. Ordinary boot never runs this write test.
 
 Each process has 16 slots. Descriptors 0 to 2 initially target the console.
 Children inherit the working directory and descriptors. Inherited and duplicated
-entries share offsets. Close drops one reference. Reap releases outstanding
+entries share offsets. Close drops one reference. Exit releases outstanding
 references. Synchronous filesystem calls exclude BSP preemption, checking
 user buffers page by page. Calls transfer up to 4096 bytes and report actual
 counts. A bad read destination preserves the offset. Errors are negative.
@@ -48,6 +48,16 @@ counts. A bad read destination preserves the offset. Errors are negative.
 | 17 | CHDIR(path) | Change this process's working directory |
 | 18 | GETCWD(buffer, size) | Length excluding the final zero |
 | 19 | DUP2(old, new) | Replace destination, share open file, return destination |
+| 20 | PIPE(ends) | Store two 32-bit descriptors, read end followed by write end |
+| 21 | SPAWN_IO(argc, argv, in, out) | Keep only selected input, output and inherited error in the child |
+| 22 | POLL(fd) | Query READ, WRITE and HUP bits on one pipe endpoint |
+
+Anonymous pipes hold 4096 bytes. Empty reads and full writes use thread wait
+queues. After the last writer closes, readers drain available data then get
+zero. Writes return -32 after the last reader closes. Normal and fault exits
+close references immediately to allow peers to finish before reaping. Calls
+can transfer short counts. Copy failures preserve buffered data. Redirection
+precedes publication of the child and leaves the parent's table unchanged.
 
 Paths allow 128 bytes including the final zero. Absolute and relative paths,
 repeated slashes, dot and parent components work with root clamping.

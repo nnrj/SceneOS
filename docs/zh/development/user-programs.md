@@ -7,7 +7,7 @@ python tools/scenectl.py smoke --timeout 15
 Get-Content build/dev/serial.log -Tail 10
 ```
 
-构建生成独立的 `scene-kernel.elf`、`init.elf` 和 `echo.elf`。准备介质时，
+构建生成独立的 `scene-kernel.elf`、`init.elf`、`sh.elf` 和各工具。准备介质时，
 `scenectl.py` 按文件名排序，将用户程序写入无压缩的
 [CPIO newc](https://docs.kernel.org/driver-api/early-userspace/buffer-format.html)
 归档 `/boot/initramfs.cpio`。[Limine 配置](https://github.com/Limine-Bootloader/Limine/blob/trunk/CONFIG.md)
@@ -44,3 +44,21 @@ x86-64 静态 ET_EXEC。最多 64 个程序头和 4096 个映像页。PT_LOAD �
 `/bin/lifecycle`。它在两个进程树中检查参数、数据段、跨页 BSS、父子消息、
 访问错误后重试等待、只读代码页错误和孤儿收养。内核另行验证损坏归档和
 17 种 ELF 字段错误、物理页与堆占用恢复。专项结束仍运行普通启动链。
+
+## 用户态命令行
+
+`/bin/sh` 接受 `-c` 单条命令或从标准输入逐行读取。支持单引号、双引号、反斜杠、
+最多八段管道、首段输入重定向和末段覆盖或追加。无斜杠的程序名在 `/bin` 查找。
+内建命令有 `help`、`cd`、`exit`。工具包括 `echo`、`cat`、`ls`、`pwd`、
+`upper` 和 `wc`。当前没有变量展开、通配符、后台任务和作业控制。
+
+```sh
+cd /data
+echo "hello SceneOS" | upper > msg.txt
+cat msg.txt
+wc -c < msg.txt
+ls /bin
+```
+
+`--shell` 从管道输入连续多行并检查提示符，也检查错误命令清理、读端关闭、
+8193 字节通过 4096 字节管道、重定向文件内容和返回状态。

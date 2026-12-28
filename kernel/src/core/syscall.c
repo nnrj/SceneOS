@@ -28,7 +28,9 @@ int64_t scene_syscall(uint64_t number, uint64_t a, uint64_t b, uint64_t c,
         case SCENE_SYS_ALLOW_SENDER:
             return scene_ipc_allow(a, b);
         case SCENE_SYS_SPAWN:
-            return scene_program_spawn_user(a, b);
+            return scene_program_spawn_user(a, b, false, 0, 0);
+        case SCENE_SYS_SPAWN_IO:
+            return scene_program_spawn_user(a, b, true, c, d);
         case SCENE_SYS_WAIT:
             return scene_process_wait_user(a, b);
         case SCENE_SYS_WRITE:
@@ -40,6 +42,8 @@ int64_t scene_syscall(uint64_t number, uint64_t a, uint64_t b, uint64_t c,
         case SCENE_SYS_CHDIR:
         case SCENE_SYS_GETCWD:
         case SCENE_SYS_DUP2:
+        case SCENE_SYS_PIPE:
+        case SCENE_SYS_POLL:
             return scene_vfs_call(number, a, b, c);
         case SCENE_SYS_GETPPID:
             return (int64_t)scene_process_parent();

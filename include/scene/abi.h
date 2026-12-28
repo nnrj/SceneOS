@@ -24,6 +24,13 @@
 #define SCENE_SYS_CHDIR 17
 #define SCENE_SYS_GETCWD 18
 #define SCENE_SYS_DUP2 19
+#define SCENE_SYS_PIPE 20
+#define SCENE_SYS_SPAWN_IO 21
+#define SCENE_SYS_POLL 22
+
+#define SCENE_POLL_READ 1U
+#define SCENE_POLL_WRITE 2U
+#define SCENE_POLL_HUP 4U
 
 #define SCENE_FD_MAX 16U
 #define SCENE_NAME_MAX 128U
@@ -73,6 +80,7 @@ struct scene_message {
 #define SCENE_ENOSPC 28
 #define SCENE_ESPIPE 29
 #define SCENE_EROFS 30
+#define SCENE_EPIPE 32
 #define SCENE_ENAMETOOLONG 36
 #define SCENE_ENOSYS 38
 #define SCENE_EMSGSIZE 90

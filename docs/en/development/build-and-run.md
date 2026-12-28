@@ -204,6 +204,10 @@ descriptors, directories, truncation, append and inheritance. The host checks bo
 FATs and the data. The first log is `files-first-boot.log`. This focused mode
 defaults off and supports PIC, TSC and Release.
 
+`python tools/scenectl.py smoke --shell --timeout 15` checks the user shell,
+command streams, three-stage pipes and FAT32 redirection. PIC, TSC and Release
+work with this exclusive mode. See [user programs](user-programs.md).
+
 `python tools/scenectl.py smoke --clock-check --timeout 10` validates CPUID
 frequency decoding and diagnostic boundary cases. Add `--tsc-clock` to test
 the TSC fallback with these checks. Actual CPU diagnostics and synthetic edge

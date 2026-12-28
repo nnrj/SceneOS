@@ -18,6 +18,12 @@ typedef bool (*scene_image_loader)(scene_space_id space, const void *image, uint
 bool scene_process_spawn(scene_image_loader loader, const void *image, scene_pid *pid);
 bool scene_process_spawn_args(scene_image_loader loader, const void *image,
     size_t argc, const char *const *argv, scene_pid *pid);
+struct scene_streams {
+    uint64_t input;
+    uint64_t output;
+};
+bool scene_process_spawn_streams(scene_image_loader loader, const void *image,
+    size_t argc, const char *const *argv, const struct scene_streams *streams, scene_pid *pid);
 scene_pid scene_process_current(void);
 scene_pid scene_process_parent(void);
 size_t scene_process_count(void);

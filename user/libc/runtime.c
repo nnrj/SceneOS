@@ -26,6 +26,18 @@ int64_t spawn(size_t argc, const char *const *argv) {
     return scene_call(SCENE_SYS_SPAWN, argc, (uintptr_t)argv, 0, 0);
 }
 
+int64_t spawn_io(size_t argc, const char *const *argv, int input, int output) {
+    return scene_call(SCENE_SYS_SPAWN_IO, argc, (uintptr_t)argv, (uint32_t)input, (uint32_t)output);
+}
+
+int pipe(int ends[2]) {
+    return (int)scene_call(SCENE_SYS_PIPE, (uintptr_t)ends, 0, 0, 0);
+}
+
+int pollfd(int fd) {
+    return (int)scene_call(SCENE_SYS_POLL, (uint32_t)fd, 0, 0, 0);
+}
+
 int64_t waitpid(uint64_t pid, struct scene_exit_status *status) {
     return scene_call(SCENE_SYS_WAIT, pid, (uintptr_t)status, 0, 0);
 }
@@ -66,17 +78,21 @@ int getcwd(char *path, size_t size) {
     return (int)scene_call(SCENE_SYS_GETCWD, (uintptr_t)path, size, 0, 0);
 }
 
-int puts(const char *text) {
-    size_t left = strlen(text);
+int write_all(int fd, const void *data, size_t left) {
+    const char *text = data;
     while (left != 0) {
-        const int64_t count = write(1, text, left);
+        const int64_t count = write(fd, text, left);
         if (count <= 0) {
             return -1;
         }
         text += count;
         left -= (size_t)count;
     }
-    return write(1, "\n", 1) == 1 ? 0 : -1;
+    return 0;
+}
+
+int puts(const char *text) {
+    return write_all(1, text, strlen(text)) == 0 ? write_all(1, "\n", 1) : -1;
 }
 
 int64_t send_message(uint64_t pid, const void *bytes, size_t size, uint64_t deadline) {

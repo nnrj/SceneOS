@@ -7,7 +7,7 @@ python tools/scenectl.py smoke --timeout 15
 Get-Content build/dev/serial.log -Tail 10
 ```
 
-The build produces separate `scene-kernel.elf`, `init.elf` and `echo.elf`
+The build produces separate `scene-kernel.elf`, `init.elf`, `sh.elf` and utility
 files. While preparing media, `scenectl.py` sorts the programs by name and
 writes an uncompressed [CPIO newc](https://docs.kernel.org/driver-api/early-userspace/buffer-format.html)
 archive at `/boot/initramfs.cpio`. The [Limine configuration](https://github.com/Limine-Bootloader/Limine/blob/trunk/CONFIG.md)
@@ -50,3 +50,23 @@ Spawn rolls back the unpublished address space after any loading failure.
 parent-child messages, a wait retry after bad output, a read-only code fault
 and orphan adoption. Kernel checks cover malformed archives, 17 ELF field
 mutations, free pages and heap recovery. The normal boot chain still follows.
+
+## User shell
+
+`/bin/sh` accepts a command via `-c` or reads lines from standard input. It
+supports single and double quotes, escaping, up to eight pipeline stages,
+input on the first stage and truncating or appending output on the last.
+Bare command names resolve in `/bin`. Builtins are `help`, `cd` and `exit`.
+Programs include `echo`, `cat`, `ls`, `pwd`, `upper` and `wc`. Variable expansion,
+globs, background commands and job control remain pending.
+
+```sh
+cd /data
+echo "hello SceneOS" | upper > msg.txt
+cat msg.txt
+wc -c < msg.txt
+ls /bin
+```
+
+`--shell` checks prompts in a multiline pipe session, failed-command cleanup,
+reader exit, 8193 bytes over 4096-byte pipes, redirected contents and statuses.

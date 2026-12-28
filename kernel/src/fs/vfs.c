@@ -8,7 +8,8 @@
 
 #define CHUNK 4096U
 
-enum file_kind { CONSOLE, ARCHIVE, DISK };
+enum file_kind { CONSOLE, ARCHIVE, DISK, PIPE };
+struct pipe;
 
 struct scene_open_file {
     enum file_kind kind;
@@ -18,7 +19,18 @@ struct scene_open_file {
     union {
         const struct scene_file_image *image;
         struct scene_fat_file file;
+        struct pipe *pipe;
     };
+};
+
+struct pipe {
+    struct scene_open_file reader;
+    struct scene_open_file writer;
+    struct scene_wait_queue readable;
+    struct scene_wait_queue writable;
+    size_t head;
+    size_t count;
+    uint8_t bytes[CHUNK];
 };
 
 static struct scene_open_file console_in = {.kind = CONSOLE, .flags = SCENE_O_RDONLY};
@@ -134,10 +146,27 @@ static void retain(struct scene_open_file *file) {
 }
 
 static void drop(struct scene_open_file *file) {
-    if (file != 0 && file->kind != CONSOLE) {
-        if (file->references == 0 || (--file->references == 0 && !scene_heap_free(file))) {
-            scene_panic("Cannot release open file");
+    if (file == 0 || file->kind == CONSOLE) {
+        return;
+    }
+    if (file->references == 0) {
+        scene_panic("Open file reference underflow");
+    }
+    if (--file->references != 0) {
+        return;
+    }
+    void *allocation = file;
+    if (file->kind == PIPE) {
+        struct pipe *pipe = file->pipe;
+        (void)scene_wait_queue_wake_all(&pipe->readable);
+        (void)scene_wait_queue_wake_all(&pipe->writable);
+        if (pipe->reader.references != 0 || pipe->writer.references != 0) {
+            return;
         }
+        allocation = pipe;
+    }
+    if (!scene_heap_free(allocation)) {
+        scene_panic("Cannot release open file");
     }
 }
 
@@ -158,6 +187,126 @@ void scene_files_release(struct scene_files *files) {
         drop(files->entries[i]);
         files->entries[i] = 0;
     }
+}
+
+bool scene_files_valid_streams(const struct scene_files *files, uint64_t input, uint64_t output) {
+    return files != 0 && input < SCENE_FD_MAX && output < SCENE_FD_MAX &&
+        files->entries[input] != 0 && files->entries[output] != 0 &&
+        (files->entries[input]->flags & 3U) != SCENE_O_WRONLY &&
+        (files->entries[output]->flags & 3U) != SCENE_O_RDONLY;
+}
+
+bool scene_files_redirect(struct scene_files *files, uint64_t input, uint64_t output) {
+    if (!scene_files_valid_streams(files, input, output)) {
+        return false;
+    }
+    struct scene_open_file *in = files->entries[input];
+    struct scene_open_file *out = files->entries[output];
+    retain(in);
+    retain(out);
+    for (size_t i = 0; i < SCENE_FD_MAX; ++i) {
+        if (i != 2U) {
+            drop(files->entries[i]);
+            files->entries[i] = 0;
+        }
+    }
+    files->entries[0] = in;
+    files->entries[1] = out;
+    return true;
+}
+
+static int make_pipe(struct scene_files *files, uintptr_t address) {
+    int32_t ids[2];
+    size_t found = 0;
+    for (size_t i = 0; i < SCENE_FD_MAX && found < 2U; ++i) {
+        if (files->entries[i] == 0) {
+            ids[found++] = (int32_t)i;
+        }
+    }
+    if (found != 2U) {
+        return -SCENE_EMFILE;
+    }
+    struct pipe *pipe = scene_heap_allocate(sizeof(*pipe), _Alignof(struct pipe));
+    if (pipe == 0) {
+        return -SCENE_ENOMEM;
+    }
+    if (!scene_space_write(scene_space_current(), address, ids, sizeof(ids))) {
+        (void)scene_heap_free(pipe);
+        return -SCENE_EFAULT;
+    }
+    pipe->reader = (struct scene_open_file){
+        .kind = PIPE, .references = 1, .flags = SCENE_O_RDONLY, .pipe = pipe
+    };
+    pipe->writer = (struct scene_open_file){
+        .kind = PIPE, .references = 1, .flags = SCENE_O_WRONLY, .pipe = pipe
+    };
+    pipe->readable = (struct scene_wait_queue){0};
+    pipe->writable = (struct scene_wait_queue){0};
+    pipe->head = 0;
+    pipe->count = 0;
+    files->entries[ids[0]] = &pipe->reader;
+    files->entries[ids[1]] = &pipe->writer;
+    return 0;
+}
+
+static bool pipe_ready(void *context) {
+    const struct scene_open_file *end = context;
+    const struct pipe *pipe = end->pipe;
+    return end == &pipe->reader ? pipe->count != 0 || pipe->writer.references == 0 :
+        pipe->count < CHUNK || pipe->reader.references == 0;
+}
+
+static int64_t pipe_transfer(struct scene_open_file *end, bool write,
+    uintptr_t address, size_t size) {
+    struct pipe *pipe = end->pipe;
+    if (write != (end == &pipe->writer)) {
+        return -SCENE_EBADF;
+    }
+    if (size == 0) {
+        return 0;
+    }
+    /* The caller owns an endpoint for the entire call. A competing reader
+     * or writer may win the race between wakeup and excluding preemption. */
+    do {
+        if (!scene_thread_wait(write ? &pipe->writable : &pipe->readable, pipe_ready, end) ||
+            !scene_thread_preempt_disable()) {
+            return -SCENE_ECANCELED;
+        }
+        if (pipe_ready(end)) {
+            break;
+        }
+        (void)scene_thread_preempt_enable();
+    } while (true);
+    const size_t available = write ? CHUNK - pipe->count : pipe->count;
+    const size_t n = size < available ? size : available;
+    int64_t result = (int64_t)n;
+    uint8_t staging[CHUNK];
+    if (write) {
+        if (pipe->reader.references == 0) {
+            result = -SCENE_EPIPE;
+        } else if (!scene_space_read(scene_space_current(), address, staging, n)) {
+            result = -SCENE_EFAULT;
+        } else {
+            for (size_t i = 0; i < n; ++i) {
+                pipe->bytes[(pipe->head + pipe->count + i) % CHUNK] = staging[i];
+            }
+            pipe->count += n;
+            (void)scene_wait_queue_wake_all(&pipe->readable);
+        }
+    } else if (n != 0) {
+        for (size_t i = 0; i < n; ++i) {
+            staging[i] = pipe->bytes[(pipe->head + i) % CHUNK];
+        }
+        if (!scene_space_write(scene_space_current(), address, staging, n)) {
+            result = -SCENE_EFAULT;
+        } else {
+            pipe->head = (pipe->head + n) % CHUNK;
+            pipe->count -= n;
+            (void)scene_wait_queue_wake_all(&pipe->writable);
+        }
+    }
+    (void)scene_thread_preempt_enable();
+    return result;
 }
 
 static int64_t open_file(struct scene_files *files, uintptr_t address, uint64_t flags) {
@@ -218,7 +367,7 @@ static int64_t length(struct scene_open_file *file) {
 }
 
 static int64_t seek(struct scene_open_file *file, int64_t delta, uint64_t origin) {
-    if (file->kind == CONSOLE) {
+    if (file->kind == CONSOLE || file->kind == PIPE) {
         return -SCENE_ESPIPE;
     }
     const int64_t size = length(file);
@@ -336,6 +485,9 @@ static int64_t dispatch(struct scene_files *files, uint64_t number, uint64_t a,
     if (number == SCENE_SYS_OPEN) {
         return open_file(files, a, b);
     }
+    if (number == SCENE_SYS_PIPE) {
+        return make_pipe(files, a);
+    }
     if (number == SCENE_SYS_LIST) {
         return list(files, a, b, c);
     }
@@ -364,6 +516,16 @@ static int64_t dispatch(struct scene_files *files, uint64_t number, uint64_t a,
     }
     struct scene_open_file *file = files->entries[a];
     switch (number) {
+        case SCENE_SYS_POLL:
+            if (file->kind != PIPE) {
+                return -SCENE_EINVAL;
+            }
+            if (file == &file->pipe->reader) {
+                return (file->pipe->count != 0 ? SCENE_POLL_READ : 0U) |
+                    (file->pipe->writer.references == 0 ? SCENE_POLL_HUP : 0U);
+            }
+            return file->pipe->reader.references == 0 ? SCENE_POLL_HUP :
+                (file->pipe->count < CHUNK ? SCENE_POLL_WRITE : 0U);
         case SCENE_SYS_CLOSE:
             files->entries[a] = 0;
             drop(file);
@@ -392,6 +554,12 @@ int64_t scene_vfs_call(uint64_t number, uint64_t a, uint64_t b, uint64_t c) {
     struct scene_files *files = scene_process_files();
     if (files == 0 || !scene_thread_preempt_disable()) {
         return -SCENE_EINVAL;
+    }
+    if ((number == SCENE_SYS_READ || number == SCENE_SYS_WRITE) &&
+        a < SCENE_FD_MAX && files->entries[a] != 0 && files->entries[a]->kind == PIPE) {
+        struct scene_open_file *end = files->entries[a];
+        (void)scene_thread_preempt_enable();
+        return pipe_transfer(end, number == SCENE_SYS_WRITE, b, c);
     }
     const int64_t result = dispatch(files, number, a, b, c);
     (void)scene_thread_preempt_enable();

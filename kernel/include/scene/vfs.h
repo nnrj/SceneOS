@@ -13,6 +13,8 @@ struct scene_files {
 void scene_vfs_init(const struct scene_initramfs *root);
 const struct scene_file_image *scene_vfs_executable(const char *path);
 void scene_files_init(struct scene_files *files, const struct scene_files *parent);
+bool scene_files_redirect(struct scene_files *files, uint64_t input, uint64_t output);
+bool scene_files_valid_streams(const struct scene_files *files, uint64_t input, uint64_t output);
 void scene_files_release(struct scene_files *files);
 struct scene_files *scene_process_files(void);
 int64_t scene_vfs_call(uint64_t number, uint64_t a, uint64_t b, uint64_t c);
