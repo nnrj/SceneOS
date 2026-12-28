@@ -1,3 +1,4 @@
+#include <scene/arch.h>
 #include <scene/input.h>
 #include <scene/thread.h>
 
@@ -13,11 +14,13 @@ static volatile uint64_t dropped_events;
 static struct scene_wait_queue input_waiters;
 
 static bool push_event(const struct scene_input_event *event) {
+    const uint64_t state = scene_arch_interrupts_save();
     const size_t current_write = write_index;
     const size_t next_write =
         (current_write + 1U) % SCENE_INPUT_QUEUE_CAPACITY;
     if (next_write == read_index) {
         ++dropped_events;
+        scene_arch_interrupts_restore(state);
         return false;
     }
     event_queue[current_write] = *event;
@@ -25,6 +28,7 @@ static bool push_event(const struct scene_input_event *event) {
     ++next_sequence;
     write_index = next_write;
     (void)scene_wait_queue_wake_one(&input_waiters);
+    scene_arch_interrupts_restore(state);
     return true;
 }
 
@@ -63,12 +67,15 @@ bool scene_input_push_pointer(const struct scene_pointer_event *event) {
 }
 
 bool scene_input_pop(struct scene_input_event *event) {
+    const uint64_t state = scene_arch_interrupts_save();
     if (event == 0 || read_index == write_index) {
+        scene_arch_interrupts_restore(state);
         return false;
     }
     const size_t current_read = read_index;
     *event = event_queue[current_read];
     read_index = (current_read + 1U) % SCENE_INPUT_QUEUE_CAPACITY;
+    scene_arch_interrupts_restore(state);
     return true;
 }
 
@@ -90,8 +97,10 @@ enum scene_wait_result scene_input_wait_until(
 }
 
 size_t scene_input_pending(void) {
+    const uint64_t state = scene_arch_interrupts_save();
     const size_t current_read = read_index;
     const size_t current_write = write_index;
+    scene_arch_interrupts_restore(state);
     return current_write >= current_read
         ? current_write - current_read
         : SCENE_INPUT_QUEUE_CAPACITY - current_read + current_write;

@@ -4,6 +4,7 @@
 #include <scene/clock.h>
 #include <scene/descriptors.h>
 #include <scene/input.h>
+#include <scene/irq.h>
 #include <scene/log.h>
 #include <scene/thread.h>
 #include <scene/timer.h>
@@ -329,6 +330,60 @@ static bool verify_input(void) {
         scene_input_pending() == 0 && scene_input_dropped() == 0;
 }
 
+struct irq_owner {
+    volatile uint32_t calls;
+    volatile bool owned;
+    bool passed;
+};
+
+static void count_dispatch(uint32_t irq, void *context) {
+    struct irq_owner *owner = context;
+    if (irq == 15U && !scene_arch_interrupts_enabled()) {
+        ++owner->calls;
+    }
+}
+
+static void own_irq(void *context) {
+    struct irq_owner *owner = context;
+    if (!scene_irq_attach(15, count_dispatch, owner)) {
+        return;
+    }
+    owner->owned = true;
+    const uint64_t start = scene_timer_ticks();
+    while (owner->calls == 0 && scene_timer_ticks() - start < 50U) {
+        /* A competing worker can take the CPU only through a PIT switch. */
+    }
+    owner->passed = owner->calls == 1U && scene_irq_detach(15, count_dispatch, owner) &&
+        !scene_irq_dispatch(15) && scene_arch_interrupts_enabled();
+}
+
+static void compete_irq(void *context) {
+    struct irq_owner *owner = context;
+    while (!owner->owned) {
+        if (!scene_thread_yield()) {
+            return;
+        }
+    }
+    struct irq_owner other = {0};
+    const uint64_t state = scene_arch_interrupts_save();
+    const bool held = !scene_irq_attach(15, count_dispatch, &other) &&
+        !scene_irq_detach(15, count_dispatch, &other) && !scene_arch_interrupts_enabled();
+    scene_arch_interrupts_restore(state);
+    if (held && scene_arch_interrupts_enabled()) {
+        (void)scene_irq_dispatch(15);
+    }
+}
+
+static bool verify_irq_owner(void) {
+    const size_t count = scene_irq_registered_count();
+    struct irq_owner owner = {0};
+    scene_thread_id first;
+    scene_thread_id second;
+    return scene_thread_create(own_irq, &owner, &first) &&
+        scene_thread_create(compete_irq, &owner, &second) && run_workers(first, second) &&
+        owner.passed && scene_irq_registered_count() == count;
+}
+
 bool scene_thread_preempt_self_test(void) {
     struct scene_preemption_info info;
     const uint64_t state = scene_arch_interrupts_save();
@@ -368,6 +423,10 @@ bool scene_thread_preempt_self_test(void) {
         info.timer_switches != 0 || info.deferred_switches != 0) {
         return false;
     }
+    if (!verify_irq_owner()) {
+        return false;
+    }
+    scene_log_line("Preempted IRQ owner and exclusive dispatch: verified");
     if (!scene_preempt_memory_self_test() || !scene_thread_preemption_stop()) {
         return false;
     }

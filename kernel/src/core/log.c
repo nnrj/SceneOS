@@ -1,8 +1,22 @@
 #include <scene/arch.h>
 #include <scene/log.h>
 #include <scene/serial.h>
+#include <scene/thread.h>
 
 #include <stddef.h>
+
+/* Keep each record intact across PIT switches, including multi-part numbers.
+ * Early boot and fatal diagnostics already have exclusive access. */
+static bool begin_record(void) {
+    return scene_thread_current() != 0 && scene_arch_interrupts_enabled() &&
+        scene_thread_preempt_disable();
+}
+
+static void end_record(bool guarded) {
+    if (guarded) {
+        (void)scene_thread_preempt_enable();
+    }
+}
 
 static void write_digits(uint64_t value, uint32_t base) {
     static const char digits[] = "0123456789abcdef";
@@ -31,25 +45,33 @@ void scene_log_init(void) {
 }
 
 void scene_log_write(const char *text) {
+    const bool guarded = begin_record();
     scene_serial_write(text);
+    end_record(guarded);
 }
 
 void scene_log_line(const char *text) {
+    const bool guarded = begin_record();
     scene_serial_write(text);
     scene_serial_write("\n");
+    end_record(guarded);
 }
 
 void scene_log_hex(const char *label, uint64_t value) {
+    const bool guarded = begin_record();
     scene_serial_write(label);
     scene_serial_write("0x");
     write_digits(value, 16);
     scene_serial_write("\n");
+    end_record(guarded);
 }
 
 void scene_log_u64(const char *label, uint64_t value) {
+    const bool guarded = begin_record();
     scene_serial_write(label);
     write_digits(value, 10);
     scene_serial_write("\n");
+    end_record(guarded);
 }
 
 _Noreturn void scene_panic(const char *reason) {

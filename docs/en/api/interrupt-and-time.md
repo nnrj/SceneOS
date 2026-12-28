@@ -38,8 +38,10 @@ configuration.
 
 `SCENE_IRQ_LINE_COUNT` is currently 16 and describes legacy ISA IRQ lines, not
 arbitrary IDT vectors or GSIs. A line accepts one handler. Shared interrupts,
-priority, concurrent registration, and user-visible capabilities are not yet
-available. Drivers must not edit the IDT or IOAPIC redirection entries or send
+priority, multicore registration and user-visible capabilities remain pending.
+On the BSP, attach, route changes, dispatch and detach preserve the caller's
+IF and run with interrupts masked. Keep the context alive until successful
+detach from ordinary context. Drivers must not edit the IDT or IOAPIC redirection entries or send
 EOI themselves.
 
 ## Time interface

@@ -77,7 +77,8 @@ observable completion criteria.
   workers. (initial version complete)
 - On-demand worker capacity from 8 to 32 slots, empty tail group reclamation
   and allocation failure rollback. (initial version complete)
-- Preemption audit of shared resources.
+- BSP preemption audit of IRQs, input, logging, memory, timers and process
+  lifetimes. (initial version complete)
 - Per-thread x86-64 TSS RSP0 switching and bootstrap restoration. (initial version complete)
 - Built-in Ring 3 execution, PIT return and four controlled page faults.
   (initial focused validation complete)

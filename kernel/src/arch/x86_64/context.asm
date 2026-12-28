@@ -5,7 +5,7 @@ section .text
 global scene_arch_swap_stacks
 scene_arch_swap_stacks:
     ; System V call boundary: caller-saved GPRs are already the caller's
-    ; responsibility. IF is clear; FPU/SIMD and address spaces are not switched.
+    ; responsibility. IF is clear and the scheduler already selected CR3.
     push rbp
     push rbx
     push r12

@@ -6,6 +6,23 @@ kernel mappings. Initial switches occur on yield, blocking waits or exit.
 Normal boot explicitly activates PIT preemption before creating the first
 user process.
 
+## BSP shared resource audit
+
+| Object | Concurrency boundary |
+| --- | --- |
+| IRQ registry and routing | Mask interrupts across attach, route, rollback, dispatch and detach. Free context after detach |
+| Input | Mask interrupts across record, sequence, index and wakeup. One consumer routes events |
+| Software timers | Mask heap operations and restore IF before callbacks. Failed cancellation cannot establish callback completion |
+| Memory and paging | Exclude preemption per operation and pin worker roots through reap. Callers own multi-step references |
+| Processes and IPC | Exclude scheduling on creation and reap. Mask exit, unlink and notification. Retain peer IDs over waits |
+| Serial | Exclude scheduling per kernel record or user write. Fatal diagnostics can interrupt ordinary output |
+| Boot resources | Complete clock calibration, device initialization and read-only indexing before publishing user programs |
+
+`--thread-preempt` spins a worker owning IRQ15. A competing worker needs a PIT
+switch to run. It checks duplicate registration and wrong-context detach before
+simulating one registered dispatch. The owner verifies callback count, detach
+and IF restoration. Separate QEMU input injection checks real IRQ delivery.
+
 ## Scheduling and context
 
 `core/thread.c` manages READY, RUNNING, BLOCKED, and EXITED states. Each pass

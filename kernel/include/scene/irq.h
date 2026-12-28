@@ -9,6 +9,8 @@
 
 typedef void (*scene_irq_handler)(uint32_t irq, void *context);
 
+/* Serialized on the BSP with IF clear. Handler and context must outlive
+ * attachment. Detach in ordinary context before freeing the context. */
 bool scene_irq_attach(
     uint32_t irq,
     scene_irq_handler handler,

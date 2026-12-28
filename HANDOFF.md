@@ -150,6 +150,7 @@
 ## 最近关键提交
 
 ```text
+45bf998 feat: boot static ELF64 programs from initramfs with user runtime and child wait
 be0c805 feat: deliver bounded user IPC with sender grants and interruptible waits
 653fd30 feat: run preemptible user processes and reap isolated syscall and fault exits
 cb25c97 feat: isolate worker address spaces and validate cross-page user copies
@@ -582,9 +583,16 @@ python tools/scenectl.py smoke --mouse --timeout 10
   含 6 组 programs 和原有调度、输入、内存及故障路径。已恢复两种普通构建。
   未执行远端 CI、ISO 或真机。
 
+## 2026-12-28 单 BSP 共享资源抢占审计
+
+- IRQ 注册、路由和分派在关中断区间完成，输入队列操作保护序列号、记录与索引。
+  日志单次调用保持完整。线程开发文档列出内存、定时器、进程、IPC 等生命周期约束。
+- `--thread-preempt` 加入持有 IRQ15 的忙线程与竞争者，验证排他、分派和 IF 恢复。
+  Dev/Release 共 14 组 QEMU 通过，含抢占 4 组及输入、进程、IPC、用户程序、普通启动。
+
 ## 建议下一步
 
-先完成单 BSP 抢占审计，再衔接 M4 存储和命令行。
+接续 M4 存储和命令行。单 BSP 抢占审计随新模块持续更新。
 
 1. 按路线实现块设备、ATA PIO 验证、VFS、FAT32、文件描述符和路径语义。
    继续用户态 Shell、管道、重定向和基础工具。

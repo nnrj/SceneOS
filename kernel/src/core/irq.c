@@ -13,7 +13,7 @@ struct irq_registration {
 static struct irq_registration registrations[SCENE_IRQ_LINE_COUNT];
 static size_t registration_count;
 
-bool scene_irq_attach(
+static bool attach_locked(
     uint32_t irq,
     scene_irq_handler handler,
     void *context
@@ -35,7 +35,7 @@ bool scene_irq_attach(
     return true;
 }
 
-bool scene_irq_detach(
+static bool detach_locked(
     uint32_t irq,
     scene_irq_handler handler,
     void *context
@@ -52,15 +52,35 @@ bool scene_irq_detach(
     return true;
 }
 
+bool scene_irq_attach(uint32_t irq, scene_irq_handler handler, void *context) {
+    const uint64_t state = scene_arch_interrupts_save();
+    const bool attached = attach_locked(irq, handler, context);
+    scene_arch_interrupts_restore(state);
+    return attached;
+}
+
+bool scene_irq_detach(uint32_t irq, scene_irq_handler handler, void *context) {
+    const uint64_t state = scene_arch_interrupts_save();
+    const bool detached = detach_locked(irq, handler, context);
+    scene_arch_interrupts_restore(state);
+    return detached;
+}
+
 bool scene_irq_dispatch(uint32_t irq) {
+    const uint64_t state = scene_arch_interrupts_save();
     if (irq >= SCENE_IRQ_LINE_COUNT ||
         registrations[irq].handler == 0) {
+        scene_arch_interrupts_restore(state);
         return false;
     }
     registrations[irq].handler(irq, registrations[irq].context);
+    scene_arch_interrupts_restore(state);
     return true;
 }
 
 size_t scene_irq_registered_count(void) {
-    return registration_count;
+    const uint64_t state = scene_arch_interrupts_save();
+    const size_t count = registration_count;
+    scene_arch_interrupts_restore(state);
+    return count;
 }

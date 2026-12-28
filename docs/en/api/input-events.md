@@ -1,6 +1,8 @@
 # Input event interfaces
 
 The current kernel-private API is declared in `scene/input.h`.
+Push, pop and pending snapshots each mask BSP interrupts and restore the
+original IF. One consumer remains responsible for ordering and routing.
 
 - `scene_input_init()` resets queue state and sequence numbering. Call it once
   before input drivers attach.

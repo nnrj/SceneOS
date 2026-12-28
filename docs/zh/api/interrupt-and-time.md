@@ -31,7 +31,8 @@
 
 当前 `SCENE_IRQ_LINE_COUNT` 为 16，只表示 legacy ISA IRQ line，不是任意 IDT
 vector 或 GSI。一个 line 只能注册一个 handler；接口尚未提供共享 IRQ、优先级、
-并发注册或用户态可见能力。驱动不得自行编辑 IDT、IOAPIC redirection entry 或
+多核并发注册或用户态可见能力。BSP 在关中断期间完成注册、路由变更、分派与
+注销，并恢复调用方 IF。上下文需保持有效，直到普通上下文注销成功。驱动不得自行编辑 IDT、IOAPIC redirection entry 或
 发送 EOI。
 
 ## 时间接口
