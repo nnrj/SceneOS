@@ -1068,6 +1068,9 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "Idle bootstrap context and ready dispatch: verified",
             "Idle interrupt wait and deadline expiry: verified",
             "Idle timer callback wake and bounded dispatch: verified",
+            "Timer growth failure and IRQ reserve: verified",
+            "Timer cancellation, ordering and segment reclamation: verified",
+            "Timer growth under preemption: verified",
             "BSP idle self-test: verified",
         )
     if arguments.threads:

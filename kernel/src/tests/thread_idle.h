@@ -4,5 +4,6 @@
 #include <stdbool.h>
 
 bool scene_thread_idle_self_test(void);
+bool scene_timer_queue_self_test(void);
 
 #endif

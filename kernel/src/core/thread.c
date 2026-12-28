@@ -519,7 +519,7 @@ enum scene_idle_result scene_thread_idle_once(void) {
     }
     /* A callback may enqueue another immediately due item. Bound this pass
      * so it cannot starve runnable workers by continually rearming itself. */
-    (void)scene_timer_run_due_limit(SCENE_TIMER_QUEUE_CAPACITY);
+    (void)scene_timer_run_due_limit(SCENE_TIMER_DISPATCH_BUDGET);
     const bool dispatched = scene_thread_yield();
     in_idle = false;
     if (!dispatched) {

@@ -169,7 +169,8 @@ the mode excludes other focused tests. `SCENEOS_THREAD_WAIT_SELF_TEST` defaults
 to OFF. This does not enable preemptive scheduling.
 
 `python tools/scenectl.py smoke --thread-idle --timeout 15` tests idle, deadline
-wakeups and bounded callback dispatch. PIC/TSC/Release are supported.
+wakeups, bounded dispatch and software timer growth failure, cancellation,
+preemption and reclamation. PIC/TSC/Release are supported.
 `SCENEOS_THREAD_IDLE_SELF_TEST` defaults to OFF. Ordinary boot also enters idle
 and reports `BSP idle interrupt wakeup: verified` on a wake with PIT progress.
 The desktop owns display updates in user space.

@@ -45,7 +45,7 @@ observable completion criteria.
 - PIT 100 Hz hardware ticks with an interrupt watchdog. (initial version
   complete)
 - Shared ACPI table lookup, HPET as the preferred clock, a PIT-calibrated TSC
-  fallback, nanosecond conversion, and a fixed-capacity timer queue. (initial
+  fallback, nanosecond conversion, and a boot-time timer queue. (initial
   version complete)
 - Fixed legacy-IRQ registration, MADT-override routing, attach/detach, and PIT
   driver migration. (initial version complete)
@@ -60,7 +60,9 @@ observable completion criteria.
   (initial optional evaluation complete; PIT remains the default)
 - Optional BSP local timer preemption, one-shot deadline wakeup and PIT
   fallback on counter stall. (initial version complete)
-- Power-state validation and dynamic timer capacity. ARAT diagnostics and
+- Dynamic timer growth, stable cancellation, rollback, reclamation and bounded
+  dispatch under preemption. (initial version complete)
+- Power-state validation. ARAT diagnostics and
   injected counter stops are covered. Hardware deep C-state and frequency
   transition testing is still pending.
 - Minimal US keyboard layout, Shift/Caps rules, derived Unicode text events,

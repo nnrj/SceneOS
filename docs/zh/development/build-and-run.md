@@ -152,7 +152,8 @@ IRQ 唤醒并消费七个事件（含一个预先缓冲的合成事件）。支�
 与其他专项互斥；`SCENEOS_THREAD_WAIT_SELF_TEST` 默认 OFF。它不启用抢占调度。
 
 `python tools/scenectl.py smoke --thread-idle --timeout 15` 验证空闲等待、限时唤醒
-和限量回调。支持 PIC/TSC/Release，`SCENEOS_THREAD_IDLE_SELF_TEST` 默认 OFF。
+和限量回调，以及软件定时器扩容失败、取消、抢占与回收。支持 PIC/TSC/Release，
+`SCENEOS_THREAD_IDLE_SELF_TEST` 默认 OFF。
 普通启动也进入空闲循环，首次观察到中断唤醒且 PIT 前进后打印
 `BSP idle interrupt wakeup: verified`。显示由用户态桌面负责。
 

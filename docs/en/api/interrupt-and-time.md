@@ -174,12 +174,21 @@ architecture entry calls internal `on_interrupt`, then sends EOI centrally.
 - `scene_timer_run_due()` invokes all due callbacks in the caller's context
   and returns their count.
 - `scene_timer_pending()` returns the number of waiting items.
+- `scene_timer_capacity()` returns the provisioned slot count. Each query is
+  an independent snapshot.
 
-`SCENE_TIMER_QUEUE_CAPACITY` fixes capacity at 32. Equal deadlines are stably
-ordered by increasing timer ID. Initialize only at boot. BSP heap operations
-mask interrupts and restore IF. SMP is unsupported. Use a single dispatcher in
-ordinary context. Callbacks run outside the critical section. Cancellation
-failure does not prove a callback has finished.
-Bootstrap idle dispatches up to the queue capacity per pass in thread context.
-Callbacks can schedule more items. They must finish promptly and avoid entering
-idle or dispatch recursively so a dispatch limit can bound the batch.
+Initialize once at boot. All operations are BSP-only. The static reserve
+`SCENE_TIMER_INITIAL_CAPACITY` is 32. The old name `SCENE_TIMER_QUEUE_CAPACITY`
+refers only to this initial size. In ordinary context with IF set the queue
+doubles on demand, subject to available heap space. With IF clear callers can
+use existing slots or cancel entries. Allocation, release and dispatch require
+IF set. Ordinary cancellation or the next dispatch reclaims empty trailing
+segments.
+
+Equal deadlines run in insertion order. IDs are opaque and nonzero. Stale IDs
+cannot cancel reused slots. Scheduling failures, including allocation failure,
+relative time overflow and ID exhaustion, preserve the output ID. Cancellation
+failure cannot prove callback completion. Use a single ordinary dispatcher.
+Callbacks run outside the critical section and may cancel or schedule items.
+Bootstrap idle runs up to `SCENE_TIMER_DISPATCH_BUDGET` (32) per pass.
+Callbacks must finish promptly and avoid recursive idle or dispatch.

@@ -81,7 +81,7 @@ static void rearm(void *context) {
     struct rearm_probe *probe = context;
     scene_timer_id timer;
     ++probe->calls;
-    if (probe->calls <= SCENE_TIMER_QUEUE_CAPACITY &&
+    if (probe->calls <= SCENE_TIMER_DISPATCH_BUDGET &&
         !scene_timer_schedule_at(0, rearm, probe, &timer)) {
         probe->failed = true;
     }
@@ -100,10 +100,10 @@ static bool verify_budget(void) {
         scene_timer_schedule_at(0, rearm, &probe, &timer) &&
         scene_timer_run_due_limit(0) == 0 && scene_timer_due() &&
         scene_thread_idle_once() == SCENE_IDLE_ACTIVE &&
-        probe.seen == SCENE_TIMER_QUEUE_CAPACITY && !probe.failed &&
+        probe.seen == SCENE_TIMER_DISPATCH_BUDGET && !probe.failed &&
         scene_thread_reap(worker_id) && scene_timer_due() && scene_timer_pending() == 1U &&
         scene_thread_idle_once() == SCENE_IDLE_ACTIVE &&
-        probe.calls == SCENE_TIMER_QUEUE_CAPACITY + 1U && !scene_timer_due() &&
+        probe.calls == SCENE_TIMER_DISPATCH_BUDGET + 1U && !scene_timer_due() &&
         scene_timer_pending() == 0;
 }
 
@@ -135,5 +135,6 @@ bool scene_thread_idle_self_test(void) {
         return false;
     }
     scene_log_line("Idle timer callback wake and bounded dispatch: verified");
-    return scene_thread_count() == 1U && scene_arch_interrupts_enabled();
+    return scene_timer_queue_self_test() && scene_thread_count() == 1U &&
+        scene_arch_interrupts_enabled();
 }

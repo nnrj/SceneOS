@@ -90,7 +90,8 @@ main counter and falls back to a PIT-calibrated TSC, exposing either as
 nanosecond monotonic time. Both clock paths record the PIT-measured TSC
 frequency, CPUID.15H frequency, and invariant flag, comparing frequencies with
 a 5% tolerance. CPUID data is diagnostic only and does not override source
-selection or the measured frequency. A fixed 32-entry min-heap timer queue supports
+selection or the measured frequency. A min-heap timer queue grows from a
+32-entry boot reserve on demand. It supports
 scheduling, cancellation, and due-callback dispatch outside IRQ context.
 The core IRQ layer now owns a fixed 16-entry legacy-line registry. The x86
 layer routes each attached line through its MADT override to the IOAPIC; PIT
@@ -101,7 +102,7 @@ stop, and pending-interrupt drain without consuming legacy IRQ slots. Normal
 boot still uses PIT. PIC fallback disables any firmware-enabled Local APIC to
 restore direct 8259A delivery. Optional local scheduling uses periodic slices
 and one-shot idle deadlines. PIT takes over on counter stall. Cross-CPU clock
-synchronization, hardware power-state validation, dynamic capacity and shared IRQ handlers
+synchronization, hardware power-state validation and shared IRQ handlers
 remain pending. The
 input core adds a hardware-neutral semantic key-event queue. The initial i8042
 driver configures PS/2 translation, consumes Set 1 bytes on IRQ1, tracks key

@@ -125,11 +125,14 @@ jobs:
       - name: Validate wait races with legacy PIC and TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --thread-wait --pic --tsc-clock --timeout 15
 
-      - name: Validate BSP idle dispatch and deadlines
+      - name: Validate BSP idle, timer growth, rollback and deadlines
         run: python3 tools/scenectl.py smoke --thread-idle --timeout 15
 
       - name: Validate BSP idle with legacy PIC and TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --thread-idle --pic --tsc-clock --timeout 15
+
+      - name: Validate timer reclamation with four CPUs and local deadlines
+        run: python3 tools/scenectl.py smoke --preset release --thread-idle --cpus 4 --lapic-scheduler --timeout 25
 
       - name: Validate PIT preemption, weighted dispatch, IRQ return and memory isolation
         run: python3 tools/scenectl.py smoke --thread-preempt --timeout 15

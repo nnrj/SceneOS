@@ -145,7 +145,7 @@ endif()
 
 if(SCENEOS_THREAD_IDLE_SELF_TEST)
     target_compile_definitions(scene-kernel PRIVATE SCENEOS_THREAD_IDLE_SELF_TEST=1)
-    target_sources(scene-kernel PRIVATE src/tests/thread_idle.c)
+    target_sources(scene-kernel PRIVATE src/tests/thread_idle.c src/tests/timer_queue.c)
 endif()
 
 if(SCENEOS_THREAD_PREEMPT_SELF_TEST)

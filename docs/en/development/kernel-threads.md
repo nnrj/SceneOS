@@ -254,7 +254,9 @@ uses idle between injections. Only input IRQs notify that consumer.
 
 `--thread-idle` checks rejection of worker callers, IF clear and recursive
 idle, ready-worker and due-timer fast paths, PIT progress, timeout, callback
-wake and the per-pass limit on immediate rearming. Every ordinary non-fault
+wake and the per-pass limit on immediate rearming. It checks [software timer](interrupts-and-time.md)
+ordering, growth, cancellation and reclamation with two preemptible workers.
+Every ordinary non-fault
 smoke run also requires the idle wakeup marker.
 
 `--threads` tests two levels on bootstrap and the first worker of each round,

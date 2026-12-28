@@ -138,16 +138,26 @@ uses CPUID.06H:EAX bit 2 per [Intel SDM Volume 3](https://cdrdv2-public.intel.co
 HLT and a simulated stall in QEMU cannot verify hardware deep C-states,
 frequency changes or cross-CPU accuracy. These checks and TSC-deadline remain open.
 
-## Early timer queue
+## Software timer queue
 
-The core layer uses a fixed 32-entry min-heap ordered by nanosecond deadline
-and increasing ID. It supports absolute/relative scheduling and cancellation.
-`scene_timer_run_due()` removes due entries and invokes callbacks in ordinary
-kernel context. The PIT handler updates the tick count without invoking
-callbacks. Heap operations mask local interrupts. Dispatch uses a single
-ordinary context. SMP and dynamic growth remain unsupported.
-The [idle loop](kernel-threads.md) checks the heap root and dispatches bounded
-batches. Worker wait deadlines occupy no slots in this heap.
+The queue starts with 32 static slots. When full it adds a segment the size
+of the entire previous capacity. Each segment holds stable records and a
+separate min-heap of pointers spanning all segments. Swaps update pointers
+and reverse indices. The low 20 ID bits locate a slot. The high 44 bits are a
+queue-wide insertion serial. Exhaustion rejects new requests. Ordering by
+nanosecond deadline and ID gives logarithmic heap adjustment for insertion,
+cancellation and removal. Worker wait deadlines occupy no slots here.
+
+BSP heap mutations mask interrupts. Allocation runs after restoring IF, then
+the caller rechecks capacity and demand to handle growth, cancellation or
+reclamation by a preempting worker. Only empty trailing segments detach, with
+release after restoring IF. A single ordinary context invokes callbacks
+outside the critical section. The [idle loop](kernel-threads.md) checks the
+heap root and dispatches at most 32 items per pass.
+
+`--thread-idle` checks IF-clear capacity, growth rollback at a conflicting
+mapping, replacement from a callback, stale IDs, 1,025 mixed and tied deadlines,
+two preempted producers and recovery of heap space, page tables and frames.
 
 The boot self-test uses a common monotonic origin for 5 ms and 10 ms deadlines
 and cancels a 7.5 ms item. `--clock-check` waits three PIT ticks between the
