@@ -132,12 +132,15 @@
 - TSS RSP0 按目标工作线程切换，回到启动线程时恢复独立的 Ring 0 入口栈。
 - 工作线程低、普通、高三级调度机会比为 1∶2∶4，默认普通。每轮返回启动线程，
   FIFO 通知顺序独立于调度等级。
-- 普通启动保持协作模式，仅登记启动线程，不创建后台任务。无 sleep/join、
-  FPU/SIMD/TLS、SMP 或用户态；输入队列仍是单消费者。空中间页表尚不回收。
+- `--ring3` 仅在专项构建执行内置用户程序，验证硬件切栈、PIT 返回和页保护。
+  普通启动保持 Ring 0 协作模式，仅登记启动线程，不创建后台任务。无 sleep/join、
+  FPU/SIMD/TLS、SMP、独立进程或通用系统调用。输入队列仍是单消费者。
+  空中间页表尚不回收。
 
 ## 最近关键提交
 
 ```text
+2b7e082 feat: switch x86-64 TSS entry stacks with BSP continuations
 af31190 feat: grow BSP worker records on demand and reclaim empty tail groups
 175765d feat: weight BSP worker dispatch while preserving bootstrap and FIFO progress
 1092be8 feat: protect BSP memory operations across worker preemption
@@ -505,12 +508,30 @@ python tools/scenectl.py smoke --mouse --timeout 10
   更新后，首轮工作线程 0 按预期失败；还原后通过，见同级 `no-rsp0-serial.log`
   和 `rsp0-restored-serial.log`。本阶段检查的是 TSS 值，尚未跨特权级运行。
 
+## 2026-12-28 内置 Ring 3 程序与页保护
+
+- 新增 `python tools/scenectl.py smoke --ring3 --timeout 15`。两轮各两个工作
+  线程，在各自的用户栈运行固定代码。核对用户软件中断、PIT 返回、内核入口栈、
+  用户寄存器和回收。临时 DPL 3 门仅在专项内启用。共享 CR3，无外部程序入口。
+- 新增 `scene_paging_query_flags()`。拒绝未知标志、高半用户映射、用户叶项
+  可写且可执行及放宽既有 supervisor 分支。报告四级合并后的权限。
+  用户写代码、读 supervisor 页、读保护页、执行 NX 栈均需产生预期的向量 14、
+  RIP、CR2、错误码。仅专项恢复这四类指定现场。详见 `docs/zh/development/ring3.md`。
+- `build/verify/scheduling-20261228/user/` 24 组 QEMU 全部通过（本地时限 20 秒），
+  含 Ring 3 的 Dev/Release × APIC/PIC × HPET/TSC 八种组合及线程、输入、
+  异常和普通启动回归。同级 `ci/` 按 15 秒时限运行新增两条 CI 命令和两种
+  普通启动，四组通过。隔离副本将首个预期错误码改错，收到 0x7 后按预期
+  panic，还原后通过，见 `wrong-error-serial.log` 与 `error-restored-serial.log`。
+- 普通 Dev 和 Release 各 17 个专项/强制开关 OFF，ELF 未包含测试符号。
+  105 对互斥参数、Python 语法、双语文档和链接检查通过。未运行远端 CI、ISO 或真机。
+
 ## 建议下一步
 
-继续进入 M3 的内核线程基础，不要过早进入完整桌面：
+继续沿 M3 进入进程和用户态，不要过早进入完整桌面。
 
-1. 默认保留协作模式，继续 M3 用户态入口及返回、页权限和地址空间工作。
-   启用抢占的模块需核对共享资源的多步事务与生命周期。
+1. 默认保留协作模式，下一步实现每进程地址空间。先验证内核高半区共享、
+   用户低半区隔离、同址不同物理页、切换与销毁回收，再接入常规用户线程。
+   专项测试门不作为正式系统调用 ABI。启用抢占的模块需核对共享对象生命周期。
 2. 正式窗口系统仍按路线图置于用户态；当前不插入内核期可见光标原型。
 3. 文本消费者/终端形成时，再按交互需要选择布局、焦点和编辑动作策略；不把
    输入法、组合文本或布局规则放入 PS/2 驱动。

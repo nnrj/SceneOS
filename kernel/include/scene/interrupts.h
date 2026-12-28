@@ -27,6 +27,8 @@ struct scene_interrupt_frame {
     uint64_t instruction_pointer;
     uint64_t code_segment;
     uint64_t flags;
+    uint64_t stack_pointer;
+    uint64_t stack_segment;
 };
 
 void scene_arch_interrupts_init(void);
@@ -39,7 +41,7 @@ uint32_t scene_arch_timer_gsi(void);
 void scene_arch_interrupts_enable(void);
 void scene_arch_interrupts_disable(void);
 void scene_arch_interrupt_dispatch(
-    const struct scene_interrupt_frame *frame
+    struct scene_interrupt_frame *frame
 );
 
 #endif

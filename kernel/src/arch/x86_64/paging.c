@@ -76,8 +76,8 @@ static bool next_table(
     } else if ((entry & X86_PAGE_HUGE) != 0) {
         return false;
     } else if (user && (entry & X86_PAGE_USER) == 0) {
-        entry |= X86_PAGE_USER;
-        table[index] = entry;
+        /* Do not widen an existing supervisor subtree for a new user leaf. */
+        return false;
     }
 
     *result = physical_table(entry & X86_PAGE_ADDRESS_MASK);
@@ -202,7 +202,10 @@ static bool map_page(
     uint64_t physical_address,
     uint64_t flags
 ) {
-    if (!paging_ready ||
+    const bool user = (flags & SCENE_PAGE_USER) != 0;
+    const uint64_t wx = SCENE_PAGE_WRITABLE | SCENE_PAGE_EXECUTABLE;
+    if (!paging_ready || (flags & ~(wx | SCENE_PAGE_USER)) != 0 ||
+        (user && (virtual_address >= (UINT64_C(1) << 47U) || (flags & wx) == wx)) ||
         !is_canonical(virtual_address) ||
         (virtual_address & (SCENE_PAGE_SIZE - 1U)) != 0 ||
         (physical_address & (SCENE_PAGE_SIZE - 1U)) != 0 ||
@@ -214,7 +217,6 @@ static bool map_page(
     const size_t level3_index = (size_t)((virtual_address >> 30U) & 0x1ffU);
     const size_t level2_index = (size_t)((virtual_address >> 21U) & 0x1ffU);
     const size_t level1_index = (size_t)((virtual_address >> 12U) & 0x1ffU);
-    const bool user = (flags & SCENE_PAGE_USER) != 0;
 
     volatile uint64_t *level4 = physical_table(root_physical_address);
     volatile uint64_t *level3;
@@ -309,7 +311,8 @@ static bool unmap_page(
 
 static bool translate_page(
     uint64_t virtual_address,
-    uint64_t *physical_address
+    uint64_t *physical_address,
+    uint64_t *flags
 ) {
     if (!paging_ready || !is_canonical(virtual_address) ||
         physical_address == 0) {
@@ -327,26 +330,36 @@ static bool translate_page(
         return false;
     }
 
-    for (size_t level = 0; level < 3U; ++level) {
+    uint64_t effective = SCENE_PAGE_WRITABLE | SCENE_PAGE_USER | SCENE_PAGE_EXECUTABLE;
+    for (size_t level = 0; level < 4U; ++level) {
         const uint64_t entry = table[indices[level]];
         if ((entry & X86_PAGE_PRESENT) == 0 ||
-            (entry & X86_PAGE_HUGE) != 0) {
+            (level != 3U && (entry & X86_PAGE_HUGE) != 0)) {
             return false;
+        }
+        if ((entry & X86_PAGE_WRITABLE) == 0) {
+            effective &= ~(uint64_t)SCENE_PAGE_WRITABLE;
+        }
+        if ((entry & X86_PAGE_USER) == 0) {
+            effective &= ~(uint64_t)SCENE_PAGE_USER;
+        }
+        if ((entry & X86_PAGE_NO_EXECUTE) != 0) {
+            effective &= ~(uint64_t)SCENE_PAGE_EXECUTABLE;
+        }
+        if (level == 3U) {
+            *physical_address = (entry & X86_PAGE_ADDRESS_MASK) |
+                (virtual_address & (SCENE_PAGE_SIZE - 1U));
+            if (flags != 0) {
+                *flags = effective;
+            }
+            return true;
         }
         table = physical_table(entry & X86_PAGE_ADDRESS_MASK);
         if (table == 0) {
             return false;
         }
     }
-
-    const uint64_t leaf = table[indices[3]];
-    if ((leaf & X86_PAGE_PRESENT) == 0) {
-        return false;
-    }
-    *physical_address =
-        (leaf & X86_PAGE_ADDRESS_MASK) |
-        (virtual_address & (SCENE_PAGE_SIZE - 1U));
-    return true;
+    return false;
 }
 
 bool scene_paging_map(
@@ -374,7 +387,18 @@ bool scene_paging_unmap(uint64_t virtual_address, uint64_t *physical_address) {
 
 bool scene_paging_translate(uint64_t virtual_address, uint64_t *physical_address) {
     const bool acquired = scene_memory_guard_enter();
-    const bool found = translate_page(virtual_address, physical_address);
+    const bool found = translate_page(virtual_address, physical_address, 0);
+    scene_memory_guard_leave(acquired);
+    return found;
+}
+
+bool scene_paging_query_flags(uint64_t virtual_address, uint64_t *flags) {
+    if (flags == 0) {
+        return false;
+    }
+    uint64_t physical;
+    const bool acquired = scene_memory_guard_enter();
+    const bool found = translate_page(virtual_address, &physical, flags);
     scene_memory_guard_leave(acquired);
     return found;
 }

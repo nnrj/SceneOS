@@ -9,6 +9,7 @@ implementations.
 - [Interrupt and time interfaces](interrupt-and-time.md)
 - [Input event interfaces](input-events.md)
 - [Kernel thread interfaces](kernel-threads.md)
+- [Paging and permission queries](paging.md)
 - [AI operation protocol draft](ai-operation-protocol.md)
 - [Runtime linking and dependency policy](runtime-linking.md)
 

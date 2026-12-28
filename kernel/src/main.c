@@ -43,6 +43,9 @@
 #if defined(SCENEOS_THREAD_PREEMPT_SELF_TEST)
 #include "tests/thread_preempt.h"
 #endif
+#if defined(SCENEOS_RING3_SELF_TEST)
+#include "tests/ring3.h"
+#endif
 
 static uint32_t timer_callback_results[2];
 static size_t timer_callback_count;
@@ -565,6 +568,13 @@ void kmain(void) {
         scene_panic("PIT worker preemption self-test failed");
     }
     scene_log_line("PIT worker preemption: verified");
+#endif
+
+#if defined(SCENEOS_RING3_SELF_TEST)
+    if (!scene_ring3_self_test()) {
+        scene_panic("Ring 3 self-test failed");
+    }
+    scene_log_line("Ring 3 round trip: verified");
 #endif
 
     scene_log_line("Bootstrap complete. Entering BSP idle loop.");

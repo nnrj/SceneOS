@@ -17,6 +17,7 @@
 - [Hardware interrupts and early time base](development/interrupts-and-time.md)
 - [Input core and PS/2 devices](development/input-and-ps2.md)
 - [BSP kernel threads](development/kernel-threads.md)
+- [x86-64 Ring 3 test](development/ring3.md)
 
 ## API documentation
 
@@ -25,5 +26,6 @@
 - [Interrupt and time interfaces](api/interrupt-and-time.md)
 - [Input event interfaces](api/input-events.md)
 - [Kernel thread interfaces](api/kernel-threads.md)
+- [Paging and permission queries](api/paging.md)
 - [AI operation protocol draft](api/ai-operation-protocol.md)
 - [Runtime linking and dependency policy](api/runtime-linking.md)

@@ -20,14 +20,16 @@ semantic keys through a minimal US layout into Unicode text
 with UTF-8 encoding, and draws a simple framebuffer scene. Initial cooperative
 BSP threads add guarded kernel stacks, context switching, exit, and explicit
 reaping. Worker records grow in groups of eight up to 32, releasing empty
-trailing groups on reap. Worker priorities weight dispatch opportunities 1:2:4 while preserving
-equal-priority rotation and a bootstrap turn on each pass.
+trailing groups on reap. Worker priorities weight dispatch opportunities
+1:2:4 while preserving equal-priority rotation and a bootstrap turn on each pass.
 Wait queues support IRQ-driven blocking input, monotonic deadlines
 and cancellation. Nested non-preemptible regions reject scheduling while
 allowing hardware interrupts. PIT-driven worker preemption is opt-in and
 tested by `python tools/scenectl.py smoke --thread-preempt --timeout 15`.
 On x86-64, each switch selects the incoming thread's privilege-entry stack
-in the TSS. Execution still stays in Ring 0.
+in the TSS. The optional [Ring 3 test](docs/en/development/ring3.md) runs
+built-in code with user privileges and checks PIT delivery, page permissions
+and return to the kernel. Normal boot stays in Ring 0.
 Individual physical allocation, paging and heap operations exclude BSP
 worker preemption. Callers retain responsibility for object lifetime.
 Normal boot stays cooperative and uses the bootstrap thread for interruptible

@@ -330,6 +330,7 @@ def command_configure(arguments: argparse.Namespace) -> None:
     thread_wait_test = "ON" if getattr(arguments, "thread_wait", False) else "OFF"
     thread_idle_test = "ON" if getattr(arguments, "thread_idle", False) else "OFF"
     thread_preempt_test = "ON" if getattr(arguments, "thread_preempt", False) else "OFF"
+    ring3_test = "ON" if getattr(arguments, "ring3", False) else "OFF"
     force_tsc_clock = (
         "ON" if getattr(arguments, "tsc_clock", False) else "OFF"
     )
@@ -358,6 +359,7 @@ def command_configure(arguments: argparse.Namespace) -> None:
             f"-DSCENEOS_THREAD_WAIT_SELF_TEST={thread_wait_test}",
             f"-DSCENEOS_THREAD_IDLE_SELF_TEST={thread_idle_test}",
             f"-DSCENEOS_THREAD_PREEMPT_SELF_TEST={thread_preempt_test}",
+            f"-DSCENEOS_RING3_SELF_TEST={ring3_test}",
             f"-DSCENEOS_FORCE_TSC_CLOCK={force_tsc_clock}",
             f"-DSCENEOS_CLOCK_SELF_TEST={clock_test}",
             f"-DSCENEOS_LOCAL_TIMER_SELF_TEST={local_timer_test}",
@@ -839,6 +841,15 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                 "Bootstrap complete. Entering BSP idle loop.",
                 "BSP idle interrupt wakeup: verified",
             )
+    if arguments.ring3:
+        expected += (
+            "User mapping permissions and guards: verified",
+            "Ring 3 interrupt frames on distinct worker stacks: verified",
+            "Ring 3 PIT delivery and user return: verified",
+            "Ring 3 code write, supervisor read, guard and NX faults: verified",
+            "Ring 3 leaf and worker reclamation: verified",
+            "Ring 3 round trip: verified",
+        )
     if arguments.thread_preempt:
         expected += (
             "Non-yielding workers and interrupt register restore: verified",
@@ -1018,6 +1029,11 @@ def parser() -> argparse.ArgumentParser:
     smoke.add_argument("--preset", choices=("dev", "release"), default="dev")
     smoke.add_argument("--timeout", type=int, default=10)
     fault_tests = smoke.add_mutually_exclusive_group()
+    fault_tests.add_argument(
+        "--ring3",
+        action="store_true",
+        help="validate the built-in x86-64 Ring 3 probe and privilege-entry stacks",
+    )
     fault_tests.add_argument(
         "--thread-preempt",
         action="store_true",

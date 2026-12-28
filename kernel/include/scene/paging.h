@@ -27,6 +27,8 @@ bool scene_paging_translate(
     uint64_t virtual_address,
     uint64_t *physical_address
 );
+/* Effective 4 KiB mapping flags across all levels. Preserve output on failure. */
+bool scene_paging_query_flags(uint64_t virtual_address, uint64_t *flags);
 uint64_t scene_paging_root(void);
 bool scene_paging_is_owned(void);
 size_t scene_paging_owned_table_count(void);

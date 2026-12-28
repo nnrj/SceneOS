@@ -18,8 +18,9 @@ pass a `scene_exception_frame` to the C dispatcher. The current policy reports
 the vector, error code, RIP, RFLAGS, and IST index, then halts. With IF clear,
 each switch writes the incoming worker stack top to `RSP0` or restores the
 dedicated bootstrap entry stack. Ordinary Ring 0 IRQs keep the interrupted
-kernel stack. IST assignments stay unchanged. User entry and return remain
-future work.
+kernel stack. IST assignments stay unchanged. The [Ring 3 test](ring3.md)
+installs a separate test gate and resumes only expected user page faults.
+Normal builds keep fatal exception handling.
 
 ## Early physical page allocator
 
@@ -47,6 +48,9 @@ on demand, support supervisor/user, writable, and executable flags, and mark
 data pages NX by default. The interface rejects non-canonical or unaligned
 addresses, huge intermediate entries, and replacement of existing leaves; it
 executes `invlpg` after a successful mapping.
+User leaves are confined to the lower half and cannot combine write and execute
+permissions. Mapping one never widens an existing supervisor branch. The
+[paging API](../api/paging.md) reports permissions across all four levels.
 
 During initialization SceneOS recursively clones all present four-level table
 structures, preserves leaf physical mappings and huge pages, then loads a new
@@ -103,8 +107,8 @@ test triggers `int3`; the page-fault test writes an unmapped address to verify
 the hardware-error-code entry and CR2 diagnostics.
 
 The [thread tests](kernel-threads.md) read `RSP0` from the TSS and check the
-worker stack top and restored bootstrap value. These checks run in Ring 0
-and leave hardware privilege transitions untested.
+worker stack top and restored bootstrap value. The separate `--ring3` test
+checks hardware privilege transitions.
 
 With a one-tick slice two workers each run eight rounds, retaining physical
 frames, freshly zeroed mappings and aligned cross-page heap blocks across

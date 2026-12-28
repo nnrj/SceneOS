@@ -254,6 +254,5 @@ peer has been preempted. Stop/restart checks counter reset and runs a two-worker
 memory test with a one-tick slice before restoring cooperative mode. Guard,
 exception and page-fault tests remain separate.
 
-Further work covers shared resources and user space.
-Ring 3 still needs user return frames, address spaces and
-system calls.
+The [Ring 3 test](ring3.md) reuses worker stacks for hardware privilege returns.
+Private address spaces, general user threads and system calls remain future work.

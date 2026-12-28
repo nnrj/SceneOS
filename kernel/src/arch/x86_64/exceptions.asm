@@ -48,7 +48,20 @@ EXCEPTION_WITH_ERROR 10
 EXCEPTION_WITH_ERROR 11
 EXCEPTION_WITH_ERROR 12
 EXCEPTION_WITH_ERROR 13
+%ifdef SCENEOS_RING3_SELF_TEST
+; Only the built-in user probe has recoverable, labelled page faults.
+; The CPU has already pushed the error code, RIP and CS in that order
+; from the current RSP. Kernel faults retain ordinary fatal diagnostics.
+extern scene_ring3_fault_stub
+global scene_exception_stub_14
+scene_exception_stub_14:
+    test byte [rsp + 16], 3
+    jnz scene_ring3_fault_stub
+    push qword 14
+    jmp scene_exception_common
+%else
 EXCEPTION_WITH_ERROR 14
+%endif
 EXCEPTION_NO_ERROR 15
 EXCEPTION_NO_ERROR 16
 EXCEPTION_WITH_ERROR 17

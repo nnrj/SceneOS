@@ -163,6 +163,12 @@ and memory isolation. PIC/TSC/Release
 are supported. Other focused tests are mutually exclusive.
 `SCENEOS_THREAD_PREEMPT_SELF_TEST` defaults to OFF. Ordinary boot stays cooperative.
 
+`python tools/scenectl.py smoke --ring3 --timeout 15` runs two rounds of built-in
+user code and checks hardware stack switching, PIT return, four page faults and
+cleanup. Combine it with `--pic`, `--tsc-clock` or `--preset release`. It excludes
+other focused tests. `SCENEOS_RING3_SELF_TEST` defaults to OFF. Ordinary builds
+omit the user gate and test program. See the [Ring 3 test](ring3.md).
+
 `python tools/scenectl.py smoke --clock-check --timeout 10` validates CPUID
 frequency decoding and diagnostic boundary cases. Add `--tsc-clock` to test
 the TSC fallback with these checks. Actual CPU diagnostics and synthetic edge

@@ -140,6 +140,12 @@ jobs:
       - name: Validate PIT preemption in Release with TSC
         run: python3 tools/scenectl.py smoke --preset release --thread-preempt --tsc-clock --timeout 15
 
+      - name: Validate x86-64 Ring 3 entry, PIT delivery and return
+        run: python3 tools/scenectl.py smoke --ring3 --timeout 15
+
+      - name: Validate Ring 3 with PIC and TSC in Release
+        run: python3 tools/scenectl.py smoke --preset release --ring3 --pic --tsc-clock --timeout 15
+
       - name: Build ordinary bootable image
         run: python3 tools/scenectl.py image
 

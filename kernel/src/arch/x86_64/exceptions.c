@@ -2,6 +2,9 @@
 #include <scene/descriptors.h>
 #include <scene/exceptions.h>
 #include <scene/log.h>
+#if defined(SCENEOS_RING3_SELF_TEST)
+#include "ring3_test.h"
+#endif
 
 #include <stddef.h>
 #include <stdint.h>
@@ -43,6 +46,21 @@ void scene_arch_idt_set_gate(
         .reserved = 0
     };
 }
+
+#if defined(SCENEOS_RING3_SELF_TEST)
+/* Only the focused kernel can install this single DPL 3 interrupt gate.
+ * Bootstrap changes it with IF clear and no concurrent user execution. */
+extern void scene_ring3_test_stub(void);
+
+void scene_ring3_test_gate(bool enabled) {
+    if (enabled) {
+        scene_arch_idt_set_gate(SCENE_RING3_TEST_VECTOR, (uintptr_t)scene_ring3_test_stub, 0);
+        interrupt_descriptor_table[SCENE_RING3_TEST_VECTOR].attributes = 0xee;
+    } else {
+        interrupt_descriptor_table[SCENE_RING3_TEST_VECTOR] = (struct idt_entry){0};
+    }
+}
+#endif
 
 void scene_arch_exceptions_init(void) {
     for (uint8_t vector = 0; vector < 32U; ++vector) {

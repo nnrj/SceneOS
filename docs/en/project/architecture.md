@@ -136,5 +136,7 @@ rotation until the outermost leave. Absolute monotonic deadlines and
 cancellation by ID share the same interrupt-disabled unlink path. Bootstrap
 idles until an interrupt when no worker or timer is due, dispatches a bounded
 timer batch and yields. Per-thread scheduling exclusion nests with interrupts
-enabled. Private address spaces, FPU/SIMD, TLS, SMP, and Ring 3
-remain future work.
+enabled. A [Ring 3 test](../development/ring3.md) runs fixed user code on
+shared tables to check hardware stack switching, PIT returns and user page
+protection. Normal boot stays in Ring 0. Private address spaces, general user
+threads, system calls, FPU/SIMD, TLS and SMP remain future work.

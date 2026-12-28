@@ -41,6 +41,19 @@ scene_apic_spurious_stub:
     push qword 255
     jmp scene_interrupt_common
 
+%ifdef SCENEOS_RING3_SELF_TEST
+global scene_ring3_fault_stub
+scene_ring3_fault_stub:
+    push qword 14
+    jmp scene_interrupt_common
+
+global scene_ring3_test_stub
+scene_ring3_test_stub:
+    push qword 0
+    push qword 0x80
+    jmp scene_interrupt_common
+%endif
+
 scene_interrupt_common:
     cld
     push rax

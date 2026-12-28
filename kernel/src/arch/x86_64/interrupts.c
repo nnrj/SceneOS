@@ -1,4 +1,7 @@
 #include "apic.h"
+#if defined(SCENEOS_RING3_SELF_TEST)
+#include "ring3_test.h"
+#endif
 #include "../../core/local_timer_internal.h"
 #include "../../core/thread_internal.h"
 
@@ -8,6 +11,11 @@
 #include <scene/irq.h>
 
 #include <stdint.h>
+
+_Static_assert(offsetof(struct scene_interrupt_frame, vector) == 15U * sizeof(uint64_t),
+    "interrupts.asm must match the saved register layout");
+_Static_assert(sizeof(struct scene_interrupt_frame) == 22U * sizeof(uint64_t),
+    "interrupts.asm must match the hardware interrupt frame");
 
 #define SCENE_PIC_MASTER_COMMAND 0x20U
 #define SCENE_PIC_MASTER_DATA 0x21U
@@ -189,11 +197,17 @@ bool scene_arch_interrupts_enabled(void) {
 }
 
 void scene_arch_interrupt_dispatch(
-    const struct scene_interrupt_frame *frame
+    struct scene_interrupt_frame *frame
 ) {
     if (frame == 0 || frame->vector == UINT8_MAX) {
         return;
     }
+#if defined(SCENEOS_RING3_SELF_TEST)
+    if (frame->vector == SCENE_RING3_TEST_VECTOR || frame->vector == 14U) {
+        scene_ring3_test_dispatch(frame);
+        return;
+    }
+#endif
     if (frame->vector == SCENE_LOCAL_TIMER_VECTOR) {
         scene_local_timer_on_interrupt();
         scene_arch_apic_eoi();
@@ -212,6 +226,11 @@ void scene_arch_interrupt_dispatch(
     } else {
         end_of_interrupt(irq);
     }
+#if defined(SCENEOS_RING3_SELF_TEST)
+    if (handled && irq == 0 && (frame->code_segment & 3U) == 3U) {
+        scene_ring3_test_tick(frame);
+    }
+#endif
     /* Complete the device handler and acknowledge the controller before
      * suspending this interrupt return on its owner's Ring 0 stack. */
     if (handled && irq == 0 && (frame->code_segment & 3U) == 0 &&

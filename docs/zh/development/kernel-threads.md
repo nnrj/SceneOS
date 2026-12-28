@@ -196,4 +196,5 @@ python tools/scenectl.py smoke --preset release --thread-preempt --pic --tsc-clo
 改用一个 tick 时间片测试双线程内存读写，最后回到协作模式。
 保护页、异常和缺页专项仍独立运行。
 
-后续审计共享资源保护，推进用户态。Ring 3 还需用户态返回现场、地址空间和系统调用。
+[Ring 3 专项](ring3.md)复用工作栈验证跨特权级返回。独立地址空间、通用用户
+线程和系统调用仍待实现。
