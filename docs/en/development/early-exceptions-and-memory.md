@@ -24,21 +24,21 @@ Normal builds isolate synchronous user faults and halt on kernel faults.
 
 ## Early physical page allocator
 
-The boot adapter copies only Limine usable regions into kernel-owned data.
-Each region stores its own allocation bitmap at its beginning. Metadata
-therefore scales sparsely with usable memory instead of creating a giant
-global bitmap for holes below the highest physical address. The allocator:
+The boot adapter copies only Limine usable regions. Initialization rounds
+inward to 4 KiB, skips empty regions and checks overflow, managed region
+overlap and HHDM bounds before writing any bitmaps. [Physical exclusions](../api/physical.md)
+round outward and include the first 1 MiB. Each bitmap occupies the first
+gap large enough to hold it outside the exclusions. Four bits per frame
+describe 8192 frames per metadata page. Holes need no global bitmap.
+Regions without space for metadata plus usable pages remain excluded.
 
-- uses 4 KiB pages;
-- aligns region boundaries inward;
-- reserves the first 1 MiB of physical address space;
-- skips overflowing or empty regions;
-- distinguishes allocation success from exhaustion with a Boolean result;
-- supports page release and rejects unaligned, metadata, and double frees;
-- updates search hints so released pages can be reused.
-
-Arbitrary reservation tracking, contiguous multi-page allocation, concurrency
-protection, and richer statistics remain future work.
+Run search starts at a hint, wraps and aligns absolute frame numbers. It
+skips past the first occupied page on conflict. Distinct states identify a
+head, body, tail or single page. Release and runtime exclusion validate the
+whole span first. `--physical` checks sentinels in excluded pages, exhausts
+real free memory, leaves one available run, fragments it with a reservation
+and verifies final counts. `--thread-preempt` checks two workers' runs and
+mappings for overlap across preemption points.
 
 ## Paging
 

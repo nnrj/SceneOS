@@ -181,6 +181,11 @@ are supported. Other focused tests are mutually exclusive.
 `SCENEOS_THREAD_PREEMPT_SELF_TEST` defaults to OFF. Ordinary boot enables preemption
 before running user programs.
 
+`python tools/scenectl.py smoke --physical --timeout 20` checks [early reservations
+and contiguous pages](../api/physical.md), fragmentation, exhaustion and recovery.
+PIC, TSC and Release are supported. Other focused tests are excluded.
+`SCENEOS_PHYSICAL_SELF_TEST` defaults off.
+
 `python tools/scenectl.py smoke --address-space --timeout 15` checks private
 tables, scheduling, reclamation and cross-page copies. PIC, TSC and Release
 are supported. Other focused tests are excluded. `SCENEOS_SPACE_SELF_TEST`

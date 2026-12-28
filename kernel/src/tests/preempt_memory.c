@@ -12,6 +12,11 @@
 #define SCRATCH_BASE UINT64_C(0xffffb00000001000)
 #define MEMORY_ROUNDS 8U
 #define BLOCK_SIZE 12345U
+#define EXTENT_PAGES 3U
+
+static bool contains_frame(uint64_t base, uint64_t address) {
+    return address >= base && address - base < EXTENT_PAGES * SCENE_PAGE_SIZE;
+}
 
 struct memory_probe {
     struct memory_probe *peer;
@@ -41,9 +46,11 @@ static bool wait_for_peer(struct memory_probe *peer, const volatile size_t *prog
 static bool round_trip(struct memory_probe *probe, size_t round) {
     uint64_t frame;
     uint64_t backing;
-    if (!scene_physical_allocate(&frame) ||
+    if (!scene_physical_allocate_contiguous(EXTENT_PAGES, 4U, &frame) ||
+        frame % (4U * SCENE_PAGE_SIZE) != 0 ||
+        scene_physical_free(frame + SCENE_PAGE_SIZE) ||
         !scene_paging_map_new(probe->address, SCENE_PAGE_WRITABLE) ||
-        !scene_paging_translate(probe->address, &backing) || backing == frame ||
+        !scene_paging_translate(probe->address, &backing) || contains_frame(frame, backing) ||
         scene_paging_map_new(probe->address, SCENE_PAGE_WRITABLE)) {
         return false;
     }
@@ -68,8 +75,9 @@ static bool round_trip(struct memory_probe *probe, size_t round) {
     probe->published = round;
     struct memory_probe *peer = probe->peer;
     if (!wait_for_peer(peer, &peer->published, round) ||
-        frame == peer->frame || frame == peer->backing ||
-        backing == peer->frame || backing == peer->backing ||
+        contains_frame(frame, peer->frame) || contains_frame(peer->frame, frame) ||
+        contains_frame(frame, peer->backing) || contains_frame(peer->frame, backing) ||
+        backing == peer->backing ||
         (probe->block < peer->block + BLOCK_SIZE && peer->block < probe->block + BLOCK_SIZE) ||
         page[0] != sentinel || page[last] != ~sentinel ||
         bytes[0] != byte || bytes[BLOCK_SIZE - 1U] != (uint8_t)~byte) {
@@ -82,7 +90,7 @@ static bool round_trip(struct memory_probe *probe, size_t round) {
     uint64_t removed;
     return scene_paging_unmap(probe->address, &removed) && removed == backing &&
         !scene_paging_translate(probe->address, &removed) &&
-        scene_physical_free(backing) && scene_physical_free(frame) &&
+        scene_physical_free(backing) && scene_physical_free_contiguous(frame, EXTENT_PAGES) &&
         scene_heap_free(block) && scene_arch_interrupts_enabled() &&
         scene_thread_preempt_depth() == 0;
 }

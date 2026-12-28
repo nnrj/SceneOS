@@ -336,6 +336,7 @@ def command_configure(arguments: argparse.Namespace) -> None:
     thread_idle_test = "ON" if getattr(arguments, "thread_idle", False) else "OFF"
     thread_preempt_test = "ON" if getattr(arguments, "thread_preempt", False) else "OFF"
     ring3_test = "ON" if getattr(arguments, "ring3", False) else "OFF"
+    physical_test = "ON" if getattr(arguments, "physical", False) else "OFF"
     space_test = "ON" if getattr(arguments, "address_space", False) else "OFF"
     process_test = "ON" if getattr(arguments, "process", False) else "OFF"
     ipc_test = "ON" if getattr(arguments, "ipc", False) else "OFF"
@@ -372,6 +373,7 @@ def command_configure(arguments: argparse.Namespace) -> None:
             f"-DSCENEOS_THREAD_IDLE_SELF_TEST={thread_idle_test}",
             f"-DSCENEOS_THREAD_PREEMPT_SELF_TEST={thread_preempt_test}",
             f"-DSCENEOS_RING3_SELF_TEST={ring3_test}",
+            f"-DSCENEOS_PHYSICAL_SELF_TEST={physical_test}",
             f"-DSCENEOS_SPACE_SELF_TEST={space_test}",
             f"-DSCENEOS_PROCESS_SELF_TEST={process_test}",
             f"-DSCENEOS_IPC_SELF_TEST={ipc_test}",
@@ -974,6 +976,13 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "Process stack, root and heap reclamation: verified",
             "User process lifecycle: verified",
         )
+    if arguments.physical:
+        expected += (
+            "Reserved pages survived bitmap placement: verified",
+            "Aligned extents, fragmentation and atomic release: verified",
+            "Physical exhaustion and recovery: verified",
+            "Physical memory self-test: verified",
+        )
     if arguments.address_space:
         expected += (
             "Shared kernel table pruning and root synchronization: verified",
@@ -1216,6 +1225,11 @@ def parser() -> argparse.ArgumentParser:
         "--process",
         action="store_true",
         help="validate preemptible user processes, system calls, fault isolation and wait",
+    )
+    fault_tests.add_argument(
+        "--physical",
+        action="store_true",
+        help="validate boot reservations, aligned physical extents and exhaustion recovery",
     )
     fault_tests.add_argument(
         "--address-space",

@@ -167,6 +167,11 @@ if(SCENEOS_PROCESS_SELF_TEST)
     target_sources(scene-kernel PRIVATE src/tests/process.c src/arch/x86_64/process_test.asm)
 endif()
 
+if(SCENEOS_PHYSICAL_SELF_TEST)
+    target_compile_definitions(scene-kernel PRIVATE SCENEOS_PHYSICAL_SELF_TEST=1)
+    target_sources(scene-kernel PRIVATE src/tests/physical.c)
+endif()
+
 if(SCENEOS_SPACE_SELF_TEST)
     target_compile_definitions(scene-kernel PRIVATE SCENEOS_SPACE_SELF_TEST=1)
     target_sources(scene-kernel PRIVATE src/tests/address_space.c)

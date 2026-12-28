@@ -23,6 +23,7 @@ option(SCENEOS_THREAD_WAIT_SELF_TEST "Validate wait queues and IRQ-to-thread inp
 option(SCENEOS_THREAD_IDLE_SELF_TEST "Validate interruptible bootstrap idle and timer dispatch" OFF)
 option(SCENEOS_THREAD_PREEMPT_SELF_TEST "Validate optional PIT-driven BSP worker preemption" OFF)
 option(SCENEOS_RING3_SELF_TEST "Validate a built-in x86-64 user-mode round trip" OFF)
+option(SCENEOS_PHYSICAL_SELF_TEST "Validate early exclusions and contiguous physical memory" OFF)
 option(SCENEOS_SPACE_SELF_TEST "Validate private address spaces and user copies" OFF)
 option(SCENEOS_PROCESS_SELF_TEST "Validate user process lifecycle and system calls" OFF)
 option(SCENEOS_IPC_SELF_TEST "Validate user mailbox delivery and revocation" OFF)

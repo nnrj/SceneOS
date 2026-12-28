@@ -67,8 +67,8 @@ exception can also verify a real stack switch through a dedicated IST stack.
 The boot adapter
 converts the Limine memory map into architecture-neutral usable physical
 regions; the core memory module provides early 4 KiB page allocation while
-reserving the first 1 MiB. The physical allocator uses per-region bitmaps and
-supports release. The paging module clones Limine's active four-level
+reserving the first 1 MiB. Per-region state bitmaps support boot and runtime
+reservations, physically aligned runs and exact release. The paging module clones Limine's active four-level
 structures and switches to a SceneOS-owned CR3; it supports 4 KiB mapping,
 unmapping, and physical-page return. The kernel heap starts at
 `0xffffc00000000000`, commits physical pages on demand, and supports block

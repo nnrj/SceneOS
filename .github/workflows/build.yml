@@ -146,6 +146,12 @@ jobs:
       - name: Validate Ring 3 with PIC and TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --ring3 --pic --tsc-clock --timeout 15
 
+      - name: Validate physical reservations, contiguous memory and exhaustion recovery
+        run: python3 tools/scenectl.py smoke --physical --timeout 20
+
+      - name: Validate physical memory with PIC and TSC in Release
+        run: python3 tools/scenectl.py smoke --preset release --physical --pic --tsc-clock --timeout 20
+
       - name: Validate shared kernel table reclamation, private spaces and user copies
         run: python3 tools/scenectl.py smoke --address-space --timeout 15
 

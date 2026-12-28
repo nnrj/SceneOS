@@ -48,6 +48,9 @@
 #if defined(SCENEOS_RING3_SELF_TEST)
 #include "tests/ring3.h"
 #endif
+#if defined(SCENEOS_PHYSICAL_SELF_TEST)
+#include "tests/physical.h"
+#endif
 #if defined(SCENEOS_SPACE_SELF_TEST)
 #include "tests/address_space.h"
 #endif
@@ -193,6 +196,11 @@ void kmain(void) {
         scene_log_line("Warning: usable memory region list was truncated");
     }
 
+#if defined(SCENEOS_PHYSICAL_SELF_TEST)
+    if (!scene_test_physical_prepare(&boot_info)) {
+        scene_panic("Physical memory exclusion setup failed");
+    }
+#endif
     if (!scene_physical_init(&boot_info)) {
         scene_panic("Physical page allocator initialization failed");
     }
@@ -200,6 +208,7 @@ void kmain(void) {
         "Physical allocator metadata pages: ",
         scene_physical_metadata_pages()
     );
+    scene_log_u64("Reserved managed pages: ", scene_physical_reserved_pages());
     scene_log_u64("Free physical pages: ", scene_physical_free_pages());
     const uint64_t free_pages_before_probe = scene_physical_free_pages();
     if (!scene_physical_allocate(&first_page)) {
@@ -559,6 +568,12 @@ void kmain(void) {
     }
     scene_log_line("Cooperative BSP threads: ready");
     scene_log_u64("Thread live records: ", scene_thread_count());
+#if defined(SCENEOS_PHYSICAL_SELF_TEST)
+    if (!scene_test_physical(&boot_info)) {
+        scene_panic("Physical memory self-test failed");
+    }
+    scene_log_line("Physical memory self-test: verified");
+#endif
 #if defined(SCENEOS_THREAD_SELF_TEST)
     if (!scene_thread_self_test()) {
         scene_panic("Kernel thread self-test failed");

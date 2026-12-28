@@ -7,6 +7,7 @@ Current contracts cover boot, the kernel and initial system calls.
 - [Interrupt and time interfaces](interrupt-and-time.md)
 - [Input event interfaces](input-events.md)
 - [Kernel thread interfaces](kernel-threads.md)
+- [Physical pages and reservations](physical.md)
 - [Paging and permission queries](paging.md)
 - [Processes and system calls](process.md)
 - [Block devices and storage](storage.md)

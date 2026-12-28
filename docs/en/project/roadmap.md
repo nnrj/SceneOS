@@ -30,7 +30,9 @@ observable completion criteria.
   (initial version complete)
 - Reclaim dynamic intermediate tables and revoke shared links from all
   private roots. (initial BSP version complete)
-- Reservation tracking, contiguous allocation, SMP heap concurrency, and slab allocation.
+- Boot and runtime physical reservations, aligned contiguous allocation, exact release,
+  exhaustion and recovery. (initial BSP version complete)
+- Heap growth rollback and tail reclamation, slab allocation and SMP heap concurrency.
 
 ## M2: time, interrupts, and input (in progress)
 
