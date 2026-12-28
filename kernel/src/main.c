@@ -330,20 +330,27 @@ void kmain(void) {
     scene_timer_id earlier_timer;
     scene_timer_id cancelled_timer;
     const uint64_t monotonic_before = scene_clock_monotonic_ns();
-    if (!scene_timer_schedule_after(
-            UINT64_C(10000000),
+    /* The host may deschedule QEMU between insertions. Measure all three
+     * deadlines from one origin so we test heap order, not insertion speed. */
+    if (monotonic_before > UINT64_MAX - UINT64_C(10000000) ||
+        !scene_timer_schedule_at(
+            monotonic_before + UINT64_C(10000000),
             record_timer_callback,
             (void *)&timer_marker_second,
             &later_timer
         ) ||
-        !scene_timer_schedule_after(
-            UINT64_C(5000000),
+#if defined(SCENEOS_CLOCK_SELF_TEST)
+        /* The second insertion is deliberately later than its deadline. */
+        !scene_timer_wait_ticks(3U) ||
+#endif
+        !scene_timer_schedule_at(
+            monotonic_before + UINT64_C(5000000),
             record_timer_callback,
             (void *)&timer_marker_first,
             &earlier_timer
         ) ||
-        !scene_timer_schedule_after(
-            UINT64_C(7500000),
+        !scene_timer_schedule_at(
+            monotonic_before + UINT64_C(7500000),
             record_timer_callback,
             (void *)&timer_marker_cancelled,
             &cancelled_timer
@@ -374,6 +381,9 @@ void kmain(void) {
     (void)later_timer;
     (void)earlier_timer;
     scene_log_line("Timer queue ordering/cancellation: verified");
+#if defined(SCENEOS_CLOCK_SELF_TEST)
+    scene_log_line("Timer queue delayed insertion: verified");
+#endif
 
     const uint64_t scratch_virtual_address =
         UINT64_C(0xffffb00000000000);

@@ -133,6 +133,7 @@
 ## 最近关键提交
 
 ```text
+dfb97c7 feat: add opt-in PIT preemption of BSP workers on interrupt return
 4d8d6bb feat: enforce nested non-preemptible regions for BSP threads
 117b73b feat: drive interruptible BSP idle and bounded timer dispatch after boot
 6193d67 feat: add cancellable monotonic waits and timed input on the BSP
@@ -434,6 +435,16 @@ python tools/scenectl.py smoke --mouse --timeout 10
 - 独立副本移除 IRQ0 调度钩子，第一轮互等无法推进，测试按预期失败；恢复后
   重新通过。父目录有 `no-switch-*` 和 `restored-*` 日志。Dev/Release 普通
   构建的 16 个自测/强制开关均已恢复 OFF。未运行远端 CI、ISO 或真机。
+
+### 2026-12-28 启动定时器自测修复
+
+- 抢占内存回归中，Release 普通模式在初始化线程前出现一次定时器顺序 panic，
+  见 `build/verify/m3-20261228/memory/release-ordinary-serial.log`。分三次读钟
+  调度相对延迟时，插入间停顿超过 5 ms 就可能颠倒两个未取消项目的实际截止时间。
+- 改成同一单调起点加绝对偏移。保留顺序与取消断言，`--clock-check` 在两次
+  插入间故意等待三个 PIT tick。独立副本中相同延迟下，旧写法复现 2→1 并 panic，
+  新写法 1→2 正常唤醒。证据在 `build/verify/m3-20261228/` 下的
+  `relative-timers-*` 和 `absolute-timers-*`。Dev/Release 六组时钟回归通过。
 
 ## 建议下一步
 

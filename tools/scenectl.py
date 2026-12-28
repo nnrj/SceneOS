@@ -828,7 +828,10 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "TSC frequency tolerance ppm: 50000",
         )
     if arguments.clock_check:
-        expected += ("Clock diagnostic edge cases: verified",)
+        expected += (
+            "Clock diagnostic edge cases: verified",
+            "Timer queue delayed insertion: verified",
+        )
     if not arguments.exception and not arguments.page_fault:
         expected += ("Cooperative BSP threads: ready", "Thread live records: 1")
         if not arguments.thread_guard:

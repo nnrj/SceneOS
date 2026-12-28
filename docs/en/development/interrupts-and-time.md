@@ -131,8 +131,10 @@ ordinary context. SMP and dynamic growth remain unsupported.
 The [idle loop](kernel-threads.md) checks the heap root and dispatches bounded
 batches. Worker wait deadlines occupy no slots in this heap.
 
-The boot self-test schedules 5 ms and 10 ms callbacks, cancels a 7.5 ms item,
-then verifies order, cancellation, and an empty queue. PIT IRQs provide a
+The boot self-test uses a common monotonic origin for 5 ms and 10 ms deadlines
+and cancels a 7.5 ms item. `--clock-check` waits three PIT ticks between the
+10 ms insertion and the earlier item, covering a host pause between insertions.
+It then verifies order, cancellation, and an empty queue. PIT IRQs provide a
 bounded wait window, but expiration uses only the selected monotonic clock and
 does not assume that a number of IRQs equals exact wall-clock time.
 
