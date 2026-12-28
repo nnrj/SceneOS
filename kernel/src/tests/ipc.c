@@ -91,12 +91,12 @@ static bool pair(uint64_t scenario) {
 
 bool scene_ipc_self_test(void) {
     const size_t heap = scene_heap_allocated_bytes();
+    const uint64_t free = scene_physical_free_pages();
     if (!scene_thread_preemption_start(1) || !pair(0)) {
         return false;
     }
     scene_log_line("Mailbox blocking, FIFO wrap and checked user buffers: verified");
-    const uint64_t free = scene_physical_free_pages();
-    if (!pair(1) || !pair(2)) {
+    if (scene_physical_free_pages() != free || !pair(1) || !pair(2)) {
         return false;
     }
     scene_log_line("Mailbox deadline, permission revocation and peer exit: verified");

@@ -316,7 +316,7 @@ bool scene_thread_self_test(void) {
             scene_log_line("Thread partial stack allocation rollback: verified");
         }
         if (scene_paging_owned_table_count() != tables ||
-            scene_physical_free_pages() + scene_heap_committed_pages() != free_pages + committed) {
+            scene_physical_free_pages() != free_pages || scene_heap_committed_pages() != committed) {
             return false;
         }
     }

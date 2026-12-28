@@ -122,7 +122,6 @@ static bool check_nested_access(void) {
 }
 
 bool scene_preempt_memory_self_test(void) {
-    /* Account for heap growth separately from transient pages and tables. */
     const uint64_t free_before = scene_physical_free_pages();
     const size_t tables = scene_paging_owned_table_count();
     const size_t committed = scene_heap_committed_pages();
@@ -158,12 +157,12 @@ bool scene_preempt_memory_self_test(void) {
             break;
         }
     }
-    const size_t growth = scene_heap_committed_pages() - committed;
     if (!probes[0].complete || !probes[1].complete ||
         !scene_thread_reap(ids[0]) || !scene_thread_reap(ids[1]) ||
         scene_heap_allocated_bytes() != allocated ||
         scene_paging_owned_table_count() != tables ||
-        scene_physical_free_pages() + growth != free_before) {
+        scene_heap_committed_pages() != committed ||
+        scene_physical_free_pages() != free_before) {
         return false;
     }
     scene_log_u64("Preemptible memory rounds per worker: ", MEMORY_ROUNDS);

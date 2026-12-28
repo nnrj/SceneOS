@@ -337,6 +337,7 @@ def command_configure(arguments: argparse.Namespace) -> None:
     thread_preempt_test = "ON" if getattr(arguments, "thread_preempt", False) else "OFF"
     ring3_test = "ON" if getattr(arguments, "ring3", False) else "OFF"
     physical_test = "ON" if getattr(arguments, "physical", False) else "OFF"
+    heap_test = "ON" if getattr(arguments, "heap", False) else "OFF"
     space_test = "ON" if getattr(arguments, "address_space", False) else "OFF"
     process_test = "ON" if getattr(arguments, "process", False) else "OFF"
     ipc_test = "ON" if getattr(arguments, "ipc", False) else "OFF"
@@ -374,6 +375,7 @@ def command_configure(arguments: argparse.Namespace) -> None:
             f"-DSCENEOS_THREAD_PREEMPT_SELF_TEST={thread_preempt_test}",
             f"-DSCENEOS_RING3_SELF_TEST={ring3_test}",
             f"-DSCENEOS_PHYSICAL_SELF_TEST={physical_test}",
+            f"-DSCENEOS_HEAP_SELF_TEST={heap_test}",
             f"-DSCENEOS_SPACE_SELF_TEST={space_test}",
             f"-DSCENEOS_PROCESS_SELF_TEST={process_test}",
             f"-DSCENEOS_IPC_SELF_TEST={ipc_test}",
@@ -976,6 +978,13 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "Process stack, root and heap reclamation: verified",
             "User process lifecycle: verified",
         )
+    if arguments.heap:
+        expected += (
+            "Partial heap growth rollback across page tables: verified",
+            "Heap coalescing and exact tail reclamation: verified",
+            "Heap capacity and rejection without leaks: verified",
+            "Kernel heap self-test: verified",
+        )
     if arguments.physical:
         expected += (
             "Reserved pages survived bitmap placement: verified",
@@ -1225,6 +1234,11 @@ def parser() -> argparse.ArgumentParser:
         "--process",
         action="store_true",
         help="validate preemptible user processes, system calls, fault isolation and wait",
+    )
+    fault_tests.add_argument(
+        "--heap",
+        action="store_true",
+        help="validate kernel heap growth rollback, capacity and tail reclamation",
     )
     fault_tests.add_argument(
         "--physical",

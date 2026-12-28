@@ -91,16 +91,17 @@ workers to isolate memory and scheduling behavior. See the [paging API](../api/p
 
 ## Early kernel heap
 
-The heap begins at `0xffffc00000000000`, reserves at most 16 MiB, grows by four
-pages, and asks the paging layer for physical pages. Blocks carry doubly linked
-metadata. Allocation supports power-of-two alignment and tail splitting;
-release validates prefix and block magic, rejects double frees, and coalesces
-adjacent free blocks in both directions.
+The [kernel heap](../api/heap.md) starts at `0xffffc00000000000` with 16 MiB
+capacity. It first tries splitting interior holes, then computes exact pages
+from the last block, alignment and size. The end and list change only after
+all new pages are mapped. Release looks up exact user addresses in the list
+and coalesces both ways. The implicit free suffix needs no header page.
 
-Tests cover cross-page access, splitting, coalescing, reuse without growth,
-full release back to zero allocated bytes, and double-free rejection. The heap
-does not yet provide locking, slabs/size classes, poisoning, or tail-page
-unmapping back to the physical allocator.
+`--heap` occupies a page in the third leaf table to force rollback of new
+mappings in the first two tables. It checks the original mapping and live
+payloads, a header across pages, alignment, release, reuse and full capacity.
+Each group must restore committed, free and table page counts and allocated
+bytes. SMP locking and memory poisoning remain future work.
 
 Page-fault diagnostics report the error code, RIP, RFLAGS, CR2, access type,
 and user/supervisor privilege.
@@ -141,6 +142,6 @@ checks hardware privilege transitions.
 With a one-tick slice two workers each run eight rounds, retaining physical
 frames, freshly zeroed mappings and aligned cross-page heap blocks across
 switches. They check non-overlap, data sentinels, rejection of a duplicate
-mapping and cleanup. The final page balance accounts for heap growth and
-requires release of stack and scratch tables. The test also checks error exits
+mapping and cleanup. Stack and scratch tables and extra heap pages must all
+be released. The test also checks error exits
 and preservation of an existing exclusion level.

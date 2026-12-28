@@ -28,6 +28,7 @@
 - [输入事件接口](api/input-events.md)
 - [内核线程接口](api/kernel-threads.md)
 - [物理页分配与保留](api/physical.md)
+- [内核堆](api/heap.md)
 - [分页与权限查询](api/paging.md)
 - [进程与系统调用](api/process.md)
 - [块设备与存储](api/storage.md)

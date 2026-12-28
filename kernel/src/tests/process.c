@@ -163,10 +163,10 @@ bool scene_process_self_test(void) {
     }
     scene_log_line("Process loader and stack guard rollback: verified");
     const size_t heap = scene_heap_allocated_bytes();
-    if (!exercises() || scene_heap_allocated_bytes() != heap) {
+    const uint64_t free = scene_physical_free_pages();
+    if (!exercises() || scene_physical_free_pages() != free || scene_heap_allocated_bytes() != heap) {
         return false;
     }
-    const uint64_t free = scene_physical_free_pages();
     if (!exercises() || scene_physical_free_pages() != free ||
         scene_heap_allocated_bytes() != heap || !scene_thread_preemption_stop() ||
         !scene_arch_interrupts_enabled()) {

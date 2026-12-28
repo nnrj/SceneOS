@@ -80,15 +80,16 @@ bool scene_program_self_test(const struct scene_boot_info *info,
     const struct scene_initramfs *root) {
     const struct scene_file_image *file = scene_initramfs_open(root, "/bin/lifecycle", true);
     const size_t heap = scene_heap_allocated_bytes();
+    const uint64_t free = scene_physical_free_pages();
     if (file == 0 || scene_initramfs_open(root, "/bin/../bin/init", true) != 0 ||
-        !malformed(info, file) || scene_heap_allocated_bytes() != heap) {
+        !malformed(info, file) || scene_heap_allocated_bytes() != heap ||
+        scene_physical_free_pages() != free) {
         return false;
     }
     scene_log_line("Rejected malformed initramfs and ELF64 images");
-    if (!tree(file)) {
+    if (!tree(file) || scene_physical_free_pages() != free || scene_heap_allocated_bytes() != heap) {
         return false;
     }
-    const uint64_t free = scene_physical_free_pages();
     if (!tree(file) || scene_physical_free_pages() != free || scene_heap_allocated_bytes() != heap) {
         return false;
     }

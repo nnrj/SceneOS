@@ -28,6 +28,7 @@
 - [Input event interfaces](api/input-events.md)
 - [Kernel thread interfaces](api/kernel-threads.md)
 - [Physical pages and reservations](api/physical.md)
+- [Kernel heap](api/heap.md)
 - [Paging and permission queries](api/paging.md)
 - [Processes and system calls](api/process.md)
 - [Block devices and storage](api/storage.md)

@@ -164,6 +164,10 @@ IRQ 唤醒并消费七个事件（含一个预先缓冲的合成事件）。支�
 碎片、耗尽及恢复。可叠加 PIC、TSC 和 Release，与其他专项互斥。
 `SCENEOS_PHYSICAL_SELF_TEST` 默认关闭。
 
+`python tools/scenectl.py smoke --heap --timeout 20` 检查[内核堆](../api/heap.md)
+跨页表回滚、尾页回收、非法释放和 16 MiB 边界。可叠加 PIC、TSC 和
+Release，与其他专项互斥。`SCENEOS_HEAP_SELF_TEST` 默认关闭。
+
 `python tools/scenectl.py smoke --address-space --timeout 15` 检查独立页表、
 调度、回收和跨页复制。支持 PIC、TSC 和 Release，专项互斥。
 `SCENEOS_SPACE_SELF_TEST` 默认关闭。详见[地址空间](early-exceptions-and-memory.md)。

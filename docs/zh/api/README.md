@@ -7,6 +7,7 @@ API 文档面向驱动、系统服务和应用开发者。现有契约包含启�
 - [输入事件接口](input-events.md)
 - [内核线程接口](kernel-threads.md)
 - [物理页分配与保留](physical.md)
+- [内核堆](heap.md)
 - [分页与权限查询](paging.md)
 - [进程与系统调用](process.md)
 - [块设备与存储](storage.md)

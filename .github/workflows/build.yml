@@ -152,6 +152,12 @@ jobs:
       - name: Validate physical memory with PIC and TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --physical --pic --tsc-clock --timeout 20
 
+      - name: Validate heap rollback, capacity and page reclamation
+        run: python3 tools/scenectl.py smoke --heap --timeout 20
+
+      - name: Validate kernel heap with PIC and TSC in Release
+        run: python3 tools/scenectl.py smoke --preset release --heap --pic --tsc-clock --timeout 20
+
       - name: Validate shared kernel table reclamation, private spaces and user copies
         run: python3 tools/scenectl.py smoke --address-space --timeout 15
 

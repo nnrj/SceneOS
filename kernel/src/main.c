@@ -48,6 +48,9 @@
 #if defined(SCENEOS_RING3_SELF_TEST)
 #include "tests/ring3.h"
 #endif
+#if defined(SCENEOS_HEAP_SELF_TEST)
+#include "tests/heap.h"
+#endif
 #if defined(SCENEOS_PHYSICAL_SELF_TEST)
 #include "tests/physical.h"
 #endif
@@ -568,6 +571,12 @@ void kmain(void) {
     }
     scene_log_line("Cooperative BSP threads: ready");
     scene_log_u64("Thread live records: ", scene_thread_count());
+#if defined(SCENEOS_HEAP_SELF_TEST)
+    if (!scene_test_heap()) {
+        scene_panic("Kernel heap self-test failed");
+    }
+    scene_log_line("Kernel heap self-test: verified");
+#endif
 #if defined(SCENEOS_PHYSICAL_SELF_TEST)
     if (!scene_test_physical(&boot_info)) {
         scene_panic("Physical memory self-test failed");

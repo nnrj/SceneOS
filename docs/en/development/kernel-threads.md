@@ -108,7 +108,8 @@ The first eight records are static. Workers reuse holes first, then grow in
 heap groups of eight. A cap of 32 bounds scans with interrupts disabled.
 Only creation and explicit reaping change capacity. Reaping releases consecutive
 empty trailing groups without moving live records, wait links or stacks.
-Unreaped exits keep their slots. The heap retains committed pages for reuse.
+Unreaped exits keep their slots. The heap reuses holes and releases whole
+free tail pages above its four-page floor.
 
 The stack region is `[0xffffc10000000000, 0xffffc10000140000)`. Each slot reserves
 40 KiB: an unmapped guard page on each side of a 32 KiB kernel stack, backed by
@@ -224,8 +225,8 @@ creation to roll back the first three mappings. At worker nine, both guard
 conflicts, a partial stack mapping and an exhausted heap with growth blocked
 check ID, capacity, heap usage and free page counts after failure. After reap,
 capacity must return to eight and every data page must be unmapped. All three
-rounds check table and free counts against the original baseline, accounting
-for heap growth. The assembly test lives in the architecture directory and is linked
+rounds check table, free and committed heap page counts against the original
+baseline. The assembly test lives in the architecture directory and is linked
 only for focused builds.
 
 All three rounds check TSS RSP0 on worker entry and yield resumption, and

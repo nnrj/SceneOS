@@ -32,7 +32,8 @@ observable completion criteria.
   private roots. (initial BSP version complete)
 - Boot and runtime physical reservations, aligned contiguous allocation, exact release,
   exhaustion and recovery. (initial BSP version complete)
-- Heap growth rollback and tail reclamation, slab allocation and SMP heap concurrency.
+- Heap growth rollback, tail reclamation and capacity checks. (initial BSP version complete)
+- Slab allocation and SMP heap concurrency.
 
 ## M2: time, interrupts, and input (in progress)
 
