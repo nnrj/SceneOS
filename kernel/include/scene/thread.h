@@ -7,8 +7,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* Worker slots; the bootstrap thread occupies one additional permanent slot. */
-#define SCENE_THREAD_CAPACITY 8U
+/* Provisioned in groups up to this hard limit, excluding bootstrap. */
+#define SCENE_THREAD_INITIAL_CAPACITY 8U
+#define SCENE_THREAD_CAPACITY 32U
 #define SCENE_THREAD_STACK_SIZE (32U * 1024U)
 
 typedef uint64_t scene_thread_id;
@@ -87,6 +88,7 @@ bool scene_thread_reap(scene_thread_id id);
 bool scene_thread_get_info(scene_thread_id id, struct scene_thread_info *info);
 scene_thread_id scene_thread_current(void);
 size_t scene_thread_count(void); /* Includes bootstrap and unreaped exits. */
+size_t scene_thread_worker_capacity(void); /* Provisioned slots, zero before init. */
 
 /* Worker-only wait. Check the condition and enqueue atomically against IRQs;
  * recheck after a notification. Bootstrap drives yield or the idle loop. */

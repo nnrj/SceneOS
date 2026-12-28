@@ -124,7 +124,7 @@ QEMU 串口应输出 `SceneOS kernel bootstrap`、GDT/TSS/IDT、bootloader、内
 [输入核心与 PS/2](input-and-ps2.md)。
 
 线程验收使用 `python tools/scenectl.py smoke --threads --timeout 15`，三轮共
-运行 24 个工作线程，覆盖轮转、寄存器、独立栈、容量、退出和页面回收。保护页
+运行 96 个工作线程，覆盖轮转、寄存器、独立栈、扩缩容、分配失败回滚、退出和页面回收。保护页
 验收使用 `python tools/scenectl.py smoke --thread-guard --timeout 15`，要求从
 真实工作线程写入保护页后出现预期缺页异常。两者与其他专项自测互斥，支持
 `--pic`、`--tsc-clock` 和 `--preset release`。`SCENEOS_THREAD_SELF_TEST` 与

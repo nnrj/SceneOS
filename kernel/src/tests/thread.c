@@ -2,6 +2,7 @@
 
 #include <scene/arch.h>
 #include <scene/clock.h>
+#include <scene/heap.h>
 #include <scene/log.h>
 #include <scene/paging.h>
 #include <scene/physical.h>
@@ -132,17 +133,19 @@ static bool verify_stack(const struct scene_thread_info *info, bool mapped) {
     return true;
 }
 
-static bool verify_creation_rollback(uintptr_t bottom) {
-    /* Occupy the fourth page, forcing creation to unwind three mapped pages. */
-    const uintptr_t collision = bottom + 3U * SCENE_PAGE_SIZE;
+static bool verify_creation_rollback(uintptr_t bottom, uintptr_t collision) {
     if (!scene_paging_map_new(collision, SCENE_PAGE_WRITABLE)) {
         return false;
     }
     const uint64_t before = scene_physical_free_pages();
+    const size_t count = scene_thread_count();
+    const size_t capacity = scene_thread_worker_capacity();
+    const size_t bytes = scene_heap_allocated_bytes();
     scene_thread_id id = UINT64_MAX;
     const bool rejected = !scene_thread_create(empty_worker, 0, &id) &&
-        id == UINT64_MAX && scene_thread_count() == 1U &&
-        scene_physical_free_pages() == before;
+        id == UINT64_MAX && scene_thread_count() == count &&
+        scene_thread_worker_capacity() == capacity && scene_heap_allocated_bytes() == bytes &&
+        scene_physical_free_pages() == before && scene_arch_interrupts_enabled();
     uint64_t physical;
     const bool released = scene_paging_unmap(collision, &physical) &&
         scene_physical_free(physical);
@@ -152,11 +155,33 @@ static bool verify_creation_rollback(uintptr_t bottom) {
     return rejected && released && verify_stack(&info, false);
 }
 
+static bool verify_growth_rollback(uintptr_t bottom) {
+    /* Exercise both guard conflicts and a partially allocated stack. */
+    if (!verify_creation_rollback(bottom, bottom - SCENE_PAGE_SIZE) ||
+        !verify_creation_rollback(bottom, bottom + SCENE_THREAD_STACK_SIZE) ||
+        !verify_creation_rollback(bottom, bottom + 3U * SCENE_PAGE_SIZE) ||
+        scene_heap_allocated_bytes() != 0) {
+        return false;
+    }
+    /* With an otherwise empty heap, occupy the committed block and prevent
+     * the next heap page from being mapped. This fails the record allocation
+     * after the prospective ninth stack has been fully prepared. */
+    const size_t span = scene_heap_committed_pages() * SCENE_PAGE_SIZE;
+    void *block = scene_heap_allocate(span - 128U, _Alignof(uint64_t));
+    if (block == 0 || scene_heap_committed_pages() * SCENE_PAGE_SIZE != span) {
+        return false;
+    }
+    const uintptr_t base = (uintptr_t)block & ~(SCENE_PAGE_SIZE - 1U);
+    const bool rolled_back = verify_creation_rollback(bottom, base + span);
+    return scene_heap_free(block) && rolled_back && scene_heap_allocated_bytes() == 0;
+}
+
 bool scene_thread_self_test(void) {
     const scene_thread_id bootstrap = scene_thread_current();
     scene_thread_id untouched = UINT64_MAX;
     struct scene_thread_info info;
     if (bootstrap == 0 || scene_thread_count() != 1U || scene_thread_init() ||
+        scene_thread_worker_capacity() != SCENE_THREAD_INITIAL_CAPACITY ||
         !scene_thread_get_info(bootstrap, &info) || info.state != SCENE_THREAD_RUNNING ||
         info.stack_bottom != 0 || info.stack_top != 0 ||
         scene_thread_create(0, 0, &untouched) || untouched != UINT64_MAX ||
@@ -188,11 +213,23 @@ bool scene_thread_self_test(void) {
         struct scene_thread_info snapshots[SCENE_THREAD_CAPACITY];
         trace_count = 0;
         for (size_t index = 0; index < SCENE_THREAD_CAPACITY; ++index) {
+            if (index == SCENE_THREAD_INITIAL_CAPACITY && round == 0) {
+                const uintptr_t next = snapshots[index - 1U].stack_top + 2U * SCENE_PAGE_SIZE;
+                if (!verify_growth_rollback(next)) {
+                    return false;
+                }
+                scene_log_line("Thread growth guard and heap failure rollback: verified");
+            }
+            const size_t expected = (index / SCENE_THREAD_INITIAL_CAPACITY + 1U) *
+                SCENE_THREAD_INITIAL_CAPACITY;
             probes[index].id = 0;
             probes[index].index = index;
             probes[index].complete = false;
             probes[index].failed = false;
             if (!scene_thread_create(worker, &probes[index], &probes[index].id) ||
+                scene_thread_worker_capacity() != expected ||
+                (index > 0 && probes[index].id != probes[index - 1U].id + 1U) ||
+                ((scene_heap_allocated_bytes() != 0) != (index >= SCENE_THREAD_INITIAL_CAPACITY)) ||
                 !scene_thread_get_info(probes[index].id, &snapshots[index]) ||
                 snapshots[index].state != SCENE_THREAD_READY ||
                 snapshots[index].priority != SCENE_THREAD_PRIORITY_NORMAL ||
@@ -260,13 +297,15 @@ bool scene_thread_self_test(void) {
             }
         }
         if (scene_thread_current() != bootstrap || scene_thread_count() != 1U ||
+            scene_thread_worker_capacity() != SCENE_THREAD_INITIAL_CAPACITY ||
+            scene_heap_allocated_bytes() != 0 ||
             !scene_arch_interrupts_enabled()) {
             return false;
         }
         if (round == 0) {
             /* The paging layer retains intermediate tables after first use. */
             warm_free_pages = scene_physical_free_pages();
-            if (!verify_creation_rollback(first_bottom)) {
+            if (!verify_creation_rollback(first_bottom, first_bottom + 3U * SCENE_PAGE_SIZE)) {
                 return false;
             }
             scene_log_line("Thread partial stack allocation rollback: verified");
@@ -279,6 +318,7 @@ bool scene_thread_self_test(void) {
     scene_log_line("Thread callee-saved registers and stack alignment: verified");
     scene_log_line("Thread stack isolation and guard mappings: verified");
     scene_log_line("Thread capacity, exit, stale IDs and page reclamation: verified");
+    scene_log_line("Thread table growth and trailing group reclamation: verified");
     scene_log_line("Thread IRQ exclusion and PIT progress: verified");
     scene_log_line("Nested scheduling exclusion with PIT enabled: verified");
     scene_log_u64("Thread workers completed: ", 3U * SCENE_THREAD_CAPACITY);

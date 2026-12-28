@@ -133,8 +133,9 @@ self-tests; direct `cmake --build` retains the cached configuration. See
 [input core and PS/2](input-and-ps2.md).
 
 Run `python tools/scenectl.py smoke --threads --timeout 15` for three rounds of
-24 workers in total, covering order, registers, independent stacks, capacity,
-exit, and page reclamation. `python tools/scenectl.py smoke --thread-guard --timeout 15`
+96 workers in total, covering order, registers, independent stacks, growth,
+shrinkage, allocation rollback, exit and page reclamation.
+`python tools/scenectl.py smoke --thread-guard --timeout 15`
 requires an expected page fault after a real worker writes its guard page.
 Both modes are mutually exclusive with other focused tests and support `--pic`,
 `--tsc-clock`, and `--preset release`. `SCENEOS_THREAD_SELF_TEST` and

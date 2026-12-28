@@ -90,7 +90,35 @@ static void spin_until_stopped(void *context) {
     }
 }
 
+static void finish_immediately(void *context) {
+    (void)context;
+}
+
 static bool verify_weighted_preemption(void) {
+    /* Keep the initial slots occupied until both busy workers have been
+     * allocated in a heap group. Run them across holes in the first group. */
+    scene_thread_id retired[SCENE_THREAD_INITIAL_CAPACITY];
+    for (size_t i = 0; i < SCENE_THREAD_INITIAL_CAPACITY; ++i) {
+        if (!scene_thread_create(finish_immediately, 0, &retired[i])) {
+            return false;
+        }
+    }
+    const uint64_t start = scene_clock_monotonic_ns();
+    for (size_t i = 0; i < SCENE_THREAD_INITIAL_CAPACITY; ++i) {
+        struct scene_thread_info snapshot;
+        for (;;) {
+            if (!scene_thread_get_info(retired[i], &snapshot)) {
+                return false;
+            }
+            if (snapshot.state == SCENE_THREAD_EXITED) {
+                break;
+            }
+            if (scene_clock_monotonic_ns() - start > UINT64_C(1000000000) ||
+                !scene_thread_yield()) {
+                return false;
+            }
+        }
+    }
     struct busy_probe high = {0};
     struct busy_probe low = {0};
     scene_thread_id first;
@@ -99,19 +127,41 @@ static bool verify_weighted_preemption(void) {
     if (!scene_thread_create_with_priority(spin_until_stopped, &high,
             SCENE_THREAD_PRIORITY_HIGH, &first) ||
         !scene_thread_create_with_priority(spin_until_stopped, &low,
-            SCENE_THREAD_PRIORITY_LOW, &second) || !scene_thread_preemption_get_info(&info)) {
+            SCENE_THREAD_PRIORITY_LOW, &second) ||
+        scene_thread_worker_capacity() != 2U * SCENE_THREAD_INITIAL_CAPACITY ||
+        !scene_thread_preemption_get_info(&info)) {
         return false;
     }
-    const uint64_t before = info.timer_switches;
-    for (unsigned pass = 1; pass <= 8U; ++pass) {
-        if (scene_thread_idle_once() != SCENE_IDLE_ACTIVE ||
-            !scene_thread_preemption_get_info(&info) ||
-            info.timer_switches - before != pass + (pass + 3U) / 4U) {
+    for (size_t i = 0; i < SCENE_THREAD_INITIAL_CAPACITY; ++i) {
+        if (!scene_thread_reap(retired[i])) {
             return false;
         }
     }
+    /* The first pass may begin at a high-only phase after the prior exits.
+     * Count a full two cycles to make the total independent of that phase. */
+    const uint64_t before = info.timer_switches;
+    uint64_t previous = before;
+    unsigned low_pass = 0;
+    for (unsigned pass = 1; pass <= 8U; ++pass) {
+        if (scene_thread_idle_once() != SCENE_IDLE_ACTIVE ||
+            !scene_thread_preemption_get_info(&info)) {
+            return false;
+        }
+        const uint64_t switches = info.timer_switches - previous;
+        if (switches == 2U) {
+            if (low_pass != 0 && pass - low_pass != 4U) {
+                return false;
+            }
+            low_pass = pass;
+        } else if (switches != 1U) {
+            return false;
+        }
+        previous = info.timer_switches;
+    }
     high.stop = low.stop = true;
-    return high.started && low.started && run_workers(first, second);
+    return info.timer_switches - before == 10U && high.started && low.started &&
+        run_workers(first, second) &&
+        scene_thread_worker_capacity() == SCENE_THREAD_INITIAL_CAPACITY;
 }
 
 struct deferred_probe {

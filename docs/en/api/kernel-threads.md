@@ -9,7 +9,7 @@ call these operations.
 | Interface | Contract |
 | --- | --- |
 | `scene_thread_init()` | Call once after owning page tables and enabling interrupts; bootstrap receives ID 1 with no worker stack allocation; repeat calls fail |
-| `scene_thread_create(entry, context, id)` | Create a READY worker, up to eight; null entry/output, capacity, or allocation failure return false without changing the output ID; context may be null and remains caller-owned |
+| `scene_thread_create(entry, context, id)` | Create a READY worker, growing on demand up to 32. Null entry/output, exhaustion or allocation failure return false without changing the output ID. Context may be null and remains caller-owned |
 | `scene_thread_create_with_priority(entry, context, priority, id)` | Same contract as create. Set priority before publishing the ID. Invalid levels also fail without changing the output |
 | `scene_thread_set_priority(id, priority)` | Ordinary context with IF set. Accept READY, RUNNING or BLOCKED workers. Invalid targets or levels return false. No scheduling, notification or wait queue reordering |
 | `scene_thread_yield()` | Select the next READY thread; resume at the original call when scheduled again; no other candidate still returns true; before init or with IF clear returns false |
@@ -25,12 +25,18 @@ call these operations.
 | `scene_thread_preemption_stop()` | Return to cooperative scheduling and keep counters. Reject inactive mode or invalid context |
 | `scene_thread_preemption_get_info(info)` | Copy a snapshot preserving IF. Returns false without modifying output for null destination or missing init |
 | `scene_thread_count()` | Allocated records, including bootstrap and unreaped exits; 0 before initialization |
+| `scene_thread_worker_capacity()` | Provisioned worker slots including unused slots, excluding bootstrap. Zero before init, then 8, 16, 24 or 32 |
 | `scene_thread_wait(queue, condition, context)` | Workers only; check/enqueue atomically with IF clear and return true only when the condition succeeds; recheck after waking and block again if false |
 | `scene_thread_wait_until(queue, condition, context, deadline_ns)` | Worker wait with an absolute monotonic nanosecond deadline. Returns `enum scene_wait_result` |
 | `scene_thread_cancel_wait(id)` | Cancel only the current BLOCKED wait for that ID. Returns false for stale IDs, expired or non-blocked waits and repeated cancellation. Preserves IF and permits maskable IRQ calls |
 | `scene_wait_queue_wake_one(queue)` | Unblock the FIFO head as READY; return true on success, false for empty/invalid queues or missing init; maskable IRQ calls are allowed and never switch inline |
 | `scene_wait_queue_wake_all(queue)` | Unblock all current waiters and return the count, or 0 for invalid/empty queues; same context rules as wake-one |
 | `scene_wait_queue_pending(queue)` | Count BLOCKED waiters, or 0 before init/for invalid queues; already READY waiters are excluded |
+
+Capacity starts at `SCENE_THREAD_INITIAL_CAPACITY` and cannot exceed
+`SCENE_THREAD_CAPACITY`. Creation reuses holes before requesting another
+heap group. Reaping releases consecutive empty trailing extensions. Capacity
+does not guarantee successful stack or record allocation.
 
 `scene_thread_id` is a monotonically increasing 64-bit ID; 0 is invalid. Slot
 reuse never reuses an old ID; exhaustion rejects further creation.

@@ -114,11 +114,12 @@
 
 ### M3：线程、进程与用户态（已开始）
 
-- BSP 协作式线程：1 个常驻启动上下文 + 8 个固定工作槽位，共享内核页表。
+- BSP 协作式线程：1 个常驻启动上下文，初始 8 个工作槽位，内核堆按需每次
+  增加 8 个，上限 32 个。回收连续空闲尾组，共享内核页表。
 - 架构层软件 continuation：C 调用边界保存 callee-saved GPR、RSP 与返回地址，
   保持 SysV 栈对齐，调度临界区与切栈期间关闭中断。
 - 每工作线程 32 KiB 清零/NX 栈，前后未映射保护页；固定栈区从
-  `0xffffc10000000000` 起，共 320 KiB 虚拟范围。
+  `0xffffc10000000000` 起，共 1280 KiB 虚拟范围。
 - READY/RUNNING/BLOCKED/EXITED、主动轮转、自然返回或显式退出、其他线程显式回收，
   容量限制、单调 ID 与旧 ID 拒绝；部分栈创建失败回滚及物理页归还。
 - 零初始化等待队列、关中断条件检查/入队、FIFO 单个与批量唤醒、醒后条件重检；
@@ -136,6 +137,7 @@
 ## 最近关键提交
 
 ```text
+175765d feat: weight BSP worker dispatch while preserving bootstrap and FIFO progress
 1092be8 feat: protect BSP memory operations across worker preemption
 ff2dbfd fix: anchor bootstrap timer checks to one monotonic sample
 dfb97c7 feat: add opt-in PIT preemption of BSP workers on interrupt return
@@ -479,11 +481,23 @@ python tools/scenectl.py smoke --mouse --timeout 10
   Dev/Release、APIC/PIC、HPET/TSC 均有覆盖。并行本地测试沿用 35 秒主机时限，
   普通构建已恢复，未改默认或 CI 时限。
 
+## 2026-12-28 动态工作线程容量
+
+- 新增 `scene_thread_worker_capacity()`。工作线程分组记录不迁移，在栈和初始
+  continuation 成功后才申请新组。创建时复查上下保护页，部分栈映射冲突或堆
+  分配失败不发布记录，不消耗 ID。等待、调度及有效性检查只访问现有组。
+- Dev `--threads` 通过（15 秒）。三轮共 96 个工作线程，逐组扩展，验证栈、
+  寄存器、失败回退、退出回收和堆占用。17 个并发等待者验证缩容、重扩容与
+  跨组 FIFO。PIT 忙线程在扩展组内运行，初始组留空。
+- 另 12 组本地 QEMU 测试全部通过，见 `build/verify/scheduling-20261228/capacity/`。
+  覆盖 Dev/Release、APIC/PIC、HPET/TSC、保护页、空闲、等待、抢占和普通启动。
+  普通构建已恢复。未运行远端 CI 或真机。
+
 ## 建议下一步
 
 继续进入 M3 的内核线程基础，不要过早进入完整桌面：
 
-1. 默认保留协作模式，继续 M3 的动态线程容量、用户态前置工作。
+1. 默认保留协作模式，继续 M3 的按线程切换 TSS RSP0 和用户态前置工作。
    启用抢占的模块需核对共享资源的多步事务与生命周期。
 2. 正式窗口系统仍按路线图置于用户态；当前不插入内核期可见光标原型。
 3. 文本消费者/终端形成时，再按交互需要选择布局、焦点和编辑动作策略；不把

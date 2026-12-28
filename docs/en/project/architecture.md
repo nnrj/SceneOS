@@ -113,8 +113,10 @@ clear. Five buttons, horizontal scrolling, absolute input, and multi-consumer
 routing remain unsupported.
 
 The first M3 stage supplies cooperative BSP threads sharing the kernel address
-space: one permanent boot context and eight workers, READY/RUNNING/BLOCKED/EXITED
-states, explicit round-robin yield, and reaping after exit. Each worker maps
+space. One permanent boot context starts with eight available worker slots.
+The heap supplies groups of eight up to 32 workers. Consecutive empty trailing
+groups can be freed without moving live records. Threads support
+READY/RUNNING/BLOCKED/EXITED states, explicit yield and reaping after exit. Each worker maps
 a 32 KiB NX stack between unmapped guard pages in a region starting at
 `0xffffc10000000000`. Core scheduling uses an architecture continuation
 interface with interrupts disabled during state changes and switches; the

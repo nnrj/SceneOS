@@ -7,7 +7,7 @@
 | 接口 | 契约 |
 | --- | --- |
 | `scene_thread_init()` | 页表已由内核接管、已启用中断后调用一次；启动线程 ID 为 1，不分配工作栈；重复调用失败 |
-| `scene_thread_create(entry, context, id)` | 创建 READY 工作线程，最多 8 个；空入口/输出、满容量或分配失败返回 false 且不修改输出 ID；context 可为空，由调用方持有 |
+| `scene_thread_create(entry, context, id)` | 创建 READY 工作线程，按需扩至 32 个。空入口/输出、达到上限或分配失败返回 false 且不修改输出 ID。context 可为空，由调用方持有 |
 | `scene_thread_create_with_priority(entry, context, priority, id)` | 与 create 相同，发布 ID 前设好优先级。非法等级也会失败且保留原输出 |
 | `scene_thread_set_priority(id, priority)` | IF 开启的普通上下文可设置 READY、RUNNING、BLOCKED 工作线程。无效等级或目标返回 false，不触发调度、唤醒或等待队列重排 |
 | `scene_thread_yield()` | 主动轮转到下一个 READY 线程，返回时继续原调用；没有其他候选者也返回 true；初始化前或 IF 关闭时返回 false |
@@ -23,12 +23,17 @@
 | `scene_thread_preemption_stop()` | 恢复协作模式，保留统计。未启动或调用环境不符返回 false |
 | `scene_thread_preemption_get_info(info)` | 复制快照并保留 IF。未初始化或空目标返回 false，不修改输出 |
 | `scene_thread_count()` | 已分配记录数，包含启动线程和退出未回收线程，初始化前为 0 |
+| `scene_thread_worker_capacity()` | 已配置的工作槽位数，包含可用槽位，不含启动线程。初始化前为 0，随后为 8、16、24 或 32 |
 | `scene_thread_wait(queue, condition, context)` | 仅工作线程可等待；条件检查与入队在 IF 关闭时原子完成，条件为真才返回 true；唤醒后会重检，条件仍为假就再次 BLOCKED |
 | `scene_thread_wait_until(queue, condition, context, deadline_ns)` | 工作线程按绝对单调纳秒截止时间等待，返回 `enum scene_wait_result` |
 | `scene_thread_cancel_wait(id)` | 仅取消目标 ID 当前的 BLOCKED 等待。成功返回 true，失效 ID、已到期、未阻塞或重复取消返回 false。保留 IF，可在可屏蔽 IRQ 调用 |
 | `scene_wait_queue_wake_one(queue)` | FIFO 解除一个等待，标记 READY；成功返回 true，空/无效队列或未初始化返回 false；可在可屏蔽 IRQ 中调用，不立即切换线程 |
 | `scene_wait_queue_wake_all(queue)` | 解除所有当前等待并返回数量；无效/空队列返回 0；与 wake-one 相同的上下文规则 |
 | `scene_wait_queue_pending(queue)` | 返回队列中的 BLOCKED 数量，未初始化或无效队列为 0；已经 READY 的等待者不计入 |
+
+初始容量为 `SCENE_THREAD_INITIAL_CAPACITY`，硬上限为 `SCENE_THREAD_CAPACITY`。
+优先复用已有空槽，用满后按组向内核堆申请。reap 释放连续空闲的扩展尾组。
+当前容量不保证后续栈或记录分配一定成功。
 
 `scene_thread_id` 为 64 位单调 ID，0 无效；复用槽位不会复用旧 ID，计数耗尽后
 拒绝继续创建。`scene_thread_info` 包含 `id`、READY/RUNNING/BLOCKED/EXITED `state`、

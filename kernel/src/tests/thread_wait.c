@@ -2,6 +2,7 @@
 
 #include <scene/arch.h>
 #include <scene/clock.h>
+#include <scene/heap.h>
 #include <scene/input.h>
 #include <scene/log.h>
 #include <scene/thread.h>
@@ -137,6 +138,92 @@ static bool verify_wait_queue(void) {
     return true;
 }
 
+struct group_waiter {
+    struct scene_wait_queue *queue;
+    scene_thread_id id;
+    bool ready;
+    enum scene_wait_result result;
+};
+
+static bool group_ready(void *context) {
+    return ((struct group_waiter *)context)->ready;
+}
+
+static void group_wait(void *context) {
+    struct group_waiter *waiter = context;
+    waiter->result = scene_thread_wait_until(
+        waiter->queue, group_ready, waiter, SCENE_WAIT_FOREVER
+    );
+}
+
+static bool verify_group_waits(void) {
+    /* Keep live wait continuations in the first two groups while adding,
+     * removing and refilling the third. The FIFO spans all three groups. */
+    const size_t bytes = scene_heap_allocated_bytes();
+    const size_t group = SCENE_THREAD_INITIAL_CAPACITY;
+    struct scene_wait_queue queue = {0};
+    struct group_waiter workers[2U * SCENE_THREAD_INITIAL_CAPACITY + 1U];
+    for (size_t i = 0; i <= 2U * group; ++i) {
+        workers[i].queue = &queue;
+        workers[i].ready = false;
+        workers[i].result = SCENE_WAIT_INVALID;
+        if (!scene_thread_create(group_wait, &workers[i], &workers[i].id) ||
+            !scene_thread_yield() || scene_wait_queue_pending(&queue) != i + 1U) {
+            return false;
+        }
+    }
+    struct group_waiter *last = &workers[2U * group];
+    const scene_thread_id stale = last->id;
+    const uint64_t state = scene_arch_interrupts_save();
+    const bool cancelled = scene_thread_worker_capacity() == 3U * group &&
+        scene_thread_cancel_wait(workers[group].id) && scene_thread_cancel_wait(stale) &&
+        !scene_arch_interrupts_enabled();
+    scene_arch_interrupts_restore(state);
+    if (!cancelled || scene_wait_queue_pending(&queue) != 2U * group - 1U ||
+        !scene_thread_yield() || workers[group].result != SCENE_WAIT_CANCELLED ||
+        last->result != SCENE_WAIT_CANCELLED || !scene_thread_reap(stale) ||
+        scene_thread_worker_capacity() != 2U * group ||
+        scene_wait_queue_pending(&queue) != 2U * group - 1U) {
+        return false;
+    }
+    /* A stale slot inside the hard bound must never touch a freed group. */
+    struct scene_wait_queue invalid = {2U * group + 1U, 2U * group + 1U};
+    if (scene_wait_queue_wake_one(&invalid) || scene_wait_queue_pending(&invalid) != 0 ||
+        !scene_thread_create(group_wait, last, &last->id) || last->id == stale ||
+        !scene_thread_yield() || scene_thread_cancel_wait(stale) ||
+        scene_wait_queue_pending(&queue) != 2U * group ||
+        scene_thread_worker_capacity() != 3U * group) {
+        return false;
+    }
+    for (size_t i = 0; i <= 2U * group; ++i) {
+        if (i == group) {
+            continue;
+        }
+        workers[i].ready = true;
+        if (!scene_wait_queue_wake_one(&queue) ||
+            !has_state(workers[i].id, SCENE_THREAD_READY)) {
+            return false;
+        }
+    }
+    if (scene_wait_queue_pending(&queue) != 0 || !scene_thread_yield()) {
+        return false;
+    }
+    for (size_t i = 0; i <= 2U * group; ++i) {
+        const enum scene_wait_result expected = i == group
+            ? SCENE_WAIT_CANCELLED : SCENE_WAIT_SATISFIED;
+        if (workers[i].result != expected || !scene_thread_reap(workers[i].id) ||
+            (i != 2U * group && scene_thread_worker_capacity() != 3U * group)) {
+            return false;
+        }
+    }
+    if (scene_thread_worker_capacity() != group || scene_thread_count() != 1U ||
+        scene_heap_allocated_bytes() != bytes) {
+        return false;
+    }
+    scene_log_line("FIFO waits across worker growth, shrink and reuse: verified");
+    return true;
+}
+
 struct input_probe {
     size_t count;
     bool failed;
@@ -235,5 +322,6 @@ static bool verify_input_wait(void) {
 }
 
 bool scene_thread_wait_self_test(void) {
-    return verify_wait_queue() && scene_thread_deadline_self_test() && verify_input_wait();
+    return verify_wait_queue() && verify_group_waits() &&
+        scene_thread_deadline_self_test() && verify_input_wait();
 }

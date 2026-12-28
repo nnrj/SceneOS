@@ -1,5 +1,6 @@
 #include <scene/arch.h>
 #include <scene/clock.h>
+#include <scene/heap.h>
 #include <scene/log.h>
 #include <scene/paging.h>
 #include <scene/physical.h>
@@ -35,7 +36,14 @@ struct thread {
     enum wake_reason wake_reason;
 };
 
-static struct thread threads[SCENE_THREAD_SLOTS];
+/* Keep continuations and embedded wait links at stable addresses even if a
+ * different worker grows or shrinks the table while this thread is asleep. */
+#define GROUP_SIZE SCENE_THREAD_INITIAL_CAPACITY
+_Static_assert(SCENE_THREAD_CAPACITY % GROUP_SIZE == 0, "Incomplete thread group");
+static struct thread bootstrap;
+static struct thread initial_workers[GROUP_SIZE];
+static struct thread *groups[SCENE_THREAD_CAPACITY / GROUP_SIZE];
+static size_t worker_capacity;
 static bool initialized;
 static bool in_idle;
 static size_t current_slot;
@@ -52,6 +60,47 @@ static const enum scene_thread_priority minimum_priority[] = {
 #define PHASE_COUNT (sizeof(minimum_priority) / sizeof(minimum_priority[0]))
 static size_t phase;
 
+/* Only slots 0 through worker_capacity are addressable. */
+static struct thread *thread_at(size_t slot) {
+    if (slot == 0) {
+        return &bootstrap;
+    }
+    const size_t index = slot - 1U;
+    return &groups[index / GROUP_SIZE][index % GROUP_SIZE];
+}
+
+/* Called with IF clear after all other fallible creation steps. Free slots
+ * expose only identity and state. The heap does not promise zeroed memory. */
+static bool grow_workers(void) {
+    struct thread *group = scene_heap_allocate(sizeof(initial_workers), _Alignof(struct thread));
+    if (group == 0) {
+        return false;
+    }
+    for (size_t i = 0; i < GROUP_SIZE; ++i) {
+        group[i].info = (struct scene_thread_info){0};
+    }
+    groups[worker_capacity / GROUP_SIZE] = group;
+    worker_capacity += GROUP_SIZE;
+    return true;
+}
+
+/* Never move live records. Reclaim consecutive empty groups at the end. */
+static void trim_workers(void) {
+    while (worker_capacity > GROUP_SIZE) {
+        const size_t last = worker_capacity / GROUP_SIZE - 1U;
+        for (size_t i = 0; i < GROUP_SIZE; ++i) {
+            if (groups[last][i].info.id != 0) {
+                return;
+            }
+        }
+        if (!scene_heap_free(groups[last])) {
+            scene_panic("Thread group release failed");
+        }
+        groups[last] = 0;
+        worker_capacity -= GROUP_SIZE;
+    }
+}
+
 static uintptr_t stack_guard(size_t slot) {
     return (uintptr_t)(SCENE_THREAD_STACK_REGION +
         (slot - 1U) * SCENE_THREAD_STACK_STRIDE);
@@ -59,8 +108,8 @@ static uintptr_t stack_guard(size_t slot) {
 
 static size_t find_slot(scene_thread_id id) {
     if (id != 0) {
-        for (size_t slot = 0; slot < SCENE_THREAD_SLOTS; ++slot) {
-            if (threads[slot].info.id == id) {
+        for (size_t slot = 0; slot <= worker_capacity; ++slot) {
+            if (thread_at(slot)->info.id == id) {
                 return slot;
             }
         }
@@ -71,15 +120,15 @@ static size_t find_slot(scene_thread_id id) {
 /* All transitions out of BLOCKED share this IF-clear path. Detach before
  * publishing READY. Deadlines need no callbacks or external wait nodes. */
 static void unblock(size_t slot, enum wake_reason reason) {
-    struct thread *thread = &threads[slot];
+    struct thread *thread = thread_at(slot);
     struct scene_wait_queue *queue = thread->wait_queue;
     if (thread->wait_previous != 0) {
-        threads[thread->wait_previous].wait_next = thread->wait_next;
+        thread_at(thread->wait_previous)->wait_next = thread->wait_next;
     } else {
         queue->head = thread->wait_next;
     }
     if (thread->wait_next != 0) {
-        threads[thread->wait_next].wait_previous = thread->wait_previous;
+        thread_at(thread->wait_next)->wait_previous = thread->wait_previous;
     } else {
         queue->tail = thread->wait_previous;
     }
@@ -90,13 +139,13 @@ static void unblock(size_t slot, enum wake_reason reason) {
     thread->info.state = SCENE_THREAD_READY;
 }
 
-/* Bounded by the eight worker slots. Sample once, and only for finite waits.
+/* Scan provisioned slots only. Sample once, and only for finite waits.
  * Expire before notification so a late IRQ cannot spend a wake on a timeout. */
 static void expire_waits(void) {
     bool sampled = false;
     uint64_t now = 0;
-    for (size_t slot = 1; slot < SCENE_THREAD_SLOTS; ++slot) {
-        const struct thread *thread = &threads[slot];
+    for (size_t slot = 1; slot <= worker_capacity; ++slot) {
+        const struct thread *thread = thread_at(slot);
         if (thread->info.state != SCENE_THREAD_BLOCKED ||
             thread->deadline_ns == SCENE_WAIT_FOREVER) {
             continue;
@@ -112,9 +161,9 @@ static void expire_waits(void) {
 }
 
 static size_t first_ready(size_t start, enum scene_thread_priority minimum) {
-    for (size_t slot = start; slot < SCENE_THREAD_SLOTS; ++slot) {
-        if (threads[slot].info.state == SCENE_THREAD_READY &&
-            threads[slot].info.priority >= minimum) {
+    for (size_t slot = start; slot <= worker_capacity; ++slot) {
+        const struct thread *thread = thread_at(slot);
+        if (thread->info.state == SCENE_THREAD_READY && thread->info.priority >= minimum) {
             return slot;
         }
     }
@@ -140,8 +189,8 @@ static size_t next_ready(void) {
 /* IF stays clear across this call. It returns only when this continuation is
  * selected again; its caller owns IF restoration and any condition recheck. */
 static void switch_to(size_t next, enum scene_thread_state previous_state) {
-    struct thread *previous = &threads[current_slot];
-    struct thread *selected = &threads[next];
+    struct thread *previous = thread_at(current_slot);
+    struct thread *selected = thread_at(next);
     previous->info.state = previous_state;
     selected->info.state = SCENE_THREAD_RUNNING;
     selected->ticks_left = preemption.quantum_ticks;
@@ -160,7 +209,7 @@ static void release_stack(uintptr_t bottom, size_t pages) {
 }
 
 static _Noreturn void thread_start(void) {
-    struct thread *thread = &threads[current_slot];
+    struct thread *thread = thread_at(current_slot);
     if (current_slot == 0 || thread->info.state != SCENE_THREAD_RUNNING ||
         thread->entry == 0) {
         scene_panic("Invalid initial thread continuation");
@@ -186,7 +235,9 @@ bool scene_thread_init(void) {
             }
         }
     }
-    threads[0].info = (struct scene_thread_info){
+    groups[0] = initial_workers;
+    worker_capacity = GROUP_SIZE;
+    bootstrap.info = (struct scene_thread_info){
         .id = 1, .state = SCENE_THREAD_RUNNING, .priority = SCENE_THREAD_PRIORITY_NORMAL
     };
     current_slot = 0;
@@ -215,7 +266,7 @@ bool scene_thread_create_with_priority(
     }
     const uint64_t state = scene_arch_interrupts_save();
     size_t slot = 1;
-    while (slot < SCENE_THREAD_SLOTS && threads[slot].info.id != 0) {
+    while (slot <= worker_capacity && thread_at(slot)->info.id != 0) {
         ++slot;
     }
     if (slot == SCENE_THREAD_SLOTS || next_id == 0) {
@@ -223,6 +274,12 @@ bool scene_thread_create_with_priority(
         return false;
     }
     const uintptr_t bottom = stack_guard(slot) + SCENE_PAGE_SIZE;
+    uint64_t physical;
+    if (scene_paging_translate(stack_guard(slot), &physical) ||
+        scene_paging_translate(bottom + SCENE_THREAD_STACK_SIZE, &physical)) {
+        scene_arch_interrupts_restore(state);
+        return false;
+    }
     for (size_t page = 0; page < SCENE_THREAD_STACK_PAGES; ++page) {
         if (!scene_paging_map_new(bottom + page * SCENE_PAGE_SIZE, SCENE_PAGE_WRITABLE)) {
             release_stack(bottom, page);
@@ -232,12 +289,12 @@ bool scene_thread_create_with_priority(
     }
     struct scene_arch_context continuation;
     if (!scene_arch_context_prepare(&continuation, bottom, SCENE_THREAD_STACK_SIZE,
-            thread_start)) {
+            thread_start) || (slot > worker_capacity && !grow_workers())) {
         release_stack(bottom, SCENE_THREAD_STACK_PAGES);
         scene_arch_interrupts_restore(state);
         return false;
     }
-    struct thread *created = &threads[slot];
+    struct thread *created = thread_at(slot);
     created->continuation = continuation;
     created->info = (struct scene_thread_info){
         .id = next_id,
@@ -266,9 +323,9 @@ bool scene_thread_set_priority(scene_thread_id id, enum scene_thread_priority pr
     const uint64_t state = scene_arch_interrupts_save();
     const size_t slot = find_slot(id);
     const bool valid = slot != 0 && slot != SCENE_THREAD_SLOTS &&
-        threads[slot].info.state != SCENE_THREAD_EXITED;
+        thread_at(slot)->info.state != SCENE_THREAD_EXITED;
     if (valid) {
-        threads[slot].info.priority = priority;
+        thread_at(slot)->info.priority = priority;
     }
     scene_arch_interrupts_restore(state);
     return valid;
@@ -276,7 +333,7 @@ bool scene_thread_set_priority(scene_thread_id id, enum scene_thread_priority pr
 
 static bool can_schedule(void) {
     return initialized && scene_arch_interrupts_enabled() &&
-        threads[current_slot].preempt_depth == 0;
+        thread_at(current_slot)->preempt_depth == 0;
 }
 
 static bool can_change_preemption(void) {
@@ -318,7 +375,7 @@ bool scene_thread_preemption_get_info(struct scene_preemption_info *info) {
  * slice stays at zero across nested regions until the outermost leave. */
 static void rotate_worker(bool deferred) {
     const size_t next = next_ready();
-    if (next == current_slot || threads[current_slot].preempt_depth != 0) {
+    if (next == current_slot || thread_at(current_slot)->preempt_depth != 0) {
         scene_panic("Invalid preemption state");
     }
     if (deferred) {
@@ -333,7 +390,7 @@ void scene_thread_on_timer_return(void) {
     if (preemption.quantum_ticks == 0 || current_slot == 0) {
         return;
     }
-    struct thread *thread = &threads[current_slot];
+    struct thread *thread = thread_at(current_slot);
     if (thread->ticks_left != 0) {
         --thread->ticks_left;
     }
@@ -349,7 +406,7 @@ bool scene_thread_preempt_disable(void) {
         return false;
     }
     const uint64_t state = scene_arch_interrupts_save();
-    struct thread *thread = &threads[current_slot];
+    struct thread *thread = thread_at(current_slot);
     const bool valid = thread->preempt_depth != UINT32_MAX;
     if (valid) {
         ++thread->preempt_depth;
@@ -363,7 +420,7 @@ bool scene_thread_preempt_enable(void) {
         return false;
     }
     const uint64_t state = scene_arch_interrupts_save();
-    struct thread *thread = &threads[current_slot];
+    struct thread *thread = thread_at(current_slot);
     const bool valid = thread->preempt_depth != 0;
     if (valid) {
         --thread->preempt_depth;
@@ -377,7 +434,7 @@ bool scene_thread_preempt_enable(void) {
 }
 
 uint32_t scene_thread_preempt_depth(void) {
-    return initialized ? threads[current_slot].preempt_depth : 0;
+    return initialized ? thread_at(current_slot)->preempt_depth : 0;
 }
 
 bool scene_thread_yield(void) {
@@ -439,15 +496,18 @@ bool scene_thread_reap(scene_thread_id id) {
     const uint64_t state = scene_arch_interrupts_save();
     const size_t slot = find_slot(id);
     if (slot == 0 || slot == SCENE_THREAD_SLOTS || slot == current_slot ||
-        threads[slot].info.state != SCENE_THREAD_EXITED) {
+        thread_at(slot)->info.state != SCENE_THREAD_EXITED) {
         scene_arch_interrupts_restore(state);
         return false;
     }
-    release_stack(threads[slot].info.stack_bottom, SCENE_THREAD_STACK_PAGES);
+    release_stack(thread_at(slot)->info.stack_bottom, SCENE_THREAD_STACK_PAGES);
     /* Only the identity/state is live in a free slot; create overwrites the
      * remaining private continuation fields before publishing a fresh ID. */
-    threads[slot].info = (struct scene_thread_info){0};
+    thread_at(slot)->info = (struct scene_thread_info){0};
     --thread_count;
+    if (slot > worker_capacity - GROUP_SIZE) {
+        trim_workers();
+    }
     if (thread_count == 1U) {
         phase = 0;
     }
@@ -462,18 +522,22 @@ bool scene_thread_get_info(scene_thread_id id, struct scene_thread_info *info) {
     const uint64_t state = scene_arch_interrupts_save();
     const size_t slot = find_slot(id);
     if (slot != SCENE_THREAD_SLOTS) {
-        *info = threads[slot].info;
+        *info = thread_at(slot)->info;
     }
     scene_arch_interrupts_restore(state);
     return slot != SCENE_THREAD_SLOTS;
 }
 
 scene_thread_id scene_thread_current(void) {
-    return initialized ? threads[current_slot].info.id : 0;
+    return initialized ? thread_at(current_slot)->info.id : 0;
 }
 
 size_t scene_thread_count(void) {
     return thread_count;
+}
+
+size_t scene_thread_worker_capacity(void) {
+    return worker_capacity;
 }
 
 static bool queue_valid(const struct scene_wait_queue *queue, size_t *count) {
@@ -484,14 +548,17 @@ static bool queue_valid(const struct scene_wait_queue *queue, size_t *count) {
     size_t last = 0;
     *count = 0;
     while (slot != 0) {
-        if (slot >= SCENE_THREAD_SLOTS || *count >= SCENE_THREAD_CAPACITY ||
-            threads[slot].info.state != SCENE_THREAD_BLOCKED ||
-            threads[slot].wait_queue != queue || threads[slot].wait_previous != last) {
+        if (slot > worker_capacity || *count >= worker_capacity) {
+            return false;
+        }
+        const struct thread *thread = thread_at(slot);
+        if (thread->info.state != SCENE_THREAD_BLOCKED ||
+            thread->wait_queue != queue || thread->wait_previous != last) {
             return false;
         }
         ++*count;
         last = slot;
-        slot = threads[slot].wait_next;
+        slot = thread->wait_next;
     }
     return queue->tail == last;
 }
@@ -517,7 +584,7 @@ enum scene_wait_result scene_thread_wait_until(
         scene_arch_interrupts_restore(state);
         return SCENE_WAIT_INVALID;
     }
-    struct thread *thread = &threads[current_slot];
+    struct thread *thread = thread_at(current_slot);
     enum scene_wait_result result = SCENE_WAIT_SATISFIED;
     while (!condition(context)) {
         if (deadline_ns != SCENE_WAIT_FOREVER && scene_clock_monotonic_ns() >= deadline_ns) {
@@ -533,7 +600,7 @@ enum scene_wait_result scene_thread_wait_until(
         thread->wait_previous = queue->tail;
         thread->wait_next = 0;
         if (queue->tail != 0) {
-            threads[queue->tail].wait_next = current_slot;
+            thread_at(queue->tail)->wait_next = current_slot;
         } else {
             queue->head = current_slot;
         }
@@ -556,12 +623,12 @@ bool scene_thread_cancel_wait(scene_thread_id id) {
     }
     const uint64_t state = scene_arch_interrupts_save();
     const size_t slot = find_slot(id);
-    if (slot == SCENE_THREAD_SLOTS || threads[slot].info.state != SCENE_THREAD_BLOCKED) {
+    if (slot == SCENE_THREAD_SLOTS || thread_at(slot)->info.state != SCENE_THREAD_BLOCKED) {
         scene_arch_interrupts_restore(state);
         return false;
     }
     expire_waits();
-    const bool cancelled = threads[slot].info.state == SCENE_THREAD_BLOCKED;
+    const bool cancelled = thread_at(slot)->info.state == SCENE_THREAD_BLOCKED;
     if (cancelled) {
         unblock(slot, WAKE_CANCEL);
     }

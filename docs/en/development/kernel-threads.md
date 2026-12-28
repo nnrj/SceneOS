@@ -1,7 +1,7 @@
 # BSP kernel threads
 
 The first M3 stage provides cooperative BSP threads. The boot context becomes
-a permanent thread alongside eight fixed worker slots, all sharing the current
+a permanent thread alongside eight initial worker slots, all sharing the current
 kernel page tables. Normal boot initializes only the bootstrap thread; it adds
 no background tasks or changes to the framebuffer scene or input consumers.
 Default switches occur on yield, blocking waits or exit. PIT worker preemption
@@ -78,14 +78,21 @@ is off on ordinary boot and limited to integer context on one BSP in Ring 0.
 
 ## Stacks and lifetime
 
-The stack region is `[0xffffc10000000000, 0xffffc10000050000)`. Each slot reserves
+The first eight records are static. Workers reuse holes first, then grow in
+heap groups of eight. A cap of 32 bounds scans with interrupts disabled.
+Only creation and explicit reaping change capacity. Reaping releases consecutive
+empty trailing groups without moving live records, wait links or stacks.
+Unreaped exits keep their slots. The heap retains committed pages for reuse.
+
+The stack region is `[0xffffc10000000000, 0xffffc10000140000)`. Each slot reserves
 40 KiB: an unmapped guard page on each side of a 32 KiB kernel stack, backed by
 fresh zeroed, writable, NX pages. This range is exclusive by convention until
 the VM layer implements reservations; other modules must not map it. The
 bootstrap thread keeps its existing stack and owns none of these pages.
 
-Creation publishes an ID only after all stack mappings and the initial
-continuation succeed. Failure unmaps and frees this attempt's completed stack
+Creation rechecks both guards, maps the stack, prepares the initial continuation,
+then allocates a group if needed. Only success publishes the ID and capacity.
+Failure unmaps and frees this attempt's completed stack
 pages and preserves the output ID. IDs start at 1 and increase monotonically;
 0 is invalid. Exhaustion rejects creation rather than recycling old IDs.
 Slots can be reused without letting stale IDs refer to new threads.
@@ -141,7 +148,7 @@ cancellation affects only the current BLOCKED call. Callers must coordinate
 successive waits by the same worker.
 
 Before choosing the next thread, notifying a nonempty queue, or cancelling
-a blocked wait, the scheduler scans up to eight worker slots with IF clear.
+a blocked wait, the scheduler scans up to 32 provisioned worker slots with IF clear.
 It samples time once if any wait is finite and unlinks all expired nodes
 before notification or cancellation. Embedded bidirectional links allow one
 transition to READY per node. No software timer slots or IRQ-side condition
@@ -183,12 +190,15 @@ python tools/scenectl.py smoke --thread-preempt --timeout 15
 python tools/scenectl.py smoke --preset release --thread-preempt --pic --tsc-clock --timeout 15
 ```
 
-The thread test runs three rounds of eight workers. It checks circular order,
+The thread test fills 32 slots from eight in each of three rounds. It checks circular order,
 distinct register/stack canaries, ABI alignment, PIT progress during execution,
 rejection with IF clear, exhausted capacity, explicit/automatic exit, unreaped
 slots, stale IDs, and zeroing on reuse. Occupying the fourth stack page forces
-creation to roll back the first three mappings. After reap, every data page
-must be unmapped, and later rounds must match the first round's warmed physical
+creation to roll back the first three mappings. At worker nine, both guard
+conflicts, a partial stack mapping and an exhausted heap with growth blocked
+check ID, capacity, heap usage and free page counts after failure. After reap,
+capacity must return to eight, every data page must be unmapped, and later
+rounds must match the first round's warmed physical
 free count. The assembly test lives in the architecture directory and is linked
 only for focused builds.
 
@@ -200,6 +210,8 @@ focused modes are mutually exclusive and disabled in ordinary builds.
 
 `--thread-wait` checks FIFO order, spurious wake rechecks, an already satisfied
 condition, wake-all, IF preservation, invalid queues, and bootstrap rejection.
+Seventeen waiters span three groups. Middle and tail cancellation, shrinkage,
+regrowth, rejection of stale IDs and invalid links precede FIFO notification.
 It covers zero deadlines, simultaneous expiry, skipping expired heads,
 deadlines across spurious wakes, head/middle/tail cancellation, expiry racing
 cancellation, stale IDs, and late input after cancellation.
@@ -223,7 +235,7 @@ cases cover changes while blocked, low-only readiness and invalid operations.
 
 `--thread-preempt` runs two non-yielding assembly loops waiting for each other
 for 12 rounds with two PIT ticks per slice. It checks GPRs, stack, a carry flag
-probe, thread identity and switch counts. Two busy high/low workers check
+probe, thread identity and switch counts. Two busy high/low workers in a heap group check
 preemptions per pass over eight passes. Further checks cover nested deferral
 over several ticks, timeout and software timers with a CPU-bound peer, and PS/2
 press/release. Injection starts only after the receiver blocks and its busy
@@ -231,6 +243,6 @@ peer has been preempted. Stop/restart checks counter reset and runs a two-worker
 memory test with a one-tick slice before restoring cooperative mode. Guard,
 exception and page-fault tests remain separate.
 
-Further work covers shared resources, capacity and user space.
+Further work covers shared resources and user space.
 Ring 3 still needs user return frames, TSS RSP0 switching, address spaces and
 system calls.

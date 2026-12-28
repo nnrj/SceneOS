@@ -867,7 +867,9 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "Thread capacity, exit, stale IDs and page reclamation: verified",
             "Thread IRQ exclusion and PIT progress: verified",
             "Nested scheduling exclusion with PIT enabled: verified",
-            "Thread workers completed: 24",
+            "Thread growth guard and heap failure rollback: verified",
+            "Thread table growth and trailing group reclamation: verified",
+            "Thread workers completed: 96",
             "Weighted dispatch and bootstrap timer progress: verified",
             "Worker priority updates and low-only idle: verified",
             "Cooperative kernel threads: verified",
@@ -876,6 +878,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         expected += (
             "Wait queue FIFO and predicate recheck: verified",
             "Wait queue atomic condition and IRQ-safe wake: verified",
+            "FIFO waits across worker growth, shrink and reuse: verified",
             "Wait deadlines and FIFO across expiry: verified",
             "Wait cancellation and slot reuse: verified",
             "Input timeout and cancellation preserve events: verified",

@@ -74,8 +74,10 @@ observable completion criteria.
 - Optional PIT worker preemption, deferred switching at outermost leave,
   and input under CPU load. (initial version complete)
 - Three weighted priority levels with progress for bootstrap and low-priority
-  workers. (Initial version complete.)
-- Preemption audit of shared resources and dynamic thread capacity.
+  workers. (initial version complete)
+- On-demand worker capacity from 8 to 32 slots, empty tail group reclamation
+  and allocation failure rollback. (initial version complete)
+- Preemption audit of shared resources.
 - Ring 3, per-process address spaces, system calls, and IPC.
 - ELF64 user programs, initramfs, and a small libc.
 
