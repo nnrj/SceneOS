@@ -16,7 +16,7 @@ and physical page lifetimes.
 
 Failed queries preserve the output. Uninitialized tables, noncanonical addresses,
 missing entries and huge pages fail. A snapshot does not pin a page. Intermediate
-page tables are retained.
+tables of the kernel root are retained.
 
 Combine flags with bitwise OR. Unknown bits reject a mapping. Queries report
 `SCENE_PAGE_WRITABLE` when every level permits writes, `SCENE_PAGE_USER` when
@@ -27,4 +27,30 @@ evaluate instructions, CPU control bits or other aliases of a physical page.
 User mappings require lower-half addresses. A single user leaf cannot combine
 write and execute permissions. An existing supervisor-only ancestor rejects
 user mappings. Kernel callers remain responsible for frame ownership and alias
-control. Process address spaces are still shared. See the [Ring 3 test](../development/ring3.md).
+control. See the [Ring 3 test](../development/ring3.md).
+
+## Private address spaces
+
+`scene/address_space.h` uses monotonic `scene_space_id` values. Zero identifies
+the kernel root. Use ordinary context with IF set. Only `scene_space_current()`
+permits IF clear. Private roots inherit only higher-half kernel mappings.
+Translate, query_flags and root above observe the active root. While a private
+root runs, generic map, map_new and unmap may only modify the shared higher half.
+
+| Interface | Contract |
+| --- | --- |
+| `scene_space_create(id_out)` | Create an empty private lower half. Failure preserves the output |
+| `scene_space_destroy(id)` | Release the root, owned tables and leaves. Reject the kernel root, invalid IDs, active or pinned roots |
+| `scene_space_current()` | Return the active space ID |
+| `scene_space_map(id, va, flags, data, size)` | Require a nonzero aligned lower-half user address and USER. Allocate a zeroed page and copy 0 to 4096 bytes from kernel memory before publishing it |
+| `scene_space_unmap(id, va)` | Remove and free a user page and prune empty private tables |
+| `scene_space_query(id, va, physical, flags)` | Get the physical byte address and effective flags. Both outputs must be distinct and non-null. Failure preserves them |
+| `scene_space_read(id, va, buffer, size)` | Copy from the specified space to a kernel buffer |
+| `scene_space_write(id, va, buffer, size)` | Copy from the kernel to a fully writable user range |
+
+Copies check the complete range and permissions before transferring bytes.
+Failure leaves the destination untouched. Callers supply a trusted, mapped
+higher-half buffer with no alias of the user range. Copies can span pages
+without switching roots. Keep requests bounded since each copy excludes worker
+preemption. Thread pins protect space lifetime. Callers coordinate changes to
+individual mappings. See [kernel threads](kernel-threads.md).

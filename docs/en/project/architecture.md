@@ -138,5 +138,7 @@ idles until an interrupt when no worker or timer is due, dispatches a bounded
 timer batch and yields. Per-thread scheduling exclusion nests with interrupts
 enabled. A [Ring 3 test](../development/ring3.md) runs fixed user code on
 shared tables to check hardware stack switching, PIT returns and user page
-protection. Normal boot stays in Ring 0. Private address spaces, general user
+protection. Normal boot stays in Ring 0. One or more workers can pin a
+[private address space](../api/paging.md). The scheduler selects the incoming
+root before switching stacks. Process lifetime, general user
 threads, system calls, FPU/SIMD, TLS and SMP remain future work.

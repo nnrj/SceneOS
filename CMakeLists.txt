@@ -23,5 +23,6 @@ option(SCENEOS_THREAD_WAIT_SELF_TEST "Validate wait queues and IRQ-to-thread inp
 option(SCENEOS_THREAD_IDLE_SELF_TEST "Validate interruptible bootstrap idle and timer dispatch" OFF)
 option(SCENEOS_THREAD_PREEMPT_SELF_TEST "Validate optional PIT-driven BSP worker preemption" OFF)
 option(SCENEOS_RING3_SELF_TEST "Validate a built-in x86-64 user-mode round trip" OFF)
+option(SCENEOS_SPACE_SELF_TEST "Validate private address spaces and user copies" OFF)
 
 add_subdirectory(kernel)

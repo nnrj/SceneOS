@@ -14,7 +14,7 @@
 | `scene_paging_query_flags(va, flags_out)` | 从页内任意地址查询四级合并权限，输出类型为 `uint64_t *`。输出必填 |
 
 查询失败时保留原输出。未初始化、非规范地址、缺失映射和经过巨页的路径均失败。
-查询仅返回瞬时页表信息，不持有页面。中间页表仍会保留。
+查询仅返回瞬时页表信息，不持有页面。内核根的中间表仍保留。
 
 标志可按位组合，未知位会使映射失败。所有层均允许写才返回
 `SCENE_PAGE_WRITABLE`，均允许用户访问才返回 `SCENE_PAGE_USER`，均未设置 NX
@@ -23,4 +23,27 @@
 
 用户映射只允许低半区，单个用户叶项不能同时可写和可执行。若已有上级项
 仅供内核使用，映射用户页会失败。内核调用方仍须保证物理页归属和别名安全。
-当前没有独立的进程地址空间。[Ring 3 专项](../development/ring3.md)验证这些边界。
+[Ring 3 专项](../development/ring3.md)验证这些边界。
+
+## 私有地址空间
+
+`scene/address_space.h` 使用单调分配的 `scene_space_id`，0 表示内核根。
+普通上下文开启 IF 后调用。只有 `scene_space_current()` 允许在关中断时查询。
+私有根只继承高半内核映射。上面的 translate、query_flags 和 root 观察当前根。
+运行于私有根时，通用 map、map_new 和 unmap 仅允许修改共享高半区。
+
+| 接口 | 契约 |
+| --- | --- |
+| `scene_space_create(id_out)` | 创建空的私有低半区，失败保留原输出 |
+| `scene_space_destroy(id)` | 销毁私有根及独占的中间表和数据页。内核根、无效 ID、当前根以及仍有线程引用的根均拒绝 |
+| `scene_space_current()` | 返回当前地址空间 ID |
+| `scene_space_map(id, va, flags, data, size)` | 页对齐、非零的用户低半区地址，必须含 USER。分配清零页并在发布前从内核缓冲区复制 0 到 4096 字节 |
+| `scene_space_unmap(id, va)` | 移除并释放用户数据页，逐级回收空的私有中间表 |
+| `scene_space_query(id, va, physical, flags)` | 查询含偏移的物理地址与有效标志，两个输出必须非空且分离，失败保持原值 |
+| `scene_space_read(id, va, buffer, size)` | 从指定空间读入内核缓冲区 |
+| `scene_space_write(id, va, buffer, size)` | 从内核缓冲区写入指定空间，整段都必须允许用户写 |
+
+复制前先验证整个范围和各页权限，失败不会部分写入。调用方提供可信、已映射、
+不与用户范围别名的高半内核缓冲区。可跨页，不切换当前根。每次复制期间禁止
+线程抢占，调用方应控制长度。线程持有的引用保护地址空间本身，单页映射的
+变更仍需调用方协调。见[内核线程](kernel-threads.md)。

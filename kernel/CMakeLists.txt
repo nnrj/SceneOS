@@ -134,6 +134,11 @@ if(SCENEOS_THREAD_PREEMPT_SELF_TEST)
         src/tests/preempt_memory.c src/arch/x86_64/preempt_test.asm)
 endif()
 
+if(SCENEOS_SPACE_SELF_TEST)
+    target_compile_definitions(scene-kernel PRIVATE SCENEOS_SPACE_SELF_TEST=1)
+    target_sources(scene-kernel PRIVATE src/tests/address_space.c)
+endif()
+
 if(SCENEOS_RING3_SELF_TEST)
     target_compile_definitions(scene-kernel PRIVATE SCENEOS_RING3_SELF_TEST=1)
     target_sources(scene-kernel PRIVATE

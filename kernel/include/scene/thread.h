@@ -1,6 +1,7 @@
 #ifndef SCENE_THREAD_H
 #define SCENE_THREAD_H
 
+#include <scene/address_space.h>
 #include <scene/wait.h>
 
 #include <stdbool.h>
@@ -52,7 +53,7 @@ struct scene_thread_info {
     uintptr_t stack_top; /* Exclusive; both bounds are zero for bootstrap. */
 };
 
-/* BSP-only threads sharing the kernel address space. Init, create, yield,
+/* BSP-only threads sharing kernel mappings. Init, create, yield,
  * wait, exit and reap require ordinary context with IF set. No FPU/SIMD,
  * blocking join or concurrent input consumers are provided. */
 bool scene_thread_init(void);
@@ -61,6 +62,12 @@ bool scene_thread_create(scene_thread_entry entry, void *context, scene_thread_i
 bool scene_thread_create_with_priority(
     scene_thread_entry entry, void *context, enum scene_thread_priority priority,
     scene_thread_id *id
+);
+/* Run a kernel entry with the specified private user mappings. Pins the
+ * space through reap. Regular create always uses the kernel root. */
+bool scene_thread_create_in_space(
+    scene_space_id space, scene_thread_entry entry, void *context,
+    enum scene_thread_priority priority, scene_thread_id *id
 );
 /* Live workers only. No implicit switch, wakeup or queue reordering. */
 bool scene_thread_set_priority(scene_thread_id id, enum scene_thread_priority priority);

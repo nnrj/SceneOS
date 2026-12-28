@@ -1,7 +1,7 @@
 # BSP 内核线程
 
 M3 首阶段提供 BSP 上的协作式线程。启动上下文成为常驻线程，初始另有 8 个
-工作槽位，所有线程共享当前内核页表。普通启动只初始化启动线程，不创建后台
+工作槽位，所有线程共享高半内核映射。普通启动只初始化启动线程，不创建后台
 任务，现有 framebuffer 场景和输入消费者行为不变。默认只在 yield、阻塞等待或
 退出时切换。另提供显式启用的 PIT 工作线程抢占，普通启动保持协作模式。
 
@@ -19,7 +19,8 @@ M3 首阶段提供 BSP 上的协作式线程。启动上下文成为常驻线程
 RBP、R12–R15 与栈上的返回地址；调用者保存寄存器依照编译器的普通调用规则。
 新栈经 RET 进入 C trampoline，入口满足 `RSP + 8` 的 16 字节对齐，依据
 [x86-64 psABI](https://gitlab.com/x86-psABIs/x86-64-ABI/-/blob/master/x86-64-ABI/low-level-sys-info.tex)。
-当前不切换 FPU/SIMD、TLS、CR3 或用户态状态，线程禁止使用浮点/SIMD。
+调度器在架构切栈前选定目标地址空间。只有根不同时才切换 CR3。
+当前不切换 FPU/SIMD、TLS 或用户态状态，线程禁止使用浮点/SIMD。
 
 x86-64 continuation 单独记录特权级切换所需的内核栈顶。每次关中断切换时，
 先将目标栈顶写到 TSS RSP0，再由汇编保存和恢复实际 RSP。工作线程使用独占栈的
@@ -196,5 +197,5 @@ python tools/scenectl.py smoke --preset release --thread-preempt --pic --tsc-clo
 改用一个 tick 时间片测试双线程内存读写，最后回到协作模式。
 保护页、异常和缺页专项仍独立运行。
 
-[Ring 3 专项](ring3.md)复用工作栈验证跨特权级返回。独立地址空间、通用用户
-线程和系统调用仍待实现。
+[Ring 3 专项](ring3.md)复用工作栈验证跨特权级返回。另有
+[私有地址空间](early-exceptions-and-memory.md)测试。通用用户线程和系统调用仍待实现。

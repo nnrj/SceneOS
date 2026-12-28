@@ -29,7 +29,9 @@ tested by `python tools/scenectl.py smoke --thread-preempt --timeout 15`.
 On x86-64, each switch selects the incoming thread's privilege-entry stack
 in the TSS. The optional [Ring 3 test](docs/en/development/ring3.md) runs
 built-in code with user privileges and checks PIT delivery, page permissions
-and return to the kernel. Normal boot stays in Ring 0.
+and return to the kernel. Normal boot stays in Ring 0. Workers can pin
+[private address spaces](docs/en/api/paging.md) with isolated lower halves,
+shared kernel mappings and checked cross-page copies.
 Individual physical allocation, paging and heap operations exclude BSP
 worker preemption. Callers retain responsibility for object lifetime.
 Normal boot stays cooperative and uses the bootstrap thread for interruptible

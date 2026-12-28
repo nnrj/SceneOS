@@ -1,7 +1,7 @@
 # Kernel thread interfaces
 
 `scene/thread.h` provides pre-stable kernel-internal APIs for BSP
-threads sharing one kernel address space. Initialization, create, yield, wait, exit,
+threads sharing higher-half kernel mappings. Initialization, create, yield, wait, exit,
 and reap require ordinary context with IF set. Invalid calls return false or
 `SCENE_WAIT_INVALID`. Invalid exit calls panic. NMI/exception handlers must not
 call these operations.
@@ -11,6 +11,7 @@ call these operations.
 | `scene_thread_init()` | Call once after owning page tables and enabling interrupts; bootstrap receives ID 1 with no worker stack allocation; repeat calls fail |
 | `scene_thread_create(entry, context, id)` | Create a READY worker, growing on demand up to 32. Null entry/output, exhaustion or allocation failure return false without changing the output ID. Context may be null and remains caller-owned |
 | `scene_thread_create_with_priority(entry, context, priority, id)` | Same contract as create. Set priority before publishing the ID. Invalid levels also fail without changing the output |
+| `scene_thread_create_in_space(space, entry, context, priority, id)` | Run a kernel entry with the selected [address space](paging.md), pinned until reap. Zero selects the kernel root. Plain create APIs always select the kernel root |
 | `scene_thread_set_priority(id, priority)` | Ordinary context with IF set. Accept READY, RUNNING or BLOCKED workers. Invalid targets or levels return false. No scheduling, notification or wait queue reordering |
 | `scene_thread_yield()` | Select the next READY thread; resume at the original call when scheduled again; no other candidate still returns true; before init or with IF clear returns false |
 | `scene_thread_idle_once()` | Initialized bootstrap only, IF set, no recursion. Returns `SCENE_IDLE_INVALID` for invalid context, `SCENE_IDLE_ACTIVE` when skipping the hardware wait or `SCENE_IDLE_WOKE` upon return from that wait |
@@ -93,5 +94,5 @@ Entry code and context must remain valid until the worker finishes. Preemptible
 workers must protect shared mutable state. Individual [memory operations](../development/early-exceptions-and-memory.md)
 provide internal exclusion. Multi-step operations and object lifetimes still
 require caller coordination. Yield provides no SMP memory
-barrier. Floating-point/SIMD, TLS, address-space switching and sleep/join are
+barrier. Floating-point/SIMD, TLS and sleep/join are
 unsupported. See [implementation and validation](../development/kernel-threads.md).

@@ -163,6 +163,11 @@ and memory isolation. PIC/TSC/Release
 are supported. Other focused tests are mutually exclusive.
 `SCENEOS_THREAD_PREEMPT_SELF_TEST` defaults to OFF. Ordinary boot stays cooperative.
 
+`python tools/scenectl.py smoke --address-space --timeout 15` checks private
+tables, scheduling, reclamation and cross-page copies. PIC, TSC and Release
+are supported. Other focused tests are excluded. `SCENEOS_SPACE_SELF_TEST`
+defaults off. See [address spaces](early-exceptions-and-memory.md).
+
 `python tools/scenectl.py smoke --ring3 --timeout 15` runs two rounds of built-in
 user code and checks hardware stack switching, PIT return, four page faults and
 cleanup. Combine it with `--pic`, `--tsc-clock` or `--preset release`. It excludes

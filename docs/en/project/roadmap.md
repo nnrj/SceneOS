@@ -81,7 +81,9 @@ observable completion criteria.
 - Per-thread x86-64 TSS RSP0 switching and bootstrap restoration. (initial version complete)
 - Built-in Ring 3 execution, PIT return and four controlled page faults.
   (initial focused validation complete)
-- Per-process address spaces, general user threads, system calls, and IPC.
+- Private lower halves, shared kernel mappings, root switching, cross-page
+  copying and private table reclamation. (initial version complete)
+- Process lifetime, general user threads, system calls, and IPC.
 - ELF64 user programs, initramfs, and a small libc.
 
 ## M4: storage and Unix command line

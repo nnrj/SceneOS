@@ -1,7 +1,14 @@
+#include <scene/arch.h>
+#include <scene/heap.h>
+#include <scene/log.h>
 #include <scene/paging.h>
 #include <scene/physical.h>
 
 #include "../../memory/guard.h"
+#include "../../memory/space_internal.h"
+#if defined(SCENEOS_SPACE_SELF_TEST)
+#include "../../tests/address_space.h"
+#endif
 
 #include <stddef.h>
 #include <stdint.h>
@@ -29,6 +36,30 @@ static bool paging_owned;
 static struct clone_record clone_records[SCENE_MAX_CLONED_TABLES];
 static size_t clone_record_count;
 
+struct scene_space {
+    scene_space_id id;
+    uint64_t root;
+    size_t pins;
+    struct scene_space *next;
+};
+
+static struct scene_space *spaces;
+static struct scene_space *active;
+static scene_space_id next_space_id = 1;
+
+#if defined(SCENEOS_SPACE_SELF_TEST)
+/* Test-only deterministic physical allocation failure, local to new mappings. */
+static size_t allocation_limit = SIZE_MAX;
+
+void scene_test_space_allocation_limit(size_t count) {
+    allocation_limit = count;
+}
+#endif
+
+static uint64_t active_root(void) {
+    return active != 0 ? active->root : root_physical_address;
+}
+
 static bool is_canonical(uint64_t address) {
     const uint64_t upper = address >> 48U;
     const bool sign = ((address >> 47U) & 1U) != 0;
@@ -50,38 +81,35 @@ static void zero_table(volatile uint64_t *table) {
     }
 }
 
-static bool next_table(
-    volatile uint64_t *table,
-    size_t index,
-    bool user,
-    volatile uint64_t **result
-) {
-    uint64_t entry = table[index];
-    if ((entry & X86_PAGE_PRESENT) == 0) {
-        uint64_t physical_address;
-        if (!scene_physical_allocate(&physical_address)) {
-            return false;
-        }
-        volatile uint64_t *created = physical_table(physical_address);
-        if (created == 0) {
-            (void)scene_physical_free(physical_address);
-            return false;
-        }
-        zero_table(created);
-        entry = physical_address | X86_PAGE_PRESENT | X86_PAGE_WRITABLE;
-        if (user) {
-            entry |= X86_PAGE_USER;
-        }
-        table[index] = entry;
-    } else if ((entry & X86_PAGE_HUGE) != 0) {
-        return false;
-    } else if (user && (entry & X86_PAGE_USER) == 0) {
-        /* Do not widen an existing supervisor subtree for a new user leaf. */
+static void release_frame(uint64_t physical) {
+    if (!scene_physical_free(physical)) {
+        scene_panic("Page table ownership mismatch");
+    }
+}
+
+static bool allocate_zeroed(uint64_t *physical) {
+#if defined(SCENEOS_SPACE_SELF_TEST)
+    if (allocation_limit == 0) {
         return false;
     }
+    if (allocation_limit != SIZE_MAX) {
+        --allocation_limit;
+    }
+#endif
+    if (!scene_physical_allocate(physical)) {
+        return false;
+    }
+    volatile uint64_t *page = physical_table(*physical);
+    if (page == 0) {
+        release_frame(*physical);
+        return false;
+    }
+    zero_table(page);
+    return true;
+}
 
-    *result = physical_table(entry & X86_PAGE_ADDRESS_MASK);
-    return *result != 0;
+static size_t index_at(uint64_t address, size_t level) {
+    return (size_t)((address >> (12U + 9U * level)) & UINT64_C(0x1ff));
 }
 
 bool scene_paging_init(uint64_t hhdm_offset) {
@@ -198,6 +226,7 @@ bool scene_paging_take_ownership(void) {
 }
 
 static bool map_page(
+    uint64_t root,
     uint64_t virtual_address,
     uint64_t physical_address,
     uint64_t flags
@@ -205,7 +234,7 @@ static bool map_page(
     const bool user = (flags & SCENE_PAGE_USER) != 0;
     const uint64_t wx = SCENE_PAGE_WRITABLE | SCENE_PAGE_EXECUTABLE;
     if (!paging_ready || (flags & ~(wx | SCENE_PAGE_USER)) != 0 ||
-        (user && (virtual_address >= (UINT64_C(1) << 47U) || (flags & wx) == wx)) ||
+        (user && (virtual_address >= SCENE_USER_LIMIT || (flags & wx) == wx)) ||
         !is_canonical(virtual_address) ||
         (virtual_address & (SCENE_PAGE_SIZE - 1U)) != 0 ||
         (physical_address & (SCENE_PAGE_SIZE - 1U)) != 0 ||
@@ -213,20 +242,46 @@ static bool map_page(
         return false;
     }
 
-    const size_t level4_index = (size_t)((virtual_address >> 39U) & 0x1ffU);
-    const size_t level3_index = (size_t)((virtual_address >> 30U) & 0x1ffU);
-    const size_t level2_index = (size_t)((virtual_address >> 21U) & 0x1ffU);
-    const size_t level1_index = (size_t)((virtual_address >> 12U) & 0x1ffU);
-
-    volatile uint64_t *level4 = physical_table(root_physical_address);
-    volatile uint64_t *level3;
-    volatile uint64_t *level2;
-    volatile uint64_t *level1;
-    if (level4 == 0 ||
-        !next_table(level4, level4_index, user, &level3) ||
-        !next_table(level3, level3_index, user, &level2) ||
-        !next_table(level2, level2_index, user, &level1) ||
-        (level1[level1_index] & X86_PAGE_PRESENT) != 0) {
+    volatile uint64_t *table = physical_table(root);
+    if (table == 0) {
+        return false;
+    }
+    /* Build a missing suffix off-tree. Publish its first link only when all
+     * allocations succeeded, so failure cannot leak a partial table path. */
+    uint64_t created[3];
+    size_t count = 0;
+    volatile uint64_t *link = 0;
+    const uint64_t branch = X86_PAGE_PRESENT | X86_PAGE_WRITABLE |
+        (user ? X86_PAGE_USER : 0);
+    for (size_t level = 3; level != 0; --level) {
+        const size_t index = index_at(virtual_address, level);
+        const uint64_t current = table[index];
+        if ((current & X86_PAGE_PRESENT) != 0) {
+            if ((current & X86_PAGE_HUGE) != 0 ||
+                (user && (current & X86_PAGE_USER) == 0)) {
+                return false;
+            }
+            table = physical_table(current & X86_PAGE_ADDRESS_MASK);
+            if (table == 0) {
+                return false;
+            }
+            continue;
+        }
+        if (!allocate_zeroed(&created[count])) {
+            while (count != 0) {
+                release_frame(created[--count]);
+            }
+            return false;
+        }
+        if (link == 0) {
+            link = &table[index];
+        } else {
+            table[index] = created[count] | branch;
+        }
+        table = physical_table(created[count++]);
+    }
+    const size_t leaf = index_at(virtual_address, 0);
+    if ((table[leaf] & X86_PAGE_PRESENT) != 0) {
         return false;
     }
 
@@ -240,31 +295,43 @@ static bool map_page(
     if ((flags & SCENE_PAGE_EXECUTABLE) == 0) {
         entry |= X86_PAGE_NO_EXECUTE;
     }
-    level1[level1_index] = entry;
+    table[leaf] = entry;
+    if (link != 0) {
+        *link = created[0] | branch;
+        if (count == 3U && virtual_address >= SCENE_USER_LIMIT) {
+            /* A new kernel PML4 entry must also reach previously created
+             * spaces, including the one currently loaded on this CPU. */
+            const size_t index = index_at(virtual_address, 3);
+            for (struct scene_space *space = spaces; space != 0; space = space->next) {
+                physical_table(space->root)[index] = created[0] | branch;
+            }
+        }
+    }
     __asm__ volatile ("invlpg (%0)" : : "r"(virtual_address) : "memory");
     return true;
 }
 
-static bool map_new_page(uint64_t virtual_address, uint64_t flags) {
+static bool map_new_page(
+    uint64_t root, uint64_t virtual_address, uint64_t flags, const void *data, size_t size
+) {
     uint64_t physical_address;
-    if (!scene_physical_allocate(&physical_address)) {
+    if (!allocate_zeroed(&physical_address)) {
         return false;
     }
-
-    volatile uint64_t *page = physical_table(physical_address);
-    if (page == 0) {
-        (void)scene_physical_free(physical_address);
-        return false;
+    volatile uint8_t *page = (volatile uint8_t *)physical_table(physical_address);
+    const uint8_t *source = data;
+    for (size_t i = 0; i < size; ++i) {
+        page[i] = source[i];
     }
-    zero_table(page);
-    if (!map_page(virtual_address, physical_address, flags)) {
-        (void)scene_physical_free(physical_address);
+    if (!map_page(root, virtual_address, physical_address, flags)) {
+        release_frame(physical_address);
         return false;
     }
     return true;
 }
 
 static bool unmap_page(
+    uint64_t root,
     uint64_t virtual_address,
     uint64_t *physical_address
 ) {
@@ -274,19 +341,15 @@ static bool unmap_page(
         return false;
     }
 
-    const size_t indices[] = {
-        (size_t)((virtual_address >> 39U) & 0x1ffU),
-        (size_t)((virtual_address >> 30U) & 0x1ffU),
-        (size_t)((virtual_address >> 21U) & 0x1ffU),
-        (size_t)((virtual_address >> 12U) & 0x1ffU)
-    };
-    volatile uint64_t *table = physical_table(root_physical_address);
+    volatile uint64_t *parents[3];
+    volatile uint64_t *table = physical_table(root);
     if (table == 0) {
         return false;
     }
 
     for (size_t level = 0; level < 3U; ++level) {
-        const uint64_t entry = table[indices[level]];
+        parents[level] = &table[index_at(virtual_address, 3U - level)];
+        const uint64_t entry = *parents[level];
         if ((entry & X86_PAGE_PRESENT) == 0 ||
             (entry & X86_PAGE_HUGE) != 0) {
             return false;
@@ -297,19 +360,37 @@ static bool unmap_page(
         }
     }
 
-    const uint64_t leaf = table[indices[3]];
+    const size_t index = index_at(virtual_address, 0);
+    const uint64_t leaf = table[index];
     if ((leaf & X86_PAGE_PRESENT) == 0) {
         return false;
     }
-    table[indices[3]] = 0;
+    table[index] = 0;
     __asm__ volatile ("invlpg (%0)" : : "r"(virtual_address) : "memory");
     if (physical_address != 0) {
         *physical_address = leaf & X86_PAGE_ADDRESS_MASK;
+    }
+    /* Only private tables have exclusive ownership of every lower branch. */
+    if (root != root_physical_address) {
+        for (size_t level = 3; level != 0; --level) {
+            for (size_t i = 0; i < X86_PAGE_ENTRY_COUNT; ++i) {
+                if ((table[i] & X86_PAGE_PRESENT) != 0) {
+                    return true;
+                }
+            }
+            const uint64_t physical = *parents[level - 1U] & X86_PAGE_ADDRESS_MASK;
+            *parents[level - 1U] = 0;
+            release_frame(physical);
+            if (level > 1U) {
+                table = physical_table(*parents[level - 2U] & X86_PAGE_ADDRESS_MASK);
+            }
+        }
     }
     return true;
 }
 
 static bool translate_page(
+    uint64_t root,
     uint64_t virtual_address,
     uint64_t *physical_address,
     uint64_t *flags
@@ -319,20 +400,14 @@ static bool translate_page(
         return false;
     }
 
-    const size_t indices[] = {
-        (size_t)((virtual_address >> 39U) & 0x1ffU),
-        (size_t)((virtual_address >> 30U) & 0x1ffU),
-        (size_t)((virtual_address >> 21U) & 0x1ffU),
-        (size_t)((virtual_address >> 12U) & 0x1ffU)
-    };
-    volatile uint64_t *table = physical_table(root_physical_address);
+    volatile uint64_t *table = physical_table(root);
     if (table == 0) {
         return false;
     }
 
     uint64_t effective = SCENE_PAGE_WRITABLE | SCENE_PAGE_USER | SCENE_PAGE_EXECUTABLE;
     for (size_t level = 0; level < 4U; ++level) {
-        const uint64_t entry = table[indices[level]];
+        const uint64_t entry = table[index_at(virtual_address, 3U - level)];
         if ((entry & X86_PAGE_PRESENT) == 0 ||
             (level != 3U && (entry & X86_PAGE_HUGE) != 0)) {
             return false;
@@ -366,28 +441,31 @@ bool scene_paging_map(
     uint64_t virtual_address, uint64_t physical_address, uint64_t flags
 ) {
     const bool acquired = scene_memory_guard_enter();
-    const bool mapped = map_page(virtual_address, physical_address, flags);
+    const bool mapped = (active == 0 || virtual_address >= SCENE_USER_LIMIT) &&
+        map_page(root_physical_address, virtual_address, physical_address, flags);
     scene_memory_guard_leave(acquired);
     return mapped;
 }
 
 bool scene_paging_map_new(uint64_t virtual_address, uint64_t flags) {
     const bool acquired = scene_memory_guard_enter();
-    const bool mapped = map_new_page(virtual_address, flags);
+    const bool mapped = (active == 0 || virtual_address >= SCENE_USER_LIMIT) &&
+        map_new_page(root_physical_address, virtual_address, flags, 0, 0);
     scene_memory_guard_leave(acquired);
     return mapped;
 }
 
 bool scene_paging_unmap(uint64_t virtual_address, uint64_t *physical_address) {
     const bool acquired = scene_memory_guard_enter();
-    const bool removed = unmap_page(virtual_address, physical_address);
+    const bool removed = (active == 0 || virtual_address >= SCENE_USER_LIMIT) &&
+        unmap_page(root_physical_address, virtual_address, physical_address);
     scene_memory_guard_leave(acquired);
     return removed;
 }
 
 bool scene_paging_translate(uint64_t virtual_address, uint64_t *physical_address) {
     const bool acquired = scene_memory_guard_enter();
-    const bool found = translate_page(virtual_address, physical_address, 0);
+    const bool found = translate_page(active_root(), virtual_address, physical_address, 0);
     scene_memory_guard_leave(acquired);
     return found;
 }
@@ -398,13 +476,13 @@ bool scene_paging_query_flags(uint64_t virtual_address, uint64_t *flags) {
     }
     uint64_t physical;
     const bool acquired = scene_memory_guard_enter();
-    const bool found = translate_page(virtual_address, &physical, flags);
+    const bool found = translate_page(active_root(), virtual_address, &physical, flags);
     scene_memory_guard_leave(acquired);
     return found;
 }
 
 uint64_t scene_paging_root(void) {
-    return root_physical_address;
+    return active_root();
 }
 
 bool scene_paging_is_owned(void) {
@@ -413,4 +491,218 @@ bool scene_paging_is_owned(void) {
 
 size_t scene_paging_owned_table_count(void) {
     return paging_owned ? clone_record_count : 0;
+}
+
+/* All list operations run under BSP scheduling exclusion. Only the scheduler
+ * changes active, with IF clear. No IRQ handler looks up or edits a space. */
+static struct scene_space *find_space(scene_space_id id) {
+    for (struct scene_space *space = spaces; space != 0; space = space->next) {
+        if (space->id == id) {
+            return space;
+        }
+    }
+    return 0;
+}
+
+bool scene_space_create(scene_space_id *id) {
+    if (!paging_owned || id == 0 || !scene_arch_interrupts_enabled()) {
+        return false;
+    }
+    const bool acquired = scene_memory_guard_enter();
+    struct scene_space *space = next_space_id == 0 ? 0 :
+        scene_heap_allocate(sizeof(*space), _Alignof(struct scene_space));
+    if (space == 0 || !allocate_zeroed(&space->root)) {
+        if (space != 0 && !scene_heap_free(space)) {
+            scene_panic("Cannot roll back address space");
+        }
+        scene_memory_guard_leave(acquired);
+        return false;
+    }
+    volatile uint64_t *root = physical_table(space->root);
+    const volatile uint64_t *kernel = physical_table(root_physical_address);
+    for (size_t i = X86_PAGE_ENTRY_COUNT / 2U; i < X86_PAGE_ENTRY_COUNT; ++i) {
+        root[i] = kernel[i] & ~X86_PAGE_USER;
+    }
+    space->pins = 0;
+    space->id = next_space_id++;
+    space->next = spaces;
+    spaces = space;
+    *id = space->id;
+    scene_memory_guard_leave(acquired);
+    return true;
+}
+
+/* Private leaves are always freshly allocated, never borrowed or aliased.
+ * Do not recurse into the shared high half. Depth is at most four. */
+static void free_private_tables(uint64_t physical, size_t level) {
+    const volatile uint64_t *table = physical_table(physical);
+    const size_t end = level == 3U ? X86_PAGE_ENTRY_COUNT / 2U : X86_PAGE_ENTRY_COUNT;
+    for (size_t i = 0; i < end; ++i) {
+        const uint64_t entry = table[i];
+        if ((entry & X86_PAGE_PRESENT) == 0) {
+            continue;
+        }
+        if ((entry & X86_PAGE_USER) == 0 || (entry & X86_PAGE_HUGE) != 0) {
+            scene_panic("Invalid private mapping");
+        }
+        if (level == 0) {
+            release_frame(entry & X86_PAGE_ADDRESS_MASK);
+        } else {
+            free_private_tables(entry & X86_PAGE_ADDRESS_MASK, level - 1U);
+        }
+    }
+    release_frame(physical);
+}
+
+bool scene_space_destroy(scene_space_id id) {
+    if (id == SCENE_KERNEL_SPACE || !scene_arch_interrupts_enabled()) {
+        return false;
+    }
+    const bool acquired = scene_memory_guard_enter();
+    struct scene_space **link = &spaces;
+    while (*link != 0 && (*link)->id != id) {
+        link = &(*link)->next;
+    }
+    struct scene_space *space = *link;
+    if (space == 0 || space == active || space->pins != 0) {
+        scene_memory_guard_leave(acquired);
+        return false;
+    }
+    *link = space->next;
+    free_private_tables(space->root, 3U);
+    if (!scene_heap_free(space)) {
+        scene_panic("Address space release failed");
+    }
+    scene_memory_guard_leave(acquired);
+    return true;
+}
+
+bool scene_space_map(
+    scene_space_id id, uintptr_t address, uint64_t flags, const void *data, size_t size
+) {
+    if (!scene_arch_interrupts_enabled() || address < SCENE_PAGE_SIZE ||
+        address >= SCENE_USER_LIMIT || (flags & SCENE_PAGE_USER) == 0 ||
+        size > SCENE_PAGE_SIZE || (size != 0 && (!is_canonical((uintptr_t)data) ||
+            (uintptr_t)data < SCENE_USER_LIMIT || size - 1U > UINTPTR_MAX - (uintptr_t)data))) {
+        return false;
+    }
+    const bool acquired = scene_memory_guard_enter();
+    struct scene_space *space = find_space(id);
+    const bool mapped = space != 0 && map_new_page(space->root, address, flags, data, size);
+    scene_memory_guard_leave(acquired);
+    return mapped;
+}
+
+bool scene_space_unmap(scene_space_id id, uintptr_t address) {
+    if (!scene_arch_interrupts_enabled() || address >= SCENE_USER_LIMIT) {
+        return false;
+    }
+    const bool acquired = scene_memory_guard_enter();
+    struct scene_space *space = find_space(id);
+    uint64_t physical;
+    const bool removed = space != 0 && unmap_page(space->root, address, &physical);
+    if (removed) {
+        release_frame(physical);
+    }
+    scene_memory_guard_leave(acquired);
+    return removed;
+}
+
+bool scene_space_query(
+    scene_space_id id, uintptr_t address, uint64_t *physical, uint64_t *flags
+) {
+    if (!scene_arch_interrupts_enabled() || address >= SCENE_USER_LIMIT ||
+        physical == 0 || flags == 0 || physical == flags) {
+        return false;
+    }
+    const bool acquired = scene_memory_guard_enter();
+    const struct scene_space *space = find_space(id);
+    const bool found = space != 0 && translate_page(space->root, address, physical, flags);
+    scene_memory_guard_leave(acquired);
+    return found;
+}
+
+static bool copy_range(
+    scene_space_id id, uintptr_t address, uint8_t *out, const uint8_t *in, size_t size
+) {
+    const bool write = in != 0;
+    const uintptr_t buffer = write ? (uintptr_t)in : (uintptr_t)out;
+    if (address < SCENE_PAGE_SIZE || address >= SCENE_USER_LIMIT ||
+        size > SCENE_USER_LIMIT - address || !scene_arch_interrupts_enabled() ||
+        (size != 0 && (!is_canonical(buffer) || buffer < SCENE_USER_LIMIT ||
+            size - 1U > UINTPTR_MAX - buffer))) {
+        return false;
+    }
+    const bool acquired = scene_memory_guard_enter();
+    const struct scene_space *space = find_space(id);
+    const uint64_t required = SCENE_PAGE_USER | (write ? SCENE_PAGE_WRITABLE : 0U);
+    bool valid = space != 0;
+    for (unsigned pass = 0; pass < 2U && valid; ++pass) {
+        size_t offset = 0;
+        while (offset < size) {
+            uint64_t physical;
+            uint64_t flags;
+            if (!translate_page(space->root, address + offset, &physical, &flags) ||
+                (flags & required) != required) {
+                valid = false;
+                break;
+            }
+            const size_t remaining = SCENE_PAGE_SIZE - (physical & (SCENE_PAGE_SIZE - 1U));
+            const size_t count = remaining < size - offset ? remaining : size - offset;
+            if (pass != 0) {
+                volatile uint8_t *bytes = (volatile uint8_t *)physical_table(
+                    physical & ~(SCENE_PAGE_SIZE - 1U)
+                ) + (physical & (SCENE_PAGE_SIZE - 1U));
+                for (size_t i = 0; i < count; ++i) {
+                    if (write) {
+                        bytes[i] = in[offset + i];
+                    } else {
+                        out[offset + i] = bytes[i];
+                    }
+                }
+            }
+            offset += count;
+        }
+    }
+    scene_memory_guard_leave(acquired);
+    return valid;
+}
+
+bool scene_space_read(scene_space_id id, uintptr_t address, void *buffer, size_t size) {
+    return copy_range(id, address, buffer, 0, size);
+}
+
+bool scene_space_write(scene_space_id id, uintptr_t address, const void *buffer, size_t size) {
+    return copy_range(id, address, 0, buffer, size);
+}
+
+scene_space_id scene_space_current(void) {
+    return active != 0 ? active->id : SCENE_KERNEL_SPACE;
+}
+
+struct scene_space *scene_space_pin(scene_space_id id) {
+    struct scene_space *space = find_space(id);
+    if (space == 0 || space->pins == SIZE_MAX) {
+        return 0;
+    }
+    ++space->pins;
+    return space;
+}
+
+void scene_space_unpin(struct scene_space *space) {
+    if (space != 0) {
+        if (space->pins == 0) {
+            scene_panic("Address space reference underflow");
+        }
+        --space->pins;
+    }
+}
+
+void scene_space_switch(struct scene_space *space) {
+    if (active == space) {
+        return;
+    }
+    const uint64_t root = space != 0 ? space->root : root_physical_address;
+    __asm__ volatile ("mov %0, %%cr3" : : "r"(root | root_control_flags) : "memory");
+    active = space;
 }

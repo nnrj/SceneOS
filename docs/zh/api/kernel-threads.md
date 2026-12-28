@@ -1,6 +1,6 @@
 # 内核线程接口
 
-`scene/thread.h` 提供尚未稳定的内核内部 API，仅用于单 BSP、同一内核地址空间
+`scene/thread.h` 提供尚未稳定的内核内部 API，仅用于单 BSP、共享高半内核映射
 的内核线程。创建、yield、wait、exit、reap 和初始化必须在普通上下文且 IF 开启时
 调用。无效调用返回 false 或 `SCENE_WAIT_INVALID`，无效 exit 则 panic。禁止在 NMI/异常中调用。
 
@@ -9,6 +9,7 @@
 | `scene_thread_init()` | 页表已由内核接管、已启用中断后调用一次；启动线程 ID 为 1，不分配工作栈；重复调用失败 |
 | `scene_thread_create(entry, context, id)` | 创建 READY 工作线程，按需扩至 32 个。空入口/输出、达到上限或分配失败返回 false 且不修改输出 ID。context 可为空，由调用方持有 |
 | `scene_thread_create_with_priority(entry, context, priority, id)` | 与 create 相同，发布 ID 前设好优先级。非法等级也会失败且保留原输出 |
+| `scene_thread_create_in_space(space, entry, context, priority, id)` | 选择[地址空间](paging.md)执行内核入口，持有引用直到 reap。0 选择内核根。普通创建接口总是选择内核根 |
 | `scene_thread_set_priority(id, priority)` | IF 开启的普通上下文可设置 READY、RUNNING、BLOCKED 工作线程。无效等级或目标返回 false，不触发调度、唤醒或等待队列重排 |
 | `scene_thread_yield()` | 主动轮转到下一个 READY 线程，返回时继续原调用；没有其他候选者也返回 true；初始化前或 IF 关闭时返回 false |
 | `scene_thread_idle_once()` | 仅初始化后、IF 开启的启动线程可调用，不可递归。无效上下文返回 `SCENE_IDLE_INVALID`。跳过硬件等待时返回 `SCENE_IDLE_ACTIVE`，中断等待返回时为 `SCENE_IDLE_WOKE` |
@@ -77,6 +78,6 @@
 入口函数与 context 指向的内容必须保持有效直至线程结束。可抢占的工作线程
 访问共享可变状态需要保护。单次[内存操作](../development/early-exceptions-and-memory.md)
 内部已保护，多步事务和对象生命周期仍由调用方协调。不要依赖
-yield 提供 SMP 内存屏障。浮点/SIMD、TLS、用户地址空间切换和 sleep/join
+yield 提供 SMP 内存屏障。浮点/SIMD、TLS 和 sleep/join
 尚无支持。详见
 [实现与验收](../development/kernel-threads.md)。

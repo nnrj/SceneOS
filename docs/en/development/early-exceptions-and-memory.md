@@ -58,8 +58,29 @@ CR3. Clone records preserve aliases and avoid cycles from recursive mappings.
 Subsequent mappings modify only SceneOS-owned tables.
 
 The paging layer can remove a 4 KiB leaf, execute `invlpg`, and return the old
-physical page for release. Reclaiming empty intermediate tables, splitting
-huge pages, and full address-space destruction remain future work.
+physical page for release. Shared kernel intermediate tables remain allocated.
+Huge-page splitting remains future work.
+
+## Private address spaces
+
+The first 256 entries in a new root start empty. The top 256 share existing
+kernel branches with the top-level user bit clear. New kernel branches propagate
+to all live roots. Each private data page is exclusively owned, zeroed and
+initialized through the physical direct map. Publish the first missing link
+only after allocating the entire path. Failure unwinds in reverse. Removing
+a leaf prunes empty private tables. Destruction walks only the lower half and
+releases the root itself.
+
+Workers pin their spaces from creation through explicit reaping. The switch
+runs with IF clear and only reloads CR3 when the root changes. Cross-space
+copies use the HHDM, checking full ranges, effective user access and destination
+write permissions before a second pass copies bytes. Both passes share one
+non-preemptible region.
+
+`--address-space` checks rollback at each allocation, cross-page copies,
+different frames at identical addresses, later kernel mappings, wait and PIT
+resumption, shared references and free page balances. This test uses Ring 0
+workers to isolate memory and scheduling behavior. See the [paging API](../api/paging.md).
 
 ## Early kernel heap
 

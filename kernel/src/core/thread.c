@@ -9,6 +9,7 @@
 #include <scene/timer_queue.h>
 
 #include "thread_internal.h"
+#include "../memory/space_internal.h"
 
 #define SCENE_THREAD_SLOTS (SCENE_THREAD_CAPACITY + 1U)
 #define SCENE_THREAD_STACK_REGION UINT64_C(0xffffc10000000000)
@@ -23,6 +24,7 @@ enum wake_reason {
 
 struct thread {
     struct scene_arch_context continuation;
+    struct scene_space *space;
     struct scene_thread_info info;
     scene_thread_entry entry;
     void *context;
@@ -195,6 +197,7 @@ static void switch_to(size_t next, enum scene_thread_state previous_state) {
     selected->info.state = SCENE_THREAD_RUNNING;
     selected->ticks_left = preemption.quantum_ticks;
     current_slot = next;
+    scene_space_switch(selected->space);
     scene_arch_context_switch(&previous->continuation, &selected->continuation);
 }
 
@@ -256,34 +259,26 @@ static bool valid_priority(enum scene_thread_priority priority) {
     return priority >= SCENE_THREAD_PRIORITY_LOW && priority <= SCENE_THREAD_PRIORITY_HIGH;
 }
 
-bool scene_thread_create_with_priority(
-    scene_thread_entry entry, void *context, enum scene_thread_priority priority,
-    scene_thread_id *id
+static bool create_worker(
+    struct scene_space *space, scene_thread_entry entry, void *context,
+    enum scene_thread_priority priority, scene_thread_id *id, uint64_t state
 ) {
-    if (!initialized || entry == 0 || id == 0 || !valid_priority(priority) ||
-        !scene_arch_interrupts_enabled()) {
-        return false;
-    }
-    const uint64_t state = scene_arch_interrupts_save();
     size_t slot = 1;
     while (slot <= worker_capacity && thread_at(slot)->info.id != 0) {
         ++slot;
     }
     if (slot == SCENE_THREAD_SLOTS || next_id == 0) {
-        scene_arch_interrupts_restore(state);
         return false;
     }
     const uintptr_t bottom = stack_guard(slot) + SCENE_PAGE_SIZE;
     uint64_t physical;
     if (scene_paging_translate(stack_guard(slot), &physical) ||
         scene_paging_translate(bottom + SCENE_THREAD_STACK_SIZE, &physical)) {
-        scene_arch_interrupts_restore(state);
         return false;
     }
     for (size_t page = 0; page < SCENE_THREAD_STACK_PAGES; ++page) {
         if (!scene_paging_map_new(bottom + page * SCENE_PAGE_SIZE, SCENE_PAGE_WRITABLE)) {
             release_stack(bottom, page);
-            scene_arch_interrupts_restore(state);
             return false;
         }
     }
@@ -291,11 +286,11 @@ bool scene_thread_create_with_priority(
     if (!scene_arch_context_prepare(&continuation, bottom, SCENE_THREAD_STACK_SIZE,
             thread_start) || (slot > worker_capacity && !grow_workers())) {
         release_stack(bottom, SCENE_THREAD_STACK_PAGES);
-        scene_arch_interrupts_restore(state);
         return false;
     }
     struct thread *created = thread_at(slot);
     created->continuation = continuation;
+    created->space = space;
     created->info = (struct scene_thread_info){
         .id = next_id,
         .state = SCENE_THREAD_READY,
@@ -312,8 +307,33 @@ bool scene_thread_create_with_priority(
     created->wait_next = 0;
     *id = next_id++;
     ++thread_count;
-    scene_arch_interrupts_restore(state);
     return true;
+}
+
+bool scene_thread_create_in_space(
+    scene_space_id space, scene_thread_entry entry, void *context,
+    enum scene_thread_priority priority, scene_thread_id *id
+) {
+    if (!initialized || entry == 0 || id == 0 || !valid_priority(priority) ||
+        !scene_arch_interrupts_enabled()) {
+        return false;
+    }
+    const uint64_t state = scene_arch_interrupts_save();
+    struct scene_space *pinned = space == SCENE_KERNEL_SPACE ? 0 : scene_space_pin(space);
+    const bool created = (space == SCENE_KERNEL_SPACE || pinned != 0) &&
+        create_worker(pinned, entry, context, priority, id, state);
+    if (!created) {
+        scene_space_unpin(pinned);
+    }
+    scene_arch_interrupts_restore(state);
+    return created;
+}
+
+bool scene_thread_create_with_priority(
+    scene_thread_entry entry, void *context, enum scene_thread_priority priority,
+    scene_thread_id *id
+) {
+    return scene_thread_create_in_space(SCENE_KERNEL_SPACE, entry, context, priority, id);
 }
 
 bool scene_thread_set_priority(scene_thread_id id, enum scene_thread_priority priority) {
@@ -501,6 +521,8 @@ bool scene_thread_reap(scene_thread_id id) {
         return false;
     }
     release_stack(thread_at(slot)->info.stack_bottom, SCENE_THREAD_STACK_PAGES);
+    scene_space_unpin(thread_at(slot)->space);
+    thread_at(slot)->space = 0;
     /* Only the identity/state is live in a free slot; create overwrites the
      * remaining private continuation fields before publishing a fresh ID. */
     thread_at(slot)->info = (struct scene_thread_info){0};

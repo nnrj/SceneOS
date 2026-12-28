@@ -147,6 +147,10 @@ IRQ 唤醒并消费七个事件（含一个预先缓冲的合成事件）。支�
 工作线程抢占、忙线程加权轮转、延迟调度、超时、键盘 IRQ 与内存隔离。支持 PIC/TSC/Release，与其他专项
 互斥。`SCENEOS_THREAD_PREEMPT_SELF_TEST` 默认 OFF，普通启动不自动开启抢占。
 
+`python tools/scenectl.py smoke --address-space --timeout 15` 检查独立页表、
+调度、回收和跨页复制。支持 PIC、TSC 和 Release，专项互斥。
+`SCENEOS_SPACE_SELF_TEST` 默认关闭。详见[地址空间](early-exceptions-and-memory.md)。
+
 `python tools/scenectl.py smoke --ring3 --timeout 15` 运行两轮内置用户代码，
 检查真实跨特权级切栈、PIT 返回、四种页故障和回收。可叠加 `--pic`、
 `--tsc-clock`、`--preset release`，与其他专项互斥。`SCENEOS_RING3_SELF_TEST`

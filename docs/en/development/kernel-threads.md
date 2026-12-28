@@ -1,8 +1,8 @@
 # BSP kernel threads
 
 The first M3 stage provides cooperative BSP threads. The boot context becomes
-a permanent thread alongside eight initial worker slots, all sharing the current
-kernel page tables. Normal boot initializes only the bootstrap thread; it adds
+a permanent thread alongside eight initial worker slots. All share higher-half
+kernel mappings. Normal boot initializes only the bootstrap thread; it adds
 no background tasks or changes to the framebuffer scene or input consumers.
 Default switches occur on yield, blocking waits or exit. PIT worker preemption
 is opt-in. Ordinary boot remains cooperative.
@@ -26,7 +26,9 @@ R12–R15, and the return address on the stack; the compiler handles caller-save
 registers normally. RET enters the new C trampoline with `RSP + 8` aligned to
 16 bytes, following the
 [x86-64 psABI](https://gitlab.com/x86-psABIs/x86-64-ABI/-/blob/master/x86-64-ABI/low-level-sys-info.tex).
-FPU/SIMD, TLS, CR3, and user-mode state are not switched. Threads must not use
+The scheduler selects the incoming address space before swapping stacks.
+CR3 changes only across different roots.
+FPU/SIMD, TLS and user-mode state are not switched. Threads must not use
 floating-point or SIMD operations.
 
 The x86-64 continuation keeps a separate privilege-entry stack top. With IF
@@ -255,4 +257,5 @@ memory test with a one-tick slice before restoring cooperative mode. Guard,
 exception and page-fault tests remain separate.
 
 The [Ring 3 test](ring3.md) reuses worker stacks for hardware privilege returns.
-Private address spaces, general user threads and system calls remain future work.
+[Private address spaces](early-exceptions-and-memory.md) have a separate test.
+General user threads and system calls remain future work.
