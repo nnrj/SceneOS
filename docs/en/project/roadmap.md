@@ -28,8 +28,9 @@ observable completion criteria.
   complete)
 - Preemption exclusion for BSP physical allocation, mapping and heap operations.
   (initial version complete)
-- Intermediate-table reclamation, reservation tracking, contiguous
-  allocation, SMP heap concurrency, and slab allocation.
+- Reclaim dynamic intermediate tables and revoke shared links from all
+  private roots. (initial BSP version complete)
+- Reservation tracking, contiguous allocation, SMP heap concurrency, and slab allocation.
 
 ## M2: time, interrupts, and input (in progress)
 

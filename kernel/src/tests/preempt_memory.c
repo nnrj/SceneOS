@@ -8,7 +8,7 @@
 #include <scene/physical.h>
 #include <scene/thread.h>
 
-/* The scratch range shares the already warmed bootstrap mapping's PT. */
+/* The last unmap in this range must release the scratch page tables. */
 #define SCRATCH_BASE UINT64_C(0xffffb00000001000)
 #define MEMORY_ROUNDS 8U
 #define BLOCK_SIZE 12345U
@@ -114,9 +114,9 @@ static bool check_nested_access(void) {
 }
 
 bool scene_preempt_memory_self_test(void) {
-    /* Reuse the warmed thread stacks. Account for pages retained by heap
-     * growth separately from transient data pages and stack mappings. */
+    /* Account for heap growth separately from transient pages and tables. */
     const uint64_t free_before = scene_physical_free_pages();
+    const size_t tables = scene_paging_owned_table_count();
     const size_t committed = scene_heap_committed_pages();
     const size_t allocated = scene_heap_allocated_bytes();
     struct memory_probe probes[2];
@@ -154,6 +154,7 @@ bool scene_preempt_memory_self_test(void) {
     if (!probes[0].complete || !probes[1].complete ||
         !scene_thread_reap(ids[0]) || !scene_thread_reap(ids[1]) ||
         scene_heap_allocated_bytes() != allocated ||
+        scene_paging_owned_table_count() != tables ||
         scene_physical_free_pages() + growth != free_before) {
         return false;
     }

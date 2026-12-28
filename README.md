@@ -36,7 +36,9 @@ in the TSS. The optional [Ring 3 test](docs/en/development/ring3.md) runs
 built-in code with user privileges and checks PIT delivery, page permissions
 and return to the kernel. Workers can pin
 [private address spaces](docs/en/api/paging.md) with isolated lower halves,
-shared kernel mappings and checked cross-page copies.
+shared kernel mappings and checked cross-page copies. Removing the last leaf
+reclaims empty dynamic page tables, including shared higher-half branches.
+Run `python tools/scenectl.py smoke --address-space --timeout 15` for this path.
 [User processes](docs/en/api/process.md) have guarded stacks, PIT preemption,
 an integer system call ABI, isolated fault exits and parent-owned wait status.
 Run `python tools/scenectl.py smoke --process --timeout 15` to exercise these

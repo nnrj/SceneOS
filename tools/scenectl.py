@@ -976,6 +976,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         )
     if arguments.address_space:
         expected += (
+            "Shared kernel table pruning and root synchronization: verified",
             "Private mapping rollback and table reclamation: verified",
             "Cross-page user copy validation: verified",
             "Private roots, shared kernel and blocked lifetime: verified",
@@ -1219,7 +1220,7 @@ def parser() -> argparse.ArgumentParser:
     fault_tests.add_argument(
         "--address-space",
         action="store_true",
-        help="validate private user mappings, switching, copy checks and reclamation",
+        help="validate shared and private table reclamation, switching and user copies",
     )
     fault_tests.add_argument(
         "--ring3",

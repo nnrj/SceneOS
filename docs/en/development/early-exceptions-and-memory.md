@@ -20,7 +20,7 @@ each switch writes the incoming worker stack top to `RSP0` or restores the
 dedicated bootstrap entry stack. Ordinary Ring 0 IRQs keep the interrupted
 kernel stack. IST assignments stay unchanged. The [Ring 3 test](ring3.md)
 installs a separate test gate and resumes only expected user page faults.
-Normal builds keep fatal exception handling.
+Normal builds isolate synchronous user faults and halt on kernel faults.
 
 ## Early physical page allocator
 
@@ -57,9 +57,14 @@ structures, preserves leaf physical mappings and huge pages, then loads a new
 CR3. Clone records preserve aliases and avoid cycles from recursive mappings.
 Subsequent mappings modify only SceneOS-owned tables.
 
-The paging layer can remove a 4 KiB leaf, execute `invlpg`, and return the old
-physical page for release. Shared kernel intermediate tables remain allocated.
-Huge-page splitting remains future work.
+Software bit 9 on non-leaf links identifies dynamically created tables. Boot
+cloning clears it and rolls back all allocated pages on failure. Removing a
+4 KiB leaf unlinks empty dynamic tables from the bottom up, including all
+private copies of a shared PML4 link. One BSP switches roots without retaining
+old PCID translations. After unlinking, `invlpg` precedes table frame release.
+The caller owns the returned data page. See the paging and invalidation
+chapters of [Intel SDM Volume 3](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html).
+Cross-CPU invalidation and huge-page splitting remain future work.
 
 ## Private address spaces
 
@@ -79,7 +84,9 @@ non-preemptible region.
 
 `--address-space` checks rollback at each allocation, cross-page copies,
 different frames at identical addresses, later kernel mappings, wait and PIT
-resumption, shared references and free page balances. This test uses Ring 0
+resumption, shared references and free page balances. It counts tables for
+adjacent leaves and across 2 MiB and 1 GiB boundaries, verifies link removal
+in each root and remaps on a private root. This test uses Ring 0
 workers to isolate memory and scheduling behavior. See the [paging API](../api/paging.md).
 
 ## Early kernel heap
@@ -134,6 +141,6 @@ checks hardware privilege transitions.
 With a one-tick slice two workers each run eight rounds, retaining physical
 frames, freshly zeroed mappings and aligned cross-page heap blocks across
 switches. They check non-overlap, data sentinels, rejection of a duplicate
-mapping and cleanup. The final page balance accounts for heap growth and uses
-already warmed stack and scratch page tables. The test also checks error exits
+mapping and cleanup. The final page balance accounts for heap growth and
+requires release of stack and scratch tables. The test also checks error exits
 and preservation of an existing exclusion level.

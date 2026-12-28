@@ -17,6 +17,8 @@
 #define X86_PAGE_WRITABLE (UINT64_C(1) << 1)
 #define X86_PAGE_USER (UINT64_C(1) << 2)
 #define X86_PAGE_HUGE (UINT64_C(1) << 7)
+/* Software bit on non-leaf links only. Imported branches may have aliases. */
+#define X86_TABLE_DYNAMIC (UINT64_C(1) << 9)
 #define X86_PAGE_NO_EXECUTE (UINT64_C(1) << 63)
 #define X86_PAGE_ADDRESS_MASK UINT64_C(0x000ffffffffff000)
 #define X86_PAGE_ENTRY_COUNT 512U
@@ -35,6 +37,7 @@ static bool paging_ready;
 static bool paging_owned;
 static struct clone_record clone_records[SCENE_MAX_CLONED_TABLES];
 static size_t clone_record_count;
+static size_t owned_tables;
 
 struct scene_space {
     scene_space_id id;
@@ -161,6 +164,7 @@ static bool clone_table(
     volatile uint64_t *source = physical_table(source_physical);
     volatile uint64_t *created = physical_table(created_physical);
     if (source == 0 || created == 0) {
+        release_frame(created_physical);
         return false;
     }
     zero_table(created);
@@ -192,7 +196,7 @@ static bool clone_table(
             return false;
         }
         created[index] =
-            child_destination | (entry & ~X86_PAGE_ADDRESS_MASK);
+            child_destination | (entry & ~(X86_PAGE_ADDRESS_MASK | X86_TABLE_DYNAMIC));
     }
 
     *destination_physical = created_physical;
@@ -210,6 +214,9 @@ bool scene_paging_take_ownership(void) {
     clone_record_count = 0;
     uint64_t new_root;
     if (!clone_table(root_physical_address, 4U, &new_root)) {
+        while (clone_record_count != 0) {
+            release_frame(clone_records[--clone_record_count].destination);
+        }
         return false;
     }
 
@@ -221,9 +228,40 @@ bool scene_paging_take_ownership(void) {
         : "memory"
     );
     root_physical_address = new_root;
+    owned_tables = clone_record_count;
     paging_owned = true;
     return true;
 }
+
+/* All live roots share one kernel subtree. Only the PML4 link is copied.
+ * Update every copy before invalidating translations or recycling the PDPT. */
+static void mirror_kernel_link(uint64_t address, uint64_t entry) {
+    const size_t index = index_at(address, 3);
+    for (struct scene_space *space = spaces; space != 0; space = space->next) {
+        physical_table(space->root)[index] = entry & ~X86_PAGE_USER;
+    }
+}
+
+#if defined(SCENEOS_SPACE_SELF_TEST)
+/* Check copies directly. A stale root pointing to a zeroed frame could
+ * otherwise pass a check that only walks down to a missing leaf. */
+bool scene_test_kernel_branch(uintptr_t address, bool present) {
+    const size_t index = index_at(address, 3);
+    const uint64_t mask = X86_PAGE_ADDRESS_MASK | X86_PAGE_PRESENT |
+        X86_TABLE_DYNAMIC | X86_PAGE_USER | X86_PAGE_WRITABLE;
+    const uint64_t entry = physical_table(root_physical_address)[index] & mask;
+    const uint64_t expected = X86_PAGE_PRESENT | X86_TABLE_DYNAMIC | X86_PAGE_WRITABLE;
+    if (present ? (entry & ~X86_PAGE_ADDRESS_MASK) != expected : entry != 0) {
+        return false;
+    }
+    for (struct scene_space *space = spaces; space != 0; space = space->next) {
+        if ((physical_table(space->root)[index] & mask) != entry) {
+            return false;
+        }
+    }
+    return true;
+}
+#endif
 
 static bool map_page(
     uint64_t root,
@@ -233,7 +271,7 @@ static bool map_page(
 ) {
     const bool user = (flags & SCENE_PAGE_USER) != 0;
     const uint64_t wx = SCENE_PAGE_WRITABLE | SCENE_PAGE_EXECUTABLE;
-    if (!paging_ready || (flags & ~(wx | SCENE_PAGE_USER)) != 0 ||
+    if (!paging_owned || (flags & ~(wx | SCENE_PAGE_USER)) != 0 ||
         (user && (virtual_address >= SCENE_USER_LIMIT || (flags & wx) == wx)) ||
         !is_canonical(virtual_address) ||
         (virtual_address & (SCENE_PAGE_SIZE - 1U)) != 0 ||
@@ -251,7 +289,7 @@ static bool map_page(
     uint64_t created[3];
     size_t count = 0;
     volatile uint64_t *link = 0;
-    const uint64_t branch = X86_PAGE_PRESENT | X86_PAGE_WRITABLE |
+    const uint64_t branch = X86_PAGE_PRESENT | X86_PAGE_WRITABLE | X86_TABLE_DYNAMIC |
         (user ? X86_PAGE_USER : 0);
     for (size_t level = 3; level != 0; --level) {
         const size_t index = index_at(virtual_address, level);
@@ -298,13 +336,9 @@ static bool map_page(
     table[leaf] = entry;
     if (link != 0) {
         *link = created[0] | branch;
+        owned_tables += count;
         if (count == 3U && virtual_address >= SCENE_USER_LIMIT) {
-            /* A new kernel PML4 entry must also reach previously created
-             * spaces, including the one currently loaded on this CPU. */
-            const size_t index = index_at(virtual_address, 3);
-            for (struct scene_space *space = spaces; space != 0; space = space->next) {
-                physical_table(space->root)[index] = created[0] | branch;
-            }
+            mirror_kernel_link(virtual_address, *link);
         }
     }
     __asm__ volatile ("invlpg (%0)" : : "r"(virtual_address) : "memory");
@@ -330,12 +364,21 @@ static bool map_new_page(
     return true;
 }
 
+static bool empty_table(const volatile uint64_t *table) {
+    for (size_t i = 0; i < X86_PAGE_ENTRY_COUNT; ++i) {
+        if (table[i] != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static bool unmap_page(
     uint64_t root,
     uint64_t virtual_address,
     uint64_t *physical_address
 ) {
-    if (!paging_ready ||
+    if (!paging_owned ||
         !is_canonical(virtual_address) ||
         (virtual_address & (SCENE_PAGE_SIZE - 1U)) != 0) {
         return false;
@@ -366,25 +409,29 @@ static bool unmap_page(
         return false;
     }
     table[index] = 0;
+    uint64_t retired[3];
+    size_t count = 0;
+    for (size_t level = 3; level != 0; --level) {
+        volatile uint64_t *link = parents[level - 1U];
+        if ((*link & X86_TABLE_DYNAMIC) == 0 || !empty_table(table)) {
+            break;
+        }
+        retired[count++] = *link & X86_PAGE_ADDRESS_MASK;
+        *link = 0;
+        if (level > 1U) {
+            table = physical_table(*parents[level - 2U] & X86_PAGE_ADDRESS_MASK);
+        } else if (virtual_address >= SCENE_USER_LIMIT) {
+            mirror_kernel_link(virtual_address, 0);
+        }
+    }
+    /* BSP, no retained PCIDs. A different root is flushed on its next load. */
     __asm__ volatile ("invlpg (%0)" : : "r"(virtual_address) : "memory");
+    owned_tables -= count;
+    for (size_t i = 0; i < count; ++i) {
+        release_frame(retired[i]);
+    }
     if (physical_address != 0) {
         *physical_address = leaf & X86_PAGE_ADDRESS_MASK;
-    }
-    /* Only private tables have exclusive ownership of every lower branch. */
-    if (root != root_physical_address) {
-        for (size_t level = 3; level != 0; --level) {
-            for (size_t i = 0; i < X86_PAGE_ENTRY_COUNT; ++i) {
-                if ((table[i] & X86_PAGE_PRESENT) != 0) {
-                    return true;
-                }
-            }
-            const uint64_t physical = *parents[level - 1U] & X86_PAGE_ADDRESS_MASK;
-            *parents[level - 1U] = 0;
-            release_frame(physical);
-            if (level > 1U) {
-                table = physical_table(*parents[level - 2U] & X86_PAGE_ADDRESS_MASK);
-            }
-        }
     }
     return true;
 }
@@ -490,7 +537,7 @@ bool scene_paging_is_owned(void) {
 }
 
 size_t scene_paging_owned_table_count(void) {
-    return paging_owned ? clone_record_count : 0;
+    return paging_owned ? owned_tables : 0;
 }
 
 /* All list operations run under BSP scheduling exclusion. Only the scheduler
@@ -527,6 +574,7 @@ bool scene_space_create(scene_space_id *id) {
     space->id = next_space_id++;
     space->next = spaces;
     spaces = space;
+    ++owned_tables;
     *id = space->id;
     scene_memory_guard_leave(acquired);
     return true;
@@ -551,6 +599,7 @@ static void free_private_tables(uint64_t physical, size_t level) {
             free_private_tables(entry & X86_PAGE_ADDRESS_MASK, level - 1U);
         }
     }
+    --owned_tables;
     release_frame(physical);
 }
 

@@ -31,6 +31,7 @@ bool scene_paging_translate(
 bool scene_paging_query_flags(uint64_t virtual_address, uint64_t *flags);
 uint64_t scene_paging_root(void);
 bool scene_paging_is_owned(void);
+/* Live table frames including private roots. Count each shared table once. */
 size_t scene_paging_owned_table_count(void);
 
 #endif

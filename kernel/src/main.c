@@ -216,6 +216,10 @@ void kmain(void) {
         scene_panic("Physical page reuse smoke test failed");
     }
     scene_log_hex("Reclaimed physical page: ", reclaimed_page);
+    if (!scene_physical_free(reclaimed_page) ||
+        scene_physical_free_pages() != free_pages_before_probe) {
+        scene_panic("Physical page reuse cleanup failed");
+    }
 
     if (!scene_paging_init(boot_info.hhdm_offset)) {
         scene_panic("Paging initialization failed");
@@ -404,6 +408,8 @@ void kmain(void) {
 
     const uint64_t scratch_virtual_address =
         UINT64_C(0xffffb00000000000);
+    const uint64_t pages_before_scratch = scene_physical_free_pages();
+    const size_t tables_before_scratch = scene_paging_owned_table_count();
     if (!scene_paging_map_new(
         scratch_virtual_address,
         SCENE_PAGE_WRITABLE
@@ -430,7 +436,9 @@ void kmain(void) {
             scratch_virtual_address,
             &scratch_physical_address
         ) ||
-        !scene_physical_free(unmapped_physical_address)) {
+        !scene_physical_free(unmapped_physical_address) ||
+        scene_physical_free_pages() != pages_before_scratch ||
+        scene_paging_owned_table_count() != tables_before_scratch) {
         scene_panic("Scratch page unmap/release verification failed");
     }
     scene_log_hex(

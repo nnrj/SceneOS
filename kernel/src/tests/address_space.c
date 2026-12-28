@@ -14,6 +14,56 @@
 #define USER_RX (SCENE_PAGE_USER | SCENE_PAGE_EXECUTABLE)
 #define SHARED_PAGE UINT64_C(0xffffc40000000000)
 
+static bool release_mapping(uintptr_t address) {
+    uint64_t frame;
+    return scene_paging_unmap(address, &frame) && scene_physical_free(frame) &&
+        !scene_paging_translate(address, &frame);
+}
+
+static bool kernel_tables(void) {
+    const size_t tables = scene_paging_owned_table_count();
+    const uint64_t free = scene_physical_free_pages();
+    scene_space_id first, second;
+    if (!scene_space_create(&first) || !scene_test_kernel_branch(SHARED_PAGE, false)) {
+        return false;
+    }
+    for (size_t limit = 0; limit < 4U; ++limit) {
+        scene_test_space_allocation_limit(limit);
+        const bool mapped = scene_paging_map_new(SHARED_PAGE, SCENE_PAGE_WRITABLE);
+        scene_test_space_allocation_limit(SIZE_MAX);
+        if (mapped || !scene_test_kernel_branch(SHARED_PAGE, false) ||
+            scene_physical_free_pages() != free - 1U ||
+            scene_paging_owned_table_count() != tables + 1U) {
+            return false;
+        }
+    }
+    const uintptr_t adjacent = SHARED_PAGE + SCENE_PAGE_SIZE;
+    const uintptr_t other_pt = SHARED_PAGE + (1U << 21U);
+    const uintptr_t other_pd = SHARED_PAGE + (1U << 30U);
+    if (!scene_paging_map_new(SHARED_PAGE, SCENE_PAGE_WRITABLE) ||
+        !scene_space_create(&second) || !scene_test_kernel_branch(SHARED_PAGE, true) ||
+        !scene_paging_map_new(adjacent, SCENE_PAGE_WRITABLE) ||
+        !scene_paging_map_new(other_pt, SCENE_PAGE_WRITABLE) ||
+        !scene_paging_map_new(other_pd, SCENE_PAGE_WRITABLE) ||
+        scene_paging_owned_table_count() != tables + 8U ||
+        scene_physical_free_pages() != free - 12U) {
+        return false;
+    }
+    volatile uint64_t *word = (volatile uint64_t *)other_pd;
+    *word = UINT64_C(0xfeed1234);
+    if (!release_mapping(SHARED_PAGE) || scene_paging_owned_table_count() != tables + 8U ||
+        !release_mapping(adjacent) || scene_paging_owned_table_count() != tables + 7U ||
+        !release_mapping(other_pt) || scene_paging_owned_table_count() != tables + 5U ||
+        *word != UINT64_C(0xfeed1234) || !scene_test_kernel_branch(SHARED_PAGE, true) ||
+        !release_mapping(other_pd) || !scene_test_kernel_branch(SHARED_PAGE, false) ||
+        scene_physical_free_pages() != free - 2U ||
+        scene_paging_owned_table_count() != tables + 2U) {
+        return false;
+    }
+    return scene_space_destroy(first) && scene_space_destroy(second) &&
+        scene_physical_free_pages() == free && scene_paging_owned_table_count() == tables;
+}
+
 static bool mapping_lifetime(void) {
     const uint64_t before = scene_physical_free_pages();
     const size_t heap = scene_heap_allocated_bytes();
@@ -170,6 +220,15 @@ static void private_worker(void *context) {
         return;
     }
     ++*shared;
+    if (*shared == 2U) {
+        /* Revoke and rebuild the branch on a private CR3 while its peer sleeps. */
+        if (!release_mapping(SHARED_PAGE) || !scene_test_kernel_branch(SHARED_PAGE, false) ||
+            !scene_paging_map_new(SHARED_PAGE, SCENE_PAGE_WRITABLE) ||
+            !scene_test_kernel_branch(SHARED_PAGE, true) || *shared != 0) {
+            return;
+        }
+        *shared = 2U;
+    }
     *word = ~worker->seed;
     if (!scene_thread_wait(worker->queue, released, worker) || !scene_thread_yield() ||
         scene_space_current() != worker->space || worker->root != scene_paging_root() ||
@@ -277,6 +336,12 @@ static bool run_pair(bool preempt) {
 }
 
 bool scene_space_self_test(void) {
+    const uint64_t before = scene_physical_free_pages();
+    const size_t tables = scene_paging_owned_table_count();
+    if (!kernel_tables()) {
+        return false;
+    }
+    scene_log_line("Shared kernel table pruning and root synchronization: verified");
     if (!mapping_lifetime()) {
         return false;
     }
@@ -289,13 +354,13 @@ bool scene_space_self_test(void) {
         return false;
     }
     scene_log_line("Private roots, shared kernel and blocked lifetime: verified");
-    const uint64_t warmed = scene_physical_free_pages();
     const size_t heap = scene_heap_allocated_bytes();
     if (!check_shared_lifetime()) {
         return false;
     }
     scene_log_line("Shared address space pins and creation rollback: verified");
-    if (!run_pair(true) || !run_pair(false) || scene_physical_free_pages() != warmed ||
+    if (!run_pair(true) || !run_pair(false) || scene_physical_free_pages() != before ||
+        scene_paging_owned_table_count() != tables ||
         scene_heap_allocated_bytes() != heap || !scene_arch_interrupts_enabled()) {
         return false;
     }

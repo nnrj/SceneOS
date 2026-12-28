@@ -224,6 +224,7 @@ static bool run_pair(void) {
 
 bool scene_ring3_self_test(void) {
     const uint64_t before = scene_physical_free_pages();
+    const size_t tables = scene_paging_owned_table_count();
     if (!scene_arch_interrupts_enabled() || scene_thread_count() != 1U ||
         scene_paging_map_new(STAGING, USER_RW) ||
         scene_paging_map_new(USER_CODE, USER_RW | SCENE_PAGE_EXECUTABLE) ||
@@ -240,11 +241,9 @@ bool scene_ring3_self_test(void) {
     const uint64_t state = scene_arch_interrupts_save();
     scene_ring3_test_gate(true);
     scene_arch_interrupts_restore(state);
-    const bool first = run_pair();
-    /* The first use retains intermediate tables. All later data and stack
-     * allocations must balance exactly, including reused worker slots. */
-    const uint64_t warmed = scene_physical_free_pages();
-    const bool passed = first && run_pair() && scene_physical_free_pages() == warmed;
+    const bool passed = run_pair() && scene_physical_free_pages() == before &&
+        scene_paging_owned_table_count() == tables && run_pair() &&
+        scene_physical_free_pages() == before && scene_paging_owned_table_count() == tables;
     const uint64_t previous = scene_arch_interrupts_save();
     scene_ring3_test_gate(false);
     scene_arch_interrupts_restore(previous);

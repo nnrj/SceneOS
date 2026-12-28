@@ -29,9 +29,9 @@ Success includes `Ring 3 round trip: verified` followed by
    gate until a real PIT interrupt occurs in user mode. The PIT path records
    delivery and preserves a register canary. Four fault checks follow.
    The kernel selects a fixed return address and stack for thread exit.
-5. Bootstrap reaps both workers and drops the test mappings. The second round
-   must leave the warmed free page count unchanged. First-use intermediate
-   tables remain allocated. Bootstrap removes the gate and resumes normal idle.
+5. Bootstrap reaps both workers and drops the test mappings. Both rounds must
+   restore the original free frame and table counts. Bootstrap removes the
+   gate and continues ordinary boot.
 
 The frame layout and fault codes follow chapters 7 and 9 of the
 [Intel system programming manual, volume 3A](https://cdrdv2-public.intel.com/835754/253668-sdm-vol-3a.pdf).

@@ -15,8 +15,12 @@ and physical page lifetimes.
 | `scene_paging_query_flags(va, flags_out)` | Query permissions across four levels for any byte address. Requires a `uint64_t *` output |
 
 Failed queries preserve the output. Uninitialized tables, noncanonical addresses,
-missing entries and huge pages fail. A snapshot does not pin a page. Intermediate
-tables of the kernel root are retained.
+missing entries and huge pages fail. A snapshot does not pin a page. Changes
+require ownership. The last unmap prunes empty dynamic intermediate tables.
+Boot clones stay pinned because they can have aliases.
+`scene_paging_owned_table_count()` reports live table frames across all roots,
+including root pages, clones and dynamic tables. It counts shared tables once,
+excludes data pages and returns zero before takeover.
 
 Combine flags with bitwise OR. Unknown bits reject a mapping. Queries report
 `SCENE_PAGE_WRITABLE` when every level permits writes, `SCENE_PAGE_USER` when

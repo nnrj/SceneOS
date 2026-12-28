@@ -1,18 +1,18 @@
 # SceneOS 会话交接
 
-> 更新时间：2026-12-28
+> 更新时间：2026-12-29
 > 新工作区：`E:\WORKSPACE\AgentWork\OSWork`  
 > SceneOS 仓库：`E:\WORKSPACE\AgentWork\OSWork\SceneOS`
 
 ## 持续目标
 
-用户要求沿原路线持续开发，直到普通启动可以运行简单的独立用户程序，并通过
-键盘输入、可见鼠标移动和点击获得屏幕反馈。验收需覆盖正常启动、程序执行、
-输入交互、退出和资源回收。内置专项、串口标记或内核演示无法单独满足这个目标。
-保留内核、用户态基础、存储及命令行等既定工作，按阶段验证并本地提交，不推送。
-完成一个阶段后主动接续下一项，确需重大调整时与用户讨论。
+用户要求持续推进 `7bf2113` 版[路线图](docs/zh/project/roadmap.md)的所有剩余工作，
+涵盖 M1 到 M5 尚未完成的部分以及 M6 以后全部方向。按原架构与依赖顺序推进，
+保留普通启动端到端交互验收。分阶段实现、自动化验证、更新 CI 和中英文项目、
+开发与 API 文档并本地提交，不推送。完成一个阶段后主动接续下一项，确需重大调整
+时与用户讨论。尚未完成或验证的部分继续留在路线图内。
 
-本次普通启动交互目标已通过 QEMU 端到端验收。运行 `.\run.ps1`，待启动画面
+上次普通启动交互目标已通过 QEMU 端到端验收。运行 `.\run.ps1`，待启动画面
 切换为山景桌面。终端输入 `echo hello | upper`，点击 Counter 的 `+ 1`。
 复验用 `python tools/scenectl.py smoke --desktop`。下文早期条目中的静态画面、
 串口输出与尚无终端均记录当时状态。后续工作仍按原路线图推进。
@@ -29,10 +29,10 @@
    git log -5 --oneline
    ```
 
-3. 预期分支为 `master`，本次 M3 续开发的基准提交为（最新 HEAD 以 Git 为准）：
+3. 预期分支为 `master`，本次路线图续开发的基准提交为（最新 HEAD 以 Git 为准）：
 
    ```text
-   9cb3458 feat: add wait queues and IRQ-driven blocking input
+   7bf2113 feat: boot a user-space desktop with PS/2 input, terminal and counter
    ```
 
    用户已推送此前的迁移恢复、时钟诊断和 Git 忽略规则改动（`f094ef3`）。
@@ -100,7 +100,7 @@
 - 高半内核堆，支持块拆分、相邻空闲块合并、释放和复用。
 
 已补单 BSP 下单次物理分配、页表及堆操作的抢占保护。
-仍待完成：中间页表回收、保留区登记、连续页分配、SMP 堆并发和 slab/对象缓存等。
+动态中间表已支持回收。仍待完成保留区登记、连续页分配、SMP 堆并发和 slab/对象缓存等。
 
 ### M2：时间、中断与输入（初版）
 
@@ -152,7 +152,7 @@ INPUT，按焦点通过 IPC 分发到应用。终端使用 US 布局和 ASCII �
   FIFO 通知顺序独立于调度等级。
 - `--ring3` 仅在专项构建执行内置用户程序，验证硬件切栈、PIT 返回和页保护。
   普通启动在加载用户程序前显式启动两 tick 抢占。无独立 sleep/join、
-  FPU/SIMD/TLS 或 SMP。输入队列仍是单消费者。内核高半区空中间页表尚不回收。
+  FPU/SIMD/TLS 或 SMP。输入队列仍是单消费者。启动时克隆的共享表保持常驻。
 - `--process` 验证正式进程执行和系统调用。每进程一条线程和私有根，父方等待并回收。
 - 普通启动从 CPIO newc 只读模块加载独立的 `/bin/init` 与 `/bin/echo`。
   init 回收 echo 后负责启动和等待桌面。系统调用走 `int 0x81`，消息带发送方 PID。
@@ -168,6 +168,7 @@ INPUT，按焦点通过 IPC 分发到应用。终端使用 US 布局和 ASCII �
 ## 最近关键提交
 
 ```text
+7bf2113 feat: boot a user-space desktop with PS/2 input, terminal and counter
 a3995a5 feat: run a user shell with blocking pipelines, redirection and Unix tools
 1c016b1 feat: mount persistent FAT32 data and share VFS descriptors across user processes
 9190a4b feat: add synchronous block I/O and validate ATA PIO on isolated QEMU media
@@ -656,11 +657,21 @@ python tools/scenectl.py smoke --mouse --timeout 10
   内核和 11 个 ELF64 程序，24 个专项及强制选项全部为 OFF，未打包测试程序。
   两种构建的点击画面一致，见 `build/<preset>/desktop-clicked.png`。
 
+## 2026-12-29 M1 动态中间页表回收
+
+- 非叶入口记录运行时表的归属。移除叶项时逐级摘除空动态表，先同步高半区
+  顶层入口到全部存活根，再执行本地失效，最后释放。保留有别名风险的克隆表。
+  克隆失败和普通启动的物理页复用探针也归还全部临时页。
+- `smoke --address-space` 直接核对所有私有根的顶层入口，验证各级分配失败、
+  相邻及跨表映射、私有根上撤销和重建高半区映射。Ring 3 和线程栈从首轮
+  开始核对表页及物理页收支。Dev/Release 16 组 QEMU 均通过，含桌面、
+  抢占、异常和普通启动。日志在 `build/verify/memory-20261229/tables/`。
+
 ## 建议下一步
 
 交互目标已达到。保留 M1–M5 的未完项，单 BSP 抢占审计随新模块持续更新。
 
-1. 继续内核高半区中间页表回收、保留区、连续页和本地定时器与调度唤醒集成。
+1. 继续保留区、连续页、堆尾归还与 slab，再接入本地定时器与调度唤醒。
    保留 PIT 默认路径。FPU/SIMD、TLS 与多核并发仍待实现。
 2. 存储仍限短名及数据卷根目录。补齐子目录与文件操作后再扩展文件管理器。
 3. 窗口协议目前仅有两个固定尺寸窗口位。接续通用注册、事件分发与流量控制、

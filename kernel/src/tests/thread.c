@@ -208,7 +208,9 @@ bool scene_thread_self_test(void) {
     if (!check_regions()) {
         return false;
     }
-    uint64_t warm_free_pages = 0;
+    const uint64_t free_pages = scene_physical_free_pages();
+    const size_t committed = scene_heap_committed_pages();
+    const size_t tables = scene_paging_owned_table_count();
     scene_thread_id retired = 0;
     uintptr_t first_bottom = 0;
     for (size_t round = 0; round < 3U; ++round) {
@@ -308,14 +310,13 @@ bool scene_thread_self_test(void) {
             return false;
         }
         if (round == 0) {
-            /* The paging layer retains intermediate tables after first use. */
-            warm_free_pages = scene_physical_free_pages();
             if (!verify_creation_rollback(first_bottom, first_bottom + 3U * SCENE_PAGE_SIZE)) {
                 return false;
             }
             scene_log_line("Thread partial stack allocation rollback: verified");
         }
-        if (scene_physical_free_pages() != warm_free_pages) {
+        if (scene_paging_owned_table_count() != tables ||
+            scene_physical_free_pages() + scene_heap_committed_pages() != free_pages + committed) {
             return false;
         }
     }

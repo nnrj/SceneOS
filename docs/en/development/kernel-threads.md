@@ -130,9 +130,8 @@ slot. Unreaped exits still consume capacity. The caller owns the context
 argument and must retain it until the entry finishes. Bootstrap cannot exit
 or be reaped, so a runnable return context always exists.
 
-The paging layer still retains empty intermediate tables. First use may consume
-table pages; subsequent create/reap cycles must stop reducing the physical free
-count. Stack data pages are returned each time. Automatic reaping, blocking
+Removing the final stack mapping also releases empty dynamic intermediate
+tables. Stack data pages are returned each time. Automatic reaping, blocking
 join, sleep, and forced termination remain future work.
 The input queue still permits one consumer; threads do not make it or the heap
 SMP-safe.
@@ -224,9 +223,9 @@ slots, stale IDs, and zeroing on reuse. Occupying the fourth stack page forces
 creation to roll back the first three mappings. At worker nine, both guard
 conflicts, a partial stack mapping and an exhausted heap with growth blocked
 check ID, capacity, heap usage and free page counts after failure. After reap,
-capacity must return to eight, every data page must be unmapped, and later
-rounds must match the first round's warmed physical
-free count. The assembly test lives in the architecture directory and is linked
+capacity must return to eight and every data page must be unmapped. All three
+rounds check table and free counts against the original baseline, accounting
+for heap growth. The assembly test lives in the architecture directory and is linked
 only for focused builds.
 
 All three rounds check TSS RSP0 on worker entry and yield resumption, and

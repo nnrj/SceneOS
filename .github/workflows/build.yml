@@ -146,7 +146,7 @@ jobs:
       - name: Validate Ring 3 with PIC and TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --ring3 --pic --tsc-clock --timeout 15
 
-      - name: Validate private address spaces and user copies
+      - name: Validate shared kernel table reclamation, private spaces and user copies
         run: python3 tools/scenectl.py smoke --address-space --timeout 15
 
       - name: Validate address space switching with PIC and TSC in Release
