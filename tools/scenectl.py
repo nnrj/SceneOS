@@ -843,6 +843,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         expected += (
             "Non-yielding workers and interrupt register restore: verified",
             "Weighted PIT dispatch with busy workers: verified",
+            "PIT worker and bootstrap entry stack selection: verified",
             "Deferred preemption at outermost leave: verified",
             "Wait timeout during CPU-bound work: verified",
             "Input IRQ wake with a CPU-bound peer: verified",
@@ -869,6 +870,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "Nested scheduling exclusion with PIT enabled: verified",
             "Thread growth guard and heap failure rollback: verified",
             "Thread table growth and trailing group reclamation: verified",
+            "Worker entry stacks and bootstrap RSP0 restoration: verified",
             "Thread workers completed: 96",
             "Weighted dispatch and bootstrap timer progress: verified",
             "Worker priority updates and low-only idle: verified",

@@ -7,14 +7,15 @@ SceneOS 启动后安装自有 GDT：空描述符、64 位内核代码段、内�
 代码段和数据段描述符预置 accessed 位。TSS 描述符位于可写 GDT 中，因为
 `LTR` 会将可用 TSS 描述符更新为 busy 状态。
 
-TSS 提供 32 KiB Ring 0 栈，以及四个 16 KiB IST 栈：双重故障使用 IST1、
+TSS 初始使用独立的 32 KiB Ring 0 入口栈，另有四个 16 KiB IST 栈。双重故障使用 IST1、
 NMI 使用 IST2、机器检查使用 IST3，异常自测可临时使用 IST4。I/O bitmap
 偏移设置在 TSS 末尾，当前不允许用户态直接执行端口 I/O。
 
 IDT 当前安装向量 0–31。NASM 入口统一有无硬件错误码的栈布局，保存通用
 寄存器后把 `scene_exception_frame` 交给 C 分派器。当前异常策略是输出向量、
-错误码、RIP、RFLAGS 和 IST 索引后停机。进入用户态前还需实现可恢复中断
-返回路径和按线程更新 `RSP0`。
+错误码、RIP、RFLAGS 和 IST 索引后停机。线程切换在 IF 关闭时写入目标工作栈顶
+到 `RSP0`，切回启动线程则恢复专用入口栈。普通 Ring 0 IRQ 仍在被打断的内核栈上
+运行，专用 IST 不变。用户态进入与返回路径仍待实现。
 
 ## 早期物理页分配器
 
@@ -75,12 +76,16 @@ IDT 当前安装向量 0–31。NASM 入口统一有无硬件错误码的栈布�
 python tools/scenectl.py smoke
 python tools/scenectl.py smoke --exception
 python tools/scenectl.py smoke --page-fault
+python tools/scenectl.py smoke --threads --timeout 15
 python tools/scenectl.py smoke --thread-preempt --timeout 15
 ```
 
 这些命令使用 QEMU UEFI 虚拟 FAT 介质，无需 ISO 工具。普通测试验证分页、
 跨页堆和启动完成标志；异常测试触发 `int3`；页故障测试写入未映射地址，
 验证带硬件错误码的入口和 CR2 诊断。
+
+线程自测读回 TSS 中的 `RSP0`，核对工作线程的栈顶及启动线程恢复值，详见
+[内核线程](kernel-threads.md)。这里仍在 Ring 0 运行，未验证跨特权级入口。
 
 抢占专项使用一个 tick 时间片。两条线程各执行八轮，跨调度持有物理页、清零
 映射和对齐的跨页堆块。检查无重叠、数据哨兵、重复映射拒绝和清理结果。使用已

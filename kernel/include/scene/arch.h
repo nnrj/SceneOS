@@ -10,6 +10,7 @@ struct scene_boot_info;
 /* Architecture-owned continuation; core code must not inspect its contents. */
 struct scene_arch_context {
     uintptr_t saved_stack;
+    uintptr_t kernel_stack_top; /* Zero selects the boot CPU's entry stack. */
 };
 
 bool scene_arch_context_prepare(
@@ -18,7 +19,8 @@ bool scene_arch_context_prepare(
     size_t stack_size,
     void (*entry)(void)
 );
-/* Caller keeps IF clear across the switch; the resumed continuation restores it. */
+/* Caller keeps IF clear while selecting the entry stack and switching;
+ * the resumed continuation restores IF. */
 void scene_arch_context_switch(
     struct scene_arch_context *previous, const struct scene_arch_context *next
 );

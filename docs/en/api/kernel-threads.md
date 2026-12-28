@@ -42,7 +42,8 @@ does not guarantee successful stack or record allocation.
 reuse never reuses an old ID; exhaustion rejects further creation.
 `scene_thread_info` contains `id`, READY/RUNNING/BLOCKED/EXITED `state`, `priority`, `stack_bottom`,
 and exclusive `stack_top`. Worker stacks are 32 KiB with unmapped guards on
-both sides. Both bounds are 0 for bootstrap, whose stack is externally owned.
+both sides. On x86-64 the current worker's `stack_top` also supplies TSS RSP0.
+Both bounds are 0 for bootstrap, whose execution and entry stacks are managed externally.
 A snapshot does not extend lifetime. Callers must not use its addresses to
 modify another thread's stack or treat it as a stable user-space ABI.
 

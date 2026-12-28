@@ -2,6 +2,7 @@
 
 #include <scene/arch.h>
 #include <scene/clock.h>
+#include <scene/descriptors.h>
 #include <scene/heap.h>
 #include <scene/input.h>
 #include <scene/log.h>
@@ -151,9 +152,17 @@ static bool group_ready(void *context) {
 
 static void group_wait(void *context) {
     struct group_waiter *waiter = context;
+    struct scene_thread_info info;
+    if (!scene_thread_get_info(waiter->id, &info) ||
+        scene_arch_kernel_stack_top() != info.stack_top) {
+        return;
+    }
     waiter->result = scene_thread_wait_until(
         waiter->queue, group_ready, waiter, SCENE_WAIT_FOREVER
     );
+    if (scene_arch_kernel_stack_top() != info.stack_top) {
+        waiter->result = SCENE_WAIT_INVALID;
+    }
 }
 
 static bool verify_group_waits(void) {

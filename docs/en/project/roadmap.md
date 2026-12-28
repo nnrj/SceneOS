@@ -78,6 +78,7 @@ observable completion criteria.
 - On-demand worker capacity from 8 to 32 slots, empty tail group reclamation
   and allocation failure rollback. (initial version complete)
 - Preemption audit of shared resources.
+- Per-thread x86-64 TSS RSP0 switching and bootstrap restoration. (initial version complete)
 - Ring 3, per-process address spaces, system calls, and IPC.
 - ELF64 user programs, initramfs, and a small libc.
 

@@ -74,8 +74,8 @@ unmapping, and physical-page return. The kernel heap starts at
 `0xffffc00000000000`, commits physical pages on demand, and supports block
 splitting, adjacent-free-block coalescing, freeing, and reuse. Individual BSP
 physical allocation, mapping and heap operations exclude preemption. Intermediate
-page-table reclamation, returning unused heap-tail pages, SMP allocation,
-slab/object caches, and per-thread TSS RSP0 updates are not implemented yet.
+page-table reclamation, returning unused heap-tail pages, SMP allocation
+and slab/object caches remain future work.
 M2 now performs 8259A-compatible initialization, discovers the Local APIC,
 IOAPIC, and IRQ overrides from ACPI MADT, and routes the 100 Hz PIT IRQ to the
 BSP Local APIC on the default Q35 path. A shared ACPI lookup layer validates
@@ -120,7 +120,9 @@ READY/RUNNING/BLOCKED/EXITED states, explicit yield and reaping after exit. Each
 a 32 KiB NX stack between unmapped guard pages in a region starting at
 `0xffffc10000000000`. Core scheduling uses an architecture continuation
 interface with interrupts disabled during state changes and switches; the
-resumed thread restores interrupts. Wait queues check conditions and enqueue
+resumed thread restores interrupts. Before switching stacks, x86-64 sets TSS
+RSP0 to the incoming worker's stack top or the dedicated bootstrap entry stack.
+Wait queues check conditions and enqueue
 under one interrupt-disabled interval, with FIFO single/batch wakeup and
 condition rechecks. Input IRQs mark blocked consumers READY; ordinary context
 later yields to them while bootstrap stays runnable. Normal boot has no

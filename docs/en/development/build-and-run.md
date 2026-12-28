@@ -141,7 +141,8 @@ Both modes are mutually exclusive with other focused tests and support `--pic`,
 `--tsc-clock`, and `--preset release`. `SCENEOS_THREAD_SELF_TEST` and
 `SCENEOS_THREAD_GUARD_SELF_TEST` default to OFF; normal boot initializes only
 the boot thread. `--threads` also checks weighted dispatch, priority changes,
-timer progress and nested scheduling exclusion. See [kernel threads](kernel-threads.md).
+timer progress, nested scheduling exclusion and TSS RSP0 selection and restoration.
+See [kernel threads](kernel-threads.md).
 
 `python tools/scenectl.py smoke --thread-wait --timeout 15` checks wait queues,
 timeouts, cancellation and blocking input. Keyboard, motion, wheel, and button injections

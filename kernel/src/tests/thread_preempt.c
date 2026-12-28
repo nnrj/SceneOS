@@ -2,6 +2,7 @@
 
 #include <scene/arch.h>
 #include <scene/clock.h>
+#include <scene/descriptors.h>
 #include <scene/input.h>
 #include <scene/log.h>
 #include <scene/thread.h>
@@ -44,11 +45,14 @@ struct spin_probe {
 static void spin_worker(void *context) {
     struct spin_probe *probe = context;
     const scene_thread_id id = scene_thread_current();
-    if (scene_thread_preemption_stop() || scene_thread_preemption_start(1U)) {
+    struct scene_thread_info snapshot;
+    if (!scene_thread_get_info(id, &snapshot) || scene_thread_preemption_stop() ||
+        scene_thread_preemption_start(1U)) {
         return;
     }
     for (uint64_t round = 1; round <= PREEMPT_ROUNDS; ++round) {
         if (!scene_test_preempt_registers(probe->peer, round, &probe->progress) ||
+            scene_arch_kernel_stack_top() != snapshot.stack_top ||
             !scene_arch_interrupts_enabled() || scene_thread_current() != id) {
             return;
         }
@@ -140,10 +144,12 @@ static bool verify_weighted_preemption(void) {
     /* The first pass may begin at a high-only phase after the prior exits.
      * Count a full two cycles to make the total independent of that phase. */
     const uint64_t before = info.timer_switches;
+    const uintptr_t bootstrap_top = scene_arch_kernel_stack_top();
     uint64_t previous = before;
     unsigned low_pass = 0;
     for (unsigned pass = 1; pass <= 8U; ++pass) {
         if (scene_thread_idle_once() != SCENE_IDLE_ACTIVE ||
+            scene_arch_kernel_stack_top() != bootstrap_top ||
             !scene_thread_preemption_get_info(&info)) {
             return false;
         }
@@ -342,6 +348,7 @@ bool scene_thread_preempt_self_test(void) {
         return false;
     }
     scene_log_line("Weighted PIT dispatch with busy workers: verified");
+    scene_log_line("PIT worker and bootstrap entry stack selection: verified");
     if (!verify_deferred()) {
         return false;
     }

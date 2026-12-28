@@ -7,7 +7,7 @@ and a 16-byte TSS descriptor. Code and data descriptor accessed bits are
 preset. The TSS descriptor resides in a writable GDT because `LTR` changes an
 available TSS descriptor to the busy state.
 
-The TSS provides a 32 KiB Ring 0 stack and four 16 KiB IST stacks: double fault
+The TSS starts with a dedicated 32 KiB Ring 0 entry stack and four 16 KiB IST stacks. Double fault
 uses IST1, NMI uses IST2, machine check uses IST3, and exception self-tests may
 temporarily use IST4. The I/O bitmap offset is placed after the TSS, so user
 mode currently has no direct port-I/O permission.
@@ -15,9 +15,11 @@ mode currently has no direct port-I/O permission.
 The IDT currently covers vectors 0–31. NASM entries normalise stack layouts
 with and without hardware error codes, save general-purpose registers, and
 pass a `scene_exception_frame` to the C dispatcher. The current policy reports
-the vector, error code, RIP, RFLAGS, and IST index, then halts. A resumable
-interrupt return path and per-thread `RSP0` updates are required before user
-mode.
+the vector, error code, RIP, RFLAGS, and IST index, then halts. With IF clear,
+each switch writes the incoming worker stack top to `RSP0` or restores the
+dedicated bootstrap entry stack. Ordinary Ring 0 IRQs keep the interrupted
+kernel stack. IST assignments stay unchanged. User entry and return remain
+future work.
 
 ## Early physical page allocator
 
@@ -91,6 +93,7 @@ lock. Large allocations can delay worker scheduling while PIT ticks continue.
 python tools/scenectl.py smoke
 python tools/scenectl.py smoke --exception
 python tools/scenectl.py smoke --page-fault
+python tools/scenectl.py smoke --threads --timeout 15
 python tools/scenectl.py smoke --thread-preempt --timeout 15
 ```
 
@@ -98,6 +101,10 @@ These commands use QEMU UEFI virtual FAT media without an ISO tool. The normal
 test validates paging, the multi-page heap, and boot completion. The exception
 test triggers `int3`; the page-fault test writes an unmapped address to verify
 the hardware-error-code entry and CR2 diagnostics.
+
+The [thread tests](kernel-threads.md) read `RSP0` from the TSS and check the
+worker stack top and restored bootstrap value. These checks run in Ring 0
+and leave hardware privilege transitions untested.
 
 With a one-tick slice two workers each run eight rounds, retaining physical
 frames, freshly zeroed mappings and aligned cross-page heap blocks across

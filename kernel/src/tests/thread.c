@@ -2,6 +2,7 @@
 
 #include <scene/arch.h>
 #include <scene/clock.h>
+#include <scene/descriptors.h>
 #include <scene/heap.h>
 #include <scene/log.h>
 #include <scene/paging.h>
@@ -63,6 +64,7 @@ static void worker(void *context) {
     if ((probe->index == 0 && !check_regions()) ||
         scene_thread_current() != probe->id ||
         !scene_thread_get_info(probe->id, &info) || info.state != SCENE_THREAD_RUNNING ||
+        scene_arch_kernel_stack_top() != info.stack_top ||
         (uintptr_t)&canaries[0] < info.stack_bottom ||
         (uintptr_t)(&canaries[63] + 1) > info.stack_top ||
         scene_thread_reap(probe->id) || !scene_arch_interrupts_enabled()) {
@@ -75,7 +77,7 @@ static void worker(void *context) {
             return;
         }
         trace[trace_count++] = probe->index;
-        if (!scene_thread_yield()) {
+        if (!scene_thread_yield() || scene_arch_kernel_stack_top() != info.stack_top) {
             probe->failed = true;
             return;
         }
@@ -178,9 +180,11 @@ static bool verify_growth_rollback(uintptr_t bottom) {
 
 bool scene_thread_self_test(void) {
     const scene_thread_id bootstrap = scene_thread_current();
+    const uintptr_t bootstrap_top = scene_arch_kernel_stack_top();
     scene_thread_id untouched = UINT64_MAX;
     struct scene_thread_info info;
-    if (bootstrap == 0 || scene_thread_count() != 1U || scene_thread_init() ||
+    if (bootstrap_top == 0 || (bootstrap_top & 15U) != 0 ||
+        bootstrap == 0 || scene_thread_count() != 1U || scene_thread_init() ||
         scene_thread_worker_capacity() != SCENE_THREAD_INITIAL_CAPACITY ||
         !scene_thread_get_info(bootstrap, &info) || info.state != SCENE_THREAD_RUNNING ||
         info.stack_bottom != 0 || info.stack_top != 0 ||
@@ -255,7 +259,7 @@ bool scene_thread_self_test(void) {
         size_t exited = 0;
         while (exited != SCENE_THREAD_CAPACITY) {
             if (scene_clock_monotonic_ns() - start > UINT64_C(3000000000) ||
-                !scene_thread_yield()) {
+                !scene_thread_yield() || scene_arch_kernel_stack_top() != bootstrap_top) {
                 return false;
             }
             exited = 0;
@@ -297,6 +301,7 @@ bool scene_thread_self_test(void) {
             }
         }
         if (scene_thread_current() != bootstrap || scene_thread_count() != 1U ||
+            scene_arch_kernel_stack_top() != bootstrap_top ||
             scene_thread_worker_capacity() != SCENE_THREAD_INITIAL_CAPACITY ||
             scene_heap_allocated_bytes() != 0 ||
             !scene_arch_interrupts_enabled()) {
@@ -319,6 +324,7 @@ bool scene_thread_self_test(void) {
     scene_log_line("Thread stack isolation and guard mappings: verified");
     scene_log_line("Thread capacity, exit, stale IDs and page reclamation: verified");
     scene_log_line("Thread table growth and trailing group reclamation: verified");
+    scene_log_line("Worker entry stacks and bootstrap RSP0 restoration: verified");
     scene_log_line("Thread IRQ exclusion and PIT progress: verified");
     scene_log_line("Nested scheduling exclusion with PIT enabled: verified");
     scene_log_u64("Thread workers completed: ", 3U * SCENE_THREAD_CAPACITY);

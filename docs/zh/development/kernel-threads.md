@@ -21,6 +21,11 @@ RBP、R12–R15 与栈上的返回地址；调用者保存寄存器依照编译�
 [x86-64 psABI](https://gitlab.com/x86-psABIs/x86-64-ABI/-/blob/master/x86-64-ABI/low-level-sys-info.tex)。
 当前不切换 FPU/SIMD、TLS、CR3 或用户态状态，线程禁止使用浮点/SIMD。
 
+x86-64 continuation 单独记录特权级切换所需的内核栈顶。每次关中断切换时，
+先将目标栈顶写到 TSS RSP0，再由汇编保存和恢复实际 RSP。工作线程使用独占栈的
+上界，启动线程用零值选择原有的 32 KiB 专用入口栈。启动线程的执行栈仍由
+启动环境提供。切换不会改写 IST。工作线程退出时先切换到其他入口栈再允许回收。
+
 ## 工作线程优先级
 
 协作让出、等待、退出和 PIT 时间片到期共用四轮循环。各轮依次允许全部线程、
@@ -157,6 +162,9 @@ python tools/scenectl.py smoke --preset release --thread-preempt --pic --tsc-clo
 回收后验证所有数据页不再映射、容量回落到 8，后两轮物理空闲页数量
 与首轮预热后的基准相同。汇编验收位于架构目录，仅在专项构建中启用。
 
+三轮均读回工作线程初次运行和 yield 恢复后的 TSS RSP0，并比较启动线程在
+切回和回收后的原始值。等待与抢占专项也检查阻塞恢复和 PIT 返回后的入口栈。
+
 `--thread-guard` 在真实工作线程中写入下保护页，要求向量 14、CR2 为
 `0xffffc10000000000`，且原因是 supervisor 对 non-present 页的写入。该用例
 不会出现 `Bootstrap complete`，不能等同于所有栈溢出或双重故障路径都已验证。
@@ -188,5 +196,4 @@ python tools/scenectl.py smoke --preset release --thread-preempt --pic --tsc-clo
 改用一个 tick 时间片测试双线程内存读写，最后回到协作模式。
 保护页、异常和缺页专项仍独立运行。
 
-后续审计共享资源保护，推进用户态。Ring 3 还需用户态返回
-现场、TSS RSP0 切换、地址空间和系统调用。
+后续审计共享资源保护，推进用户态。Ring 3 还需用户态返回现场、地址空间和系统调用。

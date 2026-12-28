@@ -129,6 +129,7 @@
 - 启动线程在初始化后驱动空闲循环，IRQ 唤醒后限量处理定时器回调并让出 CPU。
 - 逐线程不可抢占区支持嵌套，深度非零时拒绝调度，区内保留中断交付。
 - 可选 PIT 抢占限 Ring 0 工作线程，嵌套保护区内时间片用完会推迟到最外层退出。
+- TSS RSP0 按目标工作线程切换，回到启动线程时恢复独立的 Ring 0 入口栈。
 - 工作线程低、普通、高三级调度机会比为 1∶2∶4，默认普通。每轮返回启动线程，
   FIFO 通知顺序独立于调度等级。
 - 普通启动保持协作模式，仅登记启动线程，不创建后台任务。无 sleep/join、
@@ -137,6 +138,7 @@
 ## 最近关键提交
 
 ```text
+af31190 feat: grow BSP worker records on demand and reclaim empty tail groups
 175765d feat: weight BSP worker dispatch while preserving bootstrap and FIFO progress
 1092be8 feat: protect BSP memory operations across worker preemption
 ff2dbfd fix: anchor bootstrap timer checks to one monotonic sample
@@ -493,11 +495,21 @@ python tools/scenectl.py smoke --mouse --timeout 10
   覆盖 Dev/Release、APIC/PIC、HPET/TSC、保护页、空闲、等待、抢占和普通启动。
   普通构建已恢复。未运行远端 CI 或真机。
 
+## 2026-12-28 入口栈与 TSS
+
+- x86-64 continuation 保存内核入口栈顶和独立的执行 RSP。架构层在 IF 关闭时
+  先更新 TSS RSP0，再切栈。启动上下文选择原有入口栈，IST 保持不变。
+- 20 组本地 QEMU 均通过，见 `build/verify/scheduling-20261228/final/`。检查
+  线程初次执行、yield、阻塞恢复、抢占返回和启动线程恢复。包含异常、页故障、
+  栈保护页和时钟回归。Dev/Release 普通启动均已恢复。隔离副本移除 RSP0
+  更新后，首轮工作线程 0 按预期失败；还原后通过，见同级 `no-rsp0-serial.log`
+  和 `rsp0-restored-serial.log`。本阶段检查的是 TSS 值，尚未跨特权级运行。
+
 ## 建议下一步
 
 继续进入 M3 的内核线程基础，不要过早进入完整桌面：
 
-1. 默认保留协作模式，继续 M3 的按线程切换 TSS RSP0 和用户态前置工作。
+1. 默认保留协作模式，继续 M3 用户态入口及返回、页权限和地址空间工作。
    启用抢占的模块需核对共享资源的多步事务与生命周期。
 2. 正式窗口系统仍按路线图置于用户态；当前不插入内核期可见光标原型。
 3. 文本消费者/终端形成时，再按交互需要选择布局、焦点和编辑动作策略；不把

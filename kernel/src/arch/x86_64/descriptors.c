@@ -14,7 +14,7 @@ struct __attribute__((packed)) descriptor_table_pointer {
 
 struct __attribute__((packed)) task_state_segment {
     uint32_t reserved0;
-    uint64_t rsp0;
+    volatile uint64_t rsp0;
     uint64_t rsp1;
     uint64_t rsp2;
     uint64_t reserved1;
@@ -31,6 +31,7 @@ struct __attribute__((packed)) task_state_segment {
 };
 
 _Static_assert(sizeof(struct task_state_segment) == 104U, "invalid x86-64 TSS");
+_Static_assert(offsetof(struct task_state_segment, rsp0) == 4U, "invalid TSS RSP0 offset");
 
 static uint64_t global_descriptor_table[5];
 static struct task_state_segment kernel_tss;
@@ -67,12 +68,20 @@ static void install_tss_descriptor(void) {
     global_descriptor_table[4] = base >> 32U;
 }
 
+void scene_arch_select_kernel_stack(uintptr_t top) {
+    kernel_tss.rsp0 = top != 0 ? top : stack_top(ring0_stack, sizeof(ring0_stack));
+}
+
+uintptr_t scene_arch_kernel_stack_top(void) {
+    return kernel_tss.rsp0;
+}
+
 void scene_arch_descriptors_init(void) {
     global_descriptor_table[0] = UINT64_C(0x0000000000000000);
     global_descriptor_table[1] = UINT64_C(0x00af9b000000ffff);
     global_descriptor_table[2] = UINT64_C(0x00cf93000000ffff);
 
-    kernel_tss.rsp0 = stack_top(ring0_stack, sizeof(ring0_stack));
+    scene_arch_select_kernel_stack(0);
     kernel_tss.ist1 = stack_top(double_fault_stack, sizeof(double_fault_stack));
     kernel_tss.ist2 = stack_top(nmi_stack, sizeof(nmi_stack));
     kernel_tss.ist3 = stack_top(machine_check_stack, sizeof(machine_check_stack));

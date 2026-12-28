@@ -38,7 +38,9 @@
 `scene_thread_id` 为 64 位单调 ID，0 无效；复用槽位不会复用旧 ID，计数耗尽后
 拒绝继续创建。`scene_thread_info` 包含 `id`、READY/RUNNING/BLOCKED/EXITED `state`、
 `priority`、`stack_bottom` 和不包含的 `stack_top`。工作栈为 32 KiB，前后保护页不映射；
-启动栈不归此模块管理，因此快照的两个界限均为 0。快照不会延长线程生命周期，
+在 x86-64 上，架构层将当前工作线程的 `stack_top` 用于 TSS RSP0。
+启动线程的执行栈和专用入口栈由外部管理，快照的两个界限均为 0。
+快照不会延长线程生命周期，
 调用方不得借其地址修改其他线程栈或把它当作稳定用户态 ABI。
 
 `scene_thread_priority` 有 `SCENE_THREAD_PRIORITY_LOW`、`SCENE_THREAD_PRIORITY_NORMAL`

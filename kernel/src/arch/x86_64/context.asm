@@ -2,8 +2,8 @@ bits 64
 default rel
 
 section .text
-global scene_arch_context_switch
-scene_arch_context_switch:
+global scene_arch_swap_stacks
+scene_arch_swap_stacks:
     ; System V call boundary: caller-saved GPRs are already the caller's
     ; responsibility. IF is clear; FPU/SIMD and address spaces are not switched.
     push rbp

@@ -29,6 +29,13 @@ registers normally. RET enters the new C trampoline with `RSP + 8` aligned to
 FPU/SIMD, TLS, CR3, and user-mode state are not switched. Threads must not use
 floating-point or SIMD operations.
 
+The x86-64 continuation keeps a separate privilege-entry stack top. With IF
+clear, the switch writes this top to TSS RSP0 before assembly saves and restores
+the live RSP. A worker uses the exclusive upper bound of its own stack. A zero
+top selects the original 32 KiB bootstrap entry stack. Bootstrap execution
+continues on the boot environment's stack. IST assignments remain unchanged.
+An exiting worker switches away from its entry stack before reaping is possible.
+
 ## Worker priorities
 
 Yield, wait, exit and PIT slice expiry use the same four-pass cycle. Passes
@@ -202,6 +209,10 @@ rounds must match the first round's warmed physical
 free count. The assembly test lives in the architecture directory and is linked
 only for focused builds.
 
+All three rounds check TSS RSP0 on worker entry and yield resumption, and
+the bootstrap value on return and after reaping. Wait and preemption cases
+also check the selected stack after blocking and PIT interrupt returns.
+
 `--thread-guard` writes the lower guard from a real worker, requiring vector 14,
 CR2 `0xffffc10000000000`, and a supervisor write to a non-present page. This case
 has no `Bootstrap complete` marker and does not validate every stack-overflow
@@ -244,5 +255,5 @@ memory test with a one-tick slice before restoring cooperative mode. Guard,
 exception and page-fault tests remain separate.
 
 Further work covers shared resources and user space.
-Ring 3 still needs user return frames, TSS RSP0 switching, address spaces and
+Ring 3 still needs user return frames, address spaces and
 system calls.

@@ -26,6 +26,8 @@ Wait queues support IRQ-driven blocking input, monotonic deadlines
 and cancellation. Nested non-preemptible regions reject scheduling while
 allowing hardware interrupts. PIT-driven worker preemption is opt-in and
 tested by `python tools/scenectl.py smoke --thread-preempt --timeout 15`.
+On x86-64, each switch selects the incoming thread's privilege-entry stack
+in the TSS. Execution still stays in Ring 0.
 Individual physical allocation, paging and heap operations exclude BSP
 worker preemption. Callers retain responsibility for object lifetime.
 Normal boot stays cooperative and uses the bootstrap thread for interruptible
