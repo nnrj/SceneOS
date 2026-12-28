@@ -5,7 +5,8 @@
 const struct application applications[] = {
     {"Terminal", "/bin/terminal", ">_", 0xff176b70, 0xff62d7bd, TERMINAL_W, TERMINAL_H},
     {"Counter", "/bin/counter", "+1", 0xffc35332, 0xfffa8c62, COUNTER_W, COUNTER_H},
-    {"Calculator", "/bin/calculator", "=/", 0xff4c5795, 0xffb1baff, 0, 0}
+    {"Calculator", "/bin/calculator", "=/", 0xff4c5795, 0xffb1baff, 0, 0},
+    {"Files", "/bin/browse", "[]", 0xffad6225, 0xffffcb76, 0, 0}
 };
 #define APP_COUNT (sizeof(applications) / sizeof(applications[0]))
 const int app_count = (int)APP_COUNT;

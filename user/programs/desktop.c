@@ -334,6 +334,10 @@ static uint32_t edit_action(uint32_t code, uint32_t modifiers) {
         case SCENE_KEY_DELETE: return SCENE_SPECIAL_DELETE;
         case SCENE_KEY_HOME: return SCENE_SPECIAL_HOME;
         case SCENE_KEY_END: return SCENE_SPECIAL_END;
+        case SCENE_KEY_PAGE_UP: return SCENE_SPECIAL_PAGE_UP;
+        case SCENE_KEY_PAGE_DOWN: return SCENE_SPECIAL_PAGE_DOWN;
+        case SCENE_KEY_F2: return SCENE_SPECIAL_RENAME;
+        case SCENE_KEY_F5: return SCENE_SPECIAL_REFRESH;
         default: return 0;
     }
 }

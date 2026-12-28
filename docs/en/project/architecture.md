@@ -202,6 +202,9 @@ routes keys and clicks to clients through IPC. Two pipes connect
 Start launches processes from the application catalogue. Clients request their
 size and text preferences. The server tracks stacking, paired pixel buffers
 and an outgoing queue by PID. `/bin/calculator` shares its evaluator with `calc`.
+Files runs in `/bin/browse` and uses the ordinary [VFS](../api/storage.md)
+to enumerate entries, check revisions, hold stable readers and publish copies.
+The compositor delegates path handling to clients.
 An explicit console request or an unusable framebuffer skips PS/2 probing
 and display grants. COM1 wakes readers through IRQ4. Init launches, reaps
 and restarts the same `/bin/sh` with standard streams, files and pipes.

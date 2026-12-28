@@ -130,7 +130,7 @@ def long_name(parts: list[bytes], short: bytes) -> str:
     return struct.pack(f"<{len(units)}H", *units).decode("utf-16le")
 
 
-def verify_test_file(path: Path) -> None:
+def verify_volume(path: Path, expected: dict[str, bytes]) -> None:
     """Read the isolated test volume independently after each VM exits."""
     with path.open("rb") as disk:
         disk.seek(HEADER * SECTOR)
@@ -213,18 +213,22 @@ def verify_test_file(path: Path) -> None:
             return files
 
         contents = directory(2, 0, "")
-        pattern = bytes((i * 37 + 9) & 255 for i in range(1301))
-        expected = {"ROUND.TXT": pattern, "TEST.DAT": b"child", "NOTES": b"",
-                    "NOTES/SUB": b"", "NOTES/SUB/KEEP.TXT": pattern}
-        expected.update({"FILE" + chr(65 + i): b"" for i in range(17)})
-        expected["资料 2026"] = b""
-        expected.update({"资料 2026/" + name: payload for name, payload in {
-            "ABCDEF~1.TXT": b"", "abcdefghijkl🚀.txt": pattern, "abcdef друг.txt": b"",
-            "1234567890ABC": b"", "ABCDEFGHIJKLMNOPQRSTUVWXYZ": b"", "文" * 255: b"UTF8",
-        }.items()})
         if contents != expected:
             raise ValueError("Unexpected FAT32 tree or payload after guest file operations")
         allocated = {i for i in range(2, limit) if link(i)}
         if allocated != reached:
             raise ValueError("FAT32 clusters leaked or freed while still reachable")
         print(f"Verified {len(contents)} entries, {len(reached)} clusters and both FAT copies")
+
+
+def verify_test_file(path: Path) -> None:
+    pattern = bytes((i * 37 + 9) & 255 for i in range(1301))
+    expected = {"ROUND.TXT": pattern, "TEST.DAT": b"child", "NOTES": b"",
+                "NOTES/SUB": b"", "NOTES/SUB/KEEP.TXT": pattern}
+    expected.update({"FILE" + chr(65 + i): b"" for i in range(17)})
+    expected["资料 2026"] = b""
+    expected.update({"资料 2026/" + name: payload for name, payload in {
+        "ABCDEF~1.TXT": b"", "abcdefghijkl🚀.txt": pattern, "abcdef друг.txt": b"",
+        "1234567890ABC": b"", "ABCDEFGHIJKLMNOPQRSTUVWXYZ": b"", "文" * 255: b"UTF8",
+    }.items()})
+    verify_volume(path, expected)

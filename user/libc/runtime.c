@@ -131,6 +131,10 @@ int64_t fs_revision(void) {
     return scene_call(SCENE_SYS_FS_REVISION, 0, 0, 0, 0);
 }
 
+int dir_index(const char *path, int64_t revision) {
+    return (int)scene_call(SCENE_SYS_DIR_INDEX, (uintptr_t)path, (uint64_t)revision, 0, 0);
+}
+
 int fs_guarded(int64_t revision, uint64_t operation, const char *path, uintptr_t argument) {
     return (int)scene_call(SCENE_SYS_FS_GUARDED, (uint64_t)revision,
         operation, (uintptr_t)path, argument);

@@ -100,6 +100,15 @@ clients. Start or F1 opens another instance. Tab and Shift+Tab follow stable
 slot order. Alt+F4 closes the active window. The catalogue lives in
 `user/desktop/windows.c`. Scaling and more fonts remain on the roadmap.
 
+## File and navigation keys
+
+KEY retains the existing editing actions. Page Up, Page Down, F2 and F5
+produce `SCENE_SPECIAL_PAGE_UP`, `SCENE_SPECIAL_PAGE_DOWN`,
+`SCENE_SPECIAL_RENAME` and `SCENE_SPECIAL_REFRESH`. Values are outside the
+Unicode scalar range and can be ignored by older clients. Files accepts
+composed text and edits UTF-8 at scalar boundaries using glyph cell widths.
+See the [file manager](../development/user-programs.md).
+
 ## Composed text
 
 REGISTER or legacy OPEN key bit 0 (WINDOW_ACCEPT_TEXT) opts into text.

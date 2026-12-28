@@ -179,3 +179,28 @@ Use `SCENE_PATH_CAP` for paths.
 
 `--shell` checks prompts in a multiline pipe session, failed-command cleanup,
 reader exit, 8193 bytes over 4096-byte pipes, redirected contents and statuses.
+
+## File manager
+
+Open **Files** from Start. It starts in `/data`, or at the root without a data
+volume. Click a place in the sidebar or select a directory and press Enter.
+Each instance owns its working directory. Open previews the first 4096 bytes
+as text or hex without executing the file. Info pages through the full name.
+
+| Task | Controls |
+| --- | --- |
+| Select and page | Click, arrows or wheel. Left and Right or Page Up and Page Down change pages. Home returns to page one. End selects the last row of this page |
+| Open and return | Open or Enter, Esc leaves preview. Up or Backspace returns to the parent. F5 refreshes |
+| Create | +Dir or n for a folder, +File or f for an empty file. Enter a name without slashes |
+| Rename and inspect | F2 edits the name. Press i for the full name and size |
+| Copy and move | c copies a regular file. m moves a file or directory. Enter a complete destination such as `/data/备份.txt` or `../notes`. Existing targets are protected |
+| Delete | Del opens confirmation. Y or Delete on screen permanently removes a file or empty directory. Esc cancels |
+
+Type spaces directly. F9 toggles Pinyin, Ctrl+C clears, Enter applies and Esc
+cancels. Letter shortcuts use lowercase. Use buttons when Pinyin is active.
+After renaming, the [directory index](../api/storage.md) selects the new
+position. If Files changed appears after another process writes to disk,
+refresh and reselect. Esc cancels a copy after pending block I/O returns,
+then removes the staging file. Copies use a stable read handle and share
+staging and publication code with cp. Recursive directory copy, a recycle bin
+and editable text documents remain outside this version.

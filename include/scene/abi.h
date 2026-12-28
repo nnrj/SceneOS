@@ -45,6 +45,7 @@
 #define SCENE_SYS_UNMAP 38
 #define SCENE_SYS_FS_REVISION 39
 #define SCENE_SYS_FS_GUARDED 40
+#define SCENE_SYS_DIR_INDEX 41
 
 /* Zeroed private RW/NX pages. Only the returned base can release a region. */
 #define SCENE_REGION_MAX (16U * 1024U * 1024U)
@@ -95,6 +96,10 @@ struct scene_blit {
 #define SCENE_SPECIAL_DELETE 0x110004U
 #define SCENE_SPECIAL_HOME 0x110005U
 #define SCENE_SPECIAL_END 0x110006U
+#define SCENE_SPECIAL_PAGE_UP 0x110007U
+#define SCENE_SPECIAL_PAGE_DOWN 0x110008U
+#define SCENE_SPECIAL_RENAME 0x110009U
+#define SCENE_SPECIAL_REFRESH 0x11000aU
 
 struct scene_event {
     uint32_t type;
@@ -138,6 +143,7 @@ _Static_assert(sizeof(struct scene_raw_event) == 56U, "Raw input event ABI chang
 #define SCENE_O_APPEND 16U
 #define SCENE_O_EXCL 32U
 #define SCENE_O_PRIVATE 64U
+#define SCENE_O_STABLE 128U /* Read-only descriptor excluding concurrent writers. */
 #define SCENE_SEEK_SET 0U
 #define SCENE_SEEK_CUR 1U
 #define SCENE_SEEK_END 2U

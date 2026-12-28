@@ -144,6 +144,16 @@ checks pixels with a 75-second default timeout. With PNG support it saves
 registration, legacy OPEN, ordered overflow and close, and rejection of
 incomplete edits. `--thread-wait` checks the position of the input gap.
 
+Open [Files](user-programs.md) from Start. Use F2 to rename, F5 to refresh
+and Enter to open. Run `python tools/scenectl.py smoke --file-manager` for a
+75-second ordinary desktop check with disposable media. It checks a stale
+deletion after Terminal rewrites the file, previews, Chinese rename, page
+changes, read-only handling, copies, moves and cancellation. The host checks
+exact binary and text bytes, directory structure, journal, both FATs and all
+allocated clusters. With PNG support see `build/<preset>/desktop-files.png`.
+`--files` also checks a 255-Han-character name in Info and delete confirmation,
+editor capacity, alias protection and inherited stable readers.
+
 `python tools/scenectl.py smoke --desktop` drives the ordinary build with a
 75-second default timeout. This host-only option excludes other focused tests
 and accepts `--preset release`, `--pic` and `--tsc-clock`. The runner injects

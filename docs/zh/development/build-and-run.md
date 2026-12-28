@@ -133,6 +133,13 @@ Start、计算器和错误恢复、重复启动的应用各自独立、开满八
 `build/<preset>/desktop-windows.png`。`--programs` 还检查非法注册、旧 OPEN、
 满队列通知与关闭次序、终端拒绝不完整命令。`--thread-wait` 核对溢出位置。
 
+在 Start 中打开 [Files](user-programs.md)，通过 F2 改名，F5 刷新，Enter 打开。
+`python tools/scenectl.py smoke --file-manager` 在普通桌面驱动 Files 和终端，默认限时
+75 秒。用独立盘验证同名改写后拒绝删除、预览、中文改名、跨页定位、只读保护、复制、
+移动和中途取消。宿主逐字节比对二进制与文本、目录树、日志、两份 FAT 和所有已分配簇。
+支持 PNG 时另存 `build/<preset>/desktop-files.png`。`--files` 另验 255 个汉字的详情
+分页和删除预览、编辑字节上限、别名与继承的稳定读描述符。
+
 `python tools/scenectl.py smoke --desktop` 以普通构建执行整体验收，默认限时
 75 秒。该选项仅在宿主侧运行，与其他专项互斥，可追加 `--preset release`、
 `--pic` 和 `--tsc-clock`。脚本通过 QEMU Monitor 注入 PS/2 键鼠，读取

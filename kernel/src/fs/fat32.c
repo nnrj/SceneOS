@@ -258,6 +258,7 @@ static int scan(struct scene_fat32 *fs, uint32_t parent, const struct query *q) 
     uint32_t cluster = parent;
     struct position start = {0};
     size_t index = q->index;
+    uint32_t ordinal = 0;
     for (uint32_t visited = 0; visited < DIRECTORY_LIMIT; ++visited) {
         uint32_t next;
         uint8_t bytes[SECTOR];
@@ -317,8 +318,13 @@ static int scan(struct scene_fat32 *fs, uint32_t parent, const struct query *q) 
                         .sector = lba, .offset = here.offset, .start = start.cluster,
                         .begin = (uint16_t)start.offset, .parts = parts.count
                     };
-                    return describe(fs, parent, entry, file, q->info);
+                    const int error = describe(fs, parent, entry, file, q->info);
+                    if (!error) {
+                        q->info->index = ordinal;
+                    }
+                    return error;
                 }
+                ++ordinal;
                 reserve_alias(empty, q->text, &alias);
                 if (parts.count) {
                     reserve_alias(empty, q->text, &parts.text);

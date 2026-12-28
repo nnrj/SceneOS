@@ -525,7 +525,7 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
         f"bin/{name}": (build_directory / "bin" / f"{name}.elf").read_bytes()
         for name in ("init", "echo", "sh", "cat", "ls", "pwd", "upper", "wc",
                      "desktop", "terminal", "counter", "sleep", "calc", "mkdir", "rmdir", "rm",
-                     "cp", "mv", "calculator")
+                     "cp", "mv", "calculator", "browse")
     }
     if getattr(arguments, "programs", False):
         programs["bin/lifecycle"] = (build_directory / "bin" / "lifecycle.elf").read_bytes()
@@ -678,6 +678,7 @@ def ata_options(image: Path, serial: str, slow: bool = False) -> list[str]:
 
 def command_smoke(arguments: argparse.Namespace) -> None:
     console = arguments.console or arguments.headless
+    desktop_test = arguments.desktop or arguments.windows or arguments.file_manager
     if arguments.slow_disk and not arguments.block:
         raise SceneCtlError("--slow-disk requires --block")
     if arguments.accel != "tcg" and not (arguments.process or arguments.programs):
@@ -687,7 +688,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     if arguments.smp and (arguments.cpus < 2 or arguments.pic):
         raise SceneCtlError("--smp requires APIC and at least two CPUs")
     if arguments.timeout is None:
-        arguments.timeout = 75 if (arguments.desktop or arguments.windows) else (25 if arguments.cpus > 1 or console else 10)
+        arguments.timeout = 75 if desktop_test else (25 if arguments.cpus > 1 or console else 10)
     emulator = find_tool("qemu")
     if emulator is None:
         raise SceneCtlError("QEMU was not found; run doctor for details")
@@ -735,7 +736,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         or arguments.mouse_wheel or arguments.mouse_basic or arguments.mouse_explorer
         or arguments.thread_wait or arguments.thread_preempt
     )
-    use_qmp = arguments.mouse_explorer or arguments.desktop or arguments.windows or arguments.keyboard
+    use_qmp = arguments.mouse_explorer or desktop_test or arguments.keyboard
     if use_qmp:
         command.extend(["-qmp", "stdio"])
     elif interactive_input_test:
@@ -743,8 +744,9 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     print("+", " ".join(command))
     if console:
         console_check.verify(command, serial_log, arguments.timeout)
-    elif arguments.desktop or arguments.windows:
-        desktop_check.verify(command, serial_log, arguments.timeout, windows=arguments.windows)
+    elif desktop_test:
+        desktop_check.verify(command, serial_log, arguments.timeout, windows=arguments.windows,
+                             file_manager=arguments.file_manager)
     elif interactive_input_test:
         process = subprocess.Popen(
             command,
@@ -1027,10 +1029,14 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                 raise SceneCtlError("local scheduler stopped during normal use")
     if arguments.windows:
         expected += ("Desktop reaped calculator",)
+    if arguments.file_manager:
+        expected += ("Desktop reaped browse",)
+        data_disk.verify_volume(data_path, {"HELLO": b"", "HELLO/1": b"5\n", "HELLO/你好": b"5\n",
+                                           "2": (ROOT / "third_party/text/width.bin").read_bytes()})
     if arguments.desktop or arguments.windows:
         expected += ("Desktop reaped counter", "Terminal reaped shell", "Desktop reaped terminal")
-        if arguments.cpus > 1 and not arguments.pic:
-            expected += (f"Display copy CPUs: {arguments.cpus}",)
+    if desktop_test and arguments.cpus > 1 and not arguments.pic:
+        expected += (f"Display copy CPUs: {arguments.cpus}",)
     if arguments.files or arguments.shell:
         expected += ("Process and file slab reclamation: verified",)
     if arguments.shell:
@@ -1056,6 +1062,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "FAT32 rename, reparent, ancestor guards and exclusive publication verified",
             "FAT32 UTF-16 boundaries, Unicode folds, aliases and long moves verified",
             "Guarded file actions rejected stale selections after replacement and rewrite",
+            "Stable readers, inherited handles, aliases and directory indices verified",
+            "Files long Unicode name, editor capacity and preview paging verified",
             "Found FAT32 Unicode names after reboot" if getattr(arguments, "reboot", False)
             else "Created FAT32 Unicode names and aliases",
             "Found nested FAT32 archive after reboot" if getattr(arguments, "reboot", False)
@@ -1386,7 +1394,7 @@ def parser() -> argparse.ArgumentParser:
     smoke.add_argument("--cpus", type=int, choices=range(1, 9), help="QEMU CPUs (1, or 4 for --smp)")
     smoke.add_argument("--lapic-scheduler", action="store_true",
                        help="prefer local APIC slices and one-shot idle wakeups, with PIT fallback")
-    smoke.add_argument("--timeout", type=int, help="seconds per boot (10, 25 for multiple CPUs or serial console, 75 for --desktop or --windows)")
+    smoke.add_argument("--timeout", type=int, help="seconds per boot (10, 25 for multiple CPUs or serial console, 75 for graphical tests)")
     smoke.add_argument("--slow-disk", action="store_true",
                        help="limit disposable --block media to two write requests per second")
     smoke.add_argument("--accel", choices=("tcg", "whpx", "kvm"), default="tcg",
@@ -1396,6 +1404,8 @@ def parser() -> argparse.ArgumentParser:
                              help="exercise COM1 and the shell with a usable framebuffer")
     fault_tests.add_argument("--headless", action="store_true",
                              help="boot without VGA or PS/2 and exercise console fallback")
+    fault_tests.add_argument("--file-manager", action="store_true",
+                             help="drive Files and Terminal on a disposable disk and verify the volume")
     fault_tests.add_argument("--windows", action="store_true",
                              help="drive Start, overlapping clients and Calculator through PS/2")
     fault_tests.add_argument(

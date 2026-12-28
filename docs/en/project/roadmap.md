@@ -143,7 +143,9 @@ observable completion criteria.
   recovery. (initial checks in `smoke --windows`, `--programs` and `--thread-wait`)
 - Mount revisions and guarded path operations to protect replacement entries.
   (initial version complete, `smoke --files`)
-- File manager and settings.
+- Files navigation, text and hex previews, creation, rename, file copy,
+  move, deletion and conflict checks. (initial version complete, `smoke --file-manager`)
+- Settings.
 
 ## M6 and beyond
 

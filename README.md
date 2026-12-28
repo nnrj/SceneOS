@@ -10,7 +10,9 @@ pointer. Type `echo hello | upper` and press Enter to run two ELF64 programs
 and see `HELLO`. Click **+ 1** or **Reset**, drag the title bars, or press Tab
 to switch focus. Type `exit` to close the shell and click Terminal on the
 taskbar to launch a fresh session. Click **Start** or press **F1** for
-Calculator or another instance. Shift+Tab cycles back. Alt+F4 closes the
+Files, Calculator or another instance. In **Files**, choose a directory or
+file and press Enter to open it. See [file controls](docs/en/development/user-programs.md#file-manager).
+Shift+Tab cycles back. Alt+F4 closes the
 focused window. See [Quick start](#quick-start).
 
 Run `python tools/scenectl.py run --console` for the same shell on COM1.
@@ -128,7 +130,8 @@ It boots the ordinary image, injects PS/2 input and verifies screen pixels and
 child exits. With PNG support, QEMU saves the clicked view in
 `build/dev/desktop-clicked.png`. Run `python tools/scenectl.py smoke --windows`
 to check Start, arithmetic, separate instances and reopening after all eight
-windows close. Both tests use disposable disks.
+windows close. Use `python tools/scenectl.py smoke --file-manager` to check
+file operations and verify both FAT copies. These tests use disposable disks.
 
 Documentation is available in [Chinese](docs/zh/README.md) and
 [English](docs/en/README.md).

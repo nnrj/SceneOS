@@ -4,7 +4,7 @@
 #include <scene.h>
 #include <string.h>
 
-static inline void path_error(const char *tool, const char *path, int error) {
+static inline const char *path_reason(int error) {
     const char *reason;
     switch (-error) {
         case SCENE_EEXIST: reason = "already exists"; break;
@@ -17,8 +17,16 @@ static inline void path_error(const char *tool, const char *path, int error) {
         case SCENE_EINVAL: reason = "invalid name"; break;
         case SCENE_ENAMETOOLONG: reason = "path too long"; break;
         case SCENE_ENOSPC: reason = "disk full"; break;
+        case SCENE_EAGAIN: reason = "Files changed. Refresh and reselect."; break;
+        case SCENE_EIO: reason = "I/O error"; break;
+        case SCENE_ECANCELED: reason = "Copy cancelled"; break;
         default: reason = "operation failed"; break;
     }
+    return reason;
+}
+
+static inline void path_error(const char *tool, const char *path, int error) {
+    const char *reason = path_reason(error);
     (void)write_all(2, tool, strlen(tool));
     (void)write_all(2, "  ", 2);
     (void)write_all(2, path, strlen(path));

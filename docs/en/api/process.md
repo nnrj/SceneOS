@@ -70,7 +70,7 @@ return. The focused `int 0x80` gate is absent in ordinary and process builds.
 | 36 | LIST_EX | Directory, index, buffer and capacity. See [long names](storage.md) |
 | 37 | MAP_ANON | Byte length in, page-aligned zeroed private writable non-executable region address out |
 | 38 | UNMAP | Exact base of a live anonymous region, releases the entire region and returns zero |
-| 39–40 | FS_REVISION, FS_GUARDED | See [revision and conditional operations](storage.md) |
+| 39–41 | FS_REVISION, FS_GUARDED, DIR_INDEX | See [revision and conditional operations](storage.md) |
 
 Pass zero for unused arguments. Each process can hold up to 32 regions of
 1 byte through 16 MiB each. Total rounded to 4096 bytes per region cannot

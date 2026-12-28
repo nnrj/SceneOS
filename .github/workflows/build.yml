@@ -287,6 +287,15 @@ jobs:
       - name: Check multi-window input in Release through PIC
         run: python3 tools/scenectl.py smoke --preset release --windows --pic --tsc-clock
 
+      - name: Verify Files and Terminal interactions and exact FAT32 contents
+        run: python3 tools/scenectl.py smoke --file-manager
+
+      - name: Check Unicode rename, copy cancellation and stale deletions in Release
+        run: python3 tools/scenectl.py smoke --preset release --file-manager --pic --tsc-clock
+
+      - name: Check Files under local preemption and parallel display copies
+        run: python3 tools/scenectl.py smoke --file-manager --cpus 2 --lapic-scheduler
+
       - name: Build ordinary bootable image
         run: python3 tools/scenectl.py image
 
@@ -322,3 +331,4 @@ jobs:
             build/dev/desktop-clicked.png
             build/dev/desktop-pinyin.png
             build/dev/desktop-windows.png
+            build/dev/desktop-files.png

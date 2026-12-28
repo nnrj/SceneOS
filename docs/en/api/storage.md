@@ -80,6 +80,7 @@ correction remain unavailable.
 | 36 | LIST_EX(path, index, name, capacity) | UTF-8 name including terminator. Return -36 for insufficient space, 1 for an entry, 0 for end |
 | 39 | FS_REVISION() | Current mount revision, zero with the archive alone |
 | 40 | FS_GUARDED(revision, operation, path, argument) | Compare the revision and perform one path operation in the same VFS critical section |
+| 41 | DIR_INDEX(path, revision) | Return the LIST_EX index within the parent if the revision matches |
 
 Anonymous pipes hold 4096 bytes. Empty reads and full writes use thread wait
 queues. After the last writer closes, readers drain available data then get
@@ -142,6 +143,17 @@ permissions, validation, busy checks and results. Refresh and reselect after
 a conflict. Never retry deletion automatically on the new path. Relative
 paths require a fresh listing after changing working directory too. No lock
 or snapshot spans calls.
+
+Use `dir_index(path, revision)` to locate a renamed entry. The zero-based
+index skips deleted records and dot entries, counting a long name and alias
+once. Root has no parent index and returns -22. A stale version returns -11.
+FAT counts entries during lookup. Recheck the revision when reading the page.
+
+Pass `SCENE_O_STABLE` (128) alone to OPEN for a read handle that excludes
+writers. Existing writers block this open with -16. Reads may continue,
+but opening for write or truncation returns -16 until the final stable
+reference closes, including DUP2 and inherited handles. Aliases have the
+same protection. Files uses this mode for previews and copies.
 
 ## Moving and publishing files
 

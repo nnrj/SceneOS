@@ -35,6 +35,7 @@ int stat(const char *path, struct scene_stat *info);
 int rename(const char *source, const char *target);
 int publish(int fd, const char *target);
 int64_t fs_revision(void);
+int dir_index(const char *path, int64_t revision);
 int fs_guarded(int64_t revision, uint64_t operation, const char *path, uintptr_t argument);
 int puts(const char *text);
 int64_t send_message(uint64_t pid, const void *bytes, size_t size, uint64_t deadline);

@@ -1,5 +1,7 @@
 #include <scene.h>
 #include <string.h>
+#include <cells.h>
+#include "../browser/browser.h"
 
 static uint8_t expected[1301];
 static uint8_t actual[1301];
@@ -300,11 +302,71 @@ static int names(void) {
     return 0;
 }
 
+static int browser_text(void) {
+    static struct browser b;
+    if (!cells_init()) {
+        return 90;
+    }
+    b.mode = DETAILS;
+    const struct window_packet insert = {.operation = WINDOW_INSERT, .text = "文"};
+    for (unsigned i = 0; i < 255; ++i) {
+        edit_name(&b.edit, &insert);
+    }
+    b.size = strlen(b.edit.bytes);
+    if (b.size != SCENE_FILENAME_CAP - 1U || b.edit.cursor != b.size || b.edit.invalid) {
+        return 91;
+    }
+    memcpy(b.preview, b.edit.bytes, b.size);
+    if (binary_data(&b) || show_page(&b, 0, 0) != 720U || show_page(&b, 720U, 0) != b.size) {
+        return 92;
+    }
+    b.mode = REMOVE;
+    if (show_page(&b, 0, 0) != b.size) {
+        return 93;
+    }
+    for (unsigned i = 0; i < 86; ++i) {
+        edit_name(&b.edit, &insert);
+    }
+    if (b.edit.invalid || b.edit.cursor != SCENE_PATH_CAP - 1U) {
+        return 94;
+    }
+    edit_name(&b.edit, &insert);
+    if (!b.edit.invalid || strlen(b.edit.bytes) != SCENE_PATH_CAP - 1U) {
+        return 95;
+    }
+    edit_name(&b.edit, &(struct window_packet){.operation = WINDOW_KEY, .key = 3});
+    edit_name(&b.edit, &(struct window_packet){.operation = WINDOW_INSERT, .text = "a🚀文"});
+    edit_name(&b.edit, &(struct window_packet){.operation = WINDOW_KEY, .key = SCENE_SPECIAL_LEFT});
+    edit_name(&b.edit, &(struct window_packet){.operation = WINDOW_KEY, .key = '\b'});
+    if (b.edit.invalid || b.edit.cursor != 1U || strcmp(b.edit.bytes, "a文")) {
+        return 96;
+    }
+    edit_name(&b.edit, &(struct window_packet){.operation = WINDOW_INSERT, .text = "b\xc2"});
+    if (!b.edit.invalid || strcmp(b.edit.bytes, "a文")) {
+        return 97;
+    }
+    b.mode = PREVIEW;
+    b.size = PREVIEW_LIMIT;
+    b.binary = binary_data(&b);
+    if (!b.binary || show_page(&b, 0, 0) != 160U ||
+        show_page(&b, PREVIEW_LIMIT - 1U, 0) != PREVIEW_LIMIT) {
+        return 98;
+    }
+    puts("Files long Unicode name, editor capacity and preview paging verified");
+    return 0;
+}
+
 static int guarded_actions(void) {
     const char *path = "old.txt";
     const unsigned create = SCENE_O_CREAT | SCENE_O_EXCL | SCENE_O_WRONLY;
     const int64_t before = fs_revision();
     if (before <= 0 || scene_call(SCENE_SYS_FS_REVISION, 1, 0, 0, 0) != -SCENE_EINVAL ||
+        dir_index("/", before) != -SCENE_EINVAL || dir_index("/bin", before) != 0 ||
+        dir_index("/share", before) != 2 || dir_index("/data", before) != 1 ||
+        dir_index("/share/width.bin", before) != 4 || dir_index("test.dat", before) != 1 ||
+        dir_index("资料 2026", before) != 20 ||
+        dir_index("资料 2026/ABCDEF~2.TXT", before) != 1 ||
+        dir_index((const char *)UINTPTR_MAX, before) != -SCENE_EFAULT ||
         fs_guarded(before, SCENE_SYS_EXIT, path, 0) != -SCENE_EINVAL ||
         fs_guarded(before, SCENE_SYS_UNLINK, path, 1) != -SCENE_EINVAL ||
         fs_guarded(before, SCENE_SYS_MKDIR, (const char *)UINTPTR_MAX, 0) != -SCENE_EFAULT ||
@@ -318,6 +380,7 @@ static int guarded_actions(void) {
     const int64_t pid = spawn(2, args);
     struct scene_exit_status status;
     if (pid <= 0 || waitpid((uint64_t)pid, &status) != pid || status.code || status.fault ||
+        dir_index(path, selected) != -SCENE_EAGAIN ||
         fs_guarded(selected, SCENE_SYS_UNLINK, path, 0) != -SCENE_EAGAIN ||
         fs_guarded(selected, SCENE_SYS_RENAME, path, (uintptr_t)"moved") != -SCENE_EAGAIN ||
         fs_guarded(selected, SCENE_SYS_OPEN, path, SCENE_O_WRONLY | SCENE_O_TRUNC) != -SCENE_EAGAIN ||
@@ -329,9 +392,16 @@ static int guarded_actions(void) {
     if (refreshed <= selected || fs_guarded(refreshed, SCENE_SYS_OPEN, path, SCENE_O_RDWR) != 3 ||
         read(3, actual, 4) != 3 || memcmp(actual, "new", 3) ||
         fs_guarded(refreshed, SCENE_SYS_UNLINK, path, 0) != -SCENE_EBUSY ||
+        open(path, SCENE_O_STABLE) != -SCENE_EBUSY ||
+        open(path, SCENE_O_STABLE | SCENE_O_RDWR) != -SCENE_EINVAL ||
         lseek(3, 0, SCENE_SEEK_SET) || fs_revision() != refreshed ||
         write(3, "now", 3) != 3 || close(3) ||
         fs_guarded(refreshed, SCENE_SYS_UNLINK, path, 0) != -SCENE_EAGAIN ||
+        fs_guarded(fs_revision(), SCENE_SYS_OPEN, path, SCENE_O_STABLE) != 3 ||
+        dup2(3, 5) != 5 || close(3) || open(path, SCENE_O_RDONLY) != 3 ||
+        close(3) || open("OLD.TXT", SCENE_O_WRONLY | SCENE_O_TRUNC) != -SCENE_EBUSY ||
+        read(5, actual, 4) != 3 || memcmp(actual, "now", 3) || close(5) ||
+        open(path, SCENE_O_WRONLY) != 3 || close(3) ||
         fs_guarded(fs_revision(), SCENE_SYS_MKDIR, "fresh", 0) ||
         fs_guarded(fs_revision(), SCENE_SYS_RENAME, path, (uintptr_t)"fresh/moved") ||
         fs_guarded(fs_revision(), SCENE_SYS_CHDIR, "fresh", 0) ||
@@ -341,11 +411,27 @@ static int guarded_actions(void) {
         return 85;
     }
     puts("Guarded file actions rejected stale selections after replacement and rewrite");
+    if (open("资料 2026/abcdefghijkl🚀.txt", SCENE_O_STABLE) != 3) {
+        return 87;
+    }
+    const char *reader[] = {"/bin/files", "reader"};
+    const int64_t other = spawn(2, reader);
+    if (other <= 0 || waitpid((uint64_t)other, &status) != other || status.code || status.fault ||
+        close(3) || open("资料 2026/ABCDEF~2.TXT", SCENE_O_WRONLY) != 3 || close(3)) {
+        return 88;
+    }
+    puts("Stable readers, inherited handles, aliases and directory indices verified");
     return 0;
 }
 
 int main(int argc, char **argv) {
     char name[SCENE_NAME_MAX];
+    if (argc == 2 && strcmp(argv[1], "reader") == 0) {
+        return close(3) == 0 &&
+            open("资料 2026/ABCDEF~2.TXT", SCENE_O_WRONLY | SCENE_O_TRUNC) == -SCENE_EBUSY &&
+            open("资料 2026/ABCDEF~2.TXT", SCENE_O_STABLE) == 3 &&
+            read(3, actual, 2) == 2 && actual[0] == 9 && actual[1] == 46 ? 0 : 89;
+    }
     if (argc == 2 && strcmp(argv[1], "replace") == 0) {
         return unlink("old.txt") == 0 &&
             open("old.txt", SCENE_O_CREAT | SCENE_O_EXCL | SCENE_O_WRONLY) == 3 &&
@@ -438,6 +524,10 @@ int main(int argc, char **argv) {
     const int guarded = guarded_actions();
     if (guarded != 0) {
         return guarded;
+    }
+    const int checked = browser_text();
+    if (checked) {
+        return checked;
     }
     if (listdir(".", 19, name) != 1 || strcmp(name, "NOTES") ||
         listdir(".", 20, name) != 1 || strcmp(name, "资料 2026") || listdir(".", 21, name) != 0) {

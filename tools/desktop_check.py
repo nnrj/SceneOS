@@ -16,12 +16,32 @@ else:
 GLYPHS = {
     "0": (14, 17, 19, 21, 25, 17, 14),
     "1": (4, 12, 4, 4, 4, 4, 14),
+    "2": (14, 17, 1, 2, 4, 8, 31),
+    "3": (30, 1, 1, 14, 1, 1, 30),
+    "4": (2, 6, 10, 18, 31, 2, 2),
+    "7": (31, 1, 2, 4, 8, 8, 8),
+    "F": (31, 16, 16, 30, 16, 16, 16),
+    "C": (14, 17, 16, 16, 16, 17, 14),
+    "R": (30, 17, 17, 30, 20, 18, 17),
+    "M": (17, 27, 21, 21, 17, 17, 17),
+    "a": (0, 0, 14, 1, 15, 17, 15),
+    "b": (16, 16, 30, 17, 17, 17, 30),
+    "r": (0, 0, 22, 25, 16, 16, 16),
+    "d": (1, 1, 15, 17, 17, 17, 15),
+    "e": (0, 0, 14, 17, 31, 16, 14),
+    "i": (4, 0, 12, 4, 4, 4, 14),
+    "l": (12, 4, 4, 4, 4, 4, 14),
+    "o": (0, 0, 14, 17, 17, 17, 14),
+    "p": (0, 0, 30, 17, 30, 16, 16),
+    "s": (0, 0, 15, 16, 14, 1, 30),
+    "n": (0, 0, 30, 17, 17, 17, 17),
+    "w": (0, 0, 17, 17, 21, 21, 10),
+    "y": (0, 0, 17, 17, 15, 1, 14),
     "5": (31, 16, 16, 30, 1, 1, 30),
     ".": (0, 0, 0, 0, 0, 0, 4),
     "é": (2, 4, 14, 17, 31, 16, 14),
     "€": (7, 8, 30, 8, 30, 8, 7),
     "z": (0, 0, 31, 2, 4, 8, 31),
-    "y": (0, 0, 17, 17, 15, 1, 14),
     "ü": (10, 0, 17, 17, 17, 17, 15),
     "P": (30, 17, 17, 30, 16, 16, 16),
     "U": (17, 17, 17, 17, 17, 17, 14),
@@ -73,12 +93,15 @@ def pointer(frame, x, y):
     return pixel(frame, x, y) == 0x091520 and pixel(frame, x + 1, y + 2) == 0xFFFFFF
 
 
-def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = False) -> None:
+def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = False,
+           file_manager: bool = False) -> None:
     directory = serial.parent
     dump = directory / "desktop-check.ppm"
     preview = directory / "desktop-clicked.png"
     composition = directory / "desktop-pinyin.png"
-    if windows:
+    if file_manager:
+        (directory / "desktop-files.png").unlink(missing_ok=True)
+    elif windows:
         (directory / "desktop-windows.png").unlink(missing_ok=True)
     else:
         preview.unlink(missing_ok=True)
@@ -171,6 +194,133 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         send("mouse_button 1")
         send("mouse_button 0")
 
+    def file_checks():
+        ink, paper, selected = 0x142E40, 0xF8FAFB, 0xD8F2EB
+        warn, teal = 0xAE3C20, 0x136A68
+
+        def row(f, i, name, bg=selected):
+            return text_at(f, 367, 290 + i * 37, name, 2, ink, bg)
+
+        def status(f, name, color=teal):
+            return text_at(f, 332, 517, name, 2, color, paper)
+
+        def at(x, y):
+            move(202 + x, 187 + y)
+            click()
+
+        def launch():
+            keys("f1 down down down ret")
+
+        keys("e c h o spc 1 0 spc shift-dot spc slash d a t a slash 1 ret")
+        expect("shell created source", lambda f: prompt(f, 4))
+        launch()
+        expect("Files showing the live volume", lambda f: row(f, 0, "1"))
+        keys("ret")
+        expect("text preview read 10", lambda f: text_at(f, 224, 273, "10", 2, ink, paper))
+        keys("esc delete ret")
+        expect("Enter alone cannot delete", lambda f: text_at(f, 224, 249, "1", 2, ink, paper))
+        keys("tab")
+        expect("Terminal active during confirmation", lambda f: prompt(f, 4)
+               and pixel(f, 270, 217) == TERM)
+        keys("e c h o spc 5 spc shift-dot spc slash d a t a slash 1 ret")
+        expect("Terminal replaced contents", lambda f: prompt(f, 5))
+        keys("shift-tab y")
+        expect("stale deletion refused", lambda f: status(f, "Files", warn))
+        keys("f5 ret")
+        expect("replacement survived", lambda f: text_at(f, 224, 273, "5", 2, ink, paper))
+        keys("esc")
+        at(220, 64)
+        expect("new folder dialog", lambda f: pixel(f, 260, 403) == 0x007D76)
+        keys("h e l l o ret")
+        expect("folder created", lambda f: row(f, 1, "HELLO", 0xFFFFFF))
+        keys("f 0 ret")
+        expect("empty file created", lambda f: row(f, 2, "0", 0xFFFFFF))
+        at(220, 179)
+        expect("clicked empty file", lambda f: row(f, 2, "0"))
+        keys("delete esc")
+        expect("deletion cancelled", lambda f: row(f, 2, "0"))
+        keys("delete y")
+        expect("empty file removed", lambda f: row(f, 1, "HELLO") and status(f, "Dele"))
+        keys("up c 1 ret")
+        expect("copy cannot clobber", lambda f: text_at(f, 242, 453, "alre", 2, warn, paper))
+        keys("ctrl-c h e l l o slash 0 ret")
+        expect("copy to subdirectory", lambda f: status(f, "Copy"))
+        keys("m h e l l o slash 1 ret")
+        expect("move to subdirectory", lambda f: row(f, 0, "HELLO") and status(f, "M"))
+        keys("delete y")
+        expect("nonempty deletion refused", lambda f: status(f, "dire", warn))
+        keys("ret")
+        expect("opened HELLO", lambda f: row(f, 0, "0") and row(f, 1, "1", 0xFFFFFF))
+        keys("f2 backspace f9 n i h a o spc spc f9")
+        expect("Pinyin name in editor", lambda f: han_at(f, 260, 385, "你好", ink, 0xFFFFFF))
+        keys("left 1 backspace ret")
+        expect("renamed using Unicode", lambda f: row(f, 0, "1", 0xFFFFFF) and
+               han_at(f, 367, 327, "你好", ink, selected))
+        try:
+            send("screendump desktop-files.png -f png")
+        except ValueError as error:
+            print(f"Optional preview unavailable: {error}")
+        keys("ret")
+        expect("Unicode copy contains 5", lambda f: text_at(f, 224, 273, "5", 2, ink, paper))
+        keys("esc f 0 ret f 2 ret f 3 ret f 4 ret f 7 ret home")
+        expect("first page full", lambda f: row(f, 0, "0") and row(f, 5, "4", 0xFFFFFF))
+        keys("f2 backspace " + "a " * 52 + "5 ret")
+        expect("long rename followed to page two", lambda f: row(f, 0, "aaa")
+               and text_at(f, 252, 533, "2", 1, 0xFFFFFF, 0x16364A))
+        keys("i")
+        expect("wrapped name in Info", lambda f: text_at(f, 224, 296, "aaaa5", 2, ink, paper))
+        keys("esc delete")
+        expect("complete name at deletion", lambda f: text_at(f, 224, 269, "aaaa5", 2, ink, paper))
+        at(515, 317)
+        expect("returned to previous page", lambda f: row(f, 0, "1") and row(f, 5, "7", 0xFFFFFF))
+        for name in ("7", "4", "3", "2"):
+            keys("end")
+            expect(f"select {name}", lambda f: row(f, "12347".index(name) + 1, name))
+            keys("delete y")
+        expect("two entries left", lambda f: han_at(f, 367, 327, "你好", ink, selected)
+               and pixel(f, 334, 365) == paper)
+        at(57, 177)
+        expect("read-only applications", lambda f: text_at(f, 367, 290, "bro", 2, ink, selected))
+        keys("n")
+        expect("read-only creation refused", lambda f: status(f, "read", warn))
+        keys("right")
+        expect("directory next page", lambda f: text_at(f, 252, 533, "2", 1, 0xFFFFFF, 0x16364A))
+        keys("left")
+        expect("back to last row of page one", lambda f: pixel(f, 321, 472) == teal)
+        keys("ret")
+        expect("ELF hex preview", lambda f: text_at(f, 224, 273, "7F", 2, 0x194A59, paper))
+        keys("esc")
+        move(429, 336)
+        monitor.wheel("down")
+        expect("wheel advances to next directory page", lambda f:
+               text_at(f, 252, 533, "2", 1, 0xFFFFFF, 0x16364A) and pixel(f, 321, 287) == teal)
+        monitor.wheel("down")
+        expect("wheel moves selection", lambda f: pixel(f, 321, 324) == teal)
+        at(56, 219)
+        keys("end")
+        expect("width resource selected", lambda f: row(f, 4, "wid"))
+        keys("c slash d a t a slash 2 ret")
+        expect("binary copy from archive", lambda f: status(f, "Copy"))
+        keys("up up")
+        expect("font resource selected", lambda f: row(f, 2, "plan"))
+        keys("c slash d a t a slash 3 ret")
+        expect("large copy progress", lambda f: pixel(f, 770, 405) == 0xDCDEE6)
+        keys("esc")
+        expect("large copy cancelled", lambda f: status(f, "Copy", warn))
+        keys("alt-f4")
+        expect("Files exited", lambda f: prompt(f, 5), "Desktop reaped browse")
+        launch()
+        expect("reopened volume", lambda f: row(f, 0, "2") and row(f, 1, "HELLO", 0xFFFFFF))
+        keys("end")
+        expect("last volume entry", lambda f: row(f, 1, "HELLO"))
+        keys("home")
+        expect("first volume entry", lambda f: row(f, 0, "2"))
+        keys("down ret")
+        expect("reopened Unicode entry", lambda f: han_at(f, 367, 327, "你好", ink, 0xFFFFFF))
+        keys("alt-f4")
+        expect("both instances reaped", lambda f: prompt(f, 5)
+               and check("reap").count("Desktop reaped browse") == 2)
+
     def window_checks():
         # Use the ordinary boot. A launch is successful only after the
         # client has drawn its own first frame through IPC.
@@ -187,7 +337,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         move(62, 739)
         click()
         expect("mouse Start", menu_open)
-        move(187, 627)
+        move(187, 577)
         click()
         expect("Calculator registered", calculator("0"))
         keys("5 shift-equal 5 ret")
@@ -262,6 +412,9 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         monitor = Monitor(process, deadline)
         expect("shell prompt, pointer and zero", lambda f: prompt(f, 3)
                and pointer(f, x, y) and digit(f, "0"), "Desktop ready")
+        if file_manager:
+            file_checks()
+            return
         if windows:
             window_checks()
             return

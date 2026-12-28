@@ -32,6 +32,7 @@ struct scene_fat_file {
 
 struct scene_fat_info {
     struct scene_fat_file file;
+    uint32_t index; /* Logical index in the parent, valid on path lookup. */
     uint32_t cluster;
     uint32_t size;
     bool directory;

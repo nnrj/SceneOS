@@ -76,6 +76,14 @@ INPUT 的截止时间为 0 时轮询，`UINT64_MAX` 表示无限等待。按键�
 Tab 和 Shift+Tab 按槽位顺序切换，Alt+F4 关闭前台应用。应用目录由
 `user/desktop/windows.c` 提供。缩放和更多字体仍在路线图中。
 
+## 文件与导航键
+
+窗口 KEY 保留原有编辑动作。Page Up、Page Down、F2、F5 分别映射到
+`SCENE_SPECIAL_PAGE_UP`、`SCENE_SPECIAL_PAGE_DOWN`、`SCENE_SPECIAL_RENAME`
+和 `SCENE_SPECIAL_REFRESH`。这些值在 Unicode 标量范围以外。旧客户端可忽略。
+Files 接收组合文本，在改名等对话框中使用 UTF-8 字节位置和字形格宽编辑。
+详情见[文件管理器](../development/user-programs.md)。
+
 ## 组合文本
 
 REGISTER 或旧式 OPEN 的 key 位 0（WINDOW_ACCEPT_TEXT）声明接收文本。
