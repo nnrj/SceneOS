@@ -125,6 +125,15 @@ See [RFC 3629 §3](https://www.rfc-editor.org/rfc/rfc3629#section-3) for the
 encoding range. The [desktop](desktop.md) owns layout and focus. Terminal edits
 scalars. General normalization and grapheme segmentation remain pending.
 
+`cells_init` loads BMP widths and the index of `/share/upper.bin`. The
+compositor uses `cells_load` to also read bitmaps. The four-byte SG01 magic
+precedes a little-endian uint32 count from 1 to 24576. Each little-endian
+uint32 index record holds a strictly increasing supplementary scalar in the
+upper 31 bits and width minus one in the low bit. The complete index precedes
+32-byte slots in the same order. Each has 16 rows of one or two bytes, MSB
+first, with trailing zero padding. Validate magic, count, ordering, range and
+total length. See [data sources](../../../THIRD_PARTY.md).
+
 `user/include/pinyin.h` is user-space only. After loading cell widths,
 `pinyin_init` validates the little-endian PY01 index with a 16-byte header,
 16-byte syllable records and 16-bit candidates. `pinyin_key` and `pinyin_click`

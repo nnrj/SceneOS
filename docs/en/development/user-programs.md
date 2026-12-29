@@ -111,6 +111,11 @@ absolute monotonic nanoseconds. `--programs` checks past, invalid and future
 deadlines. `--shell` checks fractions, errors, overflow and EOF for
 `sleep 0.001 | wc`.
 
+In Terminal or a Files name field press Ctrl+Shift+U and type one to six hex
+digits such as `1f680`. Press Enter, Space or click the preview to insert 🚀.
+Use Backspace to correct or Esc to cancel. Insertion never runs the command.
+Missing glyphs use a box and keep the original UTF-8 bytes on disk.
+
 F9 or Ctrl+Space toggles [offline Pinyin](input-and-ps2.md). Type `echo `
 then F9, `nihao`, Space twice and Enter. F9 restores the previous layout.
 Wide characters occupy two terminal cells.

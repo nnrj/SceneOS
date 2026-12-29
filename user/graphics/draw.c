@@ -7,9 +7,10 @@
 /* Read-only font data in the boot archive. Each BMP code point occupies a
  * fixed 32-byte slot with one or two bytes per scanline, MSB first. */
 static uint8_t plane[65536][32];
+static uint8_t extra[EXTRA_GLYPHS][32];
 
 int font_init(void) {
-    return cells_init() && read_resource("/share/plane.bin", plane, sizeof(plane));
+    return cells_load(extra) && read_resource("/share/plane.bin", plane, sizeof(plane));
 }
 
 /* Five columns, seven rows, MSB at the left. Lowercase has a five-row body. */
@@ -162,7 +163,9 @@ static void bitmap(struct surface s, int x, int y, uint32_t scalar, int scale, u
     const int dot = scale > 1 ? scale / 2 : 1;
     const int left = x + cells * (3 * scale - (4 * dot) / step);
     const int top = y + 4 * scale - (8 * dot) / step;
-    const uint8_t *rows = plane[scalar > 0xffffU ? SCENE_UTF8_INVALID : scalar];
+    static const uint8_t empty[32] = {0};
+    const int slot = scalar > 0xffffU ? extra_glyph(scalar) : -1;
+    const uint8_t *rows = scalar <= 0xffffU ? plane[scalar] : slot >= 0 ? extra[slot] : empty;
     int ink = 0;
     for (int row = 0; row < 16; ++row) {
         for (int bit = 0; bit < cells * 8; ++bit) {

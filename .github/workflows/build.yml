@@ -320,6 +320,12 @@ jobs:
       - name: Verify Settings in Release through PIC
         run: python3 tools/scenectl.py smoke --preset release --settings --pic --tsc-clock
 
+      - name: Verify Unicode entry, supplementary bitmaps and file names
+        run: python3 tools/scenectl.py smoke --codepoints
+
+      - name: Verify Unicode text in Release through PIC
+        run: python3 tools/scenectl.py smoke --preset release --codepoints --pic --tsc-clock
+
       - name: Build ordinary bootable image
         run: python3 tools/scenectl.py image
 
@@ -359,3 +365,4 @@ jobs:
             build/dev/desktop-clipboard.png
             build/dev/desktop-drag.png
             build/dev/desktop-settings.png
+            build/dev/desktop-unicode.png

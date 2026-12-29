@@ -973,6 +973,17 @@ python tools/scenectl.py smoke --mouse --timeout 10
   德语键位和配置冲突验证。宿主检查像素、配置字节、两份 FAT 和分配簇。
   `--programs` 检查设置授权、版本、校验和及边缘映射，`--files` 另验并发写入。
 
+### 2026-12-29 M5 补充平面与码位输入
+
+- 用缓存中的 GNU Unifont 16.0.04 重建 19572 个补充平面字形和格宽索引，
+  `python tools/text_assets.py --rebuild` 通过。终端下划线移到字形最后一行下方。
+  Terminal 或 Files 编辑框按 Ctrl+Shift+U，输入 1f680，点击预览或回车插入 🚀。
+- `build/verify/memory-20261229/codepoints/` 有 15 组通过。临时批处理给新图形测试
+  误用了 16 秒，三次超时。按项目默认 75 秒在 `codepoints-recheck/` 补跑。
+  普通 Dev/Release、Release PIC/TSC、Dev 双核本地调度已验四个字形像素、
+  点击提交、拒绝代理码位、切换焦点、选区复制、命令行读写和 Files 预览与改名。
+  宿主核对 UTF-16 长名、UTF-8 文件内容和两份 FAT。CI 增加两组 `--codepoints`。
+
 ## 建议下一步
 
 交互目标已达到。M1 初版完成，保留 M2 及以后未完项，并发审计随新模块持续更新。
@@ -980,7 +991,7 @@ python tools/scenectl.py smoke --mouse --timeout 10
 1. 绝对坐标随设备驱动接入，多核线程调度
    随 SMP 推进。保留 M2 真机电源状态与变频验收。
 2. M4 初版完成。Files 已接入现有 VFS。后续按路线图推进现代存储。
-3. 接续更多文字的字形、整形与输入法。
+3. 接续字素簇编辑、规范化显示、文字整形与拼音词组。
    编辑策略仍归客户端和输入服务，PS/2 驱动只负责原始事件。
 
 每个阶段都应同步：实现、自动化 QEMU 验收、CI、中英文项目/开发/API 文档。

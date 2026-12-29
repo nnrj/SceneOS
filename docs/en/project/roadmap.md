@@ -138,7 +138,8 @@ observable completion criteria.
 - Taskbar, terminal, counter, focus, dragging, minimize, close and relaunch.
   (initial version complete)
 - Ordinary-boot keyboard, mouse, screen and process-reaping checks. (`smoke --desktop`)
-- Unicode BMP bitmaps and Pinyin are available. Expand glyph coverage, shaping and input methods.
+- BMP and supplementary bitmaps, offline Pinyin and Unicode code point input. (initial version complete, `smoke --codepoints`, `--desktop`)
+- Continue grapheme editing, shaping and Pinyin phrases.
 - General registration, Start, multiple instances, Calculator and input loss
   recovery. (initial checks in `smoke --windows`, `--programs` and `--thread-wait`)
 - Mount revisions, guarded paths and tracked staging protect replacements

@@ -143,7 +143,7 @@ static void paint(void) {
     }
     paint_text(column, row, edit + start, visible, MINT);
     window_fill(18U + (column + left) * 12U,
-        29U + row * 20U, 10, 2, MINT);
+        30U + row * 20U, 10, 2, MINT);
     if (rejected != warning_visible) {
         window_fill(0, TERMINAL_H - 19U, TERMINAL_W, 19, BG);
         if (rejected) {

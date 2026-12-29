@@ -25,6 +25,7 @@ SOURCES = {
     "Unicode-License.txt": "e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96",
 }
 ASSETS = {
+    "upper.bin": "cf966f4b20685cf734525c119ac6fe85d7a00657f655dec098fc7559b5ca35ed",
     "plane.bin": "cffbb89ce8f854b3aed66a9461cdbc8aa546214efe9d2564046d6f29439274b5",
     "width.bin": "bbffc7d94ffcb1ccb891754691b7874af64c3b9e921dda4f1f6fb80b9950f085",
     "pinyin.bin": "f99be64c6f5018db19f63865a209bd5a2dc0692c4ae677251b0a9b20d255285c",
@@ -93,6 +94,30 @@ def font() -> tuple[bytes, bytes, set[int]]:
     return bytes(rows), bytes(wide), available
 
 
+def upper_font(tar: tarfile.TarFile, prefix: str) -> bytes:
+    # Take the actual printing glyphs, excluding generated unassigned-code
+    # placeholders and alternate regional variants of the same character.
+    glyphs = {}
+    for plane, name in enumerate(("plane01.hex", "zh-plane02.hex", "zh-plane03.hex"), 1):
+        path = f"{prefix}font/plane{plane:02d}/{name}"
+        for line in tar.extractfile(path):
+            code, pattern = line.decode("ascii").strip().split(":")
+            scalar = int(code, 16)
+            data = bytes.fromhex(pattern)
+            if scalar >> 16 != plane or scalar in glyphs or len(data) not in (16, 32):
+                raise ValueError(f"invalid supplementary record {code}")
+            glyphs[scalar] = data
+    if len(glyphs) > 24576:
+        raise ValueError("supplementary table exceeds reader capacity")
+    index = bytearray(struct.pack("<4sI", b"SG01", len(glyphs)))
+    rows = bytearray()
+    for scalar, data in sorted(glyphs.items()):
+        index.extend(struct.pack("<I", (scalar << 1) | (len(data) == 32)))
+        rows.extend(data.ljust(32, b"\0"))
+    print(f"{len(glyphs)} supplementary glyphs")
+    return bytes(index + rows)
+
+
 def spelling(text: str) -> str:
     # Drop tone marks but preserve the distinction between u and umlaut-u.
     raw = unicodedata.normalize("NFD", text).replace("u\u0308", "v")
@@ -142,6 +167,7 @@ def rebuild() -> dict[str, bytes]:
         checked(CACHE / name, digest)
     with tarfile.open(CACHE / "unifont-16.0.04.tar.gz") as tar:
         prefix = "unifont-16.0.04/"
+        upper = upper_font(tar, prefix)
         makefile = tar.extractfile(prefix + "font/otfsrc/Makefile").read().decode()
         notice = makefile.split('COPYRIGHT = "', 1)[1].split('"', 1)[0].replace("\\\n", "")
         license_text = tar.extractfile(prefix + "OFL-1.1.txt").read().decode()
@@ -150,7 +176,8 @@ def rebuild() -> dict[str, bytes]:
                    f"{notice}\n\n{license_text}\n")
     plane, width, available = font()
     return {
-        "plane.bin": plane, "width.bin": width, "pinyin.bin": pinyin(available),
+        "plane.bin": plane, "width.bin": width, "upper.bin": upper,
+        "pinyin.bin": pinyin(available),
         "font.txt": font_notice.encode("utf-8"),
         "unicode.txt": (CACHE / "Unicode-License.txt").read_bytes(),
     }

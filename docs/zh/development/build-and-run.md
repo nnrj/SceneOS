@@ -151,6 +151,11 @@ Start、计算器和错误恢复、重复启动的应用各自独立、开满八
 限时 75 秒，宿主核对六项、七簇及两份 FAT。可选截图为 `build/<preset>/desktop-drag.png`。
 `--programs` 还验 1023 字节路径、丢包与乱序保护、遮挡、身份、超时和队列压力。
 
+`python tools/scenectl.py smoke --codepoints` 注入 PS/2 按键与点击，逐像素对照
+四个原始字形，检查非法代理码位、切换焦点、预览修正、单双格混排、选区与粘贴。
+终端写入后用 Files 预览、改名，宿主再核对长文件名、内容与两份 FAT。
+可选截图为 `build/<preset>/desktop-unicode.png`。默认限时 75 秒。
+
 `python tools/scenectl.py smoke --settings` 两次启动同一临时磁盘，每次默认限时 75 秒。
 先检查 125% 缩放和半速指针点击保存，切到 150% 后再次保存，核对终端局部刷新、
 Files 主题和配置字节。重启后验证德语布局、恢复默认值和拒绝覆盖外部文件。

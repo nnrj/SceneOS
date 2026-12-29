@@ -14,6 +14,7 @@ struct pinyin ime;
 static int ime_dirty;
 
 void cancel_composition(void) {
+    codepoint_cancel();
     if (ime.length) {
         pinyin_cancel(&ime);
         redraw = 1;
@@ -110,6 +111,7 @@ static void panel(void) {
         label(screen, lx - 122, y + 22, "F9 Pinyin", 2, 0xffabc9d5);
     }
     pinyin_panel(&ime, screen, y - 8);
+    codepoint_panel();
 }
 
 static void compose(void) {
@@ -118,7 +120,8 @@ static void compose(void) {
         const int y = screen.height - BAR - 8 - IME_PANEL_HEIGHT;
         pinyin_panel(&ime, screen, y + IME_PANEL_HEIGHT);
         present(screen, x, y, IME_PANEL_WIDTH, IME_PANEL_HEIGHT, x, y);
-    } else if (!redraw && !menu && !ime.length && dirty == focus && dirty >= 0 && !windows[dirty].minimized) {
+    } else if (!redraw && !menu && !ime.length && !codepoint_active() &&
+        dirty == focus && dirty >= 0 && !windows[dirty].minimized) {
         struct window *w = &windows[dirty];
         client(w, dirty_top, dirty_end);
         const int y = w->y + TITLE + dirty_top;
@@ -246,6 +249,9 @@ static void commit_pinyin(const char *out) {
 
 static void route_pointer(const struct scene_event *event) {
     const int press = (event->changed & event->buttons & SCENE_BUTTON_LEFT) != 0;
+    if (press && codepoint_click(mx, my)) {
+        return;
+    }
     if (ime.length && press) {
         char out[IME_OUTPUT];
         if (pinyin_click(&ime, mx, my, screen.width, screen.height - BAR - 8, out)) {
@@ -367,7 +373,7 @@ static void keyboard(const struct scene_raw_event *raw) {
         return;
     }
     if (code == SCENE_KEY_F9 ||
-        (code == SCENE_KEY_SPACE && (modifiers & SCENE_KEY_MODIFIER_CONTROL))) {
+        (code == SCENE_KEY_SPACE && !codepoint_active() && (modifiers & SCENE_KEY_MODIFIER_CONTROL))) {
         if (!repeat) {
             toggle_pinyin();
         }
@@ -377,6 +383,7 @@ static void keyboard(const struct scene_raw_event *raw) {
         if (!repeat && code == SCENE_KEY_F8) {
             change_layout();
         } else if (!repeat) {
+            cancel_composition();
             cycle((modifiers & SCENE_KEY_MODIFIER_SHIFT) ? -1 : 1);
         }
         return;
@@ -397,6 +404,9 @@ static void keyboard(const struct scene_raw_event *raw) {
             w->overflow = 0;
             redraw = 1;
         }
+        return;
+    }
+    if (w->accepts_text && codepoint_key(code, modifiers, repeat)) {
         return;
     }
     if (clipboard_key(code, modifiers, repeat)) {
@@ -508,6 +518,10 @@ int main(void) {
         return 8;
     }
     puts("Desktop pinyin candidates and bounds: verified");
+    if (!codepoint_test()) {
+        return 14;
+    }
+    puts("Desktop supplementary glyphs and Unicode entry: verified");
     if (!windows_test()) {
         return 10;
     }

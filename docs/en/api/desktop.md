@@ -134,6 +134,14 @@ replacement. Updates compare the old record, [open at the same revision](storage
 and use one journaled write without truncating. Reject conflicts, malformed
 records and occupied staging names. Abnormal exit may leave a staging file.
 
+## Composition commits
+
+WINDOW_ACCEPT_TEXT (1) enables WINDOW_INSERT (9) for the focused client.
+Pinyin commits a full edit. Ctrl+Shift+U commits one scalar. text holds up
+to 96 bytes of UTF-8 including the terminating zero. Validate the complete
+payload and available space before replacing a selection. The desktop
+consumes Enter during composition.
+
 ## File and navigation keys
 
 KEY retains the existing editing actions. Page Up, Page Down, F2 and F5

@@ -58,6 +58,11 @@ void output_pointer(int dx, int dy, uint32_t speed);
 void present(struct surface src, int x, int y, int w, int h, int dest_x, int dest_y);
 void paint_background(void);
 void cancel_composition(void);
+int codepoint_active(void);
+void codepoint_cancel(void);
+int codepoint_click(int x, int y);
+int codepoint_key(uint32_t code, uint32_t modifiers, int repeat);
+void codepoint_panel(void);
 int clamp(int value, int lo, int hi);
 
 int window_from_pid(uint64_t sender);
@@ -95,6 +100,7 @@ int clipboard_test(void);
 int drag_test(void);
 int preferences_test(void);
 int output_test(void);
+int codepoint_test(void);
 #endif
 
 #endif

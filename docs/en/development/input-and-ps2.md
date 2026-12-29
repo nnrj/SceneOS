@@ -60,9 +60,19 @@ composes in user space before routing by focus. Terminal edits Unicode scalars
 and uses [UTF-8](https://www.rfc-editor.org/rfc/rfc3629) for pipes and windows.
 A streaming decoder carries prefixes across reads and replaces malformed or
 truncated input. Built-in glyphs handle ASCII and layout-specific Latin symbols.
-Other text uses read-only bitmap and width tables. Non-BMP characters use the
-replacement glyph. Missing glyphs use a box. Normalization, grapheme editing
-and complex shaping remain pending.
+Other text uses read-only tables with 57,086 BMP bitmaps and 19,572 printing
+glyphs from planes 1–3. Missing supplementary characters occupy one cell and
+display a box. Normalization, grapheme editing and complex shaping remain pending.
+
+### Code point input
+
+Ctrl+Shift+U clears pending accents or Pinyin and retains the selected mode.
+Use US physical positions or keypad digits to type hexadecimal values. Use
+Backspace to edit, Esc to cancel, Enter, Space or the preview button to insert.
+Reject overlong input, non-hex digits, surrogates, values above U+10FFFF,
+C0/C1, DEL and the decoder sentinel U+FFFD. Changing focus, layout or Pinyin
+mode, clicking outside the panel or losing input cancels composition.
+See the [input API](../api/input-events.md).
 
 ### Offline Pinyin
 

@@ -95,7 +95,7 @@ def text_at(frame, x, y, text, scale, ink, paper):
 def prompt(frame, row):
     y = 161 + 20 * row
     return (text_at(frame, 88, y, "$", 2, 0xE3EDF0, TERM)
-            and pixel(frame, 112, y + 15) == 0x79E1C2)
+            and pixel(frame, 112, y + 16) == 0x79E1C2)
 
 
 def digit(frame, value, dx=0, dy=0):
@@ -108,12 +108,14 @@ def pointer(frame, x, y):
 
 def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = False,
            file_manager: bool = False, clipboard: bool = False, drag_drop: bool = False,
-           settings: bool = False, reboot: bool = False) -> None:
+           settings: bool = False, reboot: bool = False, codepoints: bool = False) -> None:
     directory = serial.parent
     dump = directory / "desktop-check.ppm"
     preview = directory / "desktop-clicked.png"
     composition = directory / "desktop-pinyin.png"
-    if settings:
+    if codepoints:
+        (directory / "desktop-unicode.png").unlink(missing_ok=True)
+    elif settings:
         if not reboot:
             (directory / "desktop-settings.png").unlink(missing_ok=True)
     elif drag_drop:
@@ -215,6 +217,84 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         send("mouse_button 1")
         send("mouse_button 0")
 
+    def codepoint_checks():
+        # Independent records from Unifont 16.0.04, before the SG01 conversion.
+        glyphs = {
+            0x10400: "000000003c4202023e424242423c0000",
+            0x1F680: "000078004600413040c820442026113808a00c4813a411030948062402120010",
+            0x20000: "0000fffe008000800080008000803f802000200020002000200020003ffc0000",
+            0x30000: "0000fffe01000100010001000100010001000100010001000120014001800100",
+        }
+        mint, ink = 0x79E1C2, 0x142E40
+
+        def match(f, x, y, values, fg=mint, bg=TERM, dot=1):
+            for value in values:
+                rows = bytes.fromhex(glyphs[value])
+                size = len(rows) // 16
+                for row in range(16):
+                    for col in range(8 * size):
+                        bit = rows[row * size + col // 8] & (0x80 >> (col % 8))
+                        if pixel(f, x + (2 * size + col) * dot, y + row * dot) != (fg if bit else bg):
+                            return False
+                x += 12 * size * dot
+            return True
+
+        def start(value):
+            keys("ctrl-shift-u " + " ".join(f"{value:x}"))
+
+        start(0xD800)
+        keys("ret")
+        expect("surrogate refused without submitting a line", lambda f:
+               prompt(f, 3) and text_at(f, 444, 639, "D800", 2, 0xFFB699, 0x112F43))
+        keys("esc f9 n i")
+        candidate("你")
+        start(0x1F680)
+        expect("hex preview replaces Pinyin composition", lambda f:
+               match(f, 666, 648, [0x1F680], 0xF2F9FA, 0x276255, dot=2))
+        try:
+            send("screendump desktop-unicode.png -f png")
+        except ValueError as error:
+            print(f"Optional preview unavailable: {error}")
+        keys("tab tab f9")
+        expect("focus change cancelled entry", lambda f: prompt(f, 3) and pixel(f, 298, 640) != 0x112F43)
+        keys("e c h o spc")
+        start(0x10400)
+        keys("ret")
+        start(0x1F681)
+        keys("backspace 0")
+        expect("edited preview", lambda f: match(f, 666, 648, [0x1F680], 0xF2F9FA, 0x276255, dot=2))
+        move(709, 659)
+        click()
+        pair = [0x10400, 0x1F680]
+        expect("one narrow and one wide scalar", lambda f:
+               match(f, 172, 221, pair) and pixel(f, 208, 237) == mint)
+        keys("shift-left ctrl-shift-c")
+        expect("whole four-byte scalar selected", lambda f:
+               match(f, 184, 221, [0x1F680], mint, 0x275573))
+        keys("end spc shift-dot spc slash d a t a slash ctrl-v ret")
+        expect("supplementary filename written", lambda f: prompt(f, 4))
+        keys("c a t spc slash d a t a slash ctrl-v ret")
+        expect("mixed widths read from disk", lambda f:
+               prompt(f, 6) and match(f, 64, 261, pair, 0xE3EDF0))
+        keys("f1 down down down ret")
+        expect("Files lists supplementary name", lambda f:
+               match(f, 367, 290, [0x1F680], ink, 0xD8F2EB))
+        keys("ret")
+        expect("Files UTF-8 text preview", lambda f: match(f, 224, 273, pair, ink, 0xF8FAFB))
+        keys("esc f2 backspace")
+        start(0x20000)
+        keys("spc")
+        start(0x30000)
+        keys("ret")
+        planes = [0x20000, 0x30000]
+        expect("supplementary ideographs in editor", lambda f:
+               match(f, 260, 385, planes, ink, 0xFFFFFF) and pixel(f, 308, 403) == 0x007D76)
+        keys("ret")
+        expect("supplementary name committed", lambda f:
+               match(f, 367, 290, planes, ink, 0xD8F2EB))
+        keys("alt-f4")
+        expect("Files closed", lambda f: prompt(f, 6), "Desktop reaped browse")
+
     def settings_checks():
         def pos(n, scale, extent):
             logical = extent * 100 // scale
@@ -263,7 +343,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
             # Windows keep their logical position when a larger workspace opens.
             def resumed(f):
                 return (text_at(f, 73, 170, "$", 2, 0xE3EDF0, TERM) and
-                        pixel(f, 97, 185) == 0x79E1C2)
+                        pixel(f, 97, 186) == 0x79E1C2)
 
             expect("shell replaced configuration", resumed)
             keys("shift-tab s")
@@ -350,7 +430,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         drag(469, 294, 112, 407)
         expect("Terminal inserted one quoted word", lambda f:
                text_at(f, 160, 281, '"/data/1 2"', 2, 0x79E1C2, TERM)
-               and pixel(f, 292, 296) == 0x79E1C2)
+               and pixel(f, 292, 297) == 0x79E1C2)
         keys("ret")
         expect("explicit Enter read dropped path", lambda f: prompt(f, 8) and digit(f, "0", 2)
                and text_at(f, 64, 301, "5", 2, 0xE3EDF0, TERM))
@@ -424,13 +504,13 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         expect("explicit evaluation", lambda f: calc(f, "5"))
         keys("ctrl-c alt-f4 ctrl-v")
         expect("selection replaced after source exit", lambda f:
-               text_at(f, 112, 221, "125", 2, mint, TERM) and pixel(f, 148, 236) == mint,
+               text_at(f, 112, 221, "125", 2, mint, TERM) and pixel(f, 148, 237) == mint,
                "Desktop reaped calculator")
         keys("tab ctrl-v")
         expect("pasted into Counter", lambda f: digit(f, "5"))
         keys("spc spc ctrl-c tab ctrl-a ctrl-v")
         expect("Counter to Terminal", lambda f:
-               text_at(f, 112, 221, "7", 2, mint, TERM) and pixel(f, 124, 236) == mint)
+               text_at(f, 112, 221, "7", 2, mint, TERM) and pixel(f, 124, 237) == mint)
         keys("ctrl-c f9 n i h a o spc spc f9 home shift-end")
         expect("wide selection", lambda f: han_at(f, 112, 221, "你好", mint, selected))
         keys("ctrl-insert tab shift-insert")
@@ -458,7 +538,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
                and text_at(f, 64, 281, "108", 2, white, TERM))
         keys("ctrl-shift-delete ctrl-v 1")
         expect("cleared clipboard", lambda f: text_at(f, 112, 301, "1", 2, mint, TERM)
-               and pixel(f, 124, 316) == mint)
+               and pixel(f, 124, 317) == mint)
         keys("ctrl-v ctrl-a")
         expect("empty clipboard does not insert", lambda f:
                text_at(f, 112, 301, "1", 2, mint, selected))
@@ -571,10 +651,10 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         expect("wheel moves selection", lambda f: pixel(f, 321, 324) == teal)
         at(56, 219)
         keys("end")
-        expect("width resource selected", lambda f: row(f, 4, "wid"))
+        expect("width resource selected", lambda f: row(f, 5, "wid"))
         keys("c slash d a t a slash 2 ret")
         expect("binary copy from archive", lambda f: status(f, "Copy"))
-        keys("up up")
+        keys("up up up")
         expect("font resource selected", lambda f: row(f, 2, "plan"))
         keys("c slash d a t a slash 3 ret")
         expect("large copy progress", lambda f: pixel(f, 770, 405) == 0xDCDEE6)
@@ -688,6 +768,9 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
             return
         expect("shell prompt, pointer and zero", lambda f: prompt(f, 3)
                and pointer(f, x, y) and digit(f, "0"), "Desktop ready")
+        if codepoints:
+            codepoint_checks()
+            return
         if settings:
             settings_checks()
             return
@@ -785,7 +868,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         keys("e c h o spc apostrophe e alt_r-e left backspace right")
         expect("scalar editing retained one accented letter", lambda f:
                text_at(f, 172, 261, "é", 2, 0x79E1C2, TERM)
-               and pixel(f, 184, 276) == 0x79E1C2)
+               and pixel(f, 184, 277) == 0x79E1C2)
         keys("apostrophe e left delete ret")
         expect("UTF-8 echo through pipes", lambda f: prompt(f, 7)
                and text_at(f, 64, 281, "é", 2, 0xE3EDF0, TERM))
@@ -813,10 +896,10 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         move(308, 677)
         click()
         expect("mouse selection inserted both characters", lambda f:
-               han_at(f, 172, 341, "你好", 0x79E1C2) and pixel(f, 220, 356) == 0x79E1C2)
+               han_at(f, 172, 341, "你好", 0x79E1C2) and pixel(f, 220, 357) == 0x79E1C2)
         keys("left backspace end")
         expect("wide character editing", lambda f:
-               han_at(f, 172, 341, "好", 0x79E1C2) and pixel(f, 196, 356) == 0x79E1C2)
+               han_at(f, 172, 341, "好", 0x79E1C2) and pixel(f, 196, 357) == 0x79E1C2)
         keys("left n i spc ret")
         expect("UTF-8 Chinese through shell pipes", lambda f:
                prompt(f, 11) and han_at(f, 64, 361, "你好", 0xE3EDF0))

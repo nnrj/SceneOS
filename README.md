@@ -16,6 +16,10 @@ and Ctrl+V to insert it in Terminal. Drag a file onto a folder to copy or move i
 Shift+Tab cycles back. Alt+F4 closes the
 focused window. See [Quick start](#quick-start).
 
+In Terminal or a Files name field, press Ctrl+Shift+U, type `1f680` and
+click the preview to insert 🚀. Use `smoke --codepoints` to test mixed-width
+text and supplementary file names.
+
 Open **Settings** with F1, Up, Enter. Choose a theme, scale, keyboard layout,
 Pinyin mode or pointer speed. Apply changes for the session or press S to save
 on the [data disk](docs/en/development/user-programs.md#settings).

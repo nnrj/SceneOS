@@ -680,7 +680,8 @@ def ata_options(image: Path, serial: str, slow: bool = False) -> list[str]:
 def command_smoke(arguments: argparse.Namespace) -> None:
     console = arguments.console or arguments.headless
     desktop_test = (arguments.desktop or arguments.windows or arguments.file_manager
-                    or arguments.clipboard or arguments.drag_drop or arguments.settings)
+                    or arguments.clipboard or arguments.drag_drop or arguments.settings
+                    or arguments.codepoints)
     if arguments.slow_disk and not arguments.block:
         raise SceneCtlError("--slow-disk requires --block")
     if arguments.accel != "tcg" and not (arguments.process or arguments.programs):
@@ -750,7 +751,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         desktop_check.verify(command, serial_log, arguments.timeout, windows=arguments.windows,
                              file_manager=arguments.file_manager, clipboard=arguments.clipboard,
                              drag_drop=arguments.drag_drop, settings=arguments.settings,
-                             reboot=getattr(arguments, "reboot", False))
+                             reboot=getattr(arguments, "reboot", False), codepoints=arguments.codepoints)
     elif interactive_input_test:
         process = subprocess.Popen(
             command,
@@ -1033,6 +1034,9 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                 raise SceneCtlError("local scheduler stopped during normal use")
     if arguments.windows:
         expected += ("Desktop reaped calculator",)
+    if arguments.codepoints:
+        expected += ("Desktop reaped browse",)
+        data_disk.verify_volume(data_path, {"\U00020000\U00030000": "\U00010400\U0001F680\n".encode()})
     if arguments.settings:
         expected += ("Desktop reaped settings",)
         if getattr(arguments, "reboot", False):
@@ -1130,6 +1134,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "Desktop clipboard transfers, authorization and pressure: verified",
             "Desktop drag routing, timeout, stale peers and pressure: verified",
             "Desktop settings permissions, record integrity and scale edges: verified",
+            "Desktop supplementary glyphs and Unicode entry: verified",
             "Terminal rejected incomplete input: verified",
             "Desktop raw and legacy input retry: verified",
         )
@@ -1441,6 +1446,8 @@ def parser() -> argparse.ArgumentParser:
                              help="drag paths into Terminal and transfer files across Files windows")
     fault_tests.add_argument("--settings", action="store_true",
                              help="verify scaled input and preferences across two desktop boots")
+    fault_tests.add_argument("--codepoints", action="store_true",
+                             help="type and verify supplementary Unicode in Terminal and Files")
     fault_tests.add_argument("--windows", action="store_true",
                              help="drive Start, overlapping clients and Calculator through PS/2")
     fault_tests.add_argument(
