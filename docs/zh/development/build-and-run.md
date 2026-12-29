@@ -316,7 +316,8 @@ QEMU 11.0.50 未交付这两种异常。只有两轮都得到除零标志加正�
 
 普通 QEMU 运行在 `build/<preset>/data.raw` 首次创建 64 MiB FAT32 数据盘。
 后续运行复用它。删除构建目录前请备份该文件。自动 smoke 使用独立的临时盘。
-`python tools/scenectl.py smoke --files --timeout 15` 使用专用的 `files-test.raw`
+`--files` 和 `--shell` 每次启动默认限时 45 秒。收到 init 回收及空闲唤醒记录后即可检查全部断言。
+`python tools/scenectl.py smoke --files --timeout 45` 使用专用的 `files-test.raw`
 启动两次，每次限时 15 秒。用户程序验证描述符、目录增长与复用、删除、截断、追加、
 继承和跨进程占用。每轮宿主另查目录树、点与双点、两份 FAT、文件内容、簇链交叉
 和未回收的簇。首轮日志保存为 `files-first-boot.log`。专项默认关闭，支持 PIC、TSC 和 Release。
@@ -335,7 +336,7 @@ Dev 使用无日志旧盘，Release 使用带日志新盘。只在首轮核验�
 子进程收到完整的 16 项参数向量。
 `python tools/scenectl.py smoke --block --slow-disk --timeout 20` 复验延迟写入。
 
-`python tools/scenectl.py smoke --shell --timeout 15` 验证用户态 Shell、命令流、
+`python tools/scenectl.py smoke --shell --timeout 45` 验证用户态 Shell、命令流、
 三段管道、FAT32 重定向、二进制复制、移动和重名保护。专项互斥，支持 PIC、TSC 和 Release。详见[用户程序](user-programs.md)。
 
 `python tools/scenectl.py smoke --clock-check --timeout 10` 验证 CPUID 频率

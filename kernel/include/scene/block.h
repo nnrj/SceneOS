@@ -28,6 +28,14 @@ struct scene_block_device {
     enum scene_block_result (*flush)(void *context);
 };
 
+/* Bootstrap starts one controller owner after mounting and enabling
+ * preemption. Only bootstrap can use direct I/O outside this interval.
+ * Keep the device and buffers live. Stop refuses pending I/O. */
+bool scene_block_start(const struct scene_block_device *device);
+bool scene_block_stop(const struct scene_block_device *device);
+bool scene_block_active(void);
+bool scene_block_attached(const struct scene_block_device *device);
+
 enum scene_block_result scene_block_read(const struct scene_block_device *device,
     uint64_t lba, size_t count, void *data);
 enum scene_block_result scene_block_write(const struct scene_block_device *device,

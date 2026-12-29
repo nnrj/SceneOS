@@ -119,7 +119,8 @@
 - [用户态抢占迁移、亲和性继承与跨核异常回收](../development/kernel-threads.md)。（初版完成，`--process --cpus 4`、`--shell --cpus 2`）
 - 跨核邮箱、权限撤销、八发送者竞争与退出回收。（初版完成，`--ipc --cpus 8`）
 - 跨核管道与只读归档共享偏移。（初版完成，`--shell --cpus 8`）
-- 继续完善共享子系统并发，进程生命周期、FAT32 和设备服务仍由 BSP 执行。
+- [跨核块请求与 FAT32 共享文件](../api/storage.md)。（初版完成，`--block --slow-disk`、`--files --cpus 8`）
+- 持续审计共享服务并发。进程生命周期、路径管理和控制器命令仍归 BSP。
 - USB、音频和现代存储，继续推进 AHCI。
 - 网络栈及 virtio-net/e1000。
 - AI 服务、结构化操作协议、权限和审计。

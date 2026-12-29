@@ -196,6 +196,7 @@ static bool region_rollback(void) {
 }
 
 static bool tree(const struct scene_file_image *file) {
+    const size_t baseline = scene_thread_count();
     const char *args[] = {"/bin/lifecycle", "parent"};
     scene_pid pid;
     if (!scene_process_spawn_args(scene_elf_load, file, 2, args, &pid)) {
@@ -214,7 +215,7 @@ static bool tree(const struct scene_file_image *file) {
         }
         scene_process_reap_orphans();
         if (collected && scene_process_count() == 0) {
-            return scene_thread_count() == 1U;
+            return scene_thread_count() == baseline;
         }
     } while (scene_thread_idle_once() != SCENE_IDLE_INVALID && scene_timer_ticks() - start < 300U);
     return false;

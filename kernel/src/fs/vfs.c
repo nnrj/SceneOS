@@ -68,6 +68,75 @@ static struct scene_block_device disk;
 static struct scene_fat32 volume;
 static bool mounted;
 static struct scene_files *active_files;
+#if defined(SCENEOS_FILES_SELF_TEST)
+static uint32_t disk_readers, disk_writers;
+
+void scene_test_disk_coverage(void) {
+    scene_log_u64("FAT32 read CPU mask: ", disk_readers);
+    scene_log_u64("FAT32 write CPU mask: ", disk_writers);
+}
+#endif
+
+/* Keep path resolution, revision checks and a complete FAT transaction
+ * together even when its owner sleeps for disk completion. A boot caller
+ * runs before there are other users of the volume. */
+struct volume_waiter {
+    struct volume_waiter *next;
+    struct scene_wait_queue ready;
+    bool granted;
+};
+
+static struct volume_waiter *first_waiter, *last_waiter;
+static bool volume_busy;
+
+static bool owns_volume(void *context) {
+    return ((const struct volume_waiter *)context)->granted;
+}
+
+static bool enter_volume(void) {
+    const bool worker = scene_thread_can_wait();
+    if (!worker && !scene_thread_bootstrap()) {
+        return false;
+    }
+    struct volume_waiter waiter = {0};
+    const uint64_t state = scene_condition_lock();
+    if (!volume_busy) {
+        volume_busy = true;
+        scene_condition_unlock(state);
+        return true;
+    }
+    if (!worker) {
+        scene_condition_unlock(state);
+        return false;
+    }
+    if (last_waiter) {
+        last_waiter->next = &waiter;
+    } else {
+        first_waiter = &waiter;
+    }
+    last_waiter = &waiter;
+    scene_condition_unlock(state);
+    /* An enqueued owner cannot leave its stack or lose its place on cancel. */
+    while (!scene_thread_wait(&waiter.ready, owns_volume, &waiter)) {
+    }
+    return true;
+}
+
+static void leave_volume(void) {
+    const uint64_t state = scene_condition_lock();
+    struct volume_waiter *next = first_waiter;
+    if (next) {
+        first_waiter = next->next;
+        if (!first_waiter) {
+            last_waiter = 0;
+        }
+        next->granted = true;
+        (void)scene_wait_queue_wake_one(&next->ready);
+    } else {
+        volume_busy = false;
+    }
+    scene_condition_unlock(state);
+}
 
 void scene_vfs_init(const struct scene_initramfs *root, bool virtio) {
     archive = root;
@@ -79,6 +148,23 @@ void scene_vfs_init(const struct scene_initramfs *root, bool virtio) {
         (void)scene_virtio_block_close(&disk);
     }
     scene_log_line(mounted ? "VFS: mounted FAT32 at /data" : "VFS: boot archive only");
+}
+
+bool scene_vfs_start(void) {
+    if (!mounted) {
+        return true;
+    }
+    if (!scene_block_start(&disk)) {
+        return false;
+    }
+    scene_log_line("VFS: queued disk service ready");
+    return true;
+}
+
+void scene_vfs_abort_start(void) {
+    if (mounted && !scene_block_stop(&disk)) {
+        scene_panic("Cannot stop disk after failed init launch");
+    }
 }
 
 static size_t copy_name(char *dst, const char *src) {
@@ -259,12 +345,12 @@ static int resolve(const struct scene_files *files, const char *path, enum walk_
 
 const struct scene_file_image *scene_vfs_executable(const char *path) {
     struct resolved node;
-    if (!scene_thread_preempt_disable()) {
+    if (!enter_volume()) {
         return 0;
     }
     const struct scene_file_image *file = resolve(scene_process_files(), path, EXISTING, &node) == 0
         ? scene_initramfs_open(archive, node.path, true) : 0;
-    (void)scene_thread_preempt_enable();
+    leave_volume();
     return file;
 }
 
@@ -540,7 +626,7 @@ static int64_t pipe_transfer(struct scene_open_file *end, bool write,
 
 /* A stable reader can coexist with ordinary readers. Compare entries by
  * their physical location, including handles opened through short aliases. */
-static bool conflicting_open(const struct scene_fat_info *info, uint64_t flags) {
+static bool conflicting_open_locked(const struct scene_fat_info *info, uint64_t flags) {
     for (const struct scene_files *f = active_files; f; f = f->next) {
         for (size_t i = 0; i < SCENE_FD_MAX; ++i) {
             const struct scene_open_file *file = f->entries[i];
@@ -556,6 +642,17 @@ static bool conflicting_open(const struct scene_fat_info *info, uint64_t flags) 
         }
     }
     return false;
+}
+
+/* Creation and exit still edit active_files with BSP scheduling excluded.
+ * Never retain an iterator across a wait or a scheduling point. */
+static bool conflicting_open(const struct scene_fat_info *info, uint64_t flags) {
+    if (!scene_thread_preempt_disable()) {
+        return true;
+    }
+    const bool conflict = conflicting_open_locked(info, flags);
+    (void)scene_thread_preempt_enable();
+    return conflict;
 }
 
 static int64_t open_file(struct scene_files *files, uintptr_t address, uint64_t flags) {
@@ -817,7 +914,7 @@ static bool contains_cluster(const uint32_t *clusters, uint32_t cluster) {
 
 /* Paths can have different spelling. Match the actual directory cluster or
  * short entry, including inherited and duplicated references in other tasks. */
-static bool referenced(const struct scene_fat_info *info, const struct scene_open_file *except) {
+static bool referenced_locked(const struct scene_fat_info *info, const struct scene_open_file *except) {
     for (const struct scene_files *f = active_files; f != 0; f = f->next) {
         if (info->directory) {
             if (contains_cluster(f->cwd_clusters, info->cluster)) {
@@ -834,6 +931,15 @@ static bool referenced(const struct scene_fat_info *info, const struct scene_ope
         }
     }
     return false;
+}
+
+static bool referenced(const struct scene_fat_info *info, const struct scene_open_file *except) {
+    if (!scene_thread_preempt_disable()) {
+        return true;
+    }
+    const bool held = referenced_locked(info, except);
+    (void)scene_thread_preempt_enable();
+    return held;
 }
 
 static int rename_to(struct scene_files *files, uint32_t parent,
@@ -1065,7 +1171,7 @@ static bool local_stream(const struct scene_open_file *file, uint64_t number) {
     }
     const bool io = number == SCENE_SYS_READ || number == SCENE_SYS_WRITE;
     return (file->kind == PIPE && (io || number == SCENE_SYS_POLL)) ||
-        (file->kind == ARCHIVE && (io || number == SCENE_SYS_SEEK));
+        ((file->kind == ARCHIVE || file->kind == DISK) && (io || number == SCENE_SYS_SEEK));
 }
 
 bool scene_vfs_local(uint64_t number, uint64_t fd) {
@@ -1080,6 +1186,25 @@ int64_t scene_vfs_call(uint64_t number, uint64_t a, uint64_t b, uint64_t c, uint
     }
     struct scene_open_file *file = a < SCENE_FD_MAX ? files->entries[a] : 0;
     if (local_stream(file, number)) {
+        if (file->kind == DISK) {
+            /* The descriptor keeps this object alive. Volume ownership
+             * covers both the shared position and the entire transaction. */
+            if (!enter_volume()) {
+                return -SCENE_ECANCELED;
+            }
+            const int64_t result = number == SCENE_SYS_SEEK ? seek(file, (int64_t)b, c) :
+                transfer(file, number == SCENE_SYS_WRITE, b, c);
+#if defined(SCENEOS_FILES_SELF_TEST)
+            if (result > 0 && number == SCENE_SYS_READ) {
+                disk_readers |= UINT32_C(1) << scene_cpu_current();
+            }
+            if (result > 0 && number == SCENE_SYS_WRITE) {
+                disk_writers |= UINT32_C(1) << scene_cpu_current();
+            }
+#endif
+            leave_volume();
+            return result;
+        }
         if (file->kind == ARCHIVE) {
             return archive_io(file, number, b, c);
         }
@@ -1092,10 +1217,22 @@ int64_t scene_vfs_call(uint64_t number, uint64_t a, uint64_t b, uint64_t c, uint
     if (number == SCENE_SYS_READ && file == &console_in) {
         return scene_console_read(b, c);
     }
-    if (!scene_thread_preempt_disable()) {
-        return -SCENE_EINVAL;
+    /* Descriptor edits never sleep. In particular a console writer or
+     * the last pipe closer must be able to progress while the disk waits. */
+    if (number == SCENE_SYS_PIPE || number == SCENE_SYS_DUP2 || number == SCENE_SYS_CLOSE ||
+        number == SCENE_SYS_POLL || number == SCENE_SYS_GETCWD ||
+        (file && file->kind == CONSOLE && (number == SCENE_SYS_READ || number == SCENE_SYS_WRITE))) {
+        if (!scene_thread_preempt_disable()) {
+            return -SCENE_EINVAL;
+        }
+        const int64_t result = dispatch(files, number, a, b, c, d);
+        (void)scene_thread_preempt_enable();
+        return result;
+    }
+    if (!enter_volume()) {
+        return -SCENE_ECANCELED;
     }
     const int64_t result = dispatch(files, number, a, b, c, d);
-    (void)scene_thread_preempt_enable();
+    leave_volume();
     return result;
 }

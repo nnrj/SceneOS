@@ -510,8 +510,103 @@ static int tracked_copy(void) {
     return 0;
 }
 
+/* Eight processes append to one inherited file description while reading
+ * another file through independent offsets. Run before closing the volume
+ * test so the host can still check the exact persistent tree and both FATs. */
+enum { WRITERS = 8, RUNS = 2, UNIT = 73 };
+
+static int disk_peer(unsigned id) {
+    unsigned bits = (unsigned)scene_cpu_available();
+    if (!bits || bits > 255 || id >= WRITERS) {
+        return 1;
+    }
+    for (unsigned i = 0; i < id; ++i) {
+        bits &= bits - 1U;
+        if (!bits) {
+            bits = (unsigned)scene_cpu_available();
+        }
+    }
+    const unsigned bit = bits & (0U - bits);
+    struct scene_message token;
+    if (scene_set_affinity(bit) || open("round.txt", SCENE_O_RDONLY) != 4 ||
+        receive_message(&token, UINT64_MAX) != 1 || token.sender != (uint64_t)getppid()) {
+        return 2;
+    }
+    for (unsigned round = 0; round < RUNS; ++round) {
+        const unsigned offset = id * UNIT + round;
+        if (scene_cpu_index() != __builtin_ctz(bit) ||
+            lseek(4, offset, SCENE_SEEK_SET) != offset ||
+            read(4, (void *)UINTPTR_MAX, UNIT) != -SCENE_EFAULT ||
+            lseek(4, 0, SCENE_SEEK_CUR) != offset ||
+            read(4, actual, UNIT) != UNIT) {
+            return 3;
+        }
+        for (unsigned j = 0; j < UNIT; ++j) {
+            if (actual[j] != (uint8_t)((offset + j) * 37U + 9U)) {
+                return 4;
+            }
+            actual[j] = (uint8_t)(id + round * WRITERS + j);
+        }
+        if (write(3, actual, UNIT) != UNIT) {
+            return 5;
+        }
+    }
+    return 0;
+}
+
+static int shared_disk(void) {
+    uint64_t peers[WRITERS];
+    const int fd = open("many.dat", SCENE_O_CREAT | SCENE_O_EXCL | SCENE_O_RDWR | SCENE_O_APPEND);
+    if (fd != 3) {
+        return 0;
+    }
+    for (unsigned i = 0; i < WRITERS; ++i) {
+        const char digit[] = {(char)('0' + i), 0};
+        const char *args[] = {"/bin/files", "append", digit};
+        const int64_t pid = spawn(3, args);
+        if (pid <= 0) {
+            return 0;
+        }
+        peers[i] = (uint64_t)pid;
+    }
+    for (unsigned i = 0; i < WRITERS; ++i) {
+        if (send_message(peers[i], "g", 1, UINT64_MAX) != 1) {
+            return 0;
+        }
+    }
+    for (unsigned i = 0; i < WRITERS; ++i) {
+        struct scene_exit_status status;
+        if (waitpid(peers[i], &status) != (int64_t)peers[i] || status.code || status.fault) {
+            return 0;
+        }
+    }
+    const int length = WRITERS * RUNS * UNIT;
+    if (lseek(fd, 0, SCENE_SEEK_CUR) != length || lseek(fd, 0, SCENE_SEEK_SET) ||
+        read(fd, actual, sizeof(actual)) != length) {
+        return 0;
+    }
+    unsigned next[WRITERS] = {0};
+    for (unsigned i = 0; i < WRITERS * RUNS; ++i) {
+        const uint8_t *record = actual + i * UNIT;
+        const unsigned id = record[0] % WRITERS;
+        if (record[0] >= WRITERS * RUNS || record[0] / WRITERS != next[id]++) {
+            return 0;
+        }
+        for (unsigned j = 0; j < UNIT; ++j) {
+            if (record[j] != (uint8_t)(record[0] + j)) {
+                return 0;
+            }
+        }
+    }
+    return close(fd) == 0 && unlink("many.dat") == 0;
+}
+
 int main(int argc, char **argv) {
     char name[SCENE_NAME_MAX];
+    if (argc == 3 && strcmp(argv[1], "append") == 0 && argv[2][0] >= '0' &&
+        argv[2][0] <= '7' && !argv[2][1]) {
+        return disk_peer((unsigned)(argv[2][0] - '0'));
+    }
     if (argc == 2 && strcmp(argv[1], "replace-directory") == 0) {
         return open("ROUND.TXT", SCENE_O_WRONLY | SCENE_O_TRUNC) == -SCENE_EBUSY &&
             rename("dest", "original") == 0 && mkdir("dest") == 0 ? 0 : 104;
@@ -626,6 +721,10 @@ int main(int argc, char **argv) {
     if (tracked) {
         return tracked;
     }
+    if (!shared_disk()) {
+        return 110;
+    }
+    puts("Concurrent FAT32 shared append and isolated reader offsets verified");
     if (listdir(".", 19, name) != 1 || strcmp(name, "NOTES") ||
         listdir(".", 20, name) != 1 || strcmp(name, "资料 2026") || listdir(".", 21, name) != 0) {
         return 50;

@@ -113,6 +113,7 @@ static bool reset(volatile struct virtio_common *common) {
 static void interrupt(void *context) {
     struct virtio_pci *v = context;
     __atomic_fetch_add(&v->interrupts, 1, __ATOMIC_RELAXED);
+    (void)scene_wait_queue_wake_all(&v->completion);
 }
 
 bool virtio_begin(struct virtio_pci *v, const struct scene_pci_function *f,

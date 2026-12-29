@@ -2,6 +2,7 @@
 #include <scene/clock.h>
 #include <scene/log.h>
 #include <scene/thread.h>
+#include "../../core/thread_internal.h"
 
 #define DATA 0x1f0U
 #define COUNT 0x1f2U
@@ -53,7 +54,12 @@ static enum scene_block_result poll(bool data, bool command, uint64_t limit) {
                 return SCENE_BLOCK_OK;
             }
         }
-        __asm__ volatile ("pause");
+        const uint64_t now = scene_clock_monotonic_ns();
+        if (now - start > UINT64_C(200000) && scene_thread_can_wait()) {
+            (void)scene_thread_sleep_until(now + UINT64_C(1000000));
+        } else {
+            __asm__ volatile ("pause");
+        }
     } while (scene_clock_monotonic_ns() - start < limit);
     scene_log_hex(data ? "ATA data timeout, status: " : "ATA ready timeout, status: ", status);
     scene_log_u64("ATA elapsed ns: ", scene_clock_monotonic_ns() - start);
@@ -165,7 +171,7 @@ static enum scene_block_result identify(const char *serial, struct scene_block_d
 
 enum scene_block_result scene_ata_probe(const char *serial, struct scene_block_device *device) {
     if (serial == 0 || serial[0] == 0 || device == 0 || !scene_clock_ready() ||
-        !scene_thread_preempt_disable()) {
+        !scene_thread_bootstrap() || scene_block_active() || !scene_thread_preempt_disable()) {
         return SCENE_BLOCK_INVALID;
     }
     const enum scene_block_result result = identify(serial, device);

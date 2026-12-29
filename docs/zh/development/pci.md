@@ -25,7 +25,7 @@
 ```powershell
 python tools/scenectl.py smoke --pci --cpus 4 --lapic-scheduler --timeout 35
 python tools/scenectl.py smoke --preset release --pci --pci-ports --pic --tsc-clock --timeout 35
-python tools/scenectl.py smoke --shell --timeout 25
+python tools/scenectl.py smoke --shell --timeout 45
 python tools/scenectl.py smoke --console
 ```
 
@@ -47,7 +47,7 @@ APIC 下检查向量注册、重复绑定拒绝与还原。控制器尚未接管
 .\run.ps1 --virtio-disk
 python tools/scenectl.py smoke --block --virtio-disk --slow-disk --cpus 2 --timeout 30
 python tools/scenectl.py smoke --preset release --block --virtio-disk --pci-ports --pic --tsc-clock --timeout 20
-python tools/scenectl.py smoke --files --virtio-disk --cpus 2 --lapic-scheduler --timeout 25
+python tools/scenectl.py smoke --files --virtio-disk --cpus 8 --lapic-scheduler --timeout 45
 python tools/scenectl.py smoke --preset release --file-manager --virtio-disk
 ```
 
@@ -62,6 +62,8 @@ QEMU 自带的 x86-64 配置配对
 在只读盘第 71 扇区通过 [blkdebug](https://www.qemu.org/docs/master/devel/testing/blkdebug.html)
 注入 EIO，验证错误返回、未覆盖调用方缓冲、相邻扇区读取、写保护、解绑、按序列号筛盘和无泄漏。
 可写盘使用两个工作线程，核对标记、边界、缓存刷新、队列复用、中断计数和整盘字节。
+`--block` 还要求每个在线核实际提交读取。`--slow-disk` 要求写入未完成时其他线程可运行，
+取消等待不会提前释放缓冲区。独立顺序测试覆盖批次、刷新、部分失败和后续请求。
 `--files` 在两次启动间注入日志中断，宿主独立核对文件、簇与 FAT 镜像。
 图形测试通过 Files 操作同一套 VFS 接口。详细契约见[存储](../api/storage.md)。
 

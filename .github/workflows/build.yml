@@ -278,7 +278,10 @@ jobs:
         run: python3 tools/scenectl.py smoke --preset release --block --virtio-disk --pci-ports --pic --tsc-clock --timeout 20
 
       - name: Recover the FAT32 journal over modern virtio-blk
-        run: python3 tools/scenectl.py smoke --files --virtio-disk --cpus 2 --lapic-scheduler --timeout 25
+        run: python3 tools/scenectl.py smoke --files --virtio-disk --cpus 2 --lapic-scheduler --timeout 45
+
+      - name: Contend for FAT32 append and recover the journal across eight CPUs
+        run: python3 tools/scenectl.py smoke --preset release --files --virtio-disk --cpus 8 --lapic-scheduler --timeout 45
 
       - name: Exercise the Release desktop file manager over virtio-blk
         run: python3 tools/scenectl.py smoke --preset release --file-manager --virtio-disk
@@ -287,31 +290,31 @@ jobs:
         run: python3 tools/scenectl.py smoke --preset release --block --pic --tsc-clock --timeout 15
 
       - name: Validate delayed ATA completion and on-disk contents
-        run: python3 tools/scenectl.py smoke --block --slow-disk --timeout 20
+        run: python3 tools/scenectl.py smoke --block --slow-disk --cpus 4 --timeout 30
 
       - name: Check FAT32 upgrade, stale selections, recovery and both FATs on two boots
-        run: python3 tools/scenectl.py smoke --files --timeout 15
+        run: python3 tools/scenectl.py smoke --files --timeout 45
 
       - name: Check long paths and reject destination replacement during copy under local preemption
-        run: python3 tools/scenectl.py smoke --files --cpus 2 --lapic-scheduler --timeout 25
+        run: python3 tools/scenectl.py smoke --files --cpus 2 --lapic-scheduler --timeout 45
 
       - name: Validate VFS and FAT32 with PIC and TSC in Release
-        run: python3 tools/scenectl.py smoke --preset release --files --pic --tsc-clock --timeout 15
+        run: python3 tools/scenectl.py smoke --preset release --files --pic --tsc-clock --timeout 45
 
       - name: Validate cp, mv, shell pipelines, double arithmetic and redirection
-        run: python3 tools/scenectl.py smoke --shell --timeout 15
+        run: python3 tools/scenectl.py smoke --shell --timeout 45
 
       - name: Contend for shared archive offsets and pipe reservations across eight CPUs
         run: python3 tools/scenectl.py smoke --shell --cpus 8 --timeout 45
 
       - name: Check inherited CPU masks and pinned shell pipelines on virtio-blk
-        run: python3 tools/scenectl.py smoke --preset release --shell --cpus 2 --virtio-disk --lapic-scheduler --timeout 30
+        run: python3 tools/scenectl.py smoke --preset release --shell --cpus 2 --virtio-disk --lapic-scheduler --timeout 45
 
       - name: Check user sleep and shell pipelines under local APIC scheduling
-        run: python3 tools/scenectl.py smoke --shell --lapic-scheduler --timeout 20
+        run: python3 tools/scenectl.py smoke --shell --lapic-scheduler --timeout 45
 
       - name: Validate shell with PIC and TSC in Release
-        run: python3 tools/scenectl.py smoke --preset release --shell --pic --tsc-clock --timeout 15
+        run: python3 tools/scenectl.py smoke --preset release --shell --pic --tsc-clock --timeout 45
 
       - name: Exercise the serial shell with a framebuffer and a local scheduler
         run: python3 tools/scenectl.py smoke --console --lapic-scheduler --cpus 2

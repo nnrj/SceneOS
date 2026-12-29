@@ -208,6 +208,13 @@ twice, then press F9 and Enter. Enter `cat /data/你好` the same way to read
 `10`. Programs can enumerate long names with `listdir_ex` and `SCENE_FILENAME_CAP`.
 Use `SCENE_PATH_CAP` for paths.
 
+`python tools/scenectl.py smoke --files --cpus 8 --virtio-disk` pins eight
+children to CPUs. Each appends two 73-byte records via an inherited descriptor
+and reads an independently opened reference file, checking offset preservation
+on a bad destination. The parent checks all 16 records for size, contents and
+per-writer order before unlinking. Require read and write CPU masks and
+reclamation on both boots. The host checks the resulting directory tree.
+
 `python tools/scenectl.py smoke --shell --cpus 8 --timeout 45` starts eight
 writers and eight readers. Each writer reads 64 records at a shared archive
 offset and sends them down one pipe. Readers report through IPC. The parent

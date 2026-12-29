@@ -981,7 +981,11 @@ static enum wake_reason block_locked(struct scene_wait_queue *queue, uint64_t de
     return thread->wake_reason;
 }
 
-static bool can_wait(void) {
+bool scene_thread_bootstrap(void) {
+    return can_schedule() && !current_slot && !in_idle;
+}
+
+bool scene_thread_can_wait(void) {
     if (!initialized || !scene_arch_interrupts_enabled()) {
         return false;
     }
@@ -993,7 +997,7 @@ static bool can_wait(void) {
 }
 
 enum scene_wait_result scene_thread_sleep_until(uint64_t deadline_ns) {
-    if (!can_wait() || !scene_clock_ready() || deadline_ns == SCENE_WAIT_FOREVER) {
+    if (!scene_thread_can_wait() || !scene_clock_ready() || deadline_ns == SCENE_WAIT_FOREVER) {
         return SCENE_WAIT_INVALID;
     }
     const uint64_t state = scene_arch_interrupts_save();
@@ -1073,7 +1077,7 @@ enum scene_wait_result scene_thread_wait_until(
     struct scene_wait_queue *queue, scene_thread_condition condition,
     void *context, uint64_t deadline_ns
 ) {
-    if (!can_wait() || condition == 0 ||
+    if (!scene_thread_can_wait() || condition == 0 ||
         (deadline_ns != SCENE_WAIT_FOREVER && !scene_clock_ready())) {
         return SCENE_WAIT_INVALID;
     }

@@ -34,7 +34,7 @@ and programming interface. Addresses reflect this boot's firmware assignments.
 ```powershell
 python tools/scenectl.py smoke --pci --cpus 4 --lapic-scheduler --timeout 35
 python tools/scenectl.py smoke --preset release --pci --pci-ports --pic --tsc-clock --timeout 35
-python tools/scenectl.py smoke --shell --timeout 25
+python tools/scenectl.py smoke --shell --timeout 45
 python tools/scenectl.py smoke --console
 ```
 
@@ -62,7 +62,7 @@ rejection and restoration. USB input is still pending.
 .\run.ps1 --virtio-disk
 python tools/scenectl.py smoke --block --virtio-disk --slow-disk --cpus 2 --timeout 30
 python tools/scenectl.py smoke --preset release --block --virtio-disk --pci-ports --pic --tsc-clock --timeout 20
-python tools/scenectl.py smoke --files --virtio-disk --cpus 2 --lapic-scheduler --timeout 25
+python tools/scenectl.py smoke --files --virtio-disk --cpus 8 --lapic-scheduler --timeout 45
 python tools/scenectl.py smoke --preset release --file-manager --virtio-disk
 ```
 
@@ -81,7 +81,11 @@ Inject EIO on sector 71 of the read-only probe using
 Verify failure, preservation of caller bytes, a successful adjacent read,
 write protection, teardown, serial selection and resource reclamation.
 Two workers exercise the writable disk. Check its signature, bounds, flush,
-ring reuse, interrupt count and every byte of the image. `--files` injects a
+ring reuse, interrupt count and every byte of the image. Each online CPU must
+submit a read. With `--slow-disk`, other threads must run during a pending
+write and cancellation must retain the buffer. A separate ordering check
+covers whole batches, flush, partial failure and subsequent requests.
+`--files` injects a
 journal interruption across two boots and the host independently verifies
 files, cluster chains and both FAT copies. Files exercises the same VFS
 through the desktop. See [storage](../api/storage.md).

@@ -167,7 +167,8 @@ observable completion criteria.
   (Initial version complete, `--process --cpus 4` and `--shell --cpus 2`)
 - Cross-CPU mailboxes, grant revocation, eight competing senders and exit cleanup. (Initial version complete, `--ipc --cpus 8`)
 - Cross-CPU pipes and shared archive offsets. (Initial version complete, `--shell --cpus 8`)
-- Improve shared subsystem concurrency. Process lifecycle, FAT32 and device services still run on the BSP.
+- [Cross-CPU block requests and shared FAT32 files](../api/storage.md). (Initial version complete, `--block --slow-disk`, `--files --cpus 8`)
+- Continue shared service concurrency audits. Process lifecycle, paths and controller commands remain on the BSP.
 - USB, audio, and modern storage including AHCI.
 - Network stack with virtio-net or e1000.
 - AI service, structured operations, permissions, and auditing.

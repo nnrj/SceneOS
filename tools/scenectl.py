@@ -723,8 +723,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     if arguments.smp and (arguments.cpus < 2 or arguments.pic):
         raise SceneCtlError("--smp requires APIC and at least two CPUs")
     if arguments.timeout is None:
-        arguments.timeout = 75 if desktop_test else (
-            25 if arguments.cpus > 1 or console or arguments.programs else 10)
+        arguments.timeout = (75 if desktop_test else 45 if arguments.files or arguments.shell else
+                             25 if arguments.cpus > 1 or console or arguments.programs else 10)
     emulator = find_tool("qemu")
     if emulator is None:
         raise SceneCtlError("QEMU was not found; run doctor for details")
@@ -901,6 +901,23 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             process.wait()
             if process.stdin is not None:
                 process.stdin.close()
+    elif arguments.files or arguments.shell:
+        # These guests exit init after flushing all changes and checking
+        # reclamation. Preserve the idle-loop check even on very fast hosts.
+        with subprocess.Popen(command, cwd=ROOT) as process:
+            try:
+                deadline = time.monotonic() + arguments.timeout
+                while process.poll() is None and time.monotonic() < deadline:
+                    if serial_log.is_file():
+                        log = serial_log.read_bytes()
+                        if (b"[PANIC]" in log or b"[EXCEPTION]" in log or
+                                (b"Init process reaped" in log and
+                                 b"BSP idle interrupt wakeup: verified" in log)):
+                            break
+                    time.sleep(0.1)
+            finally:
+                if process.poll() is None:
+                    process.kill()
     else:
         try:
             subprocess.run(
@@ -1056,6 +1073,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             else "Scheduler timer: PIT",
         )
         if not arguments.thread_guard:
+            if not arguments.block:
+                expected += ("VFS: queued disk service ready",)
             expected += (
                 "Boot initramfs: ready",
                 "VFS: boot archive only" if arguments.block else "VFS: mounted FAT32 at /data",
@@ -1150,6 +1169,12 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "Interactive shell command stream verified",
         )
     if arguments.files:
+        disk_cpus = 1 if arguments.pic else (1 << arguments.cpus) - 1
+        expected += (
+            "Concurrent FAT32 shared append and isolated reader offsets verified",
+            f"FAT32 read CPU mask: {disk_cpus}",
+            f"FAT32 write CPU mask: {disk_cpus}",
+        )
         if getattr(arguments, "reboot", False):
             expected += ("FAT32 recovered sectors: 4", "FAT32 resumed cluster release: 14")
         expected += (
@@ -1184,8 +1209,10 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     if arguments.block:
         driver = "Virtio block" if arguments.virtio_disk else "ATA PIO"
         if arguments.slow_disk:
-            expected += (f"{driver} delayed writes: observed",)
+            expected += (f"{driver} delayed writes: observed",
+                         "Disk wait yielded CPU and retained cancelled buffer: verified")
         expected += (
+            f"Queued block I/O CPU mask: {1 if arguments.pic else (1 << arguments.cpus) - 1}",
             f"{driver} test device and sector signature: verified",
             "FAT32 disk full, damaged directories and mirror rejection: verified",
             "FAT32 write/flush cuts checked:",
@@ -1193,6 +1220,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "VFAT fragmented three-sector reuse: verified",
             "FAT32 rollback, interrupted replay and damage rejection: verified",
             "Block range and device identity rejection: verified",
+            "Block FIFO, barrier, cancellation and failed batch recovery: verified",
             f"{driver} worker writes, cache flush and readback: verified",
         )
         for lba in (63, 8190):
@@ -1547,7 +1575,7 @@ def parser() -> argparse.ArgumentParser:
     smoke.add_argument("--cpus", type=int, choices=range(1, 9), help="QEMU CPUs (1, or 4 for --smp)")
     smoke.add_argument("--lapic-scheduler", action="store_true",
                        help="prefer local APIC slices and one-shot idle wakeups, with PIT fallback")
-    smoke.add_argument("--timeout", type=int, help="seconds per boot (10, 25 for multiple CPUs, programs or serial console, 75 for graphical tests)")
+    smoke.add_argument("--timeout", type=int, help="seconds per boot (10, 25 for multiple CPUs, programs or serial console, 45 for files or shell, 75 for graphical tests)")
     smoke.add_argument("--slow-disk", action="store_true",
                        help="limit disposable --block media to two write requests per second")
     smoke.add_argument("--accel", choices=("tcg", "whpx", "kvm"), default="tcg",

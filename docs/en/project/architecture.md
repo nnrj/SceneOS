@@ -173,13 +173,13 @@ and builds the argument stack. The runtime calls `main` from `_start`.
 Ordinary boot runs `/bin/init`, which spawns and waits for `/bin/echo`.
 Init then launches and waits for the desktop.
 
-The M4 [block layer](../api/storage.md) checks requests and serializes
-synchronous transfers on the BSP. The x86-64 layer owns legacy ATA ports,
+The M4 [block layer](../api/storage.md) checks requests and queues
+transfers for a schedulable BSP worker. The x86-64 layer owns legacy ATA ports,
 identification and PIO commands. The validation disk is separate from boot media.
 The VFS unifies the read-only boot archive, serial console and optional FAT32
 volume. Each process has its own working directory and descriptor table.
-Children inherit entries sharing open-file offsets. Synchronous file operations
-exclude BSP scheduling with interrupts enabled. The VFS walks each component
+Children inherit entries sharing open-file offsets. FIFO volume ownership
+spans FAT32 journal operations and device waits. The VFS walks each component
 and tracks live tables to protect working directories and open files from
 removal. Ancestor clusters prevent directory cycles. Private creations can be
 published or discarded by descriptor. FAT32 manages entries, mirror checks
@@ -231,8 +231,9 @@ guarded stacks and reclamation. APs use a common ready set and local timer
 preemption. The [desktop](../api/desktop.md) uses these workers for large blits.
 User threads carry their private root and guarded stack between CPUs. Each CPU
 tracks its active root. It leaves the old root and stack before publishing
-the next dispatch. The BSP handles process lifecycle, FAT32 and devices.
-Pipe transfers, readiness, archive reads and shared seeks can stay on APs.
+the next dispatch. The BSP handles process lifecycle, paths and controller commands.
+APs can transfer pipe data, check readiness, read archives, read or write
+open FAT32 files and seek on shared descriptors.
 All scheduling CPUs can serve IPC and identity queries under the wait predicate
 lock, including the process registry and permission checks.
 Affinity applies to user execution. Clock and CPU queries run locally.

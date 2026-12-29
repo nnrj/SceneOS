@@ -169,6 +169,11 @@ ls "/data/课程 笔记"
 和回车。用相同方式输入 `cat /data/你好` 即可读回 `10`。程序枚举长名请用
 `listdir_ex` 和 `SCENE_FILENAME_CAP`，路径使用 `SCENE_PATH_CAP`。
 
+`python tools/scenectl.py smoke --files --cpus 8 --virtio-disk` 让八个子进程按核绑定，
+通过继承的追加描述符各写两条 73 字节记录，同时独立打开并读取参考文件，检查坏地址
+不推进偏移。父进程核对 16 条记录的长度、内容与各写入者顺序，移除临时文件。
+两次启动都检查读写核掩码和资源回收，宿主核对盘上目录树。
+
 `python tools/scenectl.py smoke --shell --cpus 8 --timeout 45` 同时运行八个写进程
 和八个读进程。写进程共享只读归档偏移，每个进程取 64 条记录写入同一管道。
 读进程经 IPC 汇报，父进程核对全部 512 项的编号、校验字段与各发送方序号。

@@ -14,6 +14,8 @@ struct scene_files {
 };
 
 void scene_vfs_init(const struct scene_initramfs *root, bool virtio);
+bool scene_vfs_start(void);
+void scene_vfs_abort_start(void);
 const struct scene_file_image *scene_vfs_executable(const char *path);
 void scene_files_init(struct scene_files *files, const struct scene_files *parent);
 bool scene_files_redirect(struct scene_files *files, uint64_t input, uint64_t output);
@@ -21,6 +23,9 @@ bool scene_files_valid_streams(const struct scene_files *files, uint64_t input, 
 void scene_files_release(struct scene_files *files);
 struct scene_files *scene_process_files(void);
 bool scene_vfs_local(uint64_t number, uint64_t fd);
+#if defined(SCENEOS_FILES_SELF_TEST)
+void scene_test_disk_coverage(void);
+#endif
 #if defined(SCENEOS_SHELL_SELF_TEST)
 void scene_test_stream_coverage(void);
 #endif

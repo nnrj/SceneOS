@@ -1,4 +1,5 @@
 #include "virtio_pci.h"
+#include "../core/thread_internal.h"
 
 #include <scene/clock.h>
 #include <scene/cpu.h>
@@ -48,6 +49,10 @@ static enum scene_block_result fault(struct controller *d, enum scene_block_resu
     return error;
 }
 
+static bool ready(void *context) {
+    return virtio_ready(context);
+}
+
 static enum scene_block_result command(struct controller *d, enum operation type,
         uint64_t lba, void *out, const void *in) {
     struct virtio_pci *v = &d->transport;
@@ -88,7 +93,20 @@ static enum scene_block_result command(struct controller *d, enum operation type
         if (scene_clock_monotonic_ns() - start >= IO_TIMEOUT) {
             return fault(d, SCENE_BLOCK_TIMEOUT);
         }
-        if (v->msix) {
+        if (scene_thread_can_wait()) {
+            /* Only a used ring entry completes a command. Recheck after
+             * unrelated MSI-X notifications, lost interrupts and cancellation. */
+            const uint64_t now = scene_clock_monotonic_ns();
+            if (v->msix) {
+                const uint64_t until = now + UINT64_C(20000000);
+                (void)scene_thread_wait_until(&v->completion, ready, q,
+                    until < start + IO_TIMEOUT ? until : start + IO_TIMEOUT);
+            } else if (now - start > UINT64_C(200000)) {
+                (void)scene_thread_sleep_until(now + UINT64_C(1000000));
+            } else {
+                scene_arch_cpu_relax();
+            }
+        } else if (v->msix) {
             /* Close the check/sleep race. Timer interrupts bound the wait
              * even if the device fails to send its completion message. */
             const uint64_t flags = scene_arch_interrupts_save();
@@ -186,7 +204,7 @@ static enum scene_block_result probe(const char serial[20], struct scene_block_d
 }
 
 enum scene_block_result scene_virtio_block_probe(const char *serial, struct scene_block_device *out) {
-    if (!serial || !serial[0] || !out || scene_cpu_current() != 0) {
+    if (!serial || !serial[0] || !out || !scene_thread_bootstrap() || scene_block_active()) {
         return SCENE_BLOCK_INVALID;
     }
     char wanted[20] = {0};
@@ -208,8 +226,8 @@ uint64_t scene_virtio_block_interrupts(void) {
 }
 
 bool scene_virtio_block_close(struct scene_block_device *device) {
-    if (!device || disk.bound != device || device->context != &disk || scene_cpu_current() != 0 ||
-            !scene_thread_preempt_disable()) {
+    if (!device || !scene_thread_bootstrap() || scene_block_active() || disk.bound != device ||
+            device->context != &disk || !scene_thread_preempt_disable()) {
         return false;
     }
     const bool ok = virtio_stop(&disk.transport);

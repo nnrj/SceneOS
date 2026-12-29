@@ -2,6 +2,7 @@
 #define SCENE_VIRTIO_PCI_H
 
 #include <scene/pci_driver.h>
+#include <scene/thread.h>
 
 #define VIRTIO_VERSION_1 (UINT64_C(1) << 32)
 #define VIRTIO_DESC_NEXT 1U
@@ -51,6 +52,7 @@ struct virtio_pci {
     unsigned notify_bar;
     uint32_t notify_offset, notify_size, multiplier;
     uint64_t interrupts;
+    struct scene_wait_queue completion;
     bool msix, master, online;
 };
 

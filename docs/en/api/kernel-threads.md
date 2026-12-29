@@ -38,7 +38,8 @@ and GS selectors and bases. Kernel code must not depend on user TLS.
   callback returns zero before starting. Slices must keep the supplied context live.
 
 BSP and AP workers can share wait queues, sleep, wake peers and cancel waits.
-Process lifecycle, FAT32, device control and worker creation and
+Any worker CPU may issue [block requests and FAT32 file I/O](storage.md).
+Process lifecycle, path management, device control and worker creation and
 collection remain on the BSP. Synchronous AP jobs have no current thread and
 `scene_thread_current()` returns zero there. AP threads must refresh CPU indices
 after potential preemption.

@@ -8,9 +8,23 @@ require initialized threads and IF set. `scene_block_read` and
 `scene_block_write` take a starting LBA and 1 to 8 sectors of 512 bytes.
 Range and wrap errors are rejected before transfer. An absent write callback
 marks a read-only device. `scene_block_flush` explicitly flushes the cache.
-One batch excludes BSP preemption while allowing hardware interrupts. Device
+Requests cannot interleave within one batch. Device
 errors can leave a prefix transferred. Callers own multi-call synchronization
 and recovery.
+
+### Controller ownership
+
+Only BSP bootstrap may probe, transfer directly and close while the service
+is inactive. After mount and preemption start, bootstrap calls
+`scene_block_start(&device)` and retains the original record. Only waitable
+BSP/AP workers may now submit for this device. Reject bootstrap, interrupt
+context, preemption guards, recursive submissions and copies of the record.
+A high-priority BSP worker processes whole batches and flushes in FIFO order,
+yielding while waiting for the device. Requests and completion queues live
+on the caller's stack. A cancelled wait retries until completion or failure.
+`scene_block_active()` checks the service and `scene_block_attached(&device)`
+checks record identity. Bootstrap calls `scene_block_stop(&device)` to stop
+and reap the worker. Stop fails while submissions are outstanding.
 
 ## Modern virtio-blk
 
@@ -18,7 +32,7 @@ and recovery.
 at a time. Probe multiple candidates with GET_ID and require an exact,
 nonempty, zero-padded serial of at most 20 bytes.
 `scene_virtio_block_probe(serial, out)` initializes a synchronous block
-device in normal BSP context. Retain the original record. Stop all users
+device on BSP bootstrap. Retain the original record. Stop all users
 before `scene_virtio_block_close(&device)` resets and unbinds the device.
 Read-only media omit write and flush callbacks. Writable media require FLUSH.
 VFS mounts only a matching disk with both callbacks.
@@ -31,8 +45,8 @@ a dedicated DMA page with up to 32 descriptors, available and used rings,
 a 16-byte header, a 512-byte bounce buffer and a status byte. Memory barriers
 order publication and consumption. Check the configuration generation around
 capacity reads and validate completion ID, size, status and generation.
-Only successful reads reach caller buffers. Synchronous waits exclude BSP
-preemption with hardware interrupts enabled. Slow disks may delay the desktop.
+Only successful reads reach caller buffers. The worker limits MSI-X waits
+to 20 ms per iteration to recover from lost notifications.
 
 MSI-X or timer interrupts wake the waiter. The used index indicates completion.
 Without MSI-X, poll and read ISR. Limit each request to two seconds and reset
@@ -48,7 +62,7 @@ resizing and hotplug are pending. See [PCI resources](pci.md) and
 checking serial, LBA support, capacity and logical sector size. The driver
 uses 28-bit LBA, polling PIO and cache flush. Limits per status wait are
 250 ms during probe and two seconds during ordinary commands. Interrupts stay
-enabled, though synchronous polling on slow hardware can delay the desktop.
+enabled. After 200 µs of polling, the worker sleeps with a 1 ms target between checks.
 Results distinguish absent devices, invalid requests, range, read-only, timeout
 and I/O failures. See the [ATA PIO programming reference](https://wiki.osdev.org/ATA_PIO_Mode)
 for ports and commands. Validation covers QEMU only. DMA, hotplug and channel
@@ -67,8 +81,11 @@ per second. The transfer must take at least 500 ms and every byte must match.
 Each process has 16 slots. Descriptors 0 to 2 initially target the console.
 Children inherit the working directory and descriptors. Inherited and duplicated
 entries share offsets. Close drops one reference. Exit releases outstanding
-references. FAT32 calls exclude BSP preemption, checking
-user buffers page by page. Calls transfer up to 4096 bytes and report actual
+references. FAT32 reads, writes and seeks may execute on the calling CPU.
+FIFO handoff grants exclusive ownership of a volume across path checks, shared
+offset changes, journaling, flush and commit. Release the wait lock before
+user copies and device waits. A slow operation can still delay other users
+of the same volume. Check user buffers page by page. Calls transfer up to 4096 bytes and report actual
 counts. A bad read destination preserves the offset. Errors are negative.
 
 Direct console reads in desktop mode return `-EAGAIN`. The graphical terminal

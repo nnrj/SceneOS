@@ -101,6 +101,10 @@ bool scene_program_boot(const struct scene_boot_info *info) {
     if (!scene_thread_preemption_start(2)) {
         return false;
     }
+    if (!scene_vfs_start()) {
+        (void)scene_thread_preemption_stop();
+        return false;
+    }
 #if defined(SCENEOS_PROGRAM_SELF_TEST)
     if (!scene_program_self_test(info, &root)) {
         scene_panic("ELF64 and initramfs self-test failed");
@@ -109,6 +113,7 @@ bool scene_program_boot(const struct scene_boot_info *info) {
     const char *args[] = {"/bin/init", mode};
     const int64_t pid = launch(mode != 0 ? 2U : 1U, args, 0);
     if (pid < 0) {
+        scene_vfs_abort_start();
         (void)scene_thread_preemption_stop();
         return false;
     }
@@ -127,6 +132,9 @@ void scene_program_collect(void) {
             scene_panic("Init failed");
         }
 #if defined(SCENEOS_CHECK_PROGRAM_SLABS)
+#if defined(SCENEOS_FILES_SELF_TEST)
+        scene_test_disk_coverage();
+#endif
 #if defined(SCENEOS_SHELL_SELF_TEST)
         scene_test_stream_coverage();
 #endif

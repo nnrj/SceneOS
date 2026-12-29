@@ -43,12 +43,12 @@ process still owns a single thread whose pin holds the root until reaping.
 Unmapping waits for every online CPU to acknowledge invalidation.
 
 CPU and monotonic clock queries return directly. Identity, yield, sleep, mailbox,
-pipe I/O, archive reads and seeks, and read-only PCI calls may run locally
+pipe I/O, archive reads, FAT32 file I/O, seeks and read-only PCI calls may run locally
 with interrupts enabled. Other calls and synchronous
 user faults preserve the entire frame. The faulting CPU reads CR2 first for
 page faults. The AP leaves the private root and stack before sending a
 completion bit and IPI. The BSP sets the thread READY and resumes service,
-including blocking or exiting. Process cleanup, FAT32 and device control
+including blocking or exiting. Process cleanup, path operations and controller commands
 remain serialized on the BSP.
 
 `python tools/scenectl.py smoke --process --cpus 4` runs twice. Both private
@@ -70,7 +70,7 @@ stack top, heap data, timeout, join and reclamation. Slice tests cover full
 capacity, one slot left and ample room. `--desktop --cpus 4` requires successful
 worker joins during actual desktop interaction.
 
-## BSP shared resource audit
+## Shared resource audit
 
 | Object | Concurrency boundary |
 | --- | --- |
@@ -80,6 +80,7 @@ worker joins during actual desktop interaction.
 | Memory and paging | Exclude preemption per operation and pin worker roots through reap. Callers own multi-step references |
 | Processes and IPC | BSP creates and reaps. The wait lock protects registration, unlink, parent identity and mailboxes. Retain peer IDs over waits |
 | Pipes and archive | Reserve ranges or offsets under the wait lock. Unlock before copying, notify after commit or rollback |
+| FAT32 and block I/O | The wait lock protects FIFO volume handoff and controller queues. Keep ownership through commit and retain stacks and buffers through device completion |
 | Display and input | Exclude scheduling across desktop publication and grant. A sole desktop worker owns the pending event and framebuffer writes |
 | Serial | Exclude scheduling per kernel record or user write. Fatal diagnostics can interrupt ordinary output |
 | Boot resources | Complete clock calibration, device initialization and read-only indexing before publishing user programs |

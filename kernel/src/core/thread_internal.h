@@ -13,6 +13,8 @@ bool scene_thread_reap_process(scene_thread_id id);
  * Nesting is allowed. No allocation, user copies, scheduling or I/O inside. */
 uint64_t scene_condition_lock(void);
 void scene_condition_unlock(uint64_t state);
+bool scene_thread_can_wait(void);
+bool scene_thread_bootstrap(void);
 
 /* Clock survey complete, IF enabled on the BSP. */
 void scene_parallel_init(void);
