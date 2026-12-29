@@ -58,6 +58,7 @@ set(SCENEOS_KERNEL_SOURCES
     src/drivers/virtio_pci.c
     src/drivers/ahci.c
     src/drivers/virtio_net.c
+    src/drivers/virtio_rng.c
     src/drivers/e1000.c
     src/drivers/virtio_block.c
     src/arch/x86_64/ata.c

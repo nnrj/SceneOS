@@ -5,6 +5,7 @@
 #include <scene/display.h>
 #include <scene/log.h>
 #include <scene/nic.h>
+#include <scene/entropy.h>
 #include <scene/process.h>
 #include <scene/program.h>
 #include <scene/slab.h>
@@ -123,6 +124,7 @@ bool scene_program_boot(const struct scene_boot_info *info) {
         return false;
     }
     init = (scene_pid)pid;
+    (void)scene_entropy_start();
     if (info->network) {
         const char *daemon[] = {"/bin/netd"};
         if (scene_nic_start(info->network)) {
@@ -163,7 +165,7 @@ void scene_program_collect(void) {
             scene_log_line("Network DMA released");
         }
 #if defined(SCENEOS_NETWORK_SELF_TEST)
-        if (!stopped || status.code || status.fault ||
+        if (!stopped || !scene_entropy_stop() || status.code || status.fault ||
             scene_service_lookup(SCENE_SERVICE_NETWORK) != -SCENE_ENODEV) {
             scene_panic("Network cleanup failed");
         }

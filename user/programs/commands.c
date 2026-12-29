@@ -86,6 +86,10 @@ int main(int argc, char **argv) {
         return 8;
     }
     puts("PCI snapshot ABI and lspci verified");
+    uint8_t random_byte;
+    if (scene_random(&random_byte, 1) != -SCENE_ENODEV) {
+        return 9;
+    }
     const int available = scene_cpu_available();
     if (!(available & 1) || available > 255 || scene_cpu_affinity() != available ||
         scene_set_affinity(0) != -SCENE_EINVAL ||

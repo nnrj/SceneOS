@@ -127,7 +127,8 @@
 - [SATA AHCI 数据盘、DMA 读写、刷新、故障恢复和 FAT32](../development/pci.md)。（初版完成，QEMU）
 - 按需扩展 USB 设备、集线器、音频路由与存储控制器支持。
 - [virtio-net、e1000、DHCPv4、ARP、ICMP 和 UDP](../development/network.md)。（QEMU 初版完成，`--network`）
-- 继续实现 DNS、TCP 和网络应用，保留实机验收。
+- [virtio-rng 与 DNS A 记录、别名追查](../api/network.md)。（UDP 初版完成，`--network`）
+- 继续实现 TCP、DNS 截断回退和网络应用，保留实机验收。
 - AI 服务、结构化操作协议、权限和审计。
 - 动态链接、应用包、并列运行库。
 - 稳定 ABI、自举工具链、旧程序持续兼容。

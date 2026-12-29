@@ -53,6 +53,8 @@ class Peer:
         self.wire = wire
         self.sent = set()
         self.exchanges = 0
+        self.domains = set()
+        self.retry = False
         self.listener = 0
         self.expiring = self.reacquire = False
         self.xid = b""
@@ -141,12 +143,67 @@ class Peer:
         if target == socket.inet_aton("192.0.2.100"):
             self.sent.add("timeout")
             return
-        check(target == GATEWAY, "off-subnet traffic did not resolve via gateway")
+        check(target in (GATEWAY, DNS), "off-subnet traffic did not resolve via gateway")
         base = data[:6]
-        self.send(0x0806, base + b"\0\2" + ROUTER + GATEWAY + CLIENT + GUEST)
+        self.send(0x0806, base + b"\0\2" + ROUTER + target + CLIENT + GUEST)
         if "arp" not in self.sent:
             self.send(0x0806, base + b"\0\1" + ROUTER + GATEWAY + bytes(6) + GUEST, True)
             self.sent.add("arp")
+
+    def dns(self, port, packet):
+        check(port >= 49152 and len(packet) >= 18 and
+              packet[2:12] == pack("!5H", 0x100, 1, 0, 0, 0) and
+              packet[-4:] == b"\0\1\0\1", "invalid DNS request")
+        label = packet[13:13 + packet[12]]
+        check(packet[13 + len(label):-4] == b"\4test\0", "expected one .test name")
+        self.domains.add(label)
+        q = packet[12:]
+        xid = packet[:2]
+        ptr = b"\xc0\x0c"
+        suffix = pack("!H", 0xc000 | (13 + len(label)))
+
+        def record(owner, kind, data):
+            return owner + pack("!HHIH", kind, 1, 60, len(data)) + data
+
+        def answer(*records, flags=0x8180):
+            return xid + pack("!5H", flags, 1, len(records), 0, 0) + q + b"".join(records)
+
+        valid = answer(record(ptr, 1, REMOTE))
+        wrong = answer(record(ptr, 1, GATEWAY))
+        if label == b"alias":
+            if not self.retry:
+                self.retry = True
+                return
+            canonical = b"\4host" + suffix
+            result = answer(record(b"\4junk" + suffix, 1, GATEWAY),
+                            record(canonical, 1, REMOTE), record(ptr, 5, canonical))
+        elif label == b"step":
+            result = answer(record(ptr, 5, b"\4host" + suffix))
+        elif label == b"missing":
+            result = answer(flags=0x8183)
+        elif label == b"empty":
+            result = answer()
+        elif label == b"cycle":
+            result = answer(record(ptr, 5, ptr))
+        elif label == b"large":
+            result = answer(flags=0x8380)
+        elif label == b"source":
+            self.udp(53, port, wrong, GATEWAY)
+            self.udp(54, port, wrong, DNS)
+            self.udp(53, port, bytes([wrong[0] ^ 1]) + wrong[1:], DNS)
+            result = valid
+        elif label == b"invalid":
+            self.udp(53, port, wrong.replace(b"invalid", b"unknown"), DNS)
+            offset = 12 + len(q)
+            self.udp(53, port, answer(record(pack("!H", 0xc000 | offset), 1, GATEWAY)), DNS)
+            self.udp(53, port, wrong[:-1], DNS)
+            result = valid
+        elif label == b"silent":
+            return
+        else:
+            check(label == b"host", "unexpected DNS name")
+            result = valid
+        self.udp(53, port, result, DNS)
 
     def input(self, frame):
         check(60 <= len(frame) <= 1514 and frame[6:12] == CLIENT, "bad Ethernet source or length")
@@ -177,6 +234,9 @@ class Peer:
         if (port, target) == (68, 67):
             self.dhcp(src, dest, data[8:])
             return
+        if dest == DNS and target == 53 and src == GUEST:
+            self.dns(port, data[8:])
+            return
         check(src == GUEST and dest == REMOTE, "wrong UDP route")
         if target == 9002:
             check(port == 7000 and data[8:] == b"expire" and "renew" in self.sent,
@@ -206,6 +266,8 @@ class Peer:
             self.sent.add("listen")
 
     def finish(self):
+        check(self.domains == set(b"silent missing empty cycle large alias step host source invalid".split()),
+              "missing DNS requests")
         required = {"discover", "request", "renew", "arp", "reply", "ping", "echo",
                     "listen", "send", "timeout", "unanswered", "rebind", "reacquire"}
         check(self.exchanges == 72 and not required - self.sent,

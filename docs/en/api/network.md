@@ -24,7 +24,8 @@ Frames contain 14 to 1514 bytes excluding FCS. User processes have no DMA mappin
 
 ## User programs
 
-Include `<net.h>` and link `user/libc/net.c`. Addresses and ports are host integers,
+Include `<net.h>` and link `user/libc/net.c`, plus `user/libc/dns.c` for resolution.
+Addresses and ports are host integers,
 e.g. `0xc000020f` for 192.0.2.15. Clear reserved in `struct net_peer`. Failures
 return negative errors and set errno. Deadlines are absolute monotonic nanoseconds,
 with -110 on timeout. Zero returns -11 without submission. Info, open and close use two seconds.
@@ -32,6 +33,7 @@ with -110 on timeout. Zero returns -11 without submission. Info, open and close 
 | Call | Success |
 | --- | --- |
 | `net_parse_ipv4(text, &ip)` | One for four valid decimal octets, otherwise zero |
+| `net_resolve(name, deadline, &ip)` | IPv4 literal or ASCII hostname to first A record, returns zero |
 | `net_info(&info)` | Zero and NIC details, address, mask, gateway, first DNS, lease seconds left, renewals, invalid packets and overflows. Zero address means no lease |
 | `net_ping(ip, deadline, &ns)` | Zero after a matching ICMP response, optional round trip in nanoseconds |
 | `udp_open(port)` | Positive handle. Port zero chooses 49152 through 65535. Explicit ports start at 1024. -98 if taken |
@@ -45,6 +47,16 @@ four datagrams in arrival order and drops new arrivals on overflow. Exited owner
 are reclaimed before the next open or during a periodic sweep. Loss of link or lease
 cancels waits with -100 and clears endpoints. Queuing does not guarantee delivery.
 A timeout cannot retract a frame already given to the device.
+
+## Name resolution
+
+Literals convert locally. Hostnames allow a trailing dot, up to 63 bytes per label
+and 255 bytes on the wire. Use the first DHCP DNS server, follow at most eight
+aliases under a single absolute deadline and send at most three UDP questions per
+name. The [random source](process.md) supplies ports and transaction IDs.
+No address or DNS returns -100, absent entropy -19, missing name or record -2,
+alias loops and server errors -5, truncation -90. Errors leave the output untouched.
+There is no cache, suffix search or DNSSEC validation.
 
 ## Protocol
 

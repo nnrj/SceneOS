@@ -14,6 +14,39 @@ static int run(size_t argc, const char *const *argv, int code) {
     return pid > 0 && waitpid((uint64_t)pid, &status) == pid && status.code == code && !status.fault;
 }
 
+static int entropy(void) {
+    uint8_t first[SCENE_RANDOM_MAX] = {0}, next[SCENE_RANDOM_MAX] = {0};
+    CHECK(scene_random(first, 0) == -SCENE_EINVAL);
+    CHECK(scene_random(first, sizeof(first) + 1) == -SCENE_EINVAL);
+    CHECK(scene_call(SCENE_SYS_RANDOM, (uintptr_t)first, 1, 1, 0) == -SCENE_EINVAL);
+    CHECK(scene_random(0, 1) == -SCENE_EFAULT);
+    const uint64_t until = deadline();
+    unsigned partial = 0;
+    for (unsigned i = 0; i < 5; ++i) {
+        unsigned done = 0;
+        while (done < sizeof(next)) {
+            const int n = scene_random(next + done, sizeof(next) - done);
+            CHECK(clock_ns() < until);
+            if (n == -SCENE_EAGAIN) {
+                (void)sleep_until(clock_ns() + SECOND / 100);
+                continue;
+            }
+            CHECK(n > 0 && (unsigned)n <= sizeof(next) - done);
+            if ((unsigned)n < sizeof(next) - done) {
+                ++partial;
+            }
+            done += (unsigned)n;
+        }
+        CHECK(memcmp(next, first, sizeof(next)));
+        memcpy(first, next, sizeof(first));
+    }
+    puts("Entropy bounds and replenishment verified");
+    if (partial) {
+        puts("Entropy short reads verified");
+    }
+    return 0;
+}
+
 static int permissions(void) {
     const int64_t server = service_pid(SCENE_SERVICE_NETWORK);
     CHECK(server > 0 && service_pid(0) == -SCENE_EINVAL);
@@ -90,6 +123,31 @@ static int datagrams(void) {
     return 0;
 }
 
+static int dns(void) {
+    uint32_t address = 0;
+    CHECK(!net_resolve("198.51.100.10", 0, &address) && address == REMOTE);
+    CHECK(net_resolve("bad..label", deadline(), &address) == -SCENE_EINVAL);
+    CHECK(net_resolve("bad-.label", deadline(), &address) == -SCENE_EINVAL);
+    CHECK(net_resolve("999.0.0.1", deadline(), &address) == -SCENE_EINVAL);
+    CHECK(net_resolve("invalid.test", 0, &address) == -SCENE_EAGAIN);
+    CHECK(net_resolve("silent.test", clock_ns() + SECOND / 3, &address) == -SCENE_ETIMEDOUT);
+    CHECK(net_resolve("missing.test", deadline(), &address) == -SCENE_ENOENT);
+    CHECK(net_resolve("empty.test", deadline(), &address) == -SCENE_ENOENT);
+    CHECK(net_resolve("cycle.test", deadline(), &address) == -SCENE_EIO);
+    CHECK(net_resolve("large.test", deadline(), &address) == -SCENE_EMSGSIZE);
+    CHECK(address == REMOTE);
+    const char *names[] = {"AlIaS.test.", "step.test", "source.test", "invalid.test"};
+    for (unsigned i = 0; i < sizeof(names) / sizeof(names[0]); ++i) {
+        address = 0;
+        CHECK(net_resolve(names[i], deadline(), &address) == 0 && address == REMOTE);
+    }
+    const char *resolve[] = {"/bin/net", "resolve", "host.test"};
+    const char *ping[] = {"/bin/net", "ping", "host.test"};
+    CHECK(run(3, resolve, 0) && run(3, ping, 0));
+    puts("DNS source, question, compression, retry and aliases verified");
+    return 0;
+}
+
 static int commands(void) {
     const char *info[] = {"/bin/net", "info"};
     const char *ping[] = {"/bin/net", "ping", "198.51.100.10"};
@@ -121,6 +179,7 @@ int main(int argc, char **argv) {
     } while (!info.address);
     CHECK(info.address == LOCAL && info.gateway == 0xc0000201U && info.dns == 0xc0000202U &&
           info.netmask == 0xffffff00U && info.nic.link);
+    CHECK(!entropy());
     CHECK(!permissions());
     CHECK(!datagrams());
     CHECK(!commands());
@@ -143,6 +202,7 @@ int main(int argc, char **argv) {
     CHECK(again > 0 && again != sock && !udp_close(again));
     CHECK(!net_ping(REMOTE, deadline(), 0));
     puts("Network lease expiry, reacquisition and handle invalidation verified");
+    CHECK(!dns());
     CHECK(info.invalid >= 5 && info.overflows == 1 && info.nic.received > 72 && info.nic.transmitted > 72);
     if (info.nic.interrupts) {
         puts("Network MSI-X delivery verified");

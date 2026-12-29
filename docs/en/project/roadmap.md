@@ -175,7 +175,8 @@ observable completion criteria.
 - [SATA AHCI data disk, DMA transfers, flush, recovery and FAT32](../development/pci.md). (Initial QEMU version complete)
 - Extend USB devices, hubs, audio routing and storage controllers as needed.
 - [virtio-net, e1000, DHCPv4, ARP, ICMP and UDP](../development/network.md). (Initial QEMU version complete, `--network`)
-- Continue DNS, TCP and applications. Hardware validation remains open.
+- [virtio-rng, DNS A records and alias following](../api/network.md). (Initial UDP version complete, `--network`)
+- Continue TCP, DNS truncation fallback and applications. Hardware validation remains open.
 - AI service, structured operations, permissions, and auditing.
 - Dynamic linking, application bundles, and side-by-side runtimes.
 - Stable ABI, self-hosting toolchain, and continuous legacy compatibility.

@@ -2,6 +2,7 @@
 #include <scene/address_space.h>
 #include <scene/audio.h>
 #include <scene/nic.h>
+#include <scene/entropy.h>
 #include <scene/pci.h>
 #include <scene/clock.h>
 #include <scene/display.h>
@@ -42,6 +43,8 @@ bool scene_syscall_local(uint64_t number, uint64_t first) {
 int64_t scene_syscall(uint64_t number, uint64_t a, uint64_t b, uint64_t c,
     uint64_t d, uint64_t e, uint64_t f) {
     switch (number) {
+        case SCENE_SYS_RANDOM:
+            return (c | d | e | f) ? -SCENE_EINVAL : scene_entropy_read(a, b);
         case SCENE_SYS_SERVICE:
             return (b | c | d | e | f) ? -SCENE_EINVAL : scene_service_lookup(a);
         case SCENE_SYS_NIC:

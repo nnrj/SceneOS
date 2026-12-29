@@ -648,11 +648,14 @@ def audio_options(backend: str | None, capture: Path | None = None) -> list[str]
             "-device", "hda-output,bus=soundcard.0,audiodev=output"]
 
 
-def net_options(net: str | None, backend: str = "user") -> list[str]:
+def net_options(net: str | None, backend: str = "user", short_reads: bool = False) -> list[str]:
     if not net:
         return []
     card = "virtio-net-pci,disable-legacy=on" if net == "virtio" else "e1000"
-    return ["-netdev", backend + ",id=link",
+    limit = ",max-bytes=97,period=5" if short_reads else ""
+    return ["-object", "rng-builtin,id=source",
+            "-device", "virtio-rng-pci,disable-legacy=on,rng=source" + limit,
+            "-netdev", backend + ",id=link",
             "-device", card + ",netdev=link,id=nic,mac=52:54:00:12:34:56,romfile="]
 
 
@@ -850,7 +853,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         "-machine", "q35,i8042=off" if arguments.headless or arguments.usb else "q35",
         *usb_options(arguments.usb),
         *net_options(arguments.net, "socket,connect=127.0.0.1:{port}" if arguments.network else
-                     "user,restrict=on"),
+                     "user,restrict=on", short_reads=arguments.network),
         *audio_options("wav" if arguments.audio else None, capture),
         "-accel", arguments.accel,
         "-smp", f"cpus={arguments.cpus},maxcpus={slots},sockets={slots},cores=1,threads=1"
@@ -1245,12 +1248,15 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                 raise SceneCtlError("local scheduler stopped during normal use")
     if arguments.net:
         expected += ("netd IPv4 service ready", "netd DHCP lease acquired",
+                     "virtio-rng: polling ready" if arguments.pic else "virtio-rng: MSI-X ready",
                      "e1000: polling ready" if arguments.net == "e1000" else
                      "virtio-net: polling ready" if arguments.pic else "virtio-net: MSI-X ready")
         if arguments.network:
             if arguments.net == "virtio" and not arguments.pic:
                 expected += ("Network MSI-X delivery verified",)
-            expected += ("Network service permissions and socket reclamation verified",
+            expected += ("Entropy bounds and replenishment verified",
+                         "Entropy short reads verified", "DNS source, question, compression, retry and aliases verified",
+                         "Network service permissions and socket reclamation verified",
                          "Network datagrams, routing and bounds verified",
                          "Network commands and renewal verified", "netd DHCP lease renewed",
                          "Network lease expiry, reacquisition and handle invalidation verified",
@@ -1797,7 +1803,7 @@ def parser() -> argparse.ArgumentParser:
     fault_tests.add_argument(
         "--network",
         action="store_true",
-        help="verify DHCP, ARP, ICMP and UDP over a private Ethernet link",
+        help="verify DHCP, ARP, ICMP, UDP and DNS over a private Ethernet link",
     )
     fault_tests.add_argument(
         "--audio",

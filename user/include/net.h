@@ -24,5 +24,6 @@ int udp_close(int socket);
 int udp_send(int socket, const struct net_peer *peer, const void *data, size_t size, uint64_t deadline);
 int udp_receive(int socket, struct net_peer *peer, void *data, size_t capacity, uint64_t deadline);
 int net_parse_ipv4(const char *text, uint32_t *ip);
+int net_resolve(const char *name, uint64_t deadline, uint32_t *ip);
 
 #endif

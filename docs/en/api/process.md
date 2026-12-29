@@ -78,6 +78,12 @@ Other calls enable interrupts during execution and mask them again for return. T
 | 46 | REQUEST | Call a user service, receive a request, reply or check an active caller |
 | 47 | SERVICE | Look up a [service PID](network.md) registered by the kernel |
 | 48 | NIC | [Ethernet operations](network.md) for the authorized network service |
+| 49 | RANDOM | Nonblocking virtio-rng read of 1 to 256 bytes, possibly short |
+
+`scene_random(data, size)` takes an address, length and four zeros. It returns the
+number of bytes written. Absent hardware returns -19, no completion -11, invalid
+arguments -22, bad address -14 and device error -5. Callers handle short reads.
+This interface depends on the random source provided by the VM.
 
 Pass zero for unused arguments. Each process can hold up to 32 regions of
 1 byte through 16 MiB each. Total rounded to 4096 bytes per region cannot

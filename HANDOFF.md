@@ -1183,6 +1183,15 @@ python tools/scenectl.py smoke --mouse --timeout 10
   net6 十组含首包 ICMP 等待 ARP、72 轮 UDP、串口命令、图形键鼠、Shell 和双配置普通启动。
   专项用本机隔离对端，未验证外部网络与真机。
 
+### M6 随机设备与域名解析
+
+- 内核调用 49 从现代 virtio-rng 读取 1 到 256 字节，支持短读与复制失败重试。
+  `--net` 自动附加 rng-builtin。独立镜像需手工提供该设备，缺少时 DNS 返回 -19。
+- `net resolve example.org`、ping 和 send 支持主机名。UDP 客户端核对来源与问题，
+  解压、跟随别名和重试。对端使用保留的 .test 名称。见[接口](docs/zh/api/network.md)。
+- rng1 两组，dns1 两组，dns2 最终十一组均通过。含限速短读、两种网卡、
+  MSI-X 与轮询、PCI、八核、USB、串口、桌面、Shell 无随机源与双配置普通启动。
+
 ## 建议下一步
 
 交互目标已达到。M1 初版完成，保留 M2 及以后未完项，并发审计随新模块持续更新。
@@ -1191,7 +1200,7 @@ python tools/scenectl.py smoke --mouse --timeout 10
    保留 M2 真机电源状态与变频验收。
 2. M4 初版完成。Files 已接入现有 VFS，三种磁盘路径共用块队列与日志。
 3. M5 定宽桌面初版完成。M6 已接入 PCI、MSI-X、DMA、virtio-blk 和跨核块请求。
-   USB HID、HDA 输出、AHCI、两种网卡与 IPv4 数据报初版已接入。接续 DNS、TCP 和应用，
+   USB HID、HDA 输出、AHCI、两种网卡、IPv4 数据报与 DNS 初版已接入。接续 TCP、DNS 截断回退和应用，
    持续完善共享服务并发与 ACPI，保留路线图远期工作。
 
 每个阶段都应同步：实现、自动化 QEMU 验收、CI、中英文项目/开发/API 文档。

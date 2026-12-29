@@ -92,7 +92,16 @@ int main(int argc, char **argv) {
     }
     uint32_t address;
     const uint64_t until = now() + UINT64_C(5000000000);
-    if (argc == 3 && !strcmp(argv[1], "ping") && net_parse_ipv4(argv[2], &address)) {
+    if (argc == 3 && (!strcmp(argv[1], "ping") || !strcmp(argv[1], "resolve"))) {
+        const int resolved = net_resolve(argv[2], until, &address);
+        if (resolved < 0) {
+            return report(resolved);
+        }
+        if (!strcmp(argv[1], "resolve")) {
+            ip(address);
+            text("\n");
+            return 0;
+        }
         uint64_t ns = 0;
         const int result = net_ping(address, until, &ns);
         if (result < 0) {
@@ -106,8 +115,13 @@ int main(int argc, char **argv) {
         return 0;
     }
     const int listen = argc == 3 && !strcmp(argv[1], "listen") && port_number(argv[2]);
-    if (listen || (argc == 5 && !strcmp(argv[1], "send") && net_parse_ipv4(argv[2], &address)
-                   && port_number(argv[3]))) {
+    if (listen || (argc == 5 && !strcmp(argv[1], "send") && port_number(argv[3]))) {
+        if (!listen) {
+            const int resolved = net_resolve(argv[2], until, &address);
+            if (resolved < 0) {
+                return report(resolved);
+            }
+        }
         const int sock = udp_open(listen ? port_number(argv[2]) : 0);
         if (sock < 0) {
             return report(sock);
@@ -126,6 +140,6 @@ int main(int argc, char **argv) {
         (void)udp_close(sock);
         return n < 0 ? report(n) : 0;
     }
-    puts("usage  net [info] | net ping IPv4 | net send IPv4 port text | net listen port");
+    puts("usage  net [info] | net resolve host | net ping host | net send host port text | net listen port");
     return 2;
 }
