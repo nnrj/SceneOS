@@ -22,6 +22,13 @@ Missing permission returns `-EACCES`, an unavailable 32-bit RGB display returns
 | 27 | WINDOW_PARENT | Return the server PID to direct children of the desktop, otherwise `-EACCES` |
 | 28 | INPUT_RAW | Output a 56-byte `scene_raw_event`. Same deadline and results as INPUT |
 
+INPUT_RAW accepts `SCENE_INPUT_ACCEPT_ABSOLUTE` as its third argument. Flag
+bit 3 (`SCENE_RAW_ABSOLUTE`) then marks `dx` and `dy` as framebuffer pixels
+from the top left. The desktop applies display scaling and ignores relative speed.
+Other option bits return `-EINVAL`. A zero argument and legacy INPUT report
+deltas from the last successfully delivered position, initially the screen
+centre. See [USB input](usb.md).
+
 Ordinary desktop reads pointers and KEYCODE presses, releases and repeats via
 INPUT_RAW. Key positions come from `scene/keys.h`. Flag bits 0 and 1 indicate
 press and repeat. Bit 2 (SCENE_RAW_GAP) marks the first primary event

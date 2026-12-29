@@ -96,7 +96,7 @@ static bool verify_packet(
     const uint8_t bytes[4],
     const struct scene_pointer_event *expected
 ) {
-    const struct scene_pointer_event sentinel = {71, 72, 73, 74, 75, 76};
+    const struct scene_pointer_event sentinel = {71, 72, 73, 74, 75, 76, false};
     struct scene_pointer_event result = sentinel;
     for (size_t index = 0; index < decoder->length; ++index) {
         const bool complete = expected != 0 && index + 1U == decoder->length;
@@ -176,7 +176,7 @@ static bool verify_decoder(void) {
             return false;
         }
         const uint8_t packet[] = {0x38, 0xff, 0xff, 0xff};
-        const struct scene_pointer_event expected = {-1, 1, mode != 0 ? 1 : 0, 0, 0, 0};
+        const struct scene_pointer_event expected = {-1, 1, mode != 0 ? 1 : 0, 0, 0, 0, false};
         if (!verify_packet(&decoder, packet, &expected)) {
             return false;
         }
@@ -238,21 +238,21 @@ static bool verify_explorer(void) {
 static bool verify_injected_pointer(void) {
     /* Keep commands in scenectl.py in sync. The basic path omits wheel steps. */
     static const struct scene_pointer_event steps[] = {
-        {12, 7, 0, 0, 0, 0},
-        {-9, -4, 0, 0, 0, 0},
-        {0, 0, 0, 1, 1, 0},
-        {0, 0, 0, 3, 2, 0},
-        {0, 0, 0, 7, 4, 0},
-        {0, 0, 0, 0, 7, 0},
-        {6, -3, 0, 0, 0, 0},
-        {0, 0, 1, 0, 0, 0},
-        {0, 0, -1, 0, 0, 0},
-        {0, 0, 0, 8, 8, 0},
-        {0, 0, 0, 24, 16, 0},
-        {0, 0, 0, 24, 0, 1},
-        {0, 0, 0, 24, 0, -1},
-        {0, 0, 0, 16, 8, 0},
-        {0, 0, 0, 0, 16, 0}
+        {12, 7, 0, 0, 0, 0, false},
+        {-9, -4, 0, 0, 0, 0, false},
+        {0, 0, 0, 1, 1, 0, false},
+        {0, 0, 0, 3, 2, 0, false},
+        {0, 0, 0, 7, 4, 0, false},
+        {0, 0, 0, 0, 7, 0, false},
+        {6, -3, 0, 0, 0, 0, false},
+        {0, 0, 1, 0, 0, 0, false},
+        {0, 0, -1, 0, 0, 0, false},
+        {0, 0, 0, 8, 8, 0, false},
+        {0, 0, 0, 24, 16, 0, false},
+        {0, 0, 0, 24, 0, 1, false},
+        {0, 0, 0, 24, 0, -1, false},
+        {0, 0, 0, 16, 8, 0, false},
+        {0, 0, 0, 0, 16, 0, false}
     };
     const size_t count = scene_ps2_mouse_has_extra_buttons() ? 15U :
         scene_ps2_mouse_has_wheel() ? 9U : 7U;

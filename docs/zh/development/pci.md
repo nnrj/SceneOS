@@ -41,7 +41,7 @@ python tools/scenectl.py smoke --console
 
 `--pci` 在清单对照之外，用专用测试端点检查独占申请、BAR 长度、越界和重复映射、
 连续 DMA 页、过期代号及解绑后的寄存器和内存恢复。桥后 xHCI 用于验证 MSI-X 表保护，
-APIC 下检查向量注册、重复绑定拒绝与还原。控制器尚未接管 USB 输入。
+APIC 下检查向量注册、重复绑定拒绝与还原。再用桥后的全速键盘检查 [xHCI 回绕与复位](usb.md)。
 
 ```powershell
 .\run.ps1 --virtio-disk

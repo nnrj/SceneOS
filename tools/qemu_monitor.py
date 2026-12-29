@@ -60,6 +60,24 @@ class Monitor:
         if result.strip():
             raise ValueError(f"QEMU monitor rejected {line.strip()}: {result.strip()}")
 
+    def key(self, name, down):
+        self._request("input-send-event", {"events": [
+            {"type": "key", "data": {"key": {"type": "qcode", "data": name}, "down": down}}
+        ]})
+
+    def remove_device(self, name):
+        self._request("device_del", {"id": name})
+
+    def add_usb(self, name, kind, port):
+        self._request("device_add", {"driver": "usb-" + kind, "bus": "xhci.0",
+                                     "id": name, "port": str(port)})
+
+    def absolute(self, x, y):
+        self._request("input-send-event", {"events": [
+            {"type": "abs", "data": {"axis": "x", "value": round(x * 32767 / 1023)}},
+            {"type": "abs", "data": {"axis": "y", "value": round(y * 32767 / 767)}}
+        ]})
+
     def button(self, name, down):
         self._request("input-send-event", {"events": [
             {"type": "btn", "data": {"button": name, "down": down}}

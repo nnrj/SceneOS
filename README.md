@@ -18,6 +18,9 @@ focused window. See [Quick start](#quick-start).
 
 Run `lspci` in Terminal or on COM1 to inspect the PCI hardware detected at boot.
 See [PCI discovery and QMP checks](docs/en/development/pci.md).
+Use `.\run.ps1 --usb` for an xHCI keyboard and absolute tablet, or
+`.\run.ps1 --usb mouse` for relative motion. The ordinary boot keeps PS/2.
+[USB checks](docs/en/development/usb.md) include live removal and reconnection.
 
 In Terminal or a Files name field, press Ctrl+Shift+U, type `1f680` and
 click the preview to insert 🚀. Use `smoke --codepoints` to test mixed-width

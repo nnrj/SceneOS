@@ -195,7 +195,7 @@ static void no_work(void *unused) {
     (void)unused;
 }
 
-static bool vectors(const struct scene_pci_function *usb) {
+static bool vectors(const struct scene_pci_function *usb, bool *msix) {
     uint32_t table, pending, control;
     if (!scene_pci_read32(usb, usb->msix, &control) ||
             !scene_pci_read32(usb, usb->msix + 4U, &table) ||
@@ -209,6 +209,7 @@ static bool vectors(const struct scene_pci_function *usb) {
         return false;
     }
     if (scene_pci_msix_attach(handle, no_work, 0)) {
+        *msix = true;
         uint32_t now;
         if (scene_pci_release(handle) || scene_pci_msix_attach(handle, no_work, 0) ||
                 !scene_pci_read32(usb, usb->msix, &now) || !(now & 0x80000000U) ||
@@ -333,7 +334,8 @@ bool scene_test_pci(const struct scene_boot_info *boot) {
             return false;
         }
     }
-    if (!resources() || !vectors(usb)) {
+    bool msix = false;
+    if (!resources() || !vectors(usb, &msix) || !scene_test_usb(usb, msix)) {
         scene_log_line("PCI resource test failed");
         return false;
     }

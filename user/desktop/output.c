@@ -38,6 +38,12 @@ void output_pointer(int dx, int dy, uint32_t speed) {
     my = source_y[y100 / 100];
 }
 
+void output_absolute(int x, int y) {
+    x100 = clamp(x, 0, width - 1) * 100;
+    y100 = clamp(y, 0, height - 1) * 100;
+    output_pointer(0, 0, 100);
+}
+
 int output_change(uint32_t scale, uint32_t theme) {
     if (!output_fits(scale) || theme > 1) {
         return SCENE_EINVAL;
@@ -160,6 +166,10 @@ int output_test(void) {
                 edge(source_y[y] + 1, screen.height, height) <= y) {
                 return 0;
             }
+        }
+        output_absolute(width / 2, height / 2);
+        if (mx != source_x[width / 2] || my != source_y[height / 2]) {
+            return 0;
         }
         output_pointer(-4096, 4096, 150);
         if (mx || my != screen.height - 1) {

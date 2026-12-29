@@ -12,8 +12,8 @@
 - `scene_input_maintain()` 由启动线程处理积压和空闲回收。预留容量不是永久下限。
 - `scene_input_push_key(event)`：校验并加入语义按键事件；参数无效或溢出时返回
   false。
-- `scene_input_push_pointer(event)`：加入相对移动、滚轮或按键变化；空指针、无变化事件
-  或队列溢出时返回 false。
+- `scene_input_push_pointer(event)`：加入相对移动、绝对位置、滚轮或按键变化。无效参数、
+  空相对事件或队列溢出时返回 false。
 - `scene_input_pop(event)`：移除最早事件；队列为空或目标为空时返回 false。
 - `scene_input_wait(event)` 是主队列的阻塞替代接口，只能在已初始化、IF 开启
   的工作线程中调用；原子尝试 pop 或等待输入 IRQ 唤醒。无效上下文/空目标返回
@@ -30,10 +30,11 @@
 `pressed` 为 false；`repeat` 只对按下事件有意义。键码表示物理按键语义，不是
 文本或 Unicode。
 
-指针事件含相对位移 `delta_x` 和 `delta_y`（向右、向下为正），以及按设备步数
+指针的 `absolute` 为假时，`delta_x` 和 `delta_y` 是向右、向下为正的相对位移。
+为真时两者是 0 到 65535 的归一化位置，左上角的两个零也有效。另有按设备步数
 计的 `wheel_delta`（向上为正）和 `horizontal_delta`（向右为正）。`buttons` 和
 `changed_buttons` 的位 0 至 4 分别对应左键、右键、中键、侧键和附加键。
-ID 0 无滚轮，ID 3 提供纵向滚动，ID 4 支持双轴滚动和全部五键。缩放、加速度和
+PS/2 的 ID 0 无滚轮，ID 3 提供纵向滚动，ID 4 支持双轴滚动和全部五键。缩放、加速度和
 滚动策略由消费者决定。
 
 PS/2 相关头文件暴露初始化接口和诊断用接收计数。应用与未来驱动应消费输入

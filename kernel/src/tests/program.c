@@ -255,6 +255,24 @@ bool scene_program_self_test(const struct scene_boot_info *info,
     };
     const struct scene_key_event released = {.code = SCENE_KEY_A};
     const struct scene_key_event next = {.code = SCENE_KEY_B, .pressed = true};
-    return scene_input_pending() == 0 && scene_input_push_key(&pressed) &&
-        scene_input_push_key(&released) && scene_input_push_key(&next);
+    struct scene_pointer_event point = {.absolute = true, .delta_x = -1};
+    if (scene_input_push_pointer(&point)) {
+        return false;
+    }
+    point.delta_x = UINT16_MAX + 1;
+    if (scene_input_push_pointer(&point)) {
+        return false;
+    }
+    point.delta_x = UINT16_MAX;
+    if (scene_input_pending() || !scene_input_push_key(&pressed) ||
+        !scene_input_push_key(&released) || !scene_input_push_key(&next) ||
+        !scene_input_push_pointer(&point)) {
+        return false;
+    }
+    point.delta_x = 0;
+    if (!scene_input_push_pointer(&point)) {
+        return false;
+    }
+    point.delta_y = UINT16_MAX;
+    return scene_input_push_pointer(&point);
 }

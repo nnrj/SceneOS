@@ -17,6 +17,7 @@ def devices() -> list[str]:
         "pcie-root-port,id=port1,slot=9,chassis=9,addr=9.0,multifunction=on",
         "pcie-root-port,id=port2,slot=10,chassis=10,addr=9.1",
         "qemu-xhci,id=usb,bus=port1,addr=0.0",
+        "usb-kbd,bus=usb.0,port=1,usb_version=1",
         "virtio-rng-pci,disable-legacy=on,id=rng,bus=port2,addr=0.0",
         "pci-testdev,membar=16M,id=wide,addr=a.0",
     ):

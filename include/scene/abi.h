@@ -105,6 +105,8 @@ struct scene_blit {
 #define SCENE_RAW_PRESSED 1U
 #define SCENE_RAW_REPEAT 2U
 #define SCENE_RAW_GAP 4U /* First primary event accepted after FIFO overflow. */
+#define SCENE_RAW_ABSOLUTE 8U /* POINTER dx/dy are framebuffer pixel coordinates. */
+#define SCENE_INPUT_ACCEPT_ABSOLUTE 1U /* INPUT_RAW third argument, zero keeps relative input. */
 #define SCENE_BUTTON_LEFT 1U
 #define SCENE_BUTTON_RIGHT 2U
 #define SCENE_BUTTON_MIDDLE 4U

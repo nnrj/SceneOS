@@ -363,7 +363,9 @@ bool scene_input_push_key(const struct scene_key_event *event) {
 
 bool scene_input_push_pointer(const struct scene_pointer_event *event) {
     if (event == 0 ||
-        (event->delta_x == 0 && event->delta_y == 0 &&
+        (event->absolute && ((uint32_t)event->delta_x > UINT16_MAX ||
+                             (uint32_t)event->delta_y > UINT16_MAX)) ||
+        (!event->absolute && event->delta_x == 0 && event->delta_y == 0 &&
         event->wheel_delta == 0 && event->horizontal_delta == 0 &&
         event->changed_buttons == 0)) {
         return false;

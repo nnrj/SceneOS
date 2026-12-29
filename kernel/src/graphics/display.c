@@ -10,6 +10,7 @@ static scene_pid owner;
 static bool pending;
 static bool parallel_reported;
 static struct scene_input_event buffered;
+static int32_t pointer_x, pointer_y;
 
 bool scene_display_init(const struct scene_framebuffer *fb) {
     if (fb != 0 && fb->address != 0 && fb->bits_per_pixel == 32U && fb->width >= 640U &&
@@ -31,6 +32,10 @@ bool scene_display_init(const struct scene_framebuffer *fb) {
 void scene_display_grant(scene_pid pid) {
     owner = pid;
     pending = false;
+    if (screen) {
+        pointer_x = (int32_t)screen->width / 2;
+        pointer_y = (int32_t)screen->height / 2;
+    }
 }
 
 struct blit_task {
@@ -137,7 +142,15 @@ static uint32_t key_value(const struct scene_input_event *raw) {
     }
 }
 
-static int64_t input(uintptr_t address, uint64_t deadline, bool raw_keys) {
+static int32_t coordinate(int32_t old, int32_t value, bool absolute, uint64_t extent) {
+    if (absolute) {
+        return (int32_t)(((uint64_t)value * (extent - 1) + UINT16_MAX / 2) / UINT16_MAX);
+    }
+    const int64_t pos = (int64_t)old + value;
+    return pos < 0 ? 0 : pos >= (int64_t)extent ? (int32_t)extent - 1 : (int32_t)pos;
+}
+
+static int64_t input(uintptr_t address, uint64_t deadline, bool raw_keys, bool allow_absolute) {
     for (;;) {
         if (!pending) {
             const enum scene_wait_result result = scene_input_wait_until(&buffered, deadline);
@@ -149,13 +162,22 @@ static int64_t input(uintptr_t address, uint64_t deadline, bool raw_keys) {
         struct scene_raw_event out = {
             .sequence = buffered.sequence, .dropped = scene_input_dropped()
         };
+        int32_t x = pointer_x, y = pointer_y;
         if (buffered.type == SCENE_INPUT_EVENT_POINTER) {
+            const bool absolute = buffered.pointer.absolute;
+            x = coordinate(pointer_x, buffered.pointer.delta_x, absolute, screen->width);
+            y = coordinate(pointer_y, buffered.pointer.delta_y, absolute, screen->height);
             out.event = (struct scene_event){
                 .type = SCENE_EVENT_POINTER, .dx = buffered.pointer.delta_x,
                 .dy = buffered.pointer.delta_y, .wheel = buffered.pointer.wheel_delta,
                 .horizontal = buffered.pointer.horizontal_delta,
                 .buttons = buffered.pointer.buttons, .changed = buffered.pointer.changed_buttons
             };
+            if (absolute) {
+                out.flags = allow_absolute ? SCENE_RAW_ABSOLUTE : 0;
+                out.event.dx = allow_absolute ? x : x - pointer_x;
+                out.event.dy = allow_absolute ? y : y - pointer_y;
+            }
         } else if (raw_keys) {
             out.event = (struct scene_event){
                 .type = SCENE_EVENT_KEYCODE, .key = (uint32_t)buffered.key.code,
@@ -180,12 +202,14 @@ static int64_t input(uintptr_t address, uint64_t deadline, bool raw_keys) {
         if (!scene_space_write(scene_space_current(), address, &out, size)) {
             return -SCENE_EFAULT;
         }
+        pointer_x = x;
+        pointer_y = y;
         pending = false;
         return 1;
     }
 }
 
-int64_t scene_display_call(uint64_t number, uintptr_t address, uint64_t deadline) {
+int64_t scene_display_call(uint64_t number, uintptr_t address, uint64_t deadline, uint64_t options) {
     if (number == SCENE_SYS_WINDOW_PARENT) {
         return owner != 0 && scene_process_parent() == owner ? (int64_t)owner : -SCENE_EACCES;
     }
@@ -199,7 +223,11 @@ int64_t scene_display_call(uint64_t number, uintptr_t address, uint64_t deadline
         return present(address);
     }
     if (number == SCENE_SYS_INPUT || number == SCENE_SYS_INPUT_RAW) {
-        return input(address, deadline, number == SCENE_SYS_INPUT_RAW);
+        const bool raw = number == SCENE_SYS_INPUT_RAW;
+        if (raw && (options & ~(uint64_t)SCENE_INPUT_ACCEPT_ABSOLUTE)) {
+            return -SCENE_EINVAL;
+        }
+        return input(address, deadline, raw, raw && (options & SCENE_INPUT_ACCEPT_ABSOLUTE));
     }
     const struct scene_display_mode mode = {(uint32_t)screen->width, (uint32_t)screen->height};
     return scene_space_write(scene_space_current(), address, &mode, sizeof(mode))

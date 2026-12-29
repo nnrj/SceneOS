@@ -1,5 +1,7 @@
 # 启动协议契约
 
+独立词 `input=usb` 在图形启动时跳过 PS/2，选择 [xHCI 输入](usb.md)。串口模式优先。
+
 独立词 `disk=virtio` 选择[现代 virtio-blk](storage.md)，缺省仍使用 ATA。目标盘不可用时只挂载启动归档。
 
 适配层另保留至多 256 个合并后的非 RESERVED 半开区间，独立于物理分配器的可用区列表。

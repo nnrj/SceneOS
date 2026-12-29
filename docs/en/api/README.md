@@ -8,6 +8,7 @@ Current contracts cover boot, the kernel and initial system calls.
 - [PCI inventory and configuration reads](pci.md)
 - [Interrupt and time interfaces](interrupt-and-time.md)
 - [Input event interfaces](input-events.md)
+- [USB xHCI and HID](usb.md)
 - [Kernel thread interfaces](kernel-threads.md)
 - [Physical pages and reservations](physical.md)
 - [Kernel heap and slab caches](heap.md)

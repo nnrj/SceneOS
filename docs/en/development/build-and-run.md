@@ -133,6 +133,10 @@ Run `lspci` in Terminal or the serial shell. `python tools/scenectl.py smoke --p
 cross-checks bridges, functions and BARs via QMP. Add `--pci-ports` for the
 port fallback. See [firmware and PCI](pci.md).
 
+`.\run.ps1 --usb` disables i8042 and attaches an xHCI keyboard and tablet.
+Use `--usb mouse` for a relative device. `python tools/scenectl.py smoke --desktop --usb`
+checks typing, hotplug and pixels. See [USB checks](usb.md).
+
 The QEMU serial console should report `SceneOS kernel bootstrap`, GDT/TSS/IDT,
 bootloader, memory-map, `Local APIC + IOAPIC`, IRQ registration, PIT GSI,
 hardware ticks, the HPET/TSC clock source, timer-queue verification, first

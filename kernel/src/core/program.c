@@ -8,6 +8,7 @@
 #include <scene/slab.h>
 #include <scene/thread.h>
 #include <scene/vfs.h>
+#include <scene/usb.h>
 #if defined(SCENEOS_PROGRAM_SELF_TEST)
 #include "../tests/program.h"
 #endif
@@ -118,10 +119,14 @@ bool scene_program_boot(const struct scene_boot_info *info) {
         return false;
     }
     init = (scene_pid)pid;
+    if (!info->console && info->usb && !scene_usb_start()) {
+        scene_log_line("USB input controller unavailable");
+    }
     return true;
 }
 
 void scene_program_collect(void) {
+    scene_usb_collect();
     struct scene_exit_status status;
     if (init != 0 && scene_process_try_wait(init, &status)) {
         init = 0;

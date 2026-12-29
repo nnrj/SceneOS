@@ -289,6 +289,15 @@ jobs:
       - name: Validate ATA PIO with PIC and TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --block --pic --tsc-clock --timeout 15
 
+      - name: Exercise xHCI tablet and keyboard hotplug with shared MSI-X and four CPUs
+        run: python3 tools/scenectl.py smoke --desktop --usb --cpus 4 --virtio-disk --lapic-scheduler --timeout 90
+
+      - name: Check relative USB input and hotplug with interrupt polling
+        run: python3 tools/scenectl.py smoke --preset release --desktop --usb mouse --pic --tsc-clock --timeout 90
+
+      - name: Check absolute USB coordinates across scaling and reboot
+        run: python3 tools/scenectl.py smoke --settings --usb --timeout 75
+
       - name: Validate delayed ATA completion and on-disk contents
         run: python3 tools/scenectl.py smoke --block --slow-disk --cpus 4 --timeout 30
 

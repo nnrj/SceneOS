@@ -55,6 +55,7 @@ int output_init(int width, int height);
 int output_change(uint32_t scale, uint32_t theme);
 int output_fits(uint32_t scale);
 void output_pointer(int dx, int dy, uint32_t speed);
+void output_absolute(int x, int y);
 void present(struct surface src, int x, int y, int w, int h, int dest_x, int dest_y);
 void paint_background(void);
 void cancel_composition(void);

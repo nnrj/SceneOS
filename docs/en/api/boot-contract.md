@@ -1,5 +1,8 @@
 # Boot contract
 
+The token `input=usb` skips PS/2 and selects [xHCI input](usb.md) for a
+graphical boot. Serial mode takes precedence.
+
 The token `disk=virtio` selects [modern virtio-blk](storage.md). ATA is the default.
 If the chosen disk is unavailable, only the boot archive is mounted.
 

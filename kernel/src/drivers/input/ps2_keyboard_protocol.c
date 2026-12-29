@@ -120,33 +120,6 @@ static enum scene_key_code decode_extended(uint8_t code) {
     }
 }
 
-static uint8_t modifiers(const struct scene_ps2_key_decoder *decoder) {
-    const bool *down = decoder->down;
-    uint8_t value = 0;
-    if (down[SCENE_KEY_LEFT_SHIFT] || down[SCENE_KEY_RIGHT_SHIFT]) {
-        value |= SCENE_KEY_MODIFIER_SHIFT;
-    }
-    if (down[SCENE_KEY_LEFT_CONTROL] || down[SCENE_KEY_RIGHT_CONTROL]) {
-        value |= SCENE_KEY_MODIFIER_CONTROL;
-    }
-    if (down[SCENE_KEY_LEFT_ALT] || down[SCENE_KEY_RIGHT_ALT]) {
-        value |= SCENE_KEY_MODIFIER_ALT;
-    }
-    if (down[SCENE_KEY_RIGHT_ALT] && !down[SCENE_KEY_LEFT_ALT]) {
-        value |= SCENE_KEY_MODIFIER_ALTGR;
-    }
-    if (decoder->locks & LED_CAPS) {
-        value |= SCENE_KEY_MODIFIER_CAPS_LOCK;
-    }
-    if (decoder->locks & LED_NUM) {
-        value |= SCENE_KEY_MODIFIER_NUM_LOCK;
-    }
-    if (decoder->locks & LED_SCROLL) {
-        value |= SCENE_KEY_MODIFIER_SCROLL_LOCK;
-    }
-    return value;
-}
-
 size_t scene_ps2_decode_key(struct scene_ps2_key_decoder *decoder, uint8_t byte,
     struct scene_key_event events[2]) {
     static const uint8_t pause[] = {0xe1, 0x1d, 0x45, 0xe1, 0x9d, 0xc5};
@@ -157,7 +130,7 @@ size_t scene_ps2_decode_key(struct scene_ps2_key_decoder *decoder, uint8_t byte,
             }
             decoder->pause = 0;
             events[0] = (struct scene_key_event){
-                .code = SCENE_KEY_PAUSE, .modifiers = modifiers(decoder), .pressed = true
+                .code = SCENE_KEY_PAUSE, .modifiers = key_modifiers(&decoder->keys), .pressed = true
             };
             events[1] = events[0];
             events[1].pressed = false;
@@ -181,20 +154,7 @@ size_t scene_ps2_decode_key(struct scene_ps2_key_decoder *decoder, uint8_t byte,
     if (code == SCENE_KEY_UNKNOWN) {
         return 0;
     }
-    const bool repeat = pressed && decoder->down[code];
-    decoder->down[code] = pressed;
-    if (pressed && !repeat) {
-        if (code == SCENE_KEY_CAPS_LOCK) {
-            decoder->locks ^= LED_CAPS;
-        } else if (code == SCENE_KEY_NUM_LOCK) {
-            decoder->locks ^= LED_NUM;
-        } else if (code == SCENE_KEY_SCROLL_LOCK) {
-            decoder->locks ^= LED_SCROLL;
-        }
-    }
-    events[0] = (struct scene_key_event){
-        .code = code, .modifiers = modifiers(decoder), .pressed = pressed, .repeat = repeat
-    };
+    events[0] = key_transition(&decoder->keys, code, pressed);
     return 1;
 }
 

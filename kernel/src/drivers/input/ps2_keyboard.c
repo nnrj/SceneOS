@@ -17,14 +17,14 @@ static bool initialized;
 void scene_ps2_keyboard_service(void) {
     if (initialized) {
         const uint64_t state = scene_arch_interrupts_save();
-        scene_ps2_led_step(&leds, decoder.locks, scene_timer_ticks(), scene_ps2_try_write_keyboard);
+        scene_ps2_led_step(&leds, decoder.keys.locks, scene_timer_ticks(), scene_ps2_try_write_keyboard);
         scene_arch_interrupts_restore(state);
     }
 }
 
 bool scene_ps2_keyboard_leds(uint8_t *mask) {
     const uint64_t state = scene_arch_interrupts_save();
-    const bool ok = initialized && mask && leds.phase == LED_IDLE && leds.acknowledged == decoder.locks;
+    const bool ok = initialized && mask && leds.phase == LED_IDLE && leds.acknowledged == decoder.keys.locks;
     if (ok) {
         *mask = leds.acknowledged;
     }

@@ -123,6 +123,9 @@ Ctrl+A 再按 X 退出虚拟机。Windows 宿主键盘编码和快速粘贴受
 `.\run.ps1 --virtio-disk` 让现有 `/data` 使用现代 PCI 块设备。普通启动保留 ATA。
 `image` 和 `smoke` 支持同名选项。参见[固件变量和独立盘回归](pci.md)。
 
+`.\run.ps1 --usb` 关闭 i8042，改用 xHCI 键盘和绝对坐标板。加 `--usb mouse` 选择相对鼠标。
+`python tools/scenectl.py smoke --desktop --usb` 检查按键、拔插和像素。参见 [USB 验收](usb.md)。
+
 在普通终端或串口执行 `lspci`。运行 `python tools/scenectl.py smoke --pci` 通过 QMP
 核对桥、设备和 BAR。加 `--pci-ports` 覆盖端口回退，详见[固件表和 PCI](pci.md)。
 

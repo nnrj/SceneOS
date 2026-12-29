@@ -1,7 +1,7 @@
 #ifndef SCENE_KEYS_H
 #define SCENE_KEYS_H
 
-/* Physical key positions shared by the PS/2 decoder and desktop. */
+/* Physical key positions shared by keyboard drivers and the desktop. */
 enum scene_key_code {
     SCENE_KEY_UNKNOWN = 0,
     SCENE_KEY_ESCAPE,

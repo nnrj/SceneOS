@@ -1,4 +1,4 @@
-"""Drive the ordinary 1024x768 boot through QEMU's PS/2 devices and read back VGA."""
+"""Drive the 1024x768 desktop through PS/2 or USB and read back VGA."""
 
 from __future__ import annotations
 
@@ -111,7 +111,7 @@ def pointer(frame, x, y):
 def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = False,
            file_manager: bool = False, clipboard: bool = False, drag_drop: bool = False,
            settings: bool = False, reboot: bool = False, codepoints: bool = False,
-           phrases: bool = False, bidi: bool = False) -> None:
+           phrases: bool = False, bidi: bool = False, usb: str | None = None) -> None:
     directory = serial.parent
     dump = directory / "desktop-check.ppm"
     preview = directory / "desktop-clicked.png"
@@ -166,6 +166,8 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         for marker in ("[PANIC]", "[EXCEPTION]", *FAILURES):
             if marker in log:
                 raise ValueError(f"desktop failed during {stage}: {marker}")
+        if usb and ("USB input controller failed" in log or "USB unsupported or failed port" in log):
+            raise ValueError(f"USB failure during {stage}, see {serial}")
         if time.monotonic() >= deadline or process.poll() is not None:
             raise ValueError(f"desktop did not reach {stage}, see {serial} and {dump}")
         return log
@@ -212,6 +214,9 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
 
     def move(tx, ty):
         nonlocal x, y
+        if usb == "tablet":
+            monitor.absolute(tx, ty)
+            x, y = tx, ty
         while (x, y) != (tx, ty):
             dx = max(-85, min(85, tx - x))
             dy = max(-85, min(85, ty - y))
@@ -223,6 +228,50 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
     def click():
         send("mouse_button 1")
         send("mouse_button 0")
+
+    def usb_reconnect():
+        def await_line(marker, count):
+            while check(marker).count(marker) < count:
+                time.sleep(0.025)
+
+        def remove(name):
+            count = check(name).count("USB detached port: ")
+            monitor.remove_device(name)
+            await_line("USB detached port: ", count + 1)
+
+        def add(name, kind, port):
+            marker = "USB HID keyboard port:" if name == "keyboard" else "USB HID "
+            count = check(marker).count(marker)
+            monitor.add_usb(name, kind, port)
+            await_line(marker, count + 1)
+
+        keys("caps_lock a")
+        expect("USB caps lock and LED", lambda f: text_at(f, 112, 221, "A", 2, 0x79E1C2, TERM),
+               "USB keyboard LED state: 2")
+        keys("esc caps_lock")
+        await_line("USB keyboard LED state: 0", 2)
+        monitor.key("a", True)
+        expect("USB repeat", lambda f: text_at(f, 112, 221, "aa", 2, 0x79E1C2, TERM))
+        remove("keyboard")
+        # There is no physical release report after removal.
+        add("keyboard", "kbd", 1)
+        await_line("USB keyboard LED state: 0", 3)
+        keys("esc a")
+        time.sleep(0.6)
+        expect("USB keyboard reattached without stuck repeat", lambda f:
+               text_at(f, 112, 221, "a", 2, 0x79E1C2, TERM) and pixel(f, 124, 237) == 0x79E1C2)
+        keys("esc")
+        # Detach with a held button and check that releasing it terminates
+        # the drag even before the replacement device reports motion.
+        move(824, 275)
+        monitor.button("left", True)
+        time.sleep(0.12)
+        remove("pointer")
+        add("pointer", usb, 2)
+        move(512, 384)
+        expect("USB reconnect cancelled held drag", lambda f: digit(f, "0") and pointer(f, x, y))
+        keys("tab")
+        expect("terminal refocused after USB hotplug", lambda f: prompt(f, 3))
 
     def direction_checks():
         mint, ink, selected = 0x79E1C2, 0x142E40, 0xD8F2EB
@@ -579,16 +628,22 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
                text(f, 717, 578, "PIN", 125, 0xEAF3F3, 0x183448) and
                text(f, 242, 462, "Sessio", 125, 0xBBD4E5, 0x16263A) and
                moved(f, 512, 384, 125))
-        send("mouse_move 80 0")
-        expect("half-speed pointer on scaled desktop", lambda f:
-               moved(f, 552, 384, 125) and sample(f, 409, 307, 125) != 0x091520)
-        # At half speed, move the physical pointer to the scaled Save button.
-        px, py = 552, 384
-        while (px, py) != (867, 645):
-            dx, dy = min(40, 867 - px), min(40, 645 - py)
-            send(f"mouse_move {2 * dx} {2 * dy}")
-            px += dx
-            py += dy
+        if usb == "tablet":
+            monitor.absolute(592, 384)
+            expect("absolute pointer ignores relative speed", lambda f:
+                   moved(f, 592, 384, 125) and sample(f, 409, 307, 125) != 0x091520)
+            px, py = 867, 645
+            monitor.absolute(px, py)
+        else:
+            send("mouse_move 80 0")
+            expect("half-speed pointer on scaled desktop", lambda f:
+                   moved(f, 552, 384, 125) and sample(f, 409, 307, 125) != 0x091520)
+            px, py = 552, 384
+            while (px, py) != (867, 645):
+                dx, dy = min(40, 867 - px), min(40, 645 - py)
+                send(f"mouse_move {2 * dx} {2 * dy}")
+                px += dx
+                py += dy
         expect("scaled Save hit test", lambda f: moved(f, px, py, 125))
         click()
         expect("first save by click", lambda f:
@@ -981,6 +1036,9 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
 
     try:
         monitor = Monitor(process, deadline)
+        if usb:
+            while "USB input online" not in check("USB input"):
+                time.sleep(0.05)
         if settings and reboot:
             settings_checks()
             return
@@ -1010,6 +1068,8 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         if windows:
             window_checks()
             return
+        if usb:
+            usb_reconnect()
         keys("e c h o spc h e l l o x backspace spc shift-backslash spc u p p e r ret")
         expect("pipeline printed HELLO", lambda f: prompt(f, 5)
                and text_at(f, 64, 241, "HELLO", 2, 0xE3EDF0, TERM))

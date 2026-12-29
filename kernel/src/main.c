@@ -274,7 +274,7 @@ void kmain(void) {
     } else if (!scene_display_init(boot_info.framebuffer)) {
         boot_info.console = true;
         scene_log_line("No usable display, selecting console");
-    } else {
+    } else if (!boot_info.usb) {
         if (!scene_ps2_controller_init()) {
             scene_panic("PS/2 controller initialization failed");
         }

@@ -20,6 +20,11 @@
 | 27 | WINDOW_PARENT | 仅桌面直接子进程可取得服务 PID，其余返回 `-EACCES` |
 | 28 | INPUT_RAW | 输出 56 字节 `scene_raw_event`。截止时间和返回值同 INPUT |
 
+INPUT_RAW 第三个参数可设 `SCENE_INPUT_ACCEPT_ABSOLUTE`。此时位 3（`SCENE_RAW_ABSOLUTE`）
+表示指针的 `dx`、`dy` 是左上角起算的帧缓冲像素坐标，桌面按显示缩放命中，忽略相对速度。
+其他选项位返回 `-EINVAL`。参数为零及旧 INPUT 将绝对位置转换为从上次成功交付位置
+算起的相对位移，初始位置为屏幕中心。参见 [USB 输入](usb.md)。
+
 普通桌面用 INPUT_RAW 读取指针及 KEYCODE 按下、释放和重复。键位见 `scene/keys.h`，
 flags 位 0、1 表示按下和重复。位 2（SCENE_RAW_GAP）仅标记主队列溢出后首次成功
 入队的事件。来源序列号、读取时累计丢失数和保留零字段保持原格式。

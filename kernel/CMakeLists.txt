@@ -34,6 +34,10 @@ set(SCENEOS_KERNEL_SOURCES
     src/memory/slab.c
     src/graphics/framebuffer.c
     src/graphics/display.c
+    src/drivers/input/key_state.c
+    src/drivers/input/usb_hid.c
+    src/drivers/usb.c
+    src/drivers/xhci.c
     src/drivers/input/ps2_keyboard.c
     src/drivers/input/ps2_keyboard_protocol.c
     src/drivers/input/ps2_controller.c
@@ -89,7 +93,7 @@ endif()
 
 if(SCENEOS_PCI_SELF_TEST)
     target_compile_definitions(scene-kernel PRIVATE SCENEOS_PCI_SELF_TEST=1)
-    target_sources(scene-kernel PRIVATE src/tests/pci.c)
+    target_sources(scene-kernel PRIVATE src/tests/pci.c src/tests/usb.c)
 endif()
 
 if(SCENEOS_PAGE_FAULT_SELF_TEST)

@@ -177,7 +177,7 @@ and [Linux Explorer decoder](https://github.com/torvalds/linux/blob/master/drive
 
 No-change packets count as received but are not queued. A full queue still
 advances device button state. Consumers should account for the drop counter.
-Absolute input and full recovery after lost bytes remain unsupported.
+[USB tablets](usb.md) provide absolute coordinates. Full recovery after lost PS/2 bytes remains pending.
 
 Use `python tools/scenectl.py smoke --keyboard --timeout 15` to inject A,
 Pause, Print Screen, three lock keys and keypad events over QMP. Checks cover

@@ -126,7 +126,9 @@ nine-bit motion, five-button changes and both scroll axes. The desktop routes
 these to the client under the pointer. Protocol decoding has independent tests.
 Command polling requires IF clear at boot. The BSP publishes the same event ID
 to the primary queue and up to eight filtered kernel subscriptions. Slow readers
-drop copies independently. Absolute devices remain pending.
+drop copies independently. A dedicated [USB xHCI](../api/usb.md) worker handles
+control transfers, hotplug and HID reports. Keyboards share modifier and lock
+logic. Pointers support relative motion and normalized absolute positions.
 
 The first M3 stage supplies cooperative BSP threads sharing the kernel address
 space. One permanent boot context starts with eight available worker slots.

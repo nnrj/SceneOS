@@ -169,7 +169,8 @@ observable completion criteria.
 - Cross-CPU pipes and shared archive offsets. (Initial version complete, `--shell --cpus 8`)
 - [Cross-CPU block requests and shared FAT32 files](../api/storage.md). (Initial version complete, `--block --slow-disk`, `--files --cpus 8`)
 - Continue shared service concurrency audits. Process lifecycle, paths and controller commands remain on the BSP.
-- USB, audio, and modern storage including AHCI.
+- [USB xHCI, HID, absolute input and root hotplug](../development/usb.md). (Initial QEMU version complete)
+- Extend USB device and hub coverage as needed. Audio and modern storage including AHCI.
 - Network stack with virtio-net or e1000.
 - AI service, structured operations, permissions, and auditing.
 - Dynamic linking, application bundles, and side-by-side runtimes.

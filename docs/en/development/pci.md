@@ -56,7 +56,7 @@ In addition to discovery, `--pci` uses a dedicated test endpoint for
 exclusive claims, BAR sizing, bounds and mapping reuse, contiguous DMA,
 stale cookies and register and memory restoration. Check protection of the
 MSI-X table on downstream xHCI. With APIC, verify vector ownership, duplicate
-rejection and restoration. USB input is still pending.
+rejection and restoration. A full-speed keyboard behind the bridge exercises [xHCI wraps and reset](usb.md).
 
 ```powershell
 .\run.ps1 --virtio-disk

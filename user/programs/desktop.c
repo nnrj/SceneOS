@@ -495,7 +495,11 @@ static void input(const struct scene_raw_event *raw) {
         return;
     }
     restore_cursor();
-    output_pointer(event->dx, event->dy, settings.speed);
+    if (raw->flags & SCENE_RAW_ABSOLUTE) {
+        output_absolute(event->dx, event->dy);
+    } else {
+        output_pointer(event->dx, event->dy, settings.speed);
+    }
     if (drag_pointer(mx, my, event)) {
         paint_cursor();
         return;
@@ -641,6 +645,16 @@ int main(void) {
         scene_call(SCENE_SYS_INPUT, UINTPTR_MAX, 0, 0, 0) != -SCENE_EFAULT ||
         scene_call(SCENE_SYS_INPUT, (uintptr_t)&legacy, 0, 0, 0) != 1 ||
         legacy.type != SCENE_EVENT_KEY || legacy.key != 'b' ||
+        scene_call(SCENE_SYS_INPUT_RAW, (uintptr_t)&first, 0, 2, 0) != -SCENE_EINVAL ||
+        scene_call(SCENE_SYS_INPUT_RAW, (uintptr_t)&first, 0, SCENE_INPUT_ACCEPT_ABSOLUTE, 0) != 1 ||
+        first.flags != SCENE_RAW_ABSOLUTE || first.event.type != SCENE_EVENT_POINTER ||
+        first.event.dx != (int32_t)mode.width - 1 || first.event.dy ||
+        scene_call(SCENE_SYS_INPUT, UINTPTR_MAX, 0, 0, 0) != -SCENE_EFAULT ||
+        scene_call(SCENE_SYS_INPUT, (uintptr_t)&legacy, 0, 0, 0) != 1 ||
+        legacy.type != SCENE_EVENT_POINTER || legacy.dx != 1 - (int32_t)mode.width || legacy.dy ||
+        scene_call(SCENE_SYS_INPUT_RAW, (uintptr_t)&first, 0, 0, 0) != 1 ||
+        first.flags || first.event.type != SCENE_EVENT_POINTER || first.event.dx ||
+        first.event.dy != (int32_t)mode.height - 1 ||
         scene_call(SCENE_SYS_INPUT_RAW, (uintptr_t)&first, 0, 0, 0) != 0) {
         return 5;
     }
@@ -682,7 +696,8 @@ int main(void) {
         struct scene_raw_event event;
         for (int i = 0; i < 64 && !clipboard_waiting() && !drag_waiting(); ++i) {
             const uint64_t deadline = i == 0 ? now_ns() + 8000000U : 0;
-            const int64_t got = scene_call(SCENE_SYS_INPUT_RAW, (uintptr_t)&event, deadline, 0, 0);
+            const int64_t got = scene_call(SCENE_SYS_INPUT_RAW, (uintptr_t)&event, deadline,
+                SCENE_INPUT_ACCEPT_ABSOLUTE, 0);
             if (got <= 0) {
                 break;
             }

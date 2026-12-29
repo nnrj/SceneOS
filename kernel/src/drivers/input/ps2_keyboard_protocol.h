@@ -1,15 +1,10 @@
 #ifndef SCENE_PS2_KEYBOARD_PROTOCOL_H
 #define SCENE_PS2_KEYBOARD_PROTOCOL_H
 
-#include <scene/input.h>
-
-#define LED_SCROLL 1U
-#define LED_NUM 2U
-#define LED_CAPS 4U
+#include "key_state.h"
 
 struct scene_ps2_key_decoder {
-    bool down[SCENE_KEY_COUNT];
-    uint8_t locks;
+    struct key_state keys;
     bool extended;
     size_t pause;
 };

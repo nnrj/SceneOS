@@ -131,7 +131,7 @@ ID 3 的第四字节是完整八位有符号滚轮值。ID 4 的普通包使用�
 和 [Linux Explorer 报文解码](https://github.com/torvalds/linux/blob/master/drivers/input/mouse/psmouse-base.c)。
 
 无变化包计入接收包数但不入队。队列满仍更新设备当前按钮状态，消费者应结合丢失计数恢复。
-绝对坐标和丢字节后的完整重同步仍未实现。
+[USB 坐标板](usb.md)支持绝对坐标。PS/2 丢字节后的完整重同步仍待实现。
 
 执行 `python tools/scenectl.py smoke --keyboard --timeout 15` 会构建自测内核，
 用 QMP 逐步注入 A、Pause、Print Screen、三个锁定键和小键盘键。检查 IRQ1

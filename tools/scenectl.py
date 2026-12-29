@@ -544,7 +544,7 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
     (image_root / "boot" / "initramfs.cpio").write_bytes(initramfs_bytes(programs))
     config = (ROOT / "boot" / "limine.conf").read_bytes()
     options = [word for flag, word in (("console", "console"), ("pci_ports", "pci=ports"),
-                                       ("virtio_disk", "disk=virtio"))
+                                       ("virtio_disk", "disk=virtio"), ("usb", "input=usb"))
                if getattr(arguments, flag, False)]
     if options:
         config += ("\ncmdline: " + " ".join(options) + "\n").encode("ascii")
@@ -609,10 +609,20 @@ def qemu_display(console: bool) -> list[str]:
     return ["-serial", "stdio"]
 
 
-def run_qemu_iso(emulator: str, image: Path, cpus: int, console: bool, virtio: bool) -> None:
+def usb_options(usb: str | None) -> list[str]:
+    if not usb:
+        return []
+    return ["-device", "qemu-xhci,id=xhci",
+            "-device", "usb-kbd,bus=xhci.0,port=1,id=keyboard",
+            "-device", f"usb-{usb},bus=xhci.0,port=2,id=pointer"]
+
+
+def run_qemu_iso(emulator: str, image: Path, cpus: int, console: bool, virtio: bool,
+                 usb: str | None) -> None:
     run([
         emulator,
-        "-machine", "q35",
+        "-machine", "q35,i8042=off" if usb else "q35",
+        *usb_options(usb),
         "-smp", str(cpus),
         "-m", "256M",
         *qemu_display(console),
@@ -624,13 +634,15 @@ def run_qemu_iso(emulator: str, image: Path, cpus: int, console: bool, virtio: b
     ])
 
 
-def run_qemu_directory(emulator: str, image_root: Path, cpus: int, console: bool, virtio: bool) -> None:
+def run_qemu_directory(emulator: str, image_root: Path, cpus: int, console: bool, virtio: bool,
+                       usb: str | None) -> None:
     run([
         emulator,
-        "-machine", "q35",
+        "-machine", "q35,i8042=off" if usb else "q35",
+        *usb_options(usb),
         "-smp", str(cpus),
         "-m", "256M",
-        *firmware_options(emulator, virtio),
+        *firmware_options(emulator, virtio or bool(usb)),
         *qemu_display(console),
         "-no-reboot",
         "-no-shutdown",
@@ -640,6 +652,8 @@ def run_qemu_directory(emulator: str, image_root: Path, cpus: int, console: bool
 
 
 def command_run(arguments: argparse.Namespace) -> None:
+    if arguments.usb and (arguments.console or arguments.emulator != "qemu"):
+        raise SceneCtlError("--usb requires a graphical QEMU boot")
     if arguments.emulator == "qemu":
         emulator = find_tool("qemu")
         if emulator is None:
@@ -653,10 +667,12 @@ def command_run(arguments: argparse.Namespace) -> None:
         if use_directory:
             _, image_root = prepare_boot_tree(arguments)
             print("Using QEMU UEFI virtual FAT media (no ISO tool required).")
-            run_qemu_directory(emulator, image_root, arguments.cpus, arguments.console, arguments.virtio_disk)
+            run_qemu_directory(emulator, image_root, arguments.cpus, arguments.console,
+                               arguments.virtio_disk, arguments.usb)
         else:
             image = command_image(arguments)
-            run_qemu_iso(emulator, image, arguments.cpus, arguments.console, arguments.virtio_disk)
+            run_qemu_iso(emulator, image, arguments.cpus, arguments.console,
+                         arguments.virtio_disk, arguments.usb)
         return
 
     if arguments.virtio_disk:
@@ -712,6 +728,12 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                     or arguments.codepoints or arguments.phrases or arguments.bidi)
     if arguments.slow_disk and not arguments.block:
         raise SceneCtlError("--slow-disk requires --block")
+    if arguments.usb and (console or arguments.pci or arguments.keyboard or arguments.mouse
+                          or arguments.mouse_wheel or arguments.mouse_basic or arguments.mouse_explorer
+                          or arguments.thread_wait or arguments.thread_preempt or arguments.text_input
+                          or arguments.exception or arguments.page_fault or arguments.thread_guard
+                          or arguments.shell or arguments.files):
+        raise SceneCtlError("--usb requires a desktop boot without a conflicting device test")
     if arguments.accel != "tcg" and not (
             arguments.process or arguments.programs or arguments.smp or arguments.ipc or arguments.shell):
         raise SceneCtlError("hardware acceleration requires --process, --programs, --ipc, --shell or --smp")
@@ -724,7 +746,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         raise SceneCtlError("--smp requires APIC and at least two CPUs")
     if arguments.timeout is None:
         arguments.timeout = (75 if desktop_test else 45 if arguments.files or arguments.shell else
-                             25 if arguments.cpus > 1 or console or arguments.programs else 10)
+                             25 if arguments.cpus > 1 or console or arguments.programs or arguments.usb else 10)
     emulator = find_tool("qemu")
     if emulator is None:
         raise SceneCtlError("QEMU was not found; run doctor for details")
@@ -734,12 +756,13 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     serial_log.unlink(missing_ok=True)
     command = [
         emulator,
-        "-machine", "q35,i8042=off" if arguments.headless else "q35",
+        "-machine", "q35,i8042=off" if arguments.headless or arguments.usb else "q35",
+        *usb_options(arguments.usb),
         "-accel", arguments.accel,
         "-smp", f"cpus={arguments.cpus},maxcpus={slots},sockets={slots},cores=1,threads=1"
         if arguments.cpu_slots else str(arguments.cpus),
         "-m", "256M",
-        *firmware_options(emulator, arguments.virtio_disk),
+        *firmware_options(emulator, arguments.virtio_disk or bool(arguments.usb)),
         "-display", "none",
         "-no-reboot",
         "-no-shutdown",
@@ -803,7 +826,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                              file_manager=arguments.file_manager, clipboard=arguments.clipboard,
                              drag_drop=arguments.drag_drop, settings=arguments.settings,
                              reboot=getattr(arguments, "reboot", False), codepoints=arguments.codepoints,
-                             phrases=arguments.phrases, bidi=arguments.bidi)
+                             phrases=arguments.phrases, bidi=arguments.bidi, usb=arguments.usb)
     elif interactive_input_test:
         process = subprocess.Popen(
             command,
@@ -1029,7 +1052,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             f"Interrupt controller: {interrupt_controller}",
             "IRQ registration lifecycle: verified",
             "Registered IRQ handlers: 1",
-            "Registered IRQ handlers after input: 1" if console else
+            "Registered IRQ handlers after input: 1" if console or arguments.usb else
             "Registered IRQ handlers after input: 3",
             "PIT timer frequency: 100",
             "Hardware timer ticks observed:",
@@ -1044,7 +1067,21 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "Kernel heap committed pages:",
             "Kernel heap allocated bytes: 0",
         )
-        if not console:
+        if arguments.usb:
+            expected += ("xHCI: polling ready" if arguments.pic else "xHCI: MSI-X ready",
+                         "USB HID keyboard port: ", "USB keyboard LED state: 0",
+                         "USB HID mouse port: " if arguments.usb == "mouse" else
+                         "USB HID absolute pointer port: ")
+            irq = re.search(r"USB input online, MSI-X interrupts: (\d+)", output)
+            if arguments.desktop and (output.count("USB detached port: ") != 2 or
+                                      output.count("USB input online") != 3):
+                raise SceneCtlError("USB HID hotplug sequence incomplete")
+            if not irq or (int(irq[1]) == 0) != arguments.pic or any(
+                    s in output for s in ("PS/2 keyboard: ready", "PS/2 mouse: ready",
+                                          "USB input controller failed", "xHCI completion timeout",
+                                          "USB unsupported or failed port")):
+                raise SceneCtlError(f"USB enumeration or delivery failed, see {serial_log}")
+        elif not console:
             expected += ("PS/2 keyboard: ready", "PS/2 mouse: ready")
     if not arguments.exception:
         if not arguments.pic:
@@ -1292,6 +1329,9 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             expected += ("PCI MSI-X ownership and restoration: verified",)
         expected += ("ACPI ranges, MCFG, device pages and PCI layouts: verified",
                      "PCI exclusive claims, MMIO, DMA and rollback: verified",
+                     "HID rollover, repeat, packed axes and descriptor rejection: verified",
+                     "xHCI control transfer error: 6",
+                     "xHCI full-speed ring wraps, pending endpoint removal and restart: verified",
                      "PCI concurrent config and reclamation: verified")
     if arguments.smp:
         expected += (
@@ -1534,6 +1574,7 @@ def parser() -> argparse.ArgumentParser:
         if name != "clean":
             command.add_argument("--lapic-scheduler", action="store_true")
         if name == "image":
+            command.add_argument("--usb", action="store_true", help="use xHCI HID input")
             command.add_argument("--virtio-disk", action="store_true", help="select modern virtio-blk")
             command.add_argument("--console", action="store_true", help="boot to COM1")
             command.add_argument(
@@ -1544,6 +1585,8 @@ def parser() -> argparse.ArgumentParser:
         command.set_defaults(handler=handler)
 
     run_command = subcommands.add_parser("run")
+    run_command.add_argument("--usb", nargs="?", choices=("tablet", "mouse"), const="tablet",
+                             help="use an xHCI keyboard and tablet or relative mouse without PS/2")
     run_command.add_argument("--virtio-disk", action="store_true", help="attach /data via modern virtio-blk")
     run_command.add_argument("--console", action="store_true", help="use the QEMU serial shell")
     run_command.add_argument("--cpus", type=int, choices=range(1, 9), default=1)
@@ -1569,13 +1612,15 @@ def parser() -> argparse.ArgumentParser:
     )
     smoke.add_argument("--preset", choices=("dev", "release"), default="dev")
     smoke.add_argument("--virtio-disk", action="store_true", help="attach the test disk via modern virtio-blk")
+    smoke.add_argument("--usb", nargs="?", choices=("tablet", "mouse"), const="tablet",
+                       help="use only xHCI HID keyboard and tablet or relative mouse")
     smoke.add_argument("--pci-ports", action="store_true", help="force legacy PCI configuration access")
     smoke.add_argument("--cpu-slots", type=int, choices=range(1, 9),
                        help="firmware processor slots, including offline CPUs")
     smoke.add_argument("--cpus", type=int, choices=range(1, 9), help="QEMU CPUs (1, or 4 for --smp)")
     smoke.add_argument("--lapic-scheduler", action="store_true",
                        help="prefer local APIC slices and one-shot idle wakeups, with PIT fallback")
-    smoke.add_argument("--timeout", type=int, help="seconds per boot (10, 25 for multiple CPUs, programs or serial console, 45 for files or shell, 75 for graphical tests)")
+    smoke.add_argument("--timeout", type=int, help="seconds per boot (10, 25 for USB, multiple CPUs, programs or serial console, 45 for files or shell, 75 for graphical tests)")
     smoke.add_argument("--slow-disk", action="store_true",
                        help="limit disposable --block media to two write requests per second")
     smoke.add_argument("--accel", choices=("tcg", "whpx", "kvm"), default="tcg",

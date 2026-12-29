@@ -78,7 +78,7 @@ static bool verify_special(void) {
     }
     if (out[0].code != SCENE_KEY_A || out[0].modifiers ||
         scene_ps2_decode_key(&d, 0x3a, out) != 1 || out[0].repeat ||
-        scene_ps2_decode_key(&d, 0x3a, out) != 1 || !out[0].repeat || d.locks != LED_CAPS ||
+        scene_ps2_decode_key(&d, 0x3a, out) != 1 || !out[0].repeat || d.keys.locks != LED_CAPS ||
         scene_ps2_decode_key(&d, 0x2a, out) != 1) {
         return false;
     }
@@ -91,7 +91,7 @@ static bool verify_special(void) {
         }
     }
     const uint32_t both = SCENE_KEY_MODIFIER_NUM_LOCK | SCENE_KEY_MODIFIER_SHIFT;
-    return d.down[SCENE_KEY_LEFT_SHIFT] &&
+    return d.keys.down[SCENE_KEY_LEFT_SHIFT] &&
         scene_key_action(SCENE_KEY_KP_7, 0) == SCENE_KEY_HOME &&
         scene_key_action(SCENE_KEY_KP_7, both) == SCENE_KEY_HOME &&
         scene_key_action(SCENE_KEY_KP_ENTER, 0) == SCENE_KEY_ENTER &&

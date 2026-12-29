@@ -53,6 +53,7 @@ struct scene_pointer_event {
     uint8_t buttons;
     uint8_t changed_buttons;
     int32_t horizontal_delta; /* Relative detents: positive right. */
+    bool absolute; /* X and Y span 0..65535 inclusive, origin at top left. */
 };
 
 struct scene_input_event {

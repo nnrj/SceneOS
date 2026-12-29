@@ -16,8 +16,8 @@ original IF. Kernel subscriptions are independent of the primary queue.
   A reservation does not set a permanent floor.
 - `scene_input_push_key(event)` validates and queues a semantic key event. It
   returns false for invalid input or overflow.
-- `scene_input_push_pointer(event)` queues relative motion, scrolling, or button changes.
-  It returns false for null, no-op, or overflowing events.
+- `scene_input_push_pointer(event)` queues motion, absolute positions, scrolling or button changes.
+  Reject invalid parameters, empty relative events or queue overflow.
 - `scene_input_pop(event)` removes the oldest event and returns false when the
   queue is empty or the destination is null.
 - `scene_input_wait(event)` is the blocking alternative for the primary queue,
@@ -39,10 +39,11 @@ modifier bits, `pressed`, and `repeat`. A release has `pressed == false`;
 repeat is only meaningful for pressed events. Key codes describe physical key
 meaning, not text or Unicode.
 
-A pointer payload carries relative `delta_x` and `delta_y` (positive right and
-down), vertical `wheel_delta` (positive up) and `horizontal_delta` (positive right)
+With `absolute` clear, `delta_x` and `delta_y` give relative motion to the right
+and down. When set, both are positions from 0 to 65535 inclusive. The origin
+at the top left is a valid report. Events also carry vertical `wheel_delta` (positive up) and `horizontal_delta` (positive right)
 in device detents. The `buttons` and `changed_buttons` masks use bits 0 through 4
-for left, right, middle, side and extra. ID 0 reports no wheel, ID 3 reports
+for left, right, middle, side and extra. PS/2 ID 0 reports no wheel, ID 3 reports
 vertical scrolling and ID 4 supports both axes and all five buttons.
 Scaling, acceleration and scrolling policy belong to the consumer.
 
