@@ -32,7 +32,12 @@ int main(void) {
     if (p->n++ != 65535 || p->n || data[1].event.key != 0xfffffffe ||
         p->values[1] / 3 != 6148914691236517205 || p->values[1] % 7 != 1 ||
         (p->values[1] >> 63) != 1 || sizeof(data) != 112) return 2;
+    int values[2 * (3 + 1) - 1] = {1, combine(1, 2, 3, 4, 5, 6), -3,};
     unsigned i = 0;
+    if (sizeof(values) != 28 || values[1] != 91 || values[2] != -3 || values[6] != 0 ||
+        sizeof(data[i++].values) != 16 || sizeof(*p) != sizeof(data[0]) || i != 0 ||
+        sizeof("hi") != 3 || sizeof(puts("never")) != 4 ||
+        p - data != 1 || data - p != -1 || &values[5] - values != 5) return 4;
     unsigned sum = 0;
     do {
         if (++i == 2) continue;

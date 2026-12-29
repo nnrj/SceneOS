@@ -41,12 +41,31 @@ static bool output(const char *s) {
     return n == (int64_t)strlen(s) && !memcmp(s, bytes, (size_t)n);
 }
 
+static bool shell(void) {
+    if (run("pkg run sh -c \"pkg run echo 'a b|c' | pkg run upper > /data/out\"") ||
+        !output("A B|C\n") ||
+        run("pkg run sh -c 'echo end >>/data/out'") || !output("A B|C\nend\n") ||
+        run("pkg run sh -c 'cat </data/out | wc >/data/count'") ||
+        run("pkg run sh -c 'cat /data/count >/data/out'") || !output("2 3 10\n") ||
+        run("pkg run sh -c 'echo bad |'") != 2 ||
+        run("pkg run sh -c 'no-such-tool'") != 127 ||
+        run("pkg run sh -c 'cat /data/notthere'") != 1) return false;
+    /* Exercise the prompt loop with real stdin. cd must affect subsequent
+     * children and exit must stop before the trailing command. */
+    const char script[] = "cd /data\npwd\necho test | upper\nexit\necho unreachable\n";
+    const int fd = open("/data/check.sh", SCENE_O_WRONLY | SCENE_O_CREAT | SCENE_O_EXCL);
+    if (fd < 0 || write_all(fd, script, sizeof(script) - 1) || close(fd)) return false;
+    return !run("pkg run sh </data/check.sh >/data/out") &&
+        output("/ $ /data $ /data\n/data $ TEST\n/data $ ");
+}
+
 static bool commands(void) {
     static const char *const builds[] = {
         "pkg run self /share/sdk/src/cat.c /data/cat.spk cat 1", "pkg install /data/cat.spk",
         "pkg run self /share/sdk/src/echo.c /data/echo.spk echo 1", "pkg install /data/echo.spk",
         "pkg run self /share/sdk/src/ls.c /data/ls.spk ls 1", "pkg install /data/ls.spk",
         "pkg run self /share/sdk/src/pwd.c /data/pwd.spk pwd 1", "pkg install /data/pwd.spk",
+        "pkg run self /share/sdk/src/sh.c /data/sh.spk sh 1", "pkg install /data/sh.spk",
         "pkg run self /share/sdk/src/upper.c /data/upper.spk upper 1", "pkg install /data/upper.spk",
         "pkg run self /share/sdk/src/wc.c /data/wc.spk wc 1", "pkg install /data/wc.spk",
     };
@@ -87,6 +106,8 @@ int main(void) {
         run("pkg install /data/layout.spk") || run("pkg run layout")) return 8;
     if (!commands()) return 7;
     puts("Six system commands built from original sources and executed");
+    if (!shell()) return 9;
+    puts("Guest-built shell ran commands, pipelines, redirection, cd and exit");
     if (run("cc /share/primes.c /data/seed.spk primes 1") ||
         run("pkg run self /share/primes.c /data/prime.spk primes 1") ||
         !identical("/data/seed.spk", "/data/prime.spk") ||
@@ -101,7 +122,7 @@ int main(void) {
         run("pkg run hello > /data/out") != 7 || !output("guest\n")) return 4;
     if (run("cc /data/new.c /data/out hello 3") != 2 || !output("guest\n") ||
         run("pkg run self /data/new.c /data/out bad 4294967296") != 2) return 5;
-    for (unsigned i = 0; i < 18; ++i) {
+    for (unsigned i = 0; i < 24; ++i) {
         char line[] = "pkg run self /share/bad00.c /data/bad.spk bad 1";
         line[23] = (char)('0' + i / 10);
         line[24] = (char)('0' + i % 10);

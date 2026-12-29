@@ -41,7 +41,7 @@ privileges. Run only builds of trusted sources.
 ## Rebuild system commands in the guest
 
 `/share/sdk/src` contains the unmodified sources of `cat`, `echo`, `ls`, `pwd`,
-`upper` and `wc`. Use a separate package identity to keep the original `/bin`
+`sh`, `upper` and `wc`. Use a separate package identity to keep the original `/bin`
 commands available. This example prints `HELLO`.
 
 ```text
@@ -50,12 +50,26 @@ pkg install /data/up.spk
 echo hello | pkg run up
 ```
 
+To rebuild the shell, use a separate package as below. The pipeline should print
+`HELLO WORLD`. In the new interactive shell run `cd /data` and `pwd`, then
+`exit` to return to the outer shell. This leaves the system shell and desktop intact.
+
+```text
+cc /share/sdk/src/sh.c /data/sh.spk sh 1
+pkg install /data/sh.spk
+pkg run sh -c 'echo hello world | upper'
+pkg run sh
+```
+
 ## Language and linkage limits
 
 - One translation unit with `int main(void)` or `int main(int argc, char **argv)`.
   Named declarations and definitions, recursion, up to six integer or pointer
   parameters, block scope, zero-initialized globals, fixed-size one-dimensional
-  arrays and local scalar initializers are available.
+  arrays and local scalar initializers are available. Local arrays of scalars
+  accept initializer lists with zero-filled tails. Bounds accept integers,
+  parentheses, `sizeof` and `+ - * / %` with intermediate values from 0 through
+  2147483647. Bounds must be 1 through 8388608 elements and fit in storage.
 - The [preprocessor](../../../user/compiler/preprocess.c) automatically includes
   the actual `scene.h` and `string.h` from `/share/sdk/include`. Include `errno.h`
   when needed. Angle brackets search only this tree. Object macros, `#undef`,
@@ -64,7 +78,8 @@ echo hello | pkg run up
   Combined raw input including headers must be under 256 KiB and expanded
   source may occupy at most 256 KiB.
 - Signed and unsigned 8, 16, 32 and 64-bit integers, decimal and hex numbers,
-  character and string literals, pointers, casts, `sizeof(type or object name)`,
+  character and string literals, pointers, same-type pointer differences,
+  casts, `sizeof(type or expression)`,
   prefix and postfix updates, compound assignments, short-circuit and conditional
   expressions are supported. Control flow includes `if/else`, `while`, `do/while`,
   `for`, `break`, `continue` and `return`. Named structures, nested members,
@@ -89,11 +104,13 @@ archive concatenates the same compiler fragments in include order into
 neither a compiler service nor writable executable mappings. The
 [package manager](packages.md) starts installed programs.
 
-`python tools/scenectl.py smoke --toolchain --virtio-disk --timeout 180` compares
+`python tools/scenectl.py smoke --toolchain --virtio-disk --timeout 360` compares
 two compiler generations and two sieve builds byte for byte on an isolated
 test volume. It checks installation, arguments, exit status, recursion, pipes,
-new guest source, 18 invalid inputs and publication conflicts. The guest-built
-compiler rebuilds six commands. Checks cover repeated pipe redirection, errno,
+new guest source, 24 invalid inputs and publication conflicts. The guest-built
+compiler rebuilds six commands and the shell. Checks use `-c` and stdin for
+quoting, pipelines, appends, working directory inheritance, exit codes and
+`exit`. They also cover repeated pipe redirection, errno,
 actual ABI layout and directory markers. The host reads the
 journal, directory tree and both FATs, repacks generated ELF files, compares
 every output and installed copy and prints SHA-256 hashes. Ordinary `--console`

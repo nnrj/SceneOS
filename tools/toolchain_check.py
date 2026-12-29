@@ -12,7 +12,7 @@ else:
     import package
 
 ROOT = Path(__file__).resolve().parents[1] / "user"
-COMMANDS = ("cat", "echo", "ls", "pwd", "upper", "wc")
+COMMANDS = ("cat", "echo", "ls", "pwd", "sh", "upper", "wc")
 
 
 def sources() -> dict[str, bytes]:
@@ -47,6 +47,12 @@ def rejected() -> dict[str, bytes]:
         b"int main(void){struct scene_stat x; return x.missing;}",
         b"int read(int fd); int main(void){}",
         b"int main(void){return (0 ? 1 : );}",
+        b"int main(void){int a[1] = {1, 2};}",
+        b"int main(void){long a[2/0];}",
+        b"int main(void){long a[10-11];}",
+        b"int main(void){long a[3]; return a - (char *)a;}",
+        b"int main(void){return sizeof(unknown);}",
+        b"int a[2147483647 * 2147483647]; int main(void){}",
     ]
     bad = {f"share/bad{i:02d}.c": text for i, text in enumerate(cases)}
     return {**bad, "share/layout.c": (ROOT / "compiler/tests/layout.c").read_bytes()}
@@ -55,7 +61,8 @@ def rejected() -> dict[str, bytes]:
 def verify(path: Path) -> None:
     files = data_disk.read_volume(path)
     expected = {"OUT": b"guest\n", "NEW.C": b'int main(void){puts("guest");return 7;}\n',
-                "PACKAGES": b"", "STATS": b"1 3 16\n"}
+                "PACKAGES": b"", "STATS": b"1 3 16\n", "COUNT": b"2 3 10\n",
+                "CHECK.SH": b"cd /data\npwd\necho test | upper\nexit\necho unreachable\n"}
     products = [("self", 1, ["ONE", "TWO"]), ("primes", 1, ["SEED", "PRIME"]),
                 ("hello", 2, ["NEW"]), ("layout", 1, ["LAYOUT"])]
     products.extend((name, 1, [name.upper()]) for name in COMMANDS)

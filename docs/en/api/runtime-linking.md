@@ -75,7 +75,8 @@ a section table. The entry is `main`. The header, dynamic symbols, single-bucket
 SysV hash, relocations and strings are read-only. Code uses RIP-relative
 addressing. RELRO seals the dynamic table and GOT in the first writable page
 after binding. Zero-filled pages follow for globals. The package pins the system
-`scene-c@1` and resolves functions with GLOB_DAT.
+`scene-c@1` and resolves functions with GLOB_DAT. Calls used only inside
+`sizeof` emit no code, relocations or new imports.
 
 ## SCNPKG01 package format
 

@@ -12,6 +12,9 @@
 开发与 API 文档并本地提交，不推送。完成一个阶段后主动接续下一项，确需重大调整
 时与用户讨论。尚未完成或验证的部分继续留在路线图内。
 
+2026-12-30 用户要求在适当阶段暂停以保留额度。暂停点为下文的机内 Shell 重建。
+待用户恢复后再继续，持续目标范围不变。
+
 上次普通启动交互目标已通过 QEMU 端到端验收。运行 `.\run.ps1`，待启动画面
 切换为山景桌面。终端输入 `echo hello | upper`，点击 Counter 的 `+ 1`。
 复验用 `python tools/scenectl.py smoke --desktop`。下文早期条目中的静态画面、
@@ -1296,6 +1299,25 @@ python tools/scenectl.py smoke --mouse --timeout 10
   `--packages` 以管道控制并发时序，重写实际依赖会拒绝加载。另测历史程序、串口、
   无屏和 USB 桌面。保留完整 C、汇编、独立链接、系统构建与后续图形路线。
 
+### 2026-12-30 M6 机内重建 Shell
+
+- 基于 `e28886c`，机内编译器增加有界数组长度表达式、局部数组初始化和尾部补零、
+  同类型指针差及表达式 `sizeof`。从原始 [sh.c](user/programs/sh.c) 重建独立包，
+  保留 `/bin/sh`。见[操作说明](docs/zh/development/native-compiler.md)。
+- 最初 sdk6 的外层运行器在 200 秒超时。两个来宾随后均完成回收，核对测试盘后
+  关闭对应 QEMU。将自举超时调至 360 秒，完成时仍提前退出。
+  `build/verify/memory-20261229/sdk7/` 的 6 组全部通过。Dev virtio-blk 和 Release
+  双核本地抢占 AHCI 均核对 24 个错误输入、发布冲突、11 个包及安装副本。
+  自举编译器 82144 字节，Shell 28896 字节，两配置的 11 个包哈希逐一相同。
+  两盘各核对 41 项、1395 簇和双 FAT。另验普通串口、USB 桌面、双预设普通启动。
+- 下一步可继续系统工具、汇编与独立链接。内核和启动介质仍依赖宿主工具。
+  图形方向只做了接入调查。本机 QEMU 列出 `virtio-gpu-pci` 和 `virtio-vga-gl` 等设备。
+  [PCI 独占](kernel/src/drivers/pci_driver.c)当前拒绝显示类设备。设计接管前需区分
+  固件正在用的显示设备，保留原帧缓冲和失败回退。参阅
+  [Virtio 1.2 GPU 设备](https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html)
+  与 [QEMU 图形后端](https://www.qemu.org/docs/master/system/devices/virtio/virtio-gpu.html)。
+  2D 显示、3D 加速与 VR Shell 需分别验收。尚未实现 GPU 驱动。
+
 ## 建议下一步
 
 交互目标已达到。M1 初版完成，保留 M2 及以后未完项，并发审计随新模块持续更新。
@@ -1310,7 +1332,7 @@ python tools/scenectl.py smoke --mouse --timeout 10
 
 每个阶段都应同步：实现、自动化 QEMU 验收、CI、中英文项目/开发/API 文档。
 用户已授权在适当阶段执行 `git add .` 与 `git commit`，完成必要验收后可直接
-提交阶段成果；不执行 push。用户要求持续推进，不要每个阶段结束就停下等待确认。
+提交阶段成果；不执行 push。恢复持续目标后，按上述要求主动接续下一阶段。
 
 ## 安全与仓库注意事项
 

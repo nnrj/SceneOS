@@ -432,7 +432,7 @@ Run `python tools/scenectl.py smoke --block --slow-disk --timeout 20` for delaye
 
 Launch `.\run.ps1 --source .\example.c`. In Terminal run
 `cc /share/input.c /data/app.spk app 1`, `pkg install /data/app.spk` and `pkg run app`.
-Use `python tools/scenectl.py smoke --toolchain --timeout 180` for
+Use `python tools/scenectl.py smoke --toolchain --timeout 360` for
 [native bootstrap checks](native-compiler.md).
 
 In Terminal run `abi` to inspect the host ABI. `abi 51` prints `implemented`

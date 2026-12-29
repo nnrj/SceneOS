@@ -36,7 +36,7 @@ pkg run hello
 
 ## 在机内重建系统命令
 
-`/share/sdk/src` 包含原始的 `cat`、`echo`、`ls`、`pwd`、`upper` 和 `wc` 源码。
+`/share/sdk/src` 包含原始的 `cat`、`echo`、`ls`、`pwd`、`sh`、`upper` 和 `wc` 源码。
 可以用独立包名安装重建版，自带的 `/bin` 命令继续保留。下例输出 `HELLO`。
 
 ```text
@@ -45,18 +45,31 @@ pkg install /data/up.spk
 echo hello | pkg run up
 ```
 
+以下命令用独立包名重建 Shell。第一条管道应输出 `HELLO WORLD`。
+接着启动交互式 Shell，执行 `cd /data` 和 `pwd`，最后用 `exit` 回到外层 Shell。
+原有桌面和系统 Shell 保持不变。
+
+```text
+cc /share/sdk/src/sh.c /data/sh.spk sh 1
+pkg install /data/sh.spk
+pkg run sh -c 'echo hello world | upper'
+pkg run sh
+```
+
 ## 语言和链接边界
 
 - 单一翻译单元，入口 `int main(void)` 或 `int main(int argc, char **argv)`。
   支持带名字的函数声明和定义、递归、最多六个整数或指针参数、局部作用域、
-  零初始化全局对象、单维定长数组和标量局部初始化。
+  零初始化全局对象、单维定长数组和标量局部初始化。局部标量数组支持花括号初始化和尾部补零。
+  数组长度支持整数、括号、`sizeof` 及 `+ - * / %`，中间值限 0 到 2147483647。
+  最终长度在 1 到 8388608 个元素间，还受所在存储区的字节上限约束。
 - [预处理器](../../../user/compiler/preprocess.c)自动读取 `/share/sdk/include` 中实际的
   `scene.h` 和 `string.h`，按需包含 `errno.h`。尖括号只搜索该目录。
   支持对象宏、`#undef`、`#ifdef`、`#ifndef`、`#else` 和 `#endif`。
   固定宽度整数、`uintptr_t` 与 `size_t` 由编译器提供。诊断行号来自当前输入文件。
   含头文件的原始输入总计小于 256 KiB，展开后至多 256 KiB。
 - 整数有 8、16、32 和 64 位，支持有符号和无符号运算、十进制与十六进制、
-  字符与字符串、指针、类型转换、`sizeof(类型或对象名)`、前后缀增减、复合赋值、
+  字符与字符串、同类型指针相减、类型转换、`sizeof(类型或表达式)`、前后缀增减、复合赋值、
   短路和条件表达式。支持 `if/else`、`while`、`do/while`、`for`、`break`、
   `continue` 和 `return`。支持具名结构、嵌套成员、匿名联合和 SDK 所用的
   `_Static_assert(sizeof(类型) == 常量, "说明")`。
@@ -73,9 +86,10 @@ echo hello | pkg run up
 机内直接生成 AMD64 指令、PC 相对引用、[ELF64 PIE 和应用包](../api/runtime-linking.md)。
 没有运行期编译服务或可写可执行映射。应用经[包管理器](packages.md)启动。
 
-`python tools/scenectl.py smoke --toolchain --virtio-disk --timeout 180` 在独立测试盘上
+`python tools/scenectl.py smoke --toolchain --virtio-disk --timeout 360` 在独立测试盘上
 逐字节比较两代自编译包和两份素数程序，安装并执行，检查参数、退出码、递归、管道、
-机内新增源码、18 组错误输入与发布冲突。用自举编译器重建六个命令，
+机内新增源码、24 组错误输入与发布冲突。用自举编译器重建六个命令和 Shell，
+以 `-c` 和标准输入检查引号、管道、追加、目录继承、错误码及 `exit`，
 检查重复管道重定向、errno、真实 ABI 布局和目录标记。宿主重读日志区、目录树和双 FAT，按包格式重新封装
 生成的 ELF，与临时产物和安装副本逐字节核对，打印 SHA-256。普通 `--console`
 也执行编译、安装和管道，无需测试专用 init。

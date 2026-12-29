@@ -1,10 +1,64 @@
+/* A deliberately bounded integer subset for array sizes. Reject any
+ * intermediate value outside the positive signed-int range (zero is
+ * allowed before the final check) instead of wrapping the allocation. */
+long extent_expression(long priority) {
+    descend();
+    long n = 0;
+    if (take('(')) {
+        n = extent_expression(1);
+        need(')');
+    } else if (keyword("sizeof")) n = object_size();
+    else {
+        if (tok != 256 || number_value < 0 || number_value > 2147483647) diagnostic("invalid array bound");
+        n = number_value;
+        advance();
+    }
+    while (precedence(tok) >= priority && precedence(tok) >= 10) {
+        long op = tok;
+        advance();
+        long rhs = extent_expression(precedence(op) + 1);
+        if (op == '+') n += rhs;
+        if (op == '-') n -= rhs;
+        if (op == '*') n *= rhs;
+        if ((op == '/' || op == '%') && !rhs) diagnostic("zero divisor in array bound");
+        if (op == '/') n /= rhs;
+        if (op == '%') n %= rhs;
+        if (n < 0 || n > 2147483647) diagnostic("array bound out of range");
+    }
+    depth--;
+    return n;
+}
+
 long array_bound(void) {
     if (!take('[')) return 0;
-    long count = number_value;
-    if (tok != 256 || count < 1 || count > 8388608) diagnostic("invalid array bound");
-    advance();
+    long count = extent_expression(1);
+    if (count < 1 || count > 8388608) diagnostic("invalid array bound");
     need(']');
     return count;
+}
+
+void initialize_array(long t, long count) {
+    need('{');
+    long i = 0;
+    long bytes = width(t);
+    while (!take('}')) {
+        if (i == count) diagnostic("too many array initializers");
+        local_address(frame - i * bytes);
+        push_value();
+        operand(expression(1));
+        store_at(t);
+        i++;
+        if (take('}')) break;
+        need(',');
+    }
+    if (i < count) {
+        local_address(frame - i * bytes);
+        wide(0x89, 0xc7); /* mov rdi, rax */
+        emit(0xb9);
+        displacement(bytes * (count - i));
+        pair(0x31, 0xc0);
+        pair(0xf3, 0xaa); /* rep stosb */
+    }
 }
 
 void declaration(void) {
@@ -13,11 +67,13 @@ void declaration(void) {
     long count = array_bound();
     local(id, t, count);
     if (take('=')) {
-        if (count) diagnostic("array initializer unsupported");
-        local_address(frame);
-        push_value();
-        operand(expression(1));
-        store_at(t);
+        if (count) initialize_array(t, count);
+        else {
+            local_address(frame);
+            push_value();
+            operand(expression(1));
+            store_at(t);
+        }
     }
     need(';');
 }

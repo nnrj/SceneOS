@@ -1,19 +1,26 @@
+/* The result of an array expression normally decays to a pointer.
+ * Keep its original size for sizeof. Discard all code and imports from
+ * an unevaluated operand, including calls in an index or argument. */
+long array_bytes;
 long object_size(void) {
     need('(');
     long size = 0;
     if (type_start()) size = width(parse_type());
     else {
-        long id = name_token();
-        long i = lookup(id);
-        long count = array_value[id];
-        long t = global_type[id];
-        if (i) {
-            count = local_array[i];
-            t = local_type[i];
+        long saved_pc = pc;
+        long saved_fixes = fixes;
+        long saved_imports = imports;
+        long saved_literals = literal_size;
+        long t = expression(1);
+        if (array_bytes) size = array_bytes;
+        else size = width(t < 0 ? -t : t);
+        pc = saved_pc;
+        fixes = saved_fixes;
+        literal_size = saved_literals;
+        while (imports > saved_imports) {
+            imported[import_id[imports]] = -1;
+            imports = imports - 1;
         }
-        if (t <= 0) diagnostic("sizeof requires object");
-        size = width(t);
-        if (count) size = size * count;
     }
     need(')');
     return size;
@@ -35,6 +42,7 @@ long update_value(long type, long op, long postfix) {
 }
 
 long primary(void) {
+    array_bytes = 0;
     if (tok == 256) {
         long n = number_value;
         long number_type = integer_type;
@@ -45,6 +53,7 @@ long primary(void) {
     if (tok == 257) {
         wide(0x8d, 5);
         reference(1, number_value);
+        array_bytes = literal_size - number_value;
         advance();
         return 257;
     }
@@ -54,6 +63,7 @@ long primary(void) {
             need(')');
             long cast_from = expression(12);
             if (cast_to != 4) operand(cast_from);
+            array_bytes = 0;
             narrow(cast_to);
             return cast_to;
         }
@@ -63,20 +73,31 @@ long primary(void) {
     }
     if (keyword("sizeof")) {
         constant(object_size());
+        array_bytes = 0;
         return 7;
     }
     long id = name_token();
-    if (take('(')) return function_call(id);
+    if (take('(')) {
+        long result = function_call(id);
+        array_bytes = 0;
+        return result;
+    }
     long i = lookup(id);
     if (i) {
         local_address(local_slot[i]);
-        if (local_array[i]) return local_type[i] + 256;
+        if (local_array[i]) {
+            array_bytes = width(local_type[i]) * local_array[i];
+            return local_type[i] + 256;
+        }
         return -local_type[i];
     }
     if (global_type[id] <= 0) diagnostic("unknown variable");
     wide(0x8d, 5);
     reference(2, address[id]);
-    if (array_value[id]) return global_type[id] + 256;
+    if (array_value[id]) {
+        array_bytes = width(global_type[id]) * array_value[id];
+        return global_type[id] + 256;
+    }
     return -global_type[id];
 }
 
@@ -89,6 +110,7 @@ long unary(void) {
     if (op == '&' || op == '*' || op == '-' || op == '!' || op == '~' || op == '+') {
         advance();
         long t = expression(12);
+        array_bytes = 0;
         if (op == '&') {
             if (t >= 0) diagnostic("address requires an object");
             return 256 - t;
@@ -127,6 +149,7 @@ long unary(void) {
             pair(0x48, 5);
             displacement(field_offset[item]);
             result = -field_type[item];
+            array_bytes = width(field_type[item]) * field_array[item];
             if (field_array[item]) result = field_type[item] + 256;
             continue;
         }
@@ -139,6 +162,7 @@ long unary(void) {
         scale_index(width(pointer - 256));
         pop_left();
         wide(1, 0xc8);
+        array_bytes = 0;
         result = 256 - pointer;
     }
     return result;
@@ -177,6 +201,19 @@ long binary(long op, long lhs, long rhs) {
         if (op == '<' + '=' * 256) compare_result(uns ? 0x96 : 0x9e);
         if (op == '>' + '=' * 256) compare_result(uns ? 0x93 : 0x9d);
         return 2;
+    }
+    if (op == '-' && lhs >= 256 && rhs >= 256) {
+        if (lhs != rhs) diagnostic("incompatible pointer difference");
+        long stride = width(lhs - 256);
+        pop_left();
+        wide(0x29, 0xc8);
+        if (stride > 1) {
+            emit(0xb9);
+            displacement(stride);
+            pair(0x48, 0x99);
+            wide(0xf7, 0xf9);
+        }
+        return 3;
     }
     if (lhs >= 256 || rhs >= 256) {
         if (lhs < 256 || rhs >= 256 || (op != '+' && op != '-')) diagnostic("invalid pointer arithmetic");
@@ -230,6 +267,7 @@ long expression(long priority) {
             bind(alternate, pc);
             long no = operand(expression(2));
             bind(finish, pc);
+            array_bytes = 0;
             t = common_type(yes, no);
             narrow(t);
             continue;
@@ -263,6 +301,7 @@ long expression(long priority) {
             long rhs = operand(expression(level + 1));
             t = binary(op, t, rhs);
         }
+        array_bytes = 0;
     }
     depth = depth - 1;
     return t;

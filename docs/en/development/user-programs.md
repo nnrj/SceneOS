@@ -15,7 +15,7 @@ loads it via `module_path`. The archive omits host timestamps. The kernel
 borrows module bytes and indexes up to 128 regular files and 128 implicit directories.
 It rejects truncation, missing trailers, duplicates, file/directory collisions,
 dot components, links and out-of-range records. Read the actual public header at
-`/share/sdk/include/scene/abi.h` and six command sources in `/share/sdk/src`.
+`/share/sdk/include/scene/abi.h` and sources for the shell and six commands in `/share/sdk/src`.
 `--programs` checks unordered and conflicting entries. `--files` checks relative
 paths, enumeration and read-only enforcement.
 
