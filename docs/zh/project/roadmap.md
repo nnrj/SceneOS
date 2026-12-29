@@ -115,7 +115,8 @@
 - 继续完善 ACPI、设备热插拔、IOMMU 和更多驱动。
 - [跨核单调时间](../development/interrupts-and-time.md)、启动 TSC 偏差测量和校正。（初版完成，长期漂移待验）
 - SMP [内核线程调度、抢占、迁移和负载均衡](../development/kernel-threads.md)。（AP 初版完成）
-- 继续完善跨核阻塞与唤醒、用户进程迁移和共享子系统并发。
+- BSP/AP 混合 FIFO、远端唤醒与取消、休眠和截止时间。（初版完成，`--smp`）
+- 继续完善用户进程迁移和共享子系统并发。
 - USB、音频和现代存储，继续推进 AHCI。
 - 网络栈及 virtio-net/e1000。
 - AI 服务、结构化操作协议、权限和审计。

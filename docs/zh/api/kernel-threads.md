@@ -27,7 +27,8 @@ BSP 初始化要求 x87、MMX、FXSR、SSE 和 SSE2。每条线程有独立的�
   无法创建的分块在 BSP 补做。完成所有分块并回收后返回实际参与核数。
   调用环境或函数无效时返回 0。分块不得释放传入的上下文。
 
-进程、VFS、设备控制、通用等待队列和创建及回收接口仍归 BSP。AP 同步任务无当前线程，
+BSP 与 AP 工作线程可以在同一队列等待、休眠、唤醒和取消等待。
+进程、VFS、设备控制和线程创建及回收接口仍归 BSP。AP 同步任务无当前线程，
 执行期间 `scene_thread_current()` 返回 0。AP 线程不要跨可抢占点缓存当前核索引。
 
 ## BSP 接口与通用操作
@@ -60,10 +61,10 @@ BSP 初始化要求 x87、MMX、FXSR、SSE 和 SSE2。每条线程有独立的�
 | `scene_thread_worker_capacity()` | 已配置的工作槽位数，包含可用槽位，不含启动线程。初始化前为 0，随后为 8、16、24 或 32 |
 | `scene_thread_wait(queue, condition, context)` | 仅工作线程可等待；条件检查与入队在 IF 关闭时原子完成，条件为真才返回 true；唤醒后会重检，条件仍为假就再次 BLOCKED |
 | `scene_thread_wait_until(queue, condition, context, deadline_ns)` | 工作线程按绝对单调纳秒截止时间等待，返回 `enum scene_wait_result` |
-| `scene_thread_cancel_wait(id)` | 仅取消目标 ID 当前的 BLOCKED 等待。成功返回 true，失效 ID、已到期、未阻塞或重复取消返回 false。保留 IF，可在可屏蔽 IRQ 调用 |
-| `scene_wait_queue_wake_one(queue)` | FIFO 解除一个等待，标记 READY；成功返回 true，空/无效队列或未初始化返回 false；可在可屏蔽 IRQ 中调用，不立即切换线程 |
+| `scene_thread_cancel_wait(id)` | 仅取消目标 ID 当前已入队的等待。成功返回 true，失效 ID、已到期、未阻塞或重复取消返回 false。保留 IF，可在可屏蔽 IRQ 调用 |
+| `scene_wait_queue_wake_one(queue)` | FIFO 解除一个等待，通知目标调度器；成功返回 true，空/无效队列或未初始化返回 false；可在可屏蔽 IRQ 中调用，不立即切换线程 |
 | `scene_wait_queue_wake_all(queue)` | 解除所有当前等待并返回数量；无效/空队列返回 0；与 wake-one 相同的上下文规则 |
-| `scene_wait_queue_pending(queue)` | 返回队列中的 BLOCKED 数量，未初始化或无效队列为 0；已经 READY 的等待者不计入 |
+| `scene_wait_queue_pending(queue)` | 返回队列中仍链接的等待数，未初始化或无效队列为 0；已经 READY 的等待者不计入 |
 
 初始容量为 `SCENE_THREAD_INITIAL_CAPACITY`，硬上限为 `SCENE_THREAD_CAPACITY`。
 优先复用已有空槽，用满后按组向内核堆申请。reap 释放连续空闲的扩展尾组。
@@ -79,8 +80,8 @@ BSP 初始化要求 x87、MMX、FXSR、SSE 和 SSE2。每条线程有独立的�
 
 `scene_thread_priority` 有 `SCENE_THREAD_PRIORITY_LOW`、`SCENE_THREAD_PRIORITY_NORMAL`
 和 `SCENE_THREAD_PRIORITY_HIGH` 三级。普通 create 默认 NORMAL，启动线程固定显示 NORMAL，
-独立于加权轮转。修改从下一次选择起生效，不更改本次时间片。持续 READY 的工作线程
-按 1∶2∶4 分配调度机会。实际占用时间还取决于让出、阻塞和不可抢占区长度。
+独立于加权轮转。修改从下一次选择起生效，不更改本次时间片。同核持续 READY 的工作线程
+按 1∶2∶4 分配调度机会。多核迁移后各核分别轮转。实际占用时间还取决于让出、阻塞和不可抢占区长度。
 
 抢占默认关闭。启停仅允许启动线程在所有工作槽位已回收、IF 开启、保护深度为零、
 空闲调用之外执行。`scene_preemption_info` 提供 `quantum_ticks`（停用时为 0）、
@@ -106,14 +107,20 @@ BSP 初始化要求 x87、MMX、FXSR、SSE 和 SSE2。每条线程有独立的�
 保留值为 `UINT64_MAX`。原 wait 使用无限等待，仅 `SATISFIED` 返回 true。
 通知前排除已到期节点，wake 返回值只计普通通知。普通通知先到则允许重检一次，
 仍为假时沿用原截止时间。超时或取消摘链后不再执行条件，后续等待不继承取消。
-仅在调度或处理有效唤醒/取消时裁决到期，pending 只作快照，返回时间受调度延迟影响。
+调度、有效唤醒和取消都会裁决到期。存在有限 AP 等待时 PIT 也检查到期。
+pending 只作快照，返回时间受调度延迟影响。
+
+共享条件的写入使用原子操作或明确同步，写完才唤醒。条件在等待锁下运行，
+允许通知其他队列，禁止分配、睡眠或取得可能由唤醒者持有的锁。
+线程入队后、切栈前即可通知或取消。此时快照可暂时显示 RUNNING，调度器会在安全切栈后
+接收该通知。不得根据快照推断其他线程已停止访问上下文，回收以 join 或 reap 成功为准。
 
 入口函数与 context 指向的内容必须保持有效直至线程结束。可抢占的工作线程
 访问共享可变状态需要保护。单次[内存操作](../development/early-exceptions-and-memory.md)
 内部已保护，多步事务和对象生命周期仍由调用方协调。不要依赖
 yield 提供 SMP 内存屏障。
 
-休眠与 join 都要求 BSP 工作线程、IF 开启和可调度上下文。join 独占目标直到回收。
+休眠和等待要求可调度的工作线程且 IF 开启。join 的调用方限 BSP 工作线程。join 独占目标直到回收。
 无效 ID、启动线程、自身、进程线程、其他等待者已持有的目标和 join 环返回 INVALID。
 超时或取消立即归还回收权，调用返回时旧目标可能已经被其他线程回收。进程线程
 只由进程层回收。详见[实现与验收](../development/kernel-threads.md)。

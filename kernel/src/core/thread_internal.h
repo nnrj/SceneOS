@@ -16,6 +16,8 @@ bool scene_parallel_dispatch(size_t cpu);
 void scene_parallel_tick(size_t cpu, bool job, bool local_timer);
 void scene_parallel_collect(void);
 void scene_parallel_watchdog(void);
+void scene_thread_on_wait_ipi(void);
+void scene_thread_on_wait_tick(void);
 
 /* Architecture return path only. The tick handler has returned and EOI has
  * completed. Keep interrupts masked until the saved frame is restored. */

@@ -207,7 +207,8 @@ endif()
 
 if(SCENEOS_SMP_SELF_TEST)
     target_compile_definitions(scene-kernel PRIVATE SCENEOS_SMP_SELF_TEST=1)
-    target_sources(scene-kernel PRIVATE src/tests/smp.c src/tests/madt.c src/tests/parallel.c
+    target_sources(scene-kernel PRIVATE src/tests/smp.c src/tests/madt.c
+        src/tests/parallel.c src/tests/parallel_wait.c
         src/arch/x86_64/thread_test.asm src/arch/x86_64/parallel_test.asm)
 endif()
 

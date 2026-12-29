@@ -1,5 +1,6 @@
 #include "smp.h"
 
+#include <scene/arch.h>
 #include <scene/boot.h>
 #include <scene/cpu.h>
 #include <scene/descriptors.h>
@@ -75,7 +76,12 @@ void scene_arch_select_kernel_stack(uintptr_t top) {
 }
 
 uintptr_t scene_arch_kernel_stack_top(void) {
-    return cpus[scene_cpu_current()].tss.rsp0;
+    /* A preemption between the APIC ID read and the TSS access could
+     * resume this same continuation on another CPU. */
+    const uint64_t flags = scene_arch_interrupts_save();
+    const uintptr_t top = cpus[scene_cpu_current()].tss.rsp0;
+    scene_arch_interrupts_restore(flags);
+    return top;
 }
 
 static void install(struct cpu_descriptors *cpu) {

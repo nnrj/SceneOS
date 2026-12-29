@@ -203,6 +203,9 @@ jobs:
       - name: Validate eight-way ordered TSC handoff with scheduler and memory tests
         run: python3 tools/scenectl.py smoke --smp --cpus 8 --tsc-clock --lapic-scheduler --timeout 45
 
+      - name: Verify mixed waiters, remote cancellation and both wake races on three CPUs
+        run: python3 tools/scenectl.py smoke --smp --cpus 3 --tsc-clock --timeout 35
+
       - name: Validate AP scheduling, watchdog and migration on eight CPUs in Release
         run: python3 tools/scenectl.py smoke --preset release --smp --cpus 8 --timeout 45
 

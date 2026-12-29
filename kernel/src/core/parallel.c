@@ -24,6 +24,7 @@ struct parallel_worker {
     struct scene_parallel_info info;
     enum scene_thread_state state;
     uint32_t quantum;
+    bool wake_pending;
 };
 
 struct dispatcher {
@@ -35,6 +36,7 @@ struct dispatcher {
     bool armed;
     bool running;
     bool exiting;
+    bool blocking;
     bool deferred;
     bool forced;
     bool watchdog;
@@ -222,7 +224,7 @@ bool scene_parallel_dispatch(size_t cpu) {
         return false;
     }
     d->active = w;
-    d->deferred = d->exiting = d->forced = d->watchdog = false;
+    d->deferred = d->exiting = d->blocking = d->forced = d->watchdog = false;
     if (!d->armed) {
         __atomic_store_n(&d->last_tick, scene_clock_monotonic_ns(), __ATOMIC_RELEASE);
         d->armed = scene_arch_local_timer_configure(d->reload, true, false);
@@ -246,12 +248,15 @@ bool scene_parallel_dispatch(size_t cpu) {
             ++w->info.timer_switches;
         }
     }
-    w->state = d->exiting ? SCENE_THREAD_EXITED : SCENE_THREAD_READY;
+    const bool sleep = d->blocking && !w->wake_pending;
+    w->wake_pending = false;
+    w->state = d->exiting ? SCENE_THREAD_EXITED :
+        (sleep ? SCENE_THREAD_BLOCKED : SCENE_THREAD_READY);
     unlock_queue();
     if (d->exiting) {
         (void)__atomic_fetch_or(&completed, BIT(index), __ATOMIC_RELEASE);
         scene_arch_kick_cpu(0);
-    } else {
+    } else if (!sleep) {
         wake_idle(mask, cpu);
     }
     return true;
@@ -265,6 +270,32 @@ void scene_parallel_start(void) {
     scene_arch_interrupts_restore(thread->initial_interrupt_state);
     thread->entry(thread->context);
     scene_thread_exit();
+}
+
+/* The wait lock precedes the run queue lock. No run queue holder
+ * acquires a wait lock. If a remote wake wins the enqueue-to-switch
+ * race, the outgoing dispatcher observes wake_pending under its lock. */
+void scene_parallel_wake(size_t slot) {
+    lock_queue();
+    struct parallel_worker *w = &workers[slot - 1U];
+    uint32_t mask = 0;
+    if (w->state == SCENE_THREAD_BLOCKED) {
+        w->state = SCENE_THREAD_READY;
+        mask = w->info.affinity;
+    } else if (w->state == SCENE_THREAD_RUNNING && !w->wake_pending) {
+        w->wake_pending = true;
+    } else {
+        scene_panic("Unmatched AP wake");
+    }
+    unlock_queue();
+    if (mask) {
+        wake_idle(mask, scene_cpu_current());
+    }
+}
+
+void scene_parallel_block(void) {
+    dispatchers[scene_cpu_current()].blocking = true;
+    scene_parallel_suspend(false);
 }
 
 void scene_parallel_suspend(bool exiting) {

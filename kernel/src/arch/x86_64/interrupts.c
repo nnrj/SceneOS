@@ -290,6 +290,7 @@ void scene_arch_interrupt_dispatch(
         const size_t cpu = scene_cpu_current();
         scene_arch_apic_eoi();
         if (cpu == 0) {
+            scene_thread_on_wait_ipi();
             scene_parallel_collect();
         } else {
             scene_parallel_tick(cpu, scene_arch_job_pending(cpu), false);
@@ -329,6 +330,7 @@ void scene_arch_interrupt_dispatch(
 #endif
         if (handled && irq == 0) {
             scene_parallel_watchdog();
+            scene_thread_on_wait_tick();
         }
         /* EOI before suspending either kind of frame on the worker stack. */
         if (handled && irq == 0 && (frame->flags & (UINT64_C(1) << 9U)) != 0 &&

@@ -37,7 +37,8 @@ and GS selectors and bases. Kernel code must not depend on user TLS.
   CPUs after completing every slice and reaping all workers. Invalid context or
   callback returns zero before starting. Slices must keep the supplied context live.
 
-Processes, VFS, device control, general wait queues and worker creation and
+BSP and AP workers can share wait queues, sleep, wake peers and cancel waits.
+Processes, VFS, device control and worker creation and
 collection remain on the BSP. Synchronous AP jobs have no current thread and
 `scene_thread_current()` returns zero there. AP threads must refresh CPU indices
 after potential preemption.
@@ -72,10 +73,10 @@ after potential preemption.
 | `scene_thread_worker_capacity()` | Provisioned worker slots including unused slots, excluding bootstrap. Zero before init, then 8, 16, 24 or 32 |
 | `scene_thread_wait(queue, condition, context)` | Workers only; check/enqueue atomically with IF clear and return true only when the condition succeeds; recheck after waking and block again if false |
 | `scene_thread_wait_until(queue, condition, context, deadline_ns)` | Worker wait with an absolute monotonic nanosecond deadline. Returns `enum scene_wait_result` |
-| `scene_thread_cancel_wait(id)` | Cancel only the current BLOCKED wait for that ID. Returns false for stale IDs, expired or non-blocked waits and repeated cancellation. Preserves IF and permits maskable IRQ calls |
-| `scene_wait_queue_wake_one(queue)` | Unblock the FIFO head as READY; return true on success, false for empty/invalid queues or missing init; maskable IRQ calls are allowed and never switch inline |
+| `scene_thread_cancel_wait(id)` | Cancel only the currently linked wait for that ID. Returns false for stale IDs, expired or non-blocked waits and repeated cancellation. Preserves IF and permits maskable IRQ calls |
+| `scene_wait_queue_wake_one(queue)` | Notify the scheduler for the FIFO head; return true on success, false for empty/invalid queues or missing init; maskable IRQ calls are allowed and never switch inline |
 | `scene_wait_queue_wake_all(queue)` | Unblock all current waiters and return the count, or 0 for invalid/empty queues; same context rules as wake-one |
-| `scene_wait_queue_pending(queue)` | Count BLOCKED waiters, or 0 before init/for invalid queues; already READY waiters are excluded |
+| `scene_wait_queue_pending(queue)` | Count linked waiters, or 0 before init/for invalid queues; already READY waiters are excluded |
 
 Capacity starts at `SCENE_THREAD_INITIAL_CAPACITY` and cannot exceed
 `SCENE_THREAD_CAPACITY`. Creation reuses holes before requesting another
@@ -95,7 +96,8 @@ modify another thread's stack or treat it as a stable user-space ABI.
 and `SCENE_THREAD_PRIORITY_HIGH`. Plain create defaults to NORMAL. Bootstrap
 reports NORMAL and runs separately from weighted rotation. Changes apply at
 the next selection and leave the current slice intact. Continuously runnable
-workers get dispatch opportunities in a 1:2:4 ratio. CPU time also depends on
+workers on one CPU get dispatch opportunities in a 1:2:4 ratio. Migrating workers
+follow each CPU’s independent rotation. CPU time also depends on
 yields, blocking and the length of non-preemptible regions.
 
 Preemption defaults off. Start and stop require bootstrap outside idle with all
@@ -130,8 +132,16 @@ check comes first, so deadline 0 tries once. `SCENE_WAIT_FOREVER` reserves
 `SATISFIED`. Wake counts exclude already expired nodes. Earlier notifications
 get one recheck, then retain the original deadline on failure. Timeout and
 cancellation skip rechecks, with no effect on future waits. Scheduling and
-valid wake/cancel operations process expiry. Pending counts are snapshots.
+valid wake/cancel operations process expiry. PIT also checks deadlines while
+any AP has a finite wait. Pending counts are snapshots.
 Actual return time depends on scheduling latency.
+
+Publish shared condition updates with atomics or explicit synchronization before
+notifying peers. Predicates run under the wait lock. They can notify other
+queues, but must avoid allocation, sleeping and locks that a notifier may hold.
+A notification or cancellation can arrive after linking and before the switch.
+The snapshot may still say RUNNING until the dispatcher consumes the wake.
+Use successful join or reap to establish completion before releasing context.
 
 Entry code and context must remain valid until the worker finishes. Preemptible
 workers must protect shared mutable state. Individual [memory operations](../development/early-exceptions-and-memory.md)
@@ -139,7 +149,7 @@ provide internal exclusion. Multi-step operations and object lifetimes still
 require caller coordination. Yield provides no SMP memory
 barrier.
 
-Sleep and join require a schedulable BSP worker with IF set. Join holds exclusive
+Sleep and wait require a schedulable worker with IF set. Only BSP workers call join. Join holds exclusive
 collection rights. Invalid IDs, bootstrap, self, process threads, already claimed
 targets and join cycles return INVALID. Timeout or cancellation releases the
 claim immediately. The target may already have been reaped by another worker

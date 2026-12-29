@@ -213,7 +213,26 @@ switching stacks in the handler. Execution still follows scheduler slot order;
 batch wakeup does not promise execution order. A resumed waiter rechecks its
 condition and rejoins the tail if false. Notification does not imply resource
 availability. Update the condition before waking; state also modified by IRQs
-needs the same interrupt exclusion. NMI and SMP use are outside the contract.
+needs the same interrupt exclusion. Use atomics for cross-CPU condition
+updates. NMIs are outside the contract.
+
+BSP and AP workers use a wait ticket lock across checks, insertion and removal.
+Nested notification on one CPU reuses its ticket, allowing IPC enqueue to wake
+a receiver. A fixed index exposes only linked records to peers, keeping dynamic
+groups private to the BSP. Acquire the wait lock before the dispatch lock, poll
+TLB requests while contending, and release both before switching.
+
+When a wake races AP switch-out, record it and republish READY only after
+leaving the old stack. In the other direction, pending bits and vector 50 let
+the BSP manage its own ready states and join claims. Keep interrupts masked
+between reading the CPU index and its TSS RSP0. PIT checks finite AP waits
+and the BSP includes them when calculating its idle deadline. Input queues,
+process state and device control still belong to the BSP.
+
+`smoke --smp` exercises a mixed FIFO, batch notification, remote cancellation,
+original deadlines after spurious wakes and PIT wakeup. Focused builds pause
+real waiters just after linking, deliver a notification before either side
+switches stacks and also cancel an AP at this point. Ordinary builds omit the hook.
 
 Bootstrap cannot block on a queue. It drives idle and remains runnable even
 when all workers wait. On ordinary boot the desktop reads via INPUT_RAW.
@@ -228,7 +247,7 @@ Close wakes all remaining readers. Consumers translate text outside IRQs.
 nanosecond deadlines. An initial check may acquire a resource immediately.
 Ordinary notifications retry under the original deadline. Timed-out or cancelled
 waiters skip that check on resumption, leaving late input queued. ID-based
-cancellation affects only the current BLOCKED call. Callers must coordinate
+cancellation affects only the currently linked call. Callers must coordinate
 successive waits by the same worker.
 
 Before choosing the next thread, notifying a nonempty queue, or cancelling

@@ -181,11 +181,33 @@ static void parallel_work(void *context) {
         return;
     }
     const uintptr_t top = scene_arch_kernel_stack_top();
+    const uintptr_t local = (uintptr_t)&p;
+    p->step = 3;
+    if (local >= top || top - local > SCENE_THREAD_STACK_SIZE) {
+        return;
+    }
+    for (size_t i = 0; i < 32U; ++i) {
+        if (!scene_thread_yield() || !scene_arch_interrupts_enabled() ||
+            scene_arch_kernel_stack_top() != top || !scene_arch_interrupts_enabled()) {
+            return;
+        }
+    }
     for (size_t cpu = 1; cpu < scene_cpu_count(); ++cpu) {
         p->step = (uint32_t)cpu * 10U;
         /* Move a suspended worker, including its SIMD state, to every AP. */
-        if (!scene_test_parallel_fx(id * 31U + cpu, BIT(cpu)) || scene_cpu_current() != cpu ||
-            scene_arch_kernel_stack_top() != top || scene_thread_current() != id) {
+        if (!scene_test_parallel_fx(id * 31U + cpu, BIT(cpu))) {
+            return;
+        }
+        ++p->step;
+        if (scene_cpu_current() != cpu) {
+            return;
+        }
+        ++p->step;
+        if (scene_arch_kernel_stack_top() != top) {
+            return;
+        }
+        ++p->step;
+        if (scene_thread_current() != id) {
             return;
         }
         ++p->step;
@@ -222,7 +244,7 @@ static bool check_balance(uint32_t mask) {
         const bool exited = await_exit(p->id);
         const bool valid = scene_thread_get_parallel_info(p->id, &info);
         if (!exited || !valid || !p->valid ||
-            info.migrations < scene_cpu_count() - 2U || info.dispatches < 65 ||
+            info.migrations < scene_cpu_count() - 2U || info.dispatches < 97 ||
             info.affinity != mask || !scene_thread_reap(p->id)) {
             scene_log_u64("Parallel worker ID: ", p->id);
             scene_log_u64("Last verified stage: ", exited ? p->step : 0);
@@ -332,6 +354,7 @@ bool scene_test_parallel(void) {
         scene_panic("AP balance test failed");
     }
     scene_log_line("AP load distribution, affinity, registers and heap: verified");
+    scene_log_line("Unpinned TSS stack snapshots across dispatch: verified");
     if (scene_cpu_count() > 2) {
         scene_log_line("AP migration through every secondary CPU: verified");
     }
@@ -342,7 +365,7 @@ bool scene_test_parallel(void) {
     if (!check_join()) {
         scene_panic("BSP join of AP worker failed");
     }
-    if (!scene_thread_preemption_stop() ||
+    if (!scene_test_parallel_wait() || !scene_thread_preemption_stop() ||
         scene_thread_count() != 1 || scene_physical_free_pages() != free ||
         scene_paging_owned_table_count() != tables || scene_heap_committed_pages() != heap ||
         scene_heap_allocated_bytes()) {

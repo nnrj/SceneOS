@@ -79,7 +79,7 @@ bool scene_thread_get_parallel_info(scene_thread_id id, struct scene_parallel_in
  * including the caller, or zero before starting if the call is invalid. */
 size_t scene_thread_parallel_for(scene_cpu_job work, void *context);
 
-/* BSP-only creation and waits. Init, create, yield,
+/* BSP-only creation and collection. Init, create, yield,
  * wait, exit and reap require ordinary context with IF set. */
 bool scene_thread_init(void);
 /* The short form uses NORMAL. Publish the initial priority with the ID. */
@@ -121,7 +121,7 @@ bool scene_thread_yield(void);
 enum scene_idle_result scene_thread_idle_once(void);
 _Noreturn void scene_thread_exit(void);
 bool scene_thread_reap(scene_thread_id id);
-/* Worker only. Sleep succeeds at a finite monotonic deadline. Join claims
+/* Any worker can sleep to a finite monotonic deadline. BSP join claims
  * one kernel worker and reaps it on success. Timeout and cancellation leave
  * it joinable. Process threads are owned by their process, never by join. */
 enum scene_wait_result scene_thread_sleep_until(uint64_t deadline_ns);
@@ -132,7 +132,7 @@ scene_thread_id scene_thread_current(void);
 size_t scene_thread_count(void); /* Includes bootstrap and unreaped exits. */
 size_t scene_thread_worker_capacity(void); /* Provisioned slots, zero before init. */
 
-/* Worker-only wait. Check the condition and enqueue atomically against IRQs;
+/* BSP and AP workers. Check and enqueue atomically against IRQs and peers.
  * recheck after a notification. Bootstrap drives yield or the idle loop. */
 bool scene_thread_wait(
     struct scene_wait_queue *queue, scene_thread_condition condition, void *context
@@ -143,7 +143,7 @@ enum scene_wait_result scene_thread_wait_until(
     struct scene_wait_queue *queue, scene_thread_condition condition,
     void *context, uint64_t deadline_ns
 );
-/* Cancel the currently BLOCKED wait only. IRQ safe, never switches stacks. */
+/* Cancel the currently linked wait only. IRQ safe, never switches stacks. */
 bool scene_thread_cancel_wait(scene_thread_id id);
 /* Wakers may run in maskable IRQ context; they mark READY without switching. */
 bool scene_wait_queue_wake_one(struct scene_wait_queue *queue);

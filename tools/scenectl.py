@@ -1262,6 +1262,11 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "PIT watchdog recovered stopped AP timer: verified",
             f"Unpinned CPU coverage: {(1 << arguments.cpus) - 2}",
             "AP load distribution, affinity, registers and heap: verified",
+            "Unpinned TSS stack snapshots across dispatch: verified",
+            "Mixed BSP/AP FIFO, remote wake and cancellation: verified",
+            "AP timed wait, spurious wake and interruptible sleep: verified",
+            "Wake and cancellation before AP stack switch: verified",
+            "Remote wake before BSP stack switch: verified",
             "AP exit, BSP join and stack reclamation: verified",
             "Full, partial and exhausted worker slots: verified",
         )
