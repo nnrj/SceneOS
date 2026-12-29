@@ -19,6 +19,31 @@ Local APIC through IA32_APIC_BASE so a masked LINT0 cannot block direct 8259A
 delivery. `smoke --pic` forces this path. This is a BSP boot choice, not runtime
 controller switching; see [Intel SDM Vol. 3A §12.4.3](https://cdrdv2-public.intel.com/835754/253668-sdm-vol-3a.pdf).
 
+## Firmware topology and routing
+
+Following [ACPI 6.6 §5.2.12](https://uefi.org/specs/ACPI/6.6/05_ACPI_Software_Programming_Model.html#multiple-apic-description-table-madt),
+walk types 0, 1, 2, 5 and 9 by length. Skip well-formed unknown records.
+Accept up to 256 processors and 16 IOAPICs. APIC IDs and ACPI UIDs must each
+be unique. Retain offline slots and start only enabled processors. A single
+64-bit local address override is allowed. The resulting address must match
+IA32_APIC_BASE. Check the BSP against CPUID and verify the local ID on each
+processor. The parser reads x2APIC entries while the driver uses xAPIC mode.
+
+Map one uncached page per IOAPIC and read the pin count from its version
+register. Eight-bit IOREGSEL, a redirection base of 0x10 and two registers
+per entry allow 1 through 120 pins. Reject overlapping or wrapping GSI
+intervals. Gaps and arbitrary table order are valid. Resolve the override,
+find the GSI interval and subtract its base to get the pin. Explicit overrides
+take precedence over implicit identity mappings. Reject duplicate overrides,
+reserved trigger or polarity encodings and missing required routes. On failure
+before activation, undo temporary mappings and retain the PIC. HPET, ECAM
+and PCI BARs exclude occupied controller pages.
+
+`smoke --smp` cross-checks actual CPU identities. Synthetic tables exercise
+two controllers, gaps, IRQ12 on GSI 36, IRQ0 on GSI 2, a 64-bit local
+address and malformed records. Q35 here exposes one IOAPIC. Delivery
+through two controllers still needs validation on a suitable platform.
+
 ## Interrupt entry
 
 NASM emits entries for legacy IRQ0–15 at vectors 32–47, local timer vector 48,

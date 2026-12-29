@@ -33,6 +33,8 @@ framebuffer 缺失时内核记录日志并继续 headless；RSDP 缺失或校验
 启动适配层按 [Limine MP 协议](https://github.com/limine-bootloader/limine-protocol/blob/trunk/PROTOCOL.md#mp-multiprocessor-feature)
 将 BSP 放在槽 0，再收集最多七个 xAPIC 辅助处理器。启动令牌只由适配层解引用。
 先写入索引，再以 release 顺序原子发布入口。无 MP 响应或使用 PIC 时只运行 BSP。
+按 APIC ID 取 MP 列表与 MADT 中已启用处理器的交集，跳过缺失或禁用的 AP 并压紧内核索引。
+固件 UID、APIC ID 和内核索引分别维护，表的顺序可以不同。
 
 链接入口为 `kmain`，内核链接到 `0xffffffff80000000`。Limine 请求放在独立
 只读 PT_LOAD 段；代码、只读数据和可写数据使用不同权限段。

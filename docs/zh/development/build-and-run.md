@@ -115,6 +115,11 @@ Ctrl+A 再按 X 退出虚拟机。Windows 宿主键盘编码和快速粘贴受
 
 ## 验收
 
+`python tools/scenectl.py smoke --smp --cpus 2 --cpu-slots 8 --lapic-scheduler`
+配置 2 个在线处理器和 6 个离线插槽。`--cpu-slots` 可选，范围从 `--cpus` 到 8。
+默认 Q35 的 APIC 测试核对 MADT 总数、启用数、一个 IOAPIC 和 PIT GSI 2。
+[路由验证](interrupts-and-time.md)另含双控制器表测试。
+
 `.\run.ps1 --virtio-disk` 让现有 `/data` 使用现代 PCI 块设备。普通启动保留 ATA。
 `image` 和 `smoke` 支持同名选项。参见[固件变量和独立盘回归](pci.md)。
 

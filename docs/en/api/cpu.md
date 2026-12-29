@@ -12,6 +12,9 @@ remain future work.
 - `scene_cpu_count()` returns the number online, from 1 through 8.
   `scene_cpu_current()` returns a dense index with zero for the BSP.
   The hardware APIC ID is separate.
+- `scene_cpu_identity(index, &apic_id, &acpi_uid)` returns the hardware ID and
+  firmware UID of an online xAPIC processor. Offline and invalid indices,
+  PIC mode, null pointers and identical outputs fail without writing.
 - Call `scene_cpu_run_all(job, context)` from ordinary BSP context with interrupts
   enabled. Each online processor invokes `job(index, context)` once, including
   on a single CPU. Null jobs, nested calls, AP submissions and calls with IF

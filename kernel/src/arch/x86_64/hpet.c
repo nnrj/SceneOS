@@ -1,4 +1,5 @@
 #include "acpi.h"
+#include "apic.h"
 
 #include <scene/boot.h>
 #include <scene/paging.h>
@@ -59,6 +60,7 @@ bool scene_arch_hpet_init(const struct scene_boot_info *boot_info) {
         table->base_address.address == 0 ||
         (table->base_address.address & (SCENE_PAGE_SIZE - 1U)) != 0 ||
         !scene_boot_device_span(boot_info, table->base_address.address, SCENE_PAGE_SIZE) ||
+        scene_arch_apic_reserved(table->base_address.address, table->base_address.address + SCENE_PAGE_SIZE) ||
         !scene_paging_map(
             SCENE_HPET_VIRTUAL,
             table->base_address.address,

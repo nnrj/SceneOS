@@ -42,6 +42,7 @@ set(SCENEOS_KERNEL_SOURCES
     src/arch/x86_64/context.c
     src/arch/x86_64/exceptions.c
     src/arch/x86_64/acpi.c
+    src/arch/x86_64/madt.c
     src/arch/x86_64/pci.c
     src/drivers/pci.c
     src/drivers/pci_driver.c
@@ -205,7 +206,7 @@ endif()
 
 if(SCENEOS_SMP_SELF_TEST)
     target_compile_definitions(scene-kernel PRIVATE SCENEOS_SMP_SELF_TEST=1)
-    target_sources(scene-kernel PRIVATE src/tests/smp.c)
+    target_sources(scene-kernel PRIVATE src/tests/smp.c src/tests/madt.c)
 endif()
 
 if(SCENEOS_HEAP_SELF_TEST)

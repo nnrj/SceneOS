@@ -713,6 +713,9 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         raise SceneCtlError("hardware acceleration requires --process or --programs")
     if arguments.cpus is None:
         arguments.cpus = 4 if arguments.smp else 1
+    if arguments.cpu_slots is not None and arguments.cpu_slots < arguments.cpus:
+        raise SceneCtlError("--cpu-slots must be at least --cpus")
+    slots = arguments.cpu_slots or arguments.cpus
     if arguments.smp and (arguments.cpus < 2 or arguments.pic):
         raise SceneCtlError("--smp requires APIC and at least two CPUs")
     if arguments.timeout is None:
@@ -729,7 +732,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         emulator,
         "-machine", "q35,i8042=off" if arguments.headless else "q35",
         "-accel", arguments.accel,
-        "-smp", str(arguments.cpus),
+        "-smp", f"cpus={arguments.cpus},maxcpus={slots},sockets={slots},cores=1,threads=1"
+        if arguments.cpu_slots else str(arguments.cpus),
         "-m", "256M",
         *firmware_options(emulator, arguments.virtio_disk),
         "-display", "none",
@@ -1023,7 +1027,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             expected += ("PS/2 keyboard: ready", "PS/2 mouse: ready")
     if not arguments.exception:
         if not arguments.pic:
-            expected += ("PIT interrupt GSI:",)
+            expected += ("PIT interrupt GSI: 2", "MADT IOAPICs: 1",
+                         f"MADT processors: {slots}", f"MADT enabled processors: {arguments.cpus}")
         expected += (
             "TSC calibration reference: PIT",
             "TSC measured frequency Hz:",
@@ -1246,6 +1251,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                      "PCI concurrent config and reclamation: verified")
     if arguments.smp:
         expected += (
+            "MADT processor identities, overrides and GSI ranges: verified",
             "Independent AP stacks and shared kernel root: verified",
             "Concurrent heap, slab and physical allocations: verified",
             "Remote TLB invalidation and frame reuse: verified",
@@ -1506,6 +1512,8 @@ def parser() -> argparse.ArgumentParser:
     smoke.add_argument("--preset", choices=("dev", "release"), default="dev")
     smoke.add_argument("--virtio-disk", action="store_true", help="attach the test disk via modern virtio-blk")
     smoke.add_argument("--pci-ports", action="store_true", help="force legacy PCI configuration access")
+    smoke.add_argument("--cpu-slots", type=int, choices=range(1, 9),
+                       help="firmware processor slots, including offline CPUs")
     smoke.add_argument("--cpus", type=int, choices=range(1, 9), help="QEMU CPUs (1, or 4 for --smp)")
     smoke.add_argument("--lapic-scheduler", action="store_true",
                        help="prefer local APIC slices and one-shot idle wakeups, with PIT fallback")

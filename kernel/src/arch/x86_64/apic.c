@@ -1,5 +1,7 @@
 #include "acpi.h"
 #include "apic.h"
+#include "cpuid.h"
+#include "madt.h"
 
 #include <scene/arch.h>
 #include <scene/boot.h>
@@ -12,7 +14,7 @@
 #include <stdint.h>
 
 #define SCENE_LOCAL_APIC_VIRTUAL UINT64_C(0xffffe00000000000)
-#define SCENE_IO_APIC_VIRTUAL UINT64_C(0xffffe00000001000)
+#define SCENE_IO_APIC_VIRTUAL UINT64_C(0xffffe00000010000)
 #define SCENE_IA32_APIC_BASE_MSR 0x1bU
 #define SCENE_IA32_APIC_X2_ENABLE (UINT64_C(1) << 10U)
 #define SCENE_IA32_APIC_ENABLE (UINT64_C(1) << 11U)
@@ -41,130 +43,11 @@
 #define SCENE_LOCAL_APIC_MASKED (1U << 16U)
 #define SCENE_IO_APIC_VERSION 0x01U
 #define SCENE_IO_APIC_REDIRECTION_BASE 0x10U
-#define SCENE_ACPI_MADT_IO_APIC 1U
-#define SCENE_ACPI_MADT_INTERRUPT_OVERRIDE 2U
-#define SCENE_ACPI_MADT_LOCAL_APIC_OVERRIDE 5U
-#define SCENE_LEGACY_IRQ_COUNT 16U
 
-struct __attribute__((packed)) acpi_madt {
-    struct scene_acpi_sdt_header header;
-    uint32_t local_apic_address;
-    uint32_t flags;
-    uint8_t entries[];
-};
-
-struct __attribute__((packed)) madt_entry_header {
-    uint8_t type;
-    uint8_t length;
-};
-
-struct __attribute__((packed)) madt_io_apic {
-    struct madt_entry_header header;
-    uint8_t id;
-    uint8_t reserved;
-    uint32_t address;
-    uint32_t global_interrupt_base;
-};
-
-struct __attribute__((packed)) madt_interrupt_override {
-    struct madt_entry_header header;
-    uint8_t bus;
-    uint8_t source;
-    uint32_t global_interrupt;
-    uint16_t flags;
-};
-
-struct __attribute__((packed)) madt_local_apic_override {
-    struct madt_entry_header header;
-    uint16_t reserved;
-    uint64_t address;
-};
-
-struct apic_discovery {
-    uint64_t local_apic_address;
-    uint64_t io_apic_address;
-    uint32_t io_apic_gsi_base;
-    uint32_t legacy_gsi[SCENE_LEGACY_IRQ_COUNT];
-    uint16_t legacy_flags[SCENE_LEGACY_IRQ_COUNT];
-};
-
+static struct madt_topology topology;
 static volatile uint32_t *local_apic;
-static volatile uint32_t *io_apic;
 static uint32_t bootstrap_apic_id;
-static uint32_t io_apic_global_base;
-static uint32_t legacy_global_interrupts[SCENE_LEGACY_IRQ_COUNT];
-static uint16_t legacy_override_flags[SCENE_LEGACY_IRQ_COUNT];
 static bool apic_ready;
-
-static bool discover_apics(
-    const struct scene_boot_info *boot_info,
-    struct apic_discovery *discovery
-) {
-    if (boot_info == 0 || discovery == 0) {
-        return false;
-    }
-    const struct acpi_madt *madt =
-        (const struct acpi_madt *)(const void *)scene_acpi_find_table(
-            boot_info,
-            "APIC"
-        );
-    if (madt == 0 || madt->header.length < sizeof(*madt)) {
-        return false;
-    }
-
-    *discovery = (struct apic_discovery){
-        .local_apic_address = madt->local_apic_address,
-        .io_apic_address = 0,
-        .io_apic_gsi_base = 0
-    };
-    for (uint32_t irq = 0; irq < SCENE_LEGACY_IRQ_COUNT; ++irq) {
-        discovery->legacy_gsi[irq] = irq;
-        discovery->legacy_flags[irq] = 0;
-    }
-    const uint8_t *cursor = madt->entries;
-    const uint8_t *end =
-        (const uint8_t *)madt + madt->header.length;
-    while ((size_t)(end - cursor) >= sizeof(struct madt_entry_header)) {
-        const struct madt_entry_header *header =
-            (const struct madt_entry_header *)(const void *)cursor;
-        if (header->length < sizeof(*header) ||
-            (size_t)(end - cursor) < header->length) {
-            return false;
-        }
-        if (header->type == SCENE_ACPI_MADT_IO_APIC &&
-            header->length >= sizeof(struct madt_io_apic)) {
-            const struct madt_io_apic *entry =
-                (const struct madt_io_apic *)(const void *)cursor;
-            if (discovery->io_apic_address == 0) {
-                discovery->io_apic_address = entry->address;
-                discovery->io_apic_gsi_base =
-                    entry->global_interrupt_base;
-            }
-        } else if (
-            header->type == SCENE_ACPI_MADT_INTERRUPT_OVERRIDE &&
-            header->length >= sizeof(struct madt_interrupt_override)
-        ) {
-            const struct madt_interrupt_override *entry =
-                (const struct madt_interrupt_override *)(const void *)cursor;
-            if (entry->bus == 0U &&
-                entry->source < SCENE_LEGACY_IRQ_COUNT) {
-                discovery->legacy_gsi[entry->source] =
-                    entry->global_interrupt;
-                discovery->legacy_flags[entry->source] = entry->flags;
-            }
-        } else if (
-            header->type == SCENE_ACPI_MADT_LOCAL_APIC_OVERRIDE &&
-            header->length >= sizeof(struct madt_local_apic_override)
-        ) {
-            const struct madt_local_apic_override *entry =
-                (const struct madt_local_apic_override *)(const void *)cursor;
-            discovery->local_apic_address = entry->address;
-        }
-        cursor += header->length;
-    }
-    return cursor == end && discovery->local_apic_address != 0 &&
-        discovery->io_apic_address != 0;
-}
 
 static uint64_t read_msr(uint32_t index) {
     uint32_t low;
@@ -211,14 +94,85 @@ static void local_write(uint32_t offset, uint32_t value) {
     (void)local_read(SCENE_LOCAL_APIC_ID);
 }
 
-static uint32_t io_read(uint8_t index) {
-    io_apic[0] = index;
-    return io_apic[4];
+static uint64_t io_address(size_t index) {
+    return SCENE_IO_APIC_VIRTUAL + index * SCENE_PAGE_SIZE;
 }
 
-static void io_write(uint8_t index, uint32_t value) {
-    io_apic[0] = index;
-    io_apic[4] = value;
+static uint32_t io_read(size_t index, uint8_t reg) {
+    volatile uint32_t *io = (void *)(uintptr_t)io_address(index);
+    io[0] = reg;
+    return io[4];
+}
+
+static void io_write(size_t index, uint8_t reg, uint32_t value) {
+    volatile uint32_t *io = (void *)(uintptr_t)io_address(index);
+    io[0] = reg;
+    io[4] = value;
+}
+
+static bool map_controllers(const struct scene_boot_info *boot) {
+    const uint64_t flags = SCENE_PAGE_WRITABLE | SCENE_PAGE_DEVICE;
+    if (!scene_boot_device_span(boot, topology.local, SCENE_PAGE_SIZE) ||
+            !scene_paging_map(SCENE_LOCAL_APIC_VIRTUAL, topology.local, flags)) {
+        return false;
+    }
+    size_t mapped = 0;
+    while (mapped < topology.io_count) {
+        struct madt_io *controller = &topology.io[mapped];
+        if (!scene_boot_device_span(boot, controller->address, SCENE_PAGE_SIZE) ||
+                !scene_paging_map(io_address(mapped), controller->address, flags)) {
+            break;
+        }
+        const uint32_t version = io_read(mapped++, SCENE_IO_APIC_VERSION);
+        const unsigned pins = ((version >> 16) & 255U) + 1U;
+        if (!(version & 255U) || (version & 255U) == 255U || pins > 120U) {
+            break;
+        }
+        controller->pins = (uint8_t)pins;
+    }
+    bool valid = mapped == topology.io_count && madt_check_pins(&topology);
+    /* Ensure all supported ISA sources can be routed before enabling any
+     * controllers. Validate override targets independently of table order. */
+    for (unsigned i = 0; valid && i < SCENE_IRQ_LINE_COUNT; ++i) {
+        size_t controller;
+        uint8_t pin;
+        if (topology.legacy[i].overridden || i == 0 || i == 1 || i == 4 || i == 12 || i == 15) {
+            valid = madt_route_irq(&topology, i, &controller, &pin);
+        }
+    }
+    if (valid) {
+        return true;
+    }
+    while (mapped) {
+        (void)scene_paging_unmap(io_address(--mapped), 0);
+    }
+    (void)scene_paging_unmap(SCENE_LOCAL_APIC_VIRTUAL, 0);
+    return false;
+}
+
+bool scene_arch_apic_reserved(uint64_t base, uint64_t end) {
+    if (!apic_ready) {
+        return false;
+    }
+    if (topology.local < end && base < topology.local + SCENE_PAGE_SIZE) {
+        return true;
+    }
+    for (size_t i = 0; i < topology.io_count; ++i) {
+        const uint64_t first = topology.io[i].address;
+        if (first < end && base < first + SCENE_PAGE_SIZE) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool scene_arch_apic_uid(uint32_t id, uint32_t *uid) {
+    const struct madt_cpu *cpu = madt_find_cpu(&topology, id);
+    if (!apic_ready || !cpu || !cpu->enabled || !uid || id >= UINT8_MAX) {
+        return false;
+    }
+    *uid = cpu->uid;
+    return true;
 }
 
 static void enable_local(void) {
@@ -242,7 +196,8 @@ uint32_t scene_arch_apic_current(void) {
 bool scene_arch_apic_secondary(uint32_t id) {
     const uint64_t base = read_msr(SCENE_IA32_APIC_BASE_MSR);
     if ((base & (SCENE_IA32_APIC_X2_ENABLE | SCENE_IA32_APIC_ENABLE)) !=
-            SCENE_IA32_APIC_ENABLE || scene_arch_apic_current() != id) {
+            SCENE_IA32_APIC_ENABLE || (base & SCENE_IA32_APIC_ADDRESS_MASK) != topology.local ||
+            scene_arch_apic_current() != id) {
         return false;
     }
     enable_local();
@@ -264,102 +219,65 @@ void scene_arch_apic_send(uint32_t target, uint8_t vector) {
 }
 
 bool scene_arch_apic_init(const struct scene_boot_info *boot_info) {
-    struct apic_discovery discovery;
     if (!processor_has_apic() ||
-        !discover_apics(boot_info, &discovery) ||
-        discovery.local_apic_address == discovery.io_apic_address ||
-        (discovery.local_apic_address & ~SCENE_IA32_APIC_ADDRESS_MASK) != 0 ||
-        !scene_boot_device_span(boot_info, discovery.local_apic_address, SCENE_PAGE_SIZE) ||
-        !scene_boot_device_span(boot_info, discovery.io_apic_address, SCENE_PAGE_SIZE) ||
-        !scene_paging_map(
-            SCENE_LOCAL_APIC_VIRTUAL,
-            discovery.local_apic_address,
-            SCENE_PAGE_WRITABLE | SCENE_PAGE_DEVICE
-        )) {
+            !madt_parse(scene_acpi_find_table(boot_info, "APIC"), &topology) ||
+            (topology.local & ~SCENE_IA32_APIC_ADDRESS_MASK) != 0) {
         return false;
     }
-    if (!scene_paging_map(
-            SCENE_IO_APIC_VIRTUAL,
-            discovery.io_apic_address,
-            SCENE_PAGE_WRITABLE | SCENE_PAGE_DEVICE
-        )) {
-        (void)scene_paging_unmap(SCENE_LOCAL_APIC_VIRTUAL, 0);
+    const uint64_t base = read_msr(SCENE_IA32_APIC_BASE_MSR);
+    const uint32_t bsp = read_cpuid(1).ebx >> 24;
+    const struct madt_cpu *cpu = madt_find_cpu(&topology, bsp);
+    if (!cpu || !cpu->enabled || bsp == UINT8_MAX || (base & SCENE_IA32_APIC_X2_ENABLE) ||
+            (base & SCENE_IA32_APIC_ADDRESS_MASK) != topology.local || !map_controllers(boot_info)) {
         return false;
     }
-
-    local_apic =
-        (volatile uint32_t *)(uintptr_t)SCENE_LOCAL_APIC_VIRTUAL;
-    io_apic =
-        (volatile uint32_t *)(uintptr_t)SCENE_IO_APIC_VIRTUAL;
-    uint64_t apic_base = read_msr(SCENE_IA32_APIC_BASE_MSR);
-    apic_base &= ~(
-        SCENE_IA32_APIC_ADDRESS_MASK |
-        SCENE_IA32_APIC_X2_ENABLE
-    );
-    apic_base |= discovery.local_apic_address |
-        SCENE_IA32_APIC_ENABLE;
-    write_msr(SCENE_IA32_APIC_BASE_MSR, apic_base);
-
+    local_apic = (volatile uint32_t *)(uintptr_t)SCENE_LOCAL_APIC_VIRTUAL;
+    if (!(base & SCENE_IA32_APIC_ENABLE)) {
+        write_msr(SCENE_IA32_APIC_BASE_MSR, base | SCENE_IA32_APIC_ENABLE);
+    }
+    bootstrap_apic_id = scene_arch_apic_current();
+    if (bootstrap_apic_id != bsp) {
+        scene_panic("Local APIC identity differs from CPUID");
+    }
     enable_local();
-    const uint32_t version = io_read(SCENE_IO_APIC_VERSION);
-    const uint32_t maximum_redirection = (version >> 16U) & 0xffU;
-    for (uint32_t redirection = 0;
-        redirection <= maximum_redirection;
-        ++redirection) {
-        const uint8_t register_index = (uint8_t)(
-            SCENE_IO_APIC_REDIRECTION_BASE + redirection * 2U
-        );
-        io_write((uint8_t)(register_index + 1U), 0);
-        io_write(register_index, 1U << 16U);
-    }
-    bootstrap_apic_id = local_read(SCENE_LOCAL_APIC_ID) >> 24U;
-    io_apic_global_base = discovery.io_apic_gsi_base;
-    for (uint32_t irq = 0; irq < SCENE_LEGACY_IRQ_COUNT; ++irq) {
-        legacy_global_interrupts[irq] = discovery.legacy_gsi[irq];
-        legacy_override_flags[irq] = discovery.legacy_flags[irq];
+    for (size_t i = 0; i < topology.io_count; ++i) {
+        for (unsigned pin = 0; pin < topology.io[i].pins; ++pin) {
+            const uint8_t reg = (uint8_t)(SCENE_IO_APIC_REDIRECTION_BASE + pin * 2U);
+            io_write(i, reg, 1U << 16U);
+            io_write(i, (uint8_t)(reg + 1U), 0);
+        }
     }
     apic_ready = true;
+    size_t enabled = 0;
+    for (size_t i = 0; i < topology.cpu_count; ++i) {
+        enabled += topology.cpus[i].enabled;
+    }
+    scene_log_u64("MADT processors: ", topology.cpu_count);
+    scene_log_u64("MADT enabled processors: ", enabled);
+    scene_log_u64("MADT IOAPICs: ", topology.io_count);
     return true;
 }
 
-bool scene_arch_apic_set_irq(
-    uint8_t irq,
-    uint8_t vector,
-    bool masked
-) {
-    if (!apic_ready || irq >= SCENE_LEGACY_IRQ_COUNT ||
-        legacy_global_interrupts[irq] < io_apic_global_base) {
+bool scene_arch_apic_set_irq(uint8_t irq, uint8_t vector, bool masked) {
+    size_t index;
+    uint8_t pin;
+    if (!apic_ready || !madt_route_irq(&topology, irq, &index, &pin)) {
         return false;
     }
-    const uint32_t redirection =
-        legacy_global_interrupts[irq] - io_apic_global_base;
-    const uint32_t version = io_read(SCENE_IO_APIC_VERSION);
-    const uint32_t maximum_redirection = (version >> 16U) & 0xffU;
-    if (redirection > maximum_redirection) {
-        return false;
-    }
-
+    const uint16_t flags = topology.legacy[irq].flags;
     uint32_t low = vector;
-    const uint16_t flags = legacy_override_flags[irq];
-    const uint16_t polarity = flags & 0x03U;
-    const uint16_t trigger = (flags >> 2U) & 0x03U;
-    if (polarity == 3U) {
+    if ((flags & 3U) == 3U) {
         low |= 1U << 13U;
     }
-    if (trigger == 3U) {
+    if (((flags >> 2U) & 3U) == 3U) {
         low |= 1U << 15U;
     }
-    if (masked) {
-        low |= 1U << 16U;
+    const uint8_t reg = (uint8_t)(SCENE_IO_APIC_REDIRECTION_BASE + pin * 2U);
+    io_write(index, reg, low | (1U << 16U));
+    io_write(index, (uint8_t)(reg + 1U), bootstrap_apic_id << 24U);
+    if (!masked) {
+        io_write(index, reg, low);
     }
-    const uint8_t register_index = (uint8_t)(
-        SCENE_IO_APIC_REDIRECTION_BASE + redirection * 2U
-    );
-    io_write(
-        (uint8_t)(register_index + 1U),
-        bootstrap_apic_id << 24U
-    );
-    io_write(register_index, low);
     return true;
 }
 
@@ -391,7 +309,7 @@ uint32_t scene_arch_apic_id(void) {
 }
 
 uint32_t scene_arch_apic_timer_gsi(void) {
-    return legacy_global_interrupts[0];
+    return apic_ready ? topology.legacy[0].gsi : 0;
 }
 
 bool scene_arch_local_timer_available(void) {

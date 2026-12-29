@@ -42,6 +42,9 @@ the adapter assigns slot zero to the BSP and collects up to seven additional
 xAPIC processors. Only the adapter dereferences boot tokens. It writes the
 index before atomically publishing the entry with release ordering.
 The kernel runs on the BSP alone without MP information or when using the PIC.
+Match MP entries against enabled MADT processors by APIC ID. Skip absent or
+disabled APs and compact the kernel indices. Firmware UIDs, APIC IDs and
+indices remain distinct even when the tables have different orders.
 
 The entry point is `kmain`, linked at `0xffffffff80000000`. Limine requests
 occupy a distinct read-only PT_LOAD segment, while code, read-only data, and

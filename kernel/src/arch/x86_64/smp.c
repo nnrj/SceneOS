@@ -15,7 +15,7 @@
 #define CPU_WAIT_NS UINT64_C(3000000000)
 
 struct cpu_state {
-    uint32_t apic_id;
+    uint32_t apic_id, uid;
     bool online;
     bool pending;
     uintptr_t invalidate;
@@ -36,6 +36,17 @@ void scene_arch_cpu_relax(void) {
 
 size_t scene_cpu_count(void) {
     return online;
+}
+
+bool scene_cpu_identity(size_t index, uint32_t *apic_id, uint32_t *acpi_uid) {
+    if (!initialized || !scene_arch_apic_ready() || index >= online ||
+            !__atomic_load_n(&cpus[index].online, __ATOMIC_ACQUIRE) ||
+            !apic_id || !acpi_uid || apic_id == acpi_uid) {
+        return false;
+    }
+    *apic_id = cpus[index].apic_id;
+    *acpi_uid = cpus[index].uid;
+    return true;
 }
 
 size_t scene_cpu_current(void) {
@@ -75,25 +86,35 @@ bool scene_cpu_init(const struct scene_boot_info *info) {
         return false;
     }
     initialized = true;
-    if (info->cpu_count == 1U || !scene_arch_apic_ready()) {
+    if (!scene_arch_apic_ready()) {
         return true;
     }
-    if (scene_arch_apic_id() != info->cpus[0].id) {
+    const uint32_t bsp = scene_arch_apic_id();
+    if (!scene_arch_apic_uid(bsp, &cpus[0].uid) ||
+            (info->cpu_count > 1 && bsp != info->cpus[0].id)) {
         return false;
     }
+    cpus[0].apic_id = bsp;
+    cpus[0].online = true;
     __asm__ volatile ("mov %%cr3, %0" : "=r"(kernel_cr3));
-    for (size_t i = 0; i < info->cpu_count; ++i) {
+    const struct scene_boot_cpu *selected[SCENE_BOOT_MAX_CPUS];
+    size_t count = 1;
+    for (size_t i = 1; i < info->cpu_count; ++i) {
         const uint32_t id = info->cpus[i].id;
-        if (id >= UINT8_MAX || (i != 0 && (id == cpus[0].apic_id || index_by_id[id] != 0))) {
+        if (id >= UINT8_MAX || id == bsp || index_by_id[id] != 0) {
             return false;
         }
-        index_by_id[id] = (uint8_t)i;
-        cpus[i].apic_id = id;
+        if (!scene_arch_apic_uid(id, &cpus[count].uid)) {
+            scene_log_u64("Skipping CPU absent or disabled in MADT: ", id);
+            continue;
+        }
+        index_by_id[id] = (uint8_t)count;
+        cpus[count].apic_id = id;
+        selected[count++] = &info->cpus[i];
     }
-    cpus[0].online = true;
-    online = info->cpu_count;
+    online = count;
     for (size_t i = 1; i < online; ++i) {
-        if (!scene_boot_start_cpu(&info->cpus[i], i)) {
+        if (!scene_boot_start_cpu(selected[i], i)) {
             return false;
         }
         const uint64_t start = scene_clock_monotonic_ns();

@@ -15,6 +15,25 @@ IA32_APIC_BASE 全局关闭固件可能遗留的 Local APIC，避免其屏蔽的
 8259A 交付；`smoke --pic` 可强制验证这一路径。这是单 BSP 启动选择，不提供
 运行时控制器切换。硬件依据见 [Intel SDM Vol. 3A §12.4.3](https://cdrdv2-public.intel.com/835754/253668-sdm-vol-3a.pdf)。
 
+## 固件拓扑与路由
+
+依据 [ACPI 6.6 §5.2.12](https://uefi.org/specs/ACPI/6.6/05_ACPI_Software_Programming_Model.html#multiple-apic-description-table-madt)
+按实际长度解码类型 0、1、2、5、9，跳过长度有效的未知项。最多接受 256 条处理器记录和
+16 个 IOAPIC。APIC ID 和 ACPI UID 各自唯一。记录离线插槽，启动仅采用启用的处理器。
+本地地址允许一次 64 位覆盖，并须与 IA32_APIC_BASE 相符。启动前按 CPUID 核实 BSP，
+各核再检查本地 ID。支持解析 x2APIC 记录，工作模式仍为 xAPIC。
+
+每个 IOAPIC 单独映射为不可缓存设备页，读取版本寄存器得到引脚数。IOREGSEL
+为 8 位，重定向表从 0x10 开始，每项两个寄存器，因此接受 1 到 120 个引脚。
+检查全部 GSI 区间无交集、无回绕，允许空洞和乱序。根据覆盖项取得 GSI，
+减去命中控制器的起始 GSI 才得到本地引脚。显式覆盖优先于隐式同号映射。
+重复覆盖、保留的极性或触发编码、必需线路缺失均拒绝。启用前若检查失败，
+撤销临时映射，沿用 PIC。HPET、ECAM 与 PCI BAR 都避开已占用控制器页。
+
+`smoke --smp` 在实际 CPU 上交叉核对身份，并用构造表覆盖双控制器、空洞、
+IRQ12 到 GSI 36、IRQ0 到 GSI 2、64 位本地地址和畸形记录。当前 Q35 实测为
+单 IOAPIC，双控制器中断投递仍需在相应平台验收。
+
 ## 中断入口
 
 NASM 为 legacy IRQ0–15 生成向量 32–47 的入口，另设向量 48 为本地定时器、

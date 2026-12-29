@@ -250,6 +250,7 @@ void kmain(void) {
     }
     irq_probe_count = 0;
     if (scene_irq_registered_count() != 1U ||
+        scene_irq_attach(2U, record_irq_probe, &irq_probe_count) ||
         !scene_irq_attach(15U, record_irq_probe, &irq_probe_count) ||
         scene_irq_attach(15U, record_irq_probe, &irq_probe_count) ||
         scene_irq_detach(15U, record_irq_probe, 0) ||

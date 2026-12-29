@@ -18,7 +18,7 @@
 - `scene_arch_interrupt_controller()`：返回当前控制器名称，用于诊断。
 
 调用顺序固定为：异常 IDT、PIC 兼容初始化、分页接管、APIC 激活、设备定时器
-初始化，最后才允许 `sti`。BSP 接收单一 IOAPIC 的设备中断。
+初始化，最后才允许 `sti`。BSP 接收各 IOAPIC 路由的设备中断，控制器和引脚由 GSI 区间确定。
 [多核](cpu.md)使用向量 49 执行地址失效、向量 50 唤醒并行任务。
 
 ## 设备消息
@@ -29,6 +29,8 @@
 PIC 模式下注册失败。参见 [MSI 驱动指南](https://www.kernel.org/doc/html/latest/PCI/msi-howto.html)。
 
 ## IRQ 注册
+
+IRQ2 保留给 PIC 级联，所有模式都拒绝注册和注销。显式覆盖占用的 GSI 不能再通过隐式同号线路注册。
 
 - `scene_irq_attach(irq, handler, context)`：注册独占 handler，并在架构层开放
   对应输入；路由失败时回滚注册。

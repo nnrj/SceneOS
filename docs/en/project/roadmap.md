@@ -158,6 +158,7 @@ observable completion criteria.
 - ACPI spans and MCFG validation, PCI boot inventory, ECAM and CF8/CFC, read-only `lspci`. (initial version complete, [acceptance](../development/pci.md))
 - Exclusive PCI ownership, MMIO, coherent DMA, single-vector MSI-X and teardown. (initial version complete, `--pci`, `--block --virtio-disk`)
 - Modern virtio-blk data disk, flush, I/O errors, journal recovery and desktop operations. (initial version complete, [acceptance](../development/pci.md))
+- MADT CPU matching, offline slots and multi-IOAPIC routing. ([initial tests](../development/interrupts-and-time.md), dual-controller delivery pending)
 - Further ACPI support, hotplug, IOMMU and additional drivers.
 - SMP scheduling, migration and load balancing. M1 brings up APs for synchronous jobs.
 - USB, audio, and modern storage including AHCI.

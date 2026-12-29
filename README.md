@@ -86,7 +86,8 @@ operations](docs/en/api/heap.md) share a cross-CPU lock and exclude BSP
 preemption. Callers manage object lifetimes. Use `python tools/scenectl.py
 run --cpus 4` for a four-CPU QEMU desktop. [APs](docs/en/api/cpu.md) copy
 large rectangles alongside the BSP. User scheduling stays on the BSP.
-`smoke --smp` checks cross-CPU release and TLB invalidation.
+`smoke --smp` checks CPU identity, interrupt routing, cross-CPU release and TLB invalidation.
+Add `--cpus 2 --cpu-slots 8` to exercise six offline MADT slots.
 Normal boot enables two-tick preemption and loads [static ELF64 programs](docs/en/development/user-programs.md)
 from an initramfs. The loader supports local-exec TLS. User programs can use
 `_Thread_local` and `<errno.h>` alongside the existing negative error returns.

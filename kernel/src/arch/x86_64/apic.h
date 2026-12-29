@@ -16,6 +16,8 @@ void scene_arch_apic_disable_for_pic(void);
 bool scene_arch_apic_set_irq(uint8_t irq, uint8_t vector, bool masked);
 void scene_arch_apic_eoi(void);
 bool scene_arch_apic_ready(void);
+bool scene_arch_apic_reserved(uint64_t base, uint64_t end);
+bool scene_arch_apic_uid(uint32_t id, uint32_t *uid);
 bool scene_arch_apic_secondary(uint32_t id);
 uint32_t scene_arch_apic_current(void);
 void scene_arch_apic_send(uint32_t target, uint8_t vector);

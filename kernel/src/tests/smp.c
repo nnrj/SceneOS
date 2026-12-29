@@ -1,4 +1,5 @@
 #include "smp.h"
+#include "../arch/x86_64/apic.h"
 
 #include <scene/arch.h>
 #include <scene/boot.h>
@@ -22,6 +23,7 @@ struct record {
     uint64_t frame;
     volatile uint8_t *bytes;
     volatile uint64_t *object;
+    uint32_t apic_id, uid;
     bool complete;
 };
 
@@ -44,6 +46,8 @@ static void identify(size_t cpu, void *context) {
     r->entry = scene_arch_kernel_stack_top();
     r->complete = context == records && scene_arch_interrupts_enabled() &&
         scene_cpu_current() == cpu && scene_paging_root() == root &&
+        scene_cpu_identity(cpu, &r->apic_id, &r->uid) &&
+        r->apic_id == scene_arch_apic_current() &&
         !scene_cpu_run_all(identify, 0);
 }
 
@@ -60,13 +64,19 @@ static bool all_complete(void) {
 
 static bool check_cpus(void) {
     root = scene_paging_root();
+    uint32_t id = 33, uid = 42;
+    if (scene_cpu_identity(scene_cpu_count(), &id, &uid) || scene_cpu_identity(0, 0, &uid) ||
+            scene_cpu_identity(0, &id, &id) || id != 33 || uid != 42) {
+        return false;
+    }
     if (scene_cpu_count() < 2U || scene_cpu_current() != 0 || scene_cpu_run_all(0, 0) ||
         !scene_cpu_run_all(identify, records) || !all_complete()) {
         return false;
     }
     for (size_t i = 0; i < scene_cpu_count(); ++i) {
         for (size_t j = 0; j < i; ++j) {
-            if (records[i].entry == records[j].entry ||
+            if (records[i].apic_id == records[j].apic_id || records[i].uid == records[j].uid ||
+                    records[i].entry == records[j].entry ||
                 records[i].stack / SCENE_PAGE_SIZE == records[j].stack / SCENE_PAGE_SIZE) {
                 return false;
             }
@@ -181,9 +191,10 @@ bool scene_test_smp(void) {
     const uint64_t free = scene_physical_free_pages();
     const size_t tables = scene_paging_owned_table_count();
     const size_t heap = scene_heap_committed_pages();
-    if (!check_cpus()) {
+    if (!scene_test_madt() || !check_cpus()) {
         return false;
     }
+    scene_log_line("MADT processor identities, overrides and GSI ranges: verified");
     scene_log_line("Independent AP stacks and shared kernel root: verified");
     if (!exercise() || scene_physical_free_pages() != free ||
         scene_paging_owned_table_count() != tables || scene_heap_committed_pages() != heap ||

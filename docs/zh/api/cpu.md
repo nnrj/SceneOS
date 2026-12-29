@@ -9,6 +9,8 @@
   启动失败返回 `false`，调用方必须终止启动，防止误用部分上线的 CPU。
 - `scene_cpu_count()` 返回在线处理器数，范围为 1 到 8。
   `scene_cpu_current()` 返回连续的内核索引，BSP 为 0。它与硬件 APIC ID 分开。
+- `scene_cpu_identity(index, &apic_id, &acpi_uid)` 返回在线 xAPIC 处理器的硬件 ID
+  和固件 UID。未上线、越界、PIC 模式、空指针或两个输出相同均失败，保留原输出。
 - `scene_cpu_run_all(job, context)` 仅供开中断的 BSP 普通上下文调用。
   每个在线处理器调用一次 `job(index, context)`。单核也执行一次。
   空函数、嵌套调用、AP 发起和关中断发起均返回 `false`。

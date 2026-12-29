@@ -18,7 +18,8 @@ static bool attach_locked(
     scene_irq_handler handler,
     void *context
 ) {
-    if (irq >= SCENE_IRQ_LINE_COUNT || handler == 0 ||
+    /* ISA IRQ2 is the PIC cascade and often the PIT override destination. */
+    if (irq == 2 || irq >= SCENE_IRQ_LINE_COUNT || handler == 0 ||
         registrations[irq].handler != 0) {
         return false;
     }

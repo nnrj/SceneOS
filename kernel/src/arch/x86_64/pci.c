@@ -1,4 +1,5 @@
 #include "acpi.h"
+#include "apic.h"
 #include "cpuid.h"
 #include "../../drivers/pci_internal.h"
 
@@ -34,6 +35,8 @@ static const struct pci_window *windows;
 static size_t window_count;
 static bool use_ports;
 
+static bool platform_span(const struct scene_boot_info *boot, uint64_t base, uint64_t size);
+
 static uint64_t bus_address(struct pci_window w, unsigned bus) {
     /* MCFG bases always refer to bus zero, even for a nonzero first bus. */
     return w.base + ((uint64_t)bus << 20);
@@ -62,7 +65,7 @@ static bool parse_windows(const struct scene_boot_info *boot, const struct mcfg 
             return false;
         }
         const uint64_t first = bus_address(w, w.first), end = bus_address(w, w.last + 1U);
-        if (end > (UINT64_C(1) << bits) || !scene_boot_device_span(boot, first, end - first)) {
+        if (end > (UINT64_C(1) << bits) || !platform_span(boot, first, end - first)) {
             return false;
         }
         for (size_t j = 0; j < i; ++j) {
@@ -215,21 +218,23 @@ void pci_set_bar(struct pci_view *view, unsigned index, uint32_t value) {
     scene_arch_interrupts_restore(flags);
 }
 
-bool pci_mmio_span(const struct scene_boot_info *boot, uint64_t base, uint64_t size) {
+static bool platform_span(const struct scene_boot_info *boot, uint64_t base, uint64_t size) {
     if (!scene_boot_device_span(boot, base, size) || base + size > (UINT64_C(1) << x86_physical_bits())) {
+        return false;
+    }
+    uint64_t timer;
+    return !scene_arch_apic_reserved(base, base + size) &&
+        (!scene_paging_translate(UINT64_C(0xffffe00000002000), &timer) ||
+            base >= timer + SCENE_PAGE_SIZE || timer >= base + size);
+}
+
+bool pci_mmio_span(const struct scene_boot_info *boot, uint64_t base, uint64_t size) {
+    if (!platform_span(boot, base, size)) {
         return false;
     }
     for (size_t i = 0; i < ecam_count; ++i) {
         const struct pci_window w = ecam[i];
         if (base < bus_address(w, w.last + 1U) && bus_address(w, w.first) < base + size) {
-            return false;
-        }
-    }
-    /* Also exclude APIC and timer mappings in use, including non-default bases. */
-    for (uint64_t va = UINT64_C(0xffffe00000000000); va < CONFIG_PAGE; va += SCENE_PAGE_SIZE) {
-        uint64_t address;
-        if (scene_paging_translate(va, &address) && base < address + SCENE_PAGE_SIZE &&
-                address < base + size) {
             return false;
         }
     }

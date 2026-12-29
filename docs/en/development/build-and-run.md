@@ -119,6 +119,12 @@ covering editing, UTF-8 paths, input overflow, pipes, EOF and shell restart.
 
 ## Acceptance signal
 
+`python tools/scenectl.py smoke --smp --cpus 2 --cpu-slots 8 --lapic-scheduler`
+configures two online processors and six offline slots. Optional `--cpu-slots`
+ranges from `--cpus` through 8. Q35 APIC checks include total and enabled
+MADT counts, one IOAPIC and PIT GSI 2. [Routing tests](interrupts-and-time.md)
+also include a synthetic dual-controller table.
+
 Use `.\run.ps1 --virtio-disk` for the existing `/data` disk on a modern PCI
 block device. Ordinary boot keeps ATA. The same option works with `image` and
 `smoke`. See [firmware variables and disposable disk checks](pci.md).

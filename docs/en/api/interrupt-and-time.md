@@ -22,7 +22,7 @@ These are kernel module interfaces, not a stable driver ABI.
 
 The required order is exception IDT, PIC-compatible initialization, paging
 ownership, APIC activation, device timer initialization, and only then `sti`.
-The BSP handles devices from one IOAPIC. [Multiprocessor operation](cpu.md)
+The BSP receives device interrupts routed by GSI range and pin across IOAPICs. [Multiprocessor operation](cpu.md)
 uses vector 49 for invalidation and vector 50 for job wakeup.
 
 ## Device messages
@@ -35,6 +35,9 @@ sends EOI. PIC mode rejects attachment. See the
 [MSI driver guide](https://www.kernel.org/doc/html/latest/PCI/msi-howto.html).
 
 ## IRQ registration
+
+IRQ2 is reserved for the PIC cascade. Attach and detach reject it in all modes.
+An explicit GSI override excludes the corresponding implicit identity route.
 
 - `scene_irq_attach(irq, handler, context)` installs an exclusive handler and
   enables its architecture input; failed routing rolls registration back.

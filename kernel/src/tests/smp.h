@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 
+bool scene_test_madt(void);
 bool scene_test_smp(void);
 
 #endif

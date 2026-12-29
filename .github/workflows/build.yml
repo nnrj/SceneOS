@@ -197,6 +197,9 @@ jobs:
       - name: Validate parallel memory operations and TLB invalidation on four CPUs
         run: python3 tools/scenectl.py smoke --smp --timeout 35
 
+      - name: Validate MADT processor identities with six additional offline slots
+        run: python3 tools/scenectl.py smoke --smp --cpus 2 --cpu-slots 8 --lapic-scheduler --timeout 35
+
       - name: Validate two CPUs with TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --smp --cpus 2 --tsc-clock --timeout 35
 

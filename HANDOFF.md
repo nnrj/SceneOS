@@ -1042,6 +1042,15 @@ python tools/scenectl.py smoke --mouse --timeout 10
   FAT32 日志中断后重启恢复、Files、中文桌面、设置和默认 ATA 启动均通过。
   仍限 Q35 直通物理地址、单队列和单个已绑定块设备。远端 CI 与真机未运行。
 
+## M6 ACPI 处理器与中断拓扑
+
+- MADT 解码处理器、离线插槽、地址覆盖和多个 IOAPIC，按版本寄存器推导 GSI 区间。
+  对照 Limine MP、CPUID、APIC ID 和固件 UID。保留 PIC 回退和 IRQ2 级联。
+- `smoke --smp --cpus 2 --cpu-slots 8 --lapic-scheduler` 及 4/6、8/8、2/2 在线组合通过。
+  双控制器目前验证合成表、冲突、空洞和引脚选择。实际 Q35 为单控制器，仍需双控制器投递验收。
+- acpi4 的 18 组 Dev/Release 回归通过，含 PIC、WHPX 程序、virtio、计时、输入与桌面，
+  两套构建最后恢复普通启动。x2APIC 工作模式、AML 和运行时热插拔尚待实现。
+
 ## 建议下一步
 
 交互目标已达到。M1 初版完成，保留 M2 及以后未完项，并发审计随新模块持续更新。
@@ -1049,8 +1058,8 @@ python tools/scenectl.py smoke --mouse --timeout 10
 1. 绝对坐标随设备驱动接入，多核线程调度
    随 SMP 推进。保留 M2 真机电源状态与变频验收。
 2. M4 初版完成。Files 已接入现有 VFS。后续按路线图推进现代存储。
-3. M5 定宽桌面初版完成。M6 已接入 PCI、MSI-X、DMA 和 virtio-blk。接续 ACPI 处理器识别、
-   多 IOAPIC 路由和 SMP 调度，继续推进 USB、音频、AHCI 和网络，保留路线图远期工作。
+3. M5 定宽桌面初版完成。M6 已接入 PCI、MSI-X、DMA 和 virtio-blk。接续跨核时钟和 SMP 调度，
+   完善 ACPI，继续推进 USB、音频、AHCI 和网络，保留路线图远期工作。
 
 每个阶段都应同步：实现、自动化 QEMU 验收、CI、中英文项目/开发/API 文档。
 用户已授权在适当阶段执行 `git add .` 与 `git commit`，完成必要验收后可直接

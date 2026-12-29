@@ -137,7 +137,7 @@ static void end_of_interrupt(uint8_t irq) {
 }
 
 bool scene_arch_irq_enable(uint32_t irq) {
-    if (irq >= SCENE_PIC_IRQ_COUNT) {
+    if (irq == 2 || irq >= SCENE_PIC_IRQ_COUNT) {
         return false;
     }
     if (scene_arch_apic_ready()) {
@@ -156,7 +156,7 @@ bool scene_arch_irq_enable(uint32_t irq) {
 }
 
 bool scene_arch_irq_disable(uint32_t irq) {
-    if (irq >= SCENE_PIC_IRQ_COUNT) {
+    if (irq == 2 || irq >= SCENE_PIC_IRQ_COUNT) {
         return false;
     }
     if (scene_arch_apic_ready()) {
