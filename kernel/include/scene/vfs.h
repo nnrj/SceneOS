@@ -20,6 +20,10 @@ bool scene_files_redirect(struct scene_files *files, uint64_t input, uint64_t ou
 bool scene_files_valid_streams(const struct scene_files *files, uint64_t input, uint64_t output);
 void scene_files_release(struct scene_files *files);
 struct scene_files *scene_process_files(void);
+bool scene_vfs_local(uint64_t number, uint64_t fd);
+#if defined(SCENEOS_SHELL_SELF_TEST)
+void scene_test_stream_coverage(void);
+#endif
 int64_t scene_vfs_call(uint64_t number, uint64_t a, uint64_t b, uint64_t c, uint64_t d);
 
 #endif

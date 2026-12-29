@@ -54,7 +54,18 @@ static int interactive(void) {
         strcmp(result, "/ $ /data $ /data\n/data $ TEST\n/data $ ") == 0;
 }
 
-int main(void) {
+extern int stream_test(void);
+extern int stream_peer(int argc, char **argv);
+
+int main(int argc, char **argv) {
+    if (argc > 1) {
+        return stream_peer(argc, argv);
+    }
+    const int streams = stream_test();
+    if (streams) {
+        return 30 + streams;
+    }
+    puts("Shared archive offsets and concurrent pipe readers and writers verified");
     struct scene_pci_info info;
     if (pci_info(0, &info) != 1 || info.class_code != 6 || info.subclass != 0 ||
             pci_info(UINT64_MAX, &info) != 0 || pci_info(0, 0) != -SCENE_EFAULT ||

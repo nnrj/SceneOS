@@ -166,7 +166,8 @@ observable completion criteria.
 - [Preempted user migration, inherited affinity and remote fault collection](../development/kernel-threads.md).
   (Initial version complete, `--process --cpus 4` and `--shell --cpus 2`)
 - Cross-CPU mailboxes, grant revocation, eight competing senders and exit cleanup. (Initial version complete, `--ipc --cpus 8`)
-- Improve shared subsystem concurrency. Process lifecycle, file and device services still run on the BSP.
+- Cross-CPU pipes and shared archive offsets. (Initial version complete, `--shell --cpus 8`)
+- Improve shared subsystem concurrency. Process lifecycle, FAT32 and device services still run on the BSP.
 - USB, audio, and modern storage including AHCI.
 - Network stack with virtio-net or e1000.
 - AI service, structured operations, permissions, and auditing.

@@ -52,12 +52,11 @@ static struct process *current(void) {
 }
 
 struct scene_files *scene_process_files(void) {
-    if (scene_cpu_current()) {
-        return 0;
-    }
-    const uint64_t state = scene_arch_interrupts_save();
+    /* Each process has one thread. Its own descriptor table cannot be
+     * replaced or closed behind it during a blocking system call. */
+    const uint64_t state = scene_condition_lock();
     struct process *p = current();
-    scene_arch_interrupts_restore(state);
+    scene_condition_unlock(state);
     return p == 0 ? 0 : &p->files;
 }
 

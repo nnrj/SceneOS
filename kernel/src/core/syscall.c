@@ -12,9 +12,8 @@
 #include "thread_internal.h"
 #include "ipc_internal.h"
 
-/* These paths use only the caller's pinned space, immutable data and the
- * shared condition lock. Keep the BSP handoff for all other services. */
-bool scene_syscall_local(uint64_t number) {
+/* Only services synchronized for AP execution may stay on the caller's CPU. */
+bool scene_syscall_local(uint64_t number, uint64_t first) {
     switch (number) {
         case SCENE_SYS_GETPID:
         case SCENE_SYS_GETPPID:
@@ -25,6 +24,11 @@ bool scene_syscall_local(uint64_t number) {
         case SCENE_SYS_ALLOW_SENDER:
         case SCENE_SYS_PCI_INFO:
             return true;
+        case SCENE_SYS_READ:
+        case SCENE_SYS_WRITE:
+        case SCENE_SYS_SEEK:
+        case SCENE_SYS_POLL:
+            return scene_vfs_local(number, first);
         default:
             return false;
     }

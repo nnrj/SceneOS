@@ -205,6 +205,10 @@ if(SCENEOS_FILES_SELF_TEST OR SCENEOS_SHELL_SELF_TEST)
     target_compile_definitions(scene-kernel PRIVATE SCENEOS_CHECK_PROGRAM_SLABS=1)
 endif()
 
+if(SCENEOS_SHELL_SELF_TEST)
+    target_compile_definitions(scene-kernel PRIVATE SCENEOS_SHELL_SELF_TEST=1)
+endif()
+
 if(SCENEOS_SMP_SELF_TEST)
     target_compile_definitions(scene-kernel PRIVATE SCENEOS_SMP_SELF_TEST=1)
     target_sources(scene-kernel PRIVATE src/tests/smp.c src/tests/madt.c

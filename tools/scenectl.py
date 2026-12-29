@@ -537,6 +537,9 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
         programs["bin/files"] = (build_directory / "bin" / "files.elf").read_bytes()
     if getattr(arguments, "shell", False):
         programs["bin/commands"] = (build_directory / "bin" / "commands.elf").read_bytes()
+        programs["share/offsets.bin"] = b"".join(
+            value.to_bytes(4, "little") + (value ^ 0xffffffff).to_bytes(4, "little")
+            for value in range(512))
     programs.update(text_assets.resources(test=getattr(arguments, "programs", False)))
     (image_root / "boot" / "initramfs.cpio").write_bytes(initramfs_bytes(programs))
     config = (ROOT / "boot" / "limine.conf").read_bytes()
@@ -710,8 +713,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     if arguments.slow_disk and not arguments.block:
         raise SceneCtlError("--slow-disk requires --block")
     if arguments.accel != "tcg" and not (
-            arguments.process or arguments.programs or arguments.smp or arguments.ipc):
-        raise SceneCtlError("hardware acceleration requires --process, --programs, --ipc or --smp")
+            arguments.process or arguments.programs or arguments.smp or arguments.ipc or arguments.shell):
+        raise SceneCtlError("hardware acceleration requires --process, --programs, --ipc, --shell or --smp")
     if arguments.cpus is None:
         arguments.cpus = 4 if arguments.smp else 1
     if arguments.cpu_slots is not None and arguments.cpu_slots < arguments.cpus:
@@ -1128,7 +1131,13 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     if arguments.files or arguments.shell:
         expected += ("Process and file slab reclamation: verified",)
     if arguments.shell:
+        stream_cpus = 1 if arguments.pic else (1 << arguments.cpus) - 1
         expected += (
+            f"Pipe read CPU mask: {stream_cpus}",
+            f"Pipe write CPU mask: {stream_cpus}",
+            f"Archive read CPU mask: {stream_cpus}",
+            "All shell pipes reclaimed",
+            "Shared archive offsets and concurrent pipe readers and writers verified",
             "Shell multi-stage pipeline and FAT32 redirection verified",
             "Shell mkdir, ls -p, rm and rmdir verified",
             "Shell cp and mv, binary payloads and collision protection verified",
@@ -1542,7 +1551,7 @@ def parser() -> argparse.ArgumentParser:
     smoke.add_argument("--slow-disk", action="store_true",
                        help="limit disposable --block media to two write requests per second")
     smoke.add_argument("--accel", choices=("tcg", "whpx", "kvm"), default="tcg",
-                       help="use hardware for --process (all SIMD traps required), --programs, --ipc or --smp")
+                       help="use hardware for --process (all SIMD traps required), --programs, --ipc, --shell or --smp")
     fault_tests = smoke.add_mutually_exclusive_group()
     fault_tests.add_argument("--console", action="store_true",
                              help="exercise COM1 and the shell with a usable framebuffer")

@@ -42,12 +42,13 @@ the original stack. Subsequent quanta can move between eligible APs. Each
 process still owns a single thread whose pin holds the root until reaping.
 Unmapping waits for every online CPU to acknowledge invalidation.
 
-CPU and monotonic clock queries return directly. Identity, yield, sleep, mailbox
-and read-only PCI calls may run locally with interrupts enabled. Other calls and synchronous
+CPU and monotonic clock queries return directly. Identity, yield, sleep, mailbox,
+pipe I/O, archive reads and seeks, and read-only PCI calls may run locally
+with interrupts enabled. Other calls and synchronous
 user faults preserve the entire frame. The faulting CPU reads CR2 first for
 page faults. The AP leaves the private root and stack before sending a
 completion bit and IPI. The BSP sets the thread READY and resumes service,
-including blocking or exiting. Process cleanup, file and device control
+including blocking or exiting. Process cleanup, FAT32 and device control
 remain serialized on the BSP.
 
 `python tools/scenectl.py smoke --process --cpus 4` runs twice. Both private
@@ -78,6 +79,7 @@ worker joins during actual desktop interaction.
 | Software timers | Mask heap operations and restore IF before callbacks. Failed cancellation cannot establish callback completion |
 | Memory and paging | Exclude preemption per operation and pin worker roots through reap. Callers own multi-step references |
 | Processes and IPC | BSP creates and reaps. The wait lock protects registration, unlink, parent identity and mailboxes. Retain peer IDs over waits |
+| Pipes and archive | Reserve ranges or offsets under the wait lock. Unlock before copying, notify after commit or rollback |
 | Display and input | Exclude scheduling across desktop publication and grant. A sole desktop worker owns the pending event and framebuffer writes |
 | Serial | Exclude scheduling per kernel record or user write. Fatal diagnostics can interrupt ordinary output |
 | Boot resources | Complete clock calibration, device initialization and read-only indexing before publishing user programs |

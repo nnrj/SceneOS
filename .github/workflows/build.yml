@@ -239,6 +239,7 @@ jobs:
             python3 tools/scenectl.py smoke --process --cpus 2 --accel kvm --timeout 25
             python3 tools/scenectl.py smoke --programs --accel kvm --timeout 20
             python3 tools/scenectl.py smoke --ipc --cpus 2 --accel kvm --timeout 25
+            python3 tools/scenectl.py smoke --shell --cpus 2 --accel kvm --timeout 45
           else
             echo "::notice::KVM unavailable. SIMD trap delivery needs a hardware-backed run."
           fi
@@ -299,6 +300,9 @@ jobs:
 
       - name: Validate cp, mv, shell pipelines, double arithmetic and redirection
         run: python3 tools/scenectl.py smoke --shell --timeout 15
+
+      - name: Contend for shared archive offsets and pipe reservations across eight CPUs
+        run: python3 tools/scenectl.py smoke --shell --cpus 8 --timeout 45
 
       - name: Check inherited CPU masks and pinned shell pipelines on virtio-blk
         run: python3 tools/scenectl.py smoke --preset release --shell --cpus 2 --virtio-disk --lapic-scheduler --timeout 30

@@ -67,14 +67,14 @@ per second. The transfer must take at least 500 ms and every byte must match.
 Each process has 16 slots. Descriptors 0 to 2 initially target the console.
 Children inherit the working directory and descriptors. Inherited and duplicated
 entries share offsets. Close drops one reference. Exit releases outstanding
-references. Synchronous filesystem calls exclude BSP preemption, checking
+references. FAT32 calls exclude BSP preemption, checking
 user buffers page by page. Calls transfer up to 4096 bytes and report actual
 counts. A bad read destination preserves the offset. Errors are negative.
 
 Direct console reads in desktop mode return `-EAGAIN`. The graphical terminal
 uses pipes. In serial mode reads from inherited or duplicated console input
-block for a line. A zero-length read returns zero immediately. The call releases
-VFS scheduling exclusion before queuing for exclusive reader access.
+block for a line. A zero-length read returns zero immediately. The call
+queues for exclusive reader access with scheduling enabled.
 Bad destinations return `-EFAULT` and preserve unread data. Cancelled waits
 return `-ECANCELED`. Console endpoints do not support SEEK or pipe POLL.
 
@@ -111,6 +111,17 @@ correction remain unavailable.
 | 39 | FS_REVISION() | Current mount revision, zero with the archive alone |
 | 40 | FS_GUARDED(revision, operation, path, argument) | Compare the revision and perform one path operation in the same VFS critical section |
 | 41 | DIR_INDEX(path, revision) | Return the LIST_EX index within the parent if the revision matches |
+
+Read-only archive reads and seeks run on any scheduling CPU. An open file
+reserves its offset for one read or seek across inherited and duplicated
+descriptors. A single-threaded caller owns its reference throughout the call.
+Descriptor installation, closing, duplication and directory changes use the BSP.
+
+Pipe reads, writes and POLL also run on the current CPU. One reader can
+reserve the head while a writer reserves the tail. The condition lock covers
+reservation, commit and notification. Copies happen outside it. POLL reports
+READ or WRITE only when the direction is available. HUP can accompany READ
+when buffered data remains after the last writer closes.
 
 Anonymous pipes hold 4096 bytes. Empty reads and full writes use thread wait
 queues. After the last writer closes, readers drain available data then get

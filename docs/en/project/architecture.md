@@ -231,7 +231,8 @@ guarded stacks and reclamation. APs use a common ready set and local timer
 preemption. The [desktop](../api/desktop.md) uses these workers for large blits.
 User threads carry their private root and guarded stack between CPUs. Each CPU
 tracks its active root. It leaves the old root and stack before publishing
-the next dispatch. The BSP handles process lifecycle, files and devices.
+the next dispatch. The BSP handles process lifecycle, FAT32 and devices.
+Pipe transfers, readiness, archive reads and shared seeks can stay on APs.
 All scheduling CPUs can serve IPC and identity queries under the wait predicate
 lock, including the process registry and permission checks.
 Affinity applies to user execution. Clock and CPU queries run locally.

@@ -208,6 +208,15 @@ twice, then press F9 and Enter. Enter `cat /data/你好` the same way to read
 `10`. Programs can enumerate long names with `listdir_ex` and `SCENE_FILENAME_CAP`.
 Use `SCENE_PATH_CAP` for paths.
 
+`python tools/scenectl.py smoke --shell --cpus 8 --timeout 45` starts eight
+writers and eight readers. Each writer reads 64 records at a shared archive
+offset and sends them down one pipe. Readers report through IPC. The parent
+checks all 512 indices, check fields and per-writer sequence numbers.
+A full pipe tests failed copies and shared position. Other cases cover a
+whole page crossing the ring boundary, EOF and EPIPE on last close. Serial
+must confirm every CPU read and wrote, with pipes, open files and processes
+reclaimed. Retry with `--shell --cpus 4 --accel whpx --timeout 45` or `--accel kvm`.
+
 `--shell` checks prompts in a multiline pipe session, failed-command cleanup,
 reader exit, 8193 bytes over 4096-byte pipes, redirected contents and statuses.
 

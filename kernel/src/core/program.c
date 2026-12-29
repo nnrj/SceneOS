@@ -127,6 +127,9 @@ void scene_program_collect(void) {
             scene_panic("Init failed");
         }
 #if defined(SCENEOS_CHECK_PROGRAM_SLABS)
+#if defined(SCENEOS_SHELL_SELF_TEST)
+        scene_test_stream_coverage();
+#endif
         const struct scene_slab_stats stats = scene_slab_stats();
         if (stats.pages != 0 || stats.objects != 0) {
             scene_panic("Leaked objects after user program exit");

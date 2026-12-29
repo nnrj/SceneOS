@@ -1,5 +1,6 @@
 #include <scene/ata.h>
 #include <scene/console.h>
+#include <scene/cpu.h>
 #include <scene/fat32.h>
 #include <scene/heap.h>
 #include <scene/log.h>
@@ -9,6 +10,8 @@
 #include <scene/thread.h>
 #include <scene/vfs.h>
 #include <scene/virtio_block.h>
+
+#include "../core/thread_internal.h"
 
 #define CHUNK 4096U
 
@@ -20,6 +23,8 @@ struct scene_open_file {
     uint32_t flags;
     uint32_t parent;
     size_t references;
+    struct scene_wait_queue offset_waiters;
+    bool offset_busy;
     uint64_t position;
     uint64_t revision;
     union {
@@ -36,8 +41,24 @@ struct pipe {
     struct scene_wait_queue writable;
     size_t head;
     size_t count;
+    bool reading, writing;
     uint8_t bytes[CHUNK];
 };
+
+#if defined(SCENEOS_SHELL_SELF_TEST)
+static uint32_t stream_cpus[3];
+static size_t live_pipes;
+
+void scene_test_stream_coverage(void) {
+    if (live_pipes) {
+        scene_panic("Unreleased shell pipes");
+    }
+    scene_log_u64("Pipe read CPU mask: ", stream_cpus[0]);
+    scene_log_u64("Pipe write CPU mask: ", stream_cpus[1]);
+    scene_log_u64("Archive read CPU mask: ", stream_cpus[2]);
+    scene_log_line("All shell pipes reclaimed");
+}
+#endif
 
 static struct scene_slab_cache file_cache = SCENE_SLAB_CACHE(struct scene_open_file);
 static struct scene_open_file console_in = {.kind = CONSOLE, .flags = SCENE_O_RDONLY};
@@ -261,9 +282,13 @@ static int user_path(struct scene_files *files, uintptr_t address, enum walk_mod
     return -SCENE_ENAMETOOLONG;
 }
 
+/* Only the BSP installs and removes descriptors. Pipe peers inspect the
+ * reference counts for EOF and EPIPE on other CPUs under the wait lock. */
 static void retain(struct scene_open_file *file) {
     if (file != 0 && file->kind != CONSOLE) {
+        const uint64_t state = scene_condition_lock();
         ++file->references;
+        scene_condition_unlock(state);
     }
 }
 
@@ -271,24 +296,34 @@ static void drop(struct scene_open_file *file) {
     if (file == 0 || file->kind == CONSOLE) {
         return;
     }
-    if (file->references == 0) {
+    const uint64_t state = scene_condition_lock();
+    if (!file->references) {
         scene_panic("Open file reference underflow");
     }
-    if (--file->references != 0) {
+    if (--file->references) {
+        scene_condition_unlock(state);
         return;
     }
     if (file->kind == PIPE) {
         struct pipe *pipe = file->pipe;
         (void)scene_wait_queue_wake_all(&pipe->readable);
         (void)scene_wait_queue_wake_all(&pipe->writable);
-        if (pipe->reader.references != 0 || pipe->writer.references != 0) {
+        const bool release = !pipe->reader.references && !pipe->writer.references;
+        scene_condition_unlock(state);
+        if (!release) {
             return;
         }
-        if (!scene_heap_free(pipe)) {
+        if (pipe->reading || pipe->writing || !scene_heap_free(pipe)) {
             scene_panic("Cannot release pipe");
         }
-    } else if (!scene_slab_free(&file_cache, file)) {
-        scene_panic("Cannot release open file");
+#if defined(SCENEOS_SHELL_SELF_TEST)
+        --live_pipes;
+#endif
+    } else {
+        scene_condition_unlock(state);
+        if (file->offset_busy || !scene_slab_free(&file_cache, file)) {
+            scene_panic("Cannot release open file");
+        }
     }
 }
 
@@ -379,6 +414,10 @@ static int make_pipe(struct scene_files *files, uintptr_t address) {
     };
     pipe->readable = (struct scene_wait_queue){0};
     pipe->writable = (struct scene_wait_queue){0};
+    pipe->reading = pipe->writing = false;
+#if defined(SCENEOS_SHELL_SELF_TEST)
+    ++live_pipes;
+#endif
     pipe->head = 0;
     pipe->count = 0;
     files->entries[ids[0]] = &pipe->reader;
@@ -386,11 +425,56 @@ static int make_pipe(struct scene_files *files, uintptr_t address) {
     return 0;
 }
 
-static bool pipe_ready(void *context) {
-    const struct scene_open_file *end = context;
+/* One reader and one writer may reserve disjoint parts of the ring. The
+ * count includes reserved input and excludes uncommitted output. Advancing
+ * head and decrementing count together leaves the producer tail unchanged.
+ * Each caller retains its descriptor through any wait and user copy. */
+struct reservation {
+    struct scene_open_file *end;
+    size_t size;
+    size_t start;
+    int error;
+};
+
+static bool reserve_pipe(void *context) {
+    struct reservation *r = context;
+    struct pipe *pipe = r->end->pipe;
+    if (r->end == &pipe->writer) {
+        if (!pipe->reader.references) {
+            r->error = -SCENE_EPIPE;
+            return true;
+        }
+        if (pipe->writing || pipe->count == CHUNK) {
+            return false;
+        }
+        pipe->writing = true;
+        r->start = (pipe->head + pipe->count) % CHUNK;
+        if (r->size > CHUNK - pipe->count) {
+            r->size = CHUNK - pipe->count;
+        }
+    } else {
+        if (pipe->reading || (!pipe->count && pipe->writer.references)) {
+            return false;
+        }
+        if (r->size > pipe->count) {
+            r->size = pipe->count;
+        }
+        pipe->reading = r->size != 0;
+        r->start = pipe->head;
+    }
+    return true;
+}
+
+static int64_t pipe_poll(const struct scene_open_file *end) {
     const struct pipe *pipe = end->pipe;
-    return end == &pipe->reader ? pipe->count != 0 || pipe->writer.references == 0 :
-        pipe->count < CHUNK || pipe->reader.references == 0;
+    const uint64_t state = scene_condition_lock();
+    const unsigned result = end == &pipe->reader ?
+        ((!pipe->reading && pipe->count ? SCENE_POLL_READ : 0U) |
+            (!pipe->writer.references ? SCENE_POLL_HUP : 0U)) :
+        (!pipe->reader.references ? SCENE_POLL_HUP :
+            (!pipe->writing && pipe->count < CHUNK ? SCENE_POLL_WRITE : 0U));
+    scene_condition_unlock(state);
+    return result;
 }
 
 static int64_t pipe_transfer(struct scene_open_file *end, bool write,
@@ -399,51 +483,59 @@ static int64_t pipe_transfer(struct scene_open_file *end, bool write,
     if (write != (end == &pipe->writer)) {
         return -SCENE_EBADF;
     }
-    if (size == 0) {
+    if (!size) {
         return 0;
     }
-    /* The caller owns an endpoint for the entire call. A competing reader
-     * or writer may win the race between wakeup and excluding preemption. */
-    do {
-        if (!scene_thread_wait(write ? &pipe->writable : &pipe->readable, pipe_ready, end) ||
-            !scene_thread_preempt_disable()) {
-            return -SCENE_ECANCELED;
-        }
-        if (pipe_ready(end)) {
-            break;
-        }
-        (void)scene_thread_preempt_enable();
-    } while (true);
-    const size_t available = write ? CHUNK - pipe->count : pipe->count;
-    const size_t n = size < available ? size : available;
-    int64_t result = (int64_t)n;
+    struct reservation r = {.end = end, .size = size};
+    if (!scene_thread_wait(write ? &pipe->writable : &pipe->readable, reserve_pipe, &r)) {
+        return -SCENE_ECANCELED;
+    }
+    if (r.error || !r.size) {
+        return r.error;
+    }
     uint8_t staging[CHUNK];
+    const size_t first = r.size < CHUNK - r.start ? r.size : CHUNK - r.start;
     if (write) {
-        if (pipe->reader.references == 0) {
-            result = -SCENE_EPIPE;
-        } else if (!scene_space_read(scene_space_current(), address, staging, n)) {
-            result = -SCENE_EFAULT;
+        if (scene_space_read(scene_space_current(), address, staging, r.size)) {
+            memcpy(pipe->bytes + r.start, staging, first);
+            memcpy(pipe->bytes, staging + first, r.size - first);
         } else {
-            for (size_t i = 0; i < n; ++i) {
-                pipe->bytes[(pipe->head + pipe->count + i) % CHUNK] = staging[i];
-            }
-            pipe->count += n;
-            (void)scene_wait_queue_wake_all(&pipe->readable);
+            r.error = -SCENE_EFAULT;
         }
-    } else if (n != 0) {
-        for (size_t i = 0; i < n; ++i) {
-            staging[i] = pipe->bytes[(pipe->head + i) % CHUNK];
-        }
-        if (!scene_space_write(scene_space_current(), address, staging, n)) {
-            result = -SCENE_EFAULT;
-        } else {
-            pipe->head = (pipe->head + n) % CHUNK;
-            pipe->count -= n;
-            (void)scene_wait_queue_wake_all(&pipe->writable);
+    } else {
+        memcpy(staging, pipe->bytes + r.start, first);
+        memcpy(staging + first, pipe->bytes, r.size - first);
+        if (!scene_space_write(scene_space_current(), address, staging, r.size)) {
+            r.error = -SCENE_EFAULT;
         }
     }
-    (void)scene_thread_preempt_enable();
-    return result;
+
+    const uint64_t state = scene_condition_lock();
+    if (write) {
+        pipe->writing = false;
+        if (!pipe->reader.references) {
+            r.error = -SCENE_EPIPE;
+        }
+        if (!r.error) {
+            pipe->count += r.size;
+        }
+    } else {
+        pipe->reading = false;
+        if (!r.error) {
+            pipe->head = (pipe->head + r.size) % CHUNK;
+            pipe->count -= r.size;
+        }
+    }
+#if defined(SCENEOS_SHELL_SELF_TEST)
+    if (!r.error) {
+        stream_cpus[write ? 1 : 0] |= UINT32_C(1) << scene_cpu_current();
+    }
+#endif
+    /* Even a failed copy releases a reservation to another waiter. */
+    (void)scene_wait_queue_wake_all(&pipe->readable);
+    (void)scene_wait_queue_wake_all(&pipe->writable);
+    scene_condition_unlock(state);
+    return r.error ? r.error : (int64_t)r.size;
 }
 
 /* A stable reader can coexist with ordinary readers. Compare entries by
@@ -509,6 +601,8 @@ static int64_t open_file(struct scene_files *files, uintptr_t address, uint64_t 
     file->parent = node.parent;
     file->flags = (uint32_t)flags;
     file->references = 1;
+    file->offset_waiters = (struct scene_wait_queue){0};
+    file->offset_busy = false;
     file->position = 0;
     if (node.parent != 0) {
         file->kind = DISK;
@@ -908,15 +1002,7 @@ static int64_t dispatch(struct scene_files *files, uint64_t number, uint64_t a,
         case SCENE_SYS_PUBLISH:
             return publish(files, a, b);
         case SCENE_SYS_POLL:
-            if (file->kind != PIPE) {
-                return -SCENE_EINVAL;
-            }
-            if (file == &file->pipe->reader) {
-                return (file->pipe->count != 0 ? SCENE_POLL_READ : 0U) |
-                    (file->pipe->writer.references == 0 ? SCENE_POLL_HUP : 0U);
-            }
-            return file->pipe->reader.references == 0 ? SCENE_POLL_HUP :
-                (file->pipe->count < CHUNK ? SCENE_POLL_WRITE : 0U);
+            return -SCENE_EINVAL;
         case SCENE_SYS_CLOSE:
             files->entries[a] = 0;
             drop(file);
@@ -941,20 +1027,73 @@ static int64_t dispatch(struct scene_files *files, uint64_t number, uint64_t a,
     }
 }
 
+/* Duplicated and inherited descriptors share an offset. Reserve it before
+ * copying or seeking. Never keep the condition lock across a user copy. */
+static bool reserve_offset(void *context) {
+    struct scene_open_file *file = context;
+    if (file->offset_busy) {
+        return false;
+    }
+    file->offset_busy = true;
+    return true;
+}
+
+static int64_t archive_io(struct scene_open_file *file, uint64_t number, uint64_t b, uint64_t c) {
+    if (number == SCENE_SYS_WRITE) {
+        return -SCENE_EBADF;
+    }
+    if (!scene_thread_wait(&file->offset_waiters, reserve_offset, file)) {
+        return -SCENE_ECANCELED;
+    }
+    const int64_t result = number == SCENE_SYS_SEEK ? seek(file, (int64_t)b, c) :
+        transfer(file, false, b, c);
+    const uint64_t state = scene_condition_lock();
+    file->offset_busy = false;
+#if defined(SCENEOS_SHELL_SELF_TEST)
+    if (number == SCENE_SYS_READ && result > 0) {
+        stream_cpus[2] |= UINT32_C(1) << scene_cpu_current();
+    }
+#endif
+    (void)scene_wait_queue_wake_one(&file->offset_waiters);
+    scene_condition_unlock(state);
+    return result;
+}
+
+static bool local_stream(const struct scene_open_file *file, uint64_t number) {
+    if (!file) {
+        return false;
+    }
+    const bool io = number == SCENE_SYS_READ || number == SCENE_SYS_WRITE;
+    return (file->kind == PIPE && (io || number == SCENE_SYS_POLL)) ||
+        (file->kind == ARCHIVE && (io || number == SCENE_SYS_SEEK));
+}
+
+bool scene_vfs_local(uint64_t number, uint64_t fd) {
+    struct scene_files *files = scene_process_files();
+    return files && fd < SCENE_FD_MAX && local_stream(files->entries[fd], number);
+}
+
 int64_t scene_vfs_call(uint64_t number, uint64_t a, uint64_t b, uint64_t c, uint64_t d) {
     struct scene_files *files = scene_process_files();
-    if (files == 0 || !scene_thread_preempt_disable()) {
+    if (!files) {
         return -SCENE_EINVAL;
     }
-    if (number == SCENE_SYS_READ && a < SCENE_FD_MAX && files->entries[a] == &console_in) {
-        (void)scene_thread_preempt_enable();
+    struct scene_open_file *file = a < SCENE_FD_MAX ? files->entries[a] : 0;
+    if (local_stream(file, number)) {
+        if (file->kind == ARCHIVE) {
+            return archive_io(file, number, b, c);
+        }
+        return number == SCENE_SYS_POLL ? pipe_poll(file) :
+            pipe_transfer(file, number == SCENE_SYS_WRITE, b, c);
+    }
+    if (scene_cpu_current()) {
+        scene_panic("VFS call on wrong CPU");
+    }
+    if (number == SCENE_SYS_READ && file == &console_in) {
         return scene_console_read(b, c);
     }
-    if ((number == SCENE_SYS_READ || number == SCENE_SYS_WRITE) &&
-        a < SCENE_FD_MAX && files->entries[a] != 0 && files->entries[a]->kind == PIPE) {
-        struct scene_open_file *end = files->entries[a];
-        (void)scene_thread_preempt_enable();
-        return pipe_transfer(end, number == SCENE_SYS_WRITE, b, c);
+    if (!scene_thread_preempt_disable()) {
+        return -SCENE_EINVAL;
     }
     const int64_t result = dispatch(files, number, a, b, c, d);
     (void)scene_thread_preempt_enable();

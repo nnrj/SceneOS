@@ -295,7 +295,7 @@ void scene_arch_interrupt_dispatch(
                 }
             }
         } else {
-            if (!scene_syscall_local(frame->rax)) {
+            if (scene_cpu_current() && !scene_syscall_local(frame->rax, frame->rdi)) {
                 scene_thread_user_service();
             }
             if (!user || scene_process_current() == SCENE_KERNEL_PID) {
