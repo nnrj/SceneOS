@@ -161,7 +161,9 @@ granting execute access. `mv` moves files and subtrees inside `/data`. Neither
 overwrites a destination. Multiple sources require an existing target directory.
 Missing arguments return 2. Individual failures return 1 after processing
 the remaining paths. Copies use a private `.TMP` file in the data root until
-[publication](../api/storage.md). Abnormal exit can leave this file behind.
+[publication](../api/storage.md). Copies exclude writers to the source and
+discard staging on a conflicting volume commit. Abnormal exit can leave the
+temporary file behind.
 
 Use single or double quotes for spaces. On an empty data volume, try
 

@@ -6,13 +6,15 @@
  * path or concurrent folder move can't strand a cleanup operation. */
 int copy_file(const char *source, const char *target, int64_t revision,
         int (*progress)(uint64_t bytes)) {
+    if (revision < 0) {
+        return (int)revision;
+    }
     struct scene_stat info;
     const int status = stat(target, &info);
     if (status != -SCENE_ENOENT) {
         return status == 0 ? -SCENE_EEXIST : status;
     }
-    const int input = revision < 0 ? open(source, SCENE_O_RDONLY) :
-        fs_guarded(revision, SCENE_SYS_OPEN, source, SCENE_O_STABLE);
+    const int input = fs_guarded(revision, SCENE_SYS_OPEN, source, SCENE_O_STABLE);
     if (input < 0) {
         return input;
     }
@@ -33,7 +35,8 @@ int copy_file(const char *source, const char *target, int64_t revision,
             temporary[13 - j] = "0123456789ABCDEF"[value & 15U];
             value >>= 4U;
         }
-        output = open(temporary, SCENE_O_WRONLY | SCENE_O_CREAT | SCENE_O_EXCL | SCENE_O_PRIVATE);
+        output = fs_guarded(revision, SCENE_SYS_OPEN, temporary, SCENE_O_WRONLY | SCENE_O_CREAT |
+            SCENE_O_EXCL | SCENE_O_PRIVATE | SCENE_O_TRACK_REVISION);
     }
     if (output < 0) {
         (void)close(input);

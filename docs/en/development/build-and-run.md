@@ -152,7 +152,10 @@ changes, read-only handling, copies, moves and cancellation. The host checks
 exact binary and text bytes, directory structure, journal, both FATs and all
 allocated clusters. With PNG support see `build/<preset>/desktop-files.png`.
 `--files` also checks a 255-Han-character name in Info and delete confirmation,
-editor capacity, alias protection and inherited stable readers.
+editor capacity, alias protection and inherited stable readers. A child replaces
+the target directory after the last write. The test requires rejected
+publication, both directories empty, staging discarded and a fresh 1301-byte
+copy matching the source.
 
 `python tools/scenectl.py smoke --clipboard` uses PS/2 and pixel checks for
 selections, all four clients, paste after exit and clearing within 75 seconds.

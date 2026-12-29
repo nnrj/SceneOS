@@ -169,8 +169,19 @@ returns -17 before any truncation. `SCENE_O_PRIVATE` (64) requires exclusive
 creation and blocks other opens while referenced. PUBLISH accepts only a private
 descriptor with exactly one reference. Failure retains it for retry or discard.
 Ordinary close or process exit releases the exclusion and leaves a visible file
-for cleanup. `cp` publishes the name after writing the entire file. Multiple
-WRITE calls commit separately and the source can change during a copy.
+for cleanup.
+
+`SCENE_O_TRACK_REVISION` (256) requires PRIVATE. The kernel records the mount
+revision after exclusive creation and checks it before nonempty writes and
+publication by path. Successful writes update the descriptor revision in the
+same VFS critical section. DUP2 and inheritance share that state. Any other
+commit makes subsequent writes and named publication return -11. Revision
+exhaustion returns -5. `publish(fd, 0)` can still discard the original file by
+handle. Do not retry using an unguarded path after a conflict.
+
+Files and `cp` open the STABLE source and tracked staging file at the same
+initial revision per copy. Each WRITE commits separately. The working directory
+stays fixed through publication at EOF. Multiple sources are independent.
 
 ## Data volume recovery
 

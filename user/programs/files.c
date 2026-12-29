@@ -1,6 +1,7 @@
 #include <scene.h>
 #include <string.h>
 #include <cells.h>
+#include <copy.h>
 #include "../browser/browser.h"
 
 static uint8_t expected[1301];
@@ -424,8 +425,61 @@ static int guarded_actions(void) {
     return 0;
 }
 
+static int replaced;
+
+static int replace_destination(uint64_t done) {
+    if (!done || replaced) {
+        return 1;
+    }
+    const char *args[] = {"/bin/files", "replace-directory"};
+    const int64_t child = spawn(2, args);
+    struct scene_exit_status status;
+    replaced = child > 0 && waitpid((uint64_t)child, &status) == child &&
+        !status.fault && !status.code;
+    return replaced;
+}
+
+static int tracked_copy(void) {
+    const unsigned create = SCENE_O_CREAT | SCENE_O_EXCL | SCENE_O_RDWR;
+    const unsigned tracked = create | SCENE_O_PRIVATE | SCENE_O_TRACK_REVISION;
+    struct scene_stat info;
+    if (open("tmp", create | SCENE_O_TRACK_REVISION) != -SCENE_EINVAL ||
+        open("tmp", tracked | SCENE_O_STABLE) != -SCENE_EINVAL ||
+        open("tmp", tracked | 512U) != -SCENE_EINVAL ||
+        fs_guarded(fs_revision(), SCENE_SYS_OPEN, "tmp", tracked) != 3 ||
+        write(3, "1", 1) != 1 || dup2(3, 4) != 4 || write(4, "2", 1) != 1 ||
+        publish(4, "two") != -SCENE_EBUSY || close(3) || publish(4, "two") ||
+        open("two", SCENE_O_RDONLY) != 3 || read(3, actual, 3) != 2 ||
+        memcmp(actual, "12", 2) || close(3) || unlink("two")) {
+        return 101;
+    }
+    if (open("tmp", tracked) != 3 || write(3, "x", 1) != 1 || mkdir("dest") ||
+        write(3, "y", 1) != -SCENE_EAGAIN || lseek(3, 0, SCENE_SEEK_CUR) != 1 ||
+        publish(3, "dest/new") != -SCENE_EAGAIN || publish(3, 0) ||
+        stat("tmp", &info) != -SCENE_ENOENT) {
+        return 102;
+    }
+    /* Change the destination after the final write but before publication.
+     * The new directory has the same spelling as the original. */
+    if (copy_file("round.txt", "dest/new", fs_revision(), replace_destination) != -SCENE_EAGAIN ||
+        !replaced || stat("dest/new", &info) != -SCENE_ENOENT ||
+        stat("original/new", &info) != -SCENE_ENOENT || rmdir("original") ||
+        copy_file("round.txt", "dest/new", fs_revision(), 0) ||
+        stat("dest/new", &info) || info.size != sizeof(expected) ||
+        open("dest/new", SCENE_O_RDONLY) != 3 || read(3, actual, sizeof(actual)) != sizeof(actual) ||
+        memcmp(actual, expected, sizeof(expected)) || close(3) || unlink("dest/new") || rmdir("dest")) {
+        return 103;
+    }
+    puts("Tracked copy rejected destination replacement and discarded staging");
+    return 0;
+}
+
 int main(int argc, char **argv) {
     char name[SCENE_NAME_MAX];
+    if (argc == 2 && strcmp(argv[1], "replace-directory") == 0) {
+        return open("ROUND.TXT", SCENE_O_WRONLY | SCENE_O_TRUNC) == -SCENE_EBUSY &&
+            rename("dest", "original") == 0 && mkdir("dest") == 0 ? 0 : 104;
+    }
     if (argc == 2 && strcmp(argv[1], "reader") == 0) {
         return close(3) == 0 &&
             open("资料 2026/ABCDEF~2.TXT", SCENE_O_WRONLY | SCENE_O_TRUNC) == -SCENE_EBUSY &&
@@ -528,6 +582,10 @@ int main(int argc, char **argv) {
     const int checked = browser_text();
     if (checked) {
         return checked;
+    }
+    const int tracked = tracked_copy();
+    if (tracked) {
+        return tracked;
     }
     if (listdir(".", 19, name) != 1 || strcmp(name, "NOTES") ||
         listdir(".", 20, name) != 1 || strcmp(name, "资料 2026") || listdir(".", 21, name) != 0) {

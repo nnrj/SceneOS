@@ -141,7 +141,8 @@ observable completion criteria.
 - Unicode BMP bitmaps and Pinyin are available. Expand fonts and input methods, add drag-and-drop, DPI and themes.
 - General registration, Start, multiple instances, Calculator and input loss
   recovery. (initial checks in `smoke --windows`, `--programs` and `--thread-wait`)
-- Mount revisions and guarded path operations to protect replacement entries.
+- Mount revisions, guarded paths and tracked staging protect replacements
+  during selection and copy.
   (initial version complete, `smoke --files`)
 - Files navigation, text and hex previews, creation, rename, file copy,
   move, deletion and conflict checks. (initial version complete, `smoke --file-manager`)

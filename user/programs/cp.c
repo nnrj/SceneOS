@@ -2,7 +2,7 @@
 #include <copy.h>
 
 static int copy(const char *source, const char *target) {
-    return copy_file(source, target, -1, 0);
+    return copy_file(source, target, fs_revision(), 0);
 }
 
 int main(int argc, char **argv) {

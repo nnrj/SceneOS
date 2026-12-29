@@ -20,6 +20,7 @@ struct scene_open_file {
     uint32_t parent;
     size_t references;
     uint64_t position;
+    uint64_t revision;
     union {
         const struct scene_file_image *image;
         struct scene_fat_file file;
@@ -461,11 +462,17 @@ static bool conflicting_open(const struct scene_fat_info *info, uint64_t flags) 
 
 static int64_t open_file(struct scene_files *files, uintptr_t address, uint64_t flags) {
     const bool writable = (flags & 3U) != SCENE_O_RDONLY;
-    if ((flags & 3U) == 3U || (flags > 127U && flags != SCENE_O_STABLE) ||
+    const bool tracked = (flags & SCENE_O_TRACK_REVISION) != 0;
+    if ((flags & 3U) == 3U ||
+        ((flags & ~(UINT64_C(127) | SCENE_O_TRACK_REVISION)) && flags != SCENE_O_STABLE) ||
+        (tracked && !(flags & SCENE_O_PRIVATE)) ||
         (!writable && flags != 0 && flags != SCENE_O_STABLE) ||
         ((flags & SCENE_O_PRIVATE) != 0 && (flags & SCENE_O_EXCL) == 0) ||
         ((flags & SCENE_O_EXCL) != 0 && (flags & SCENE_O_CREAT) == 0)) {
         return -SCENE_EINVAL;
+    }
+    if (tracked && volume.revision > INT64_MAX) {
+        return -SCENE_EIO;
     }
     struct resolved node;
     int error = user_path(files, address, (flags & SCENE_O_CREAT) ? FILE_TARGET : EXISTING, &node);
@@ -513,6 +520,7 @@ static int64_t open_file(struct scene_files *files, uintptr_t address, uint64_t 
         drop(file);
         return error;
     }
+    file->revision = tracked ? volume.revision : 0;
     files->entries[slot] = file;
     return (int64_t)slot;
 }
@@ -550,6 +558,13 @@ static int64_t transfer(struct scene_open_file *file, bool write, uintptr_t addr
     const size_t count = size < CHUNK ? size : CHUNK;
     int64_t result;
     if (write) {
+        const bool tracked = (file->flags & SCENE_O_TRACK_REVISION) != 0;
+        if (tracked && volume.revision > INT64_MAX) {
+            return -SCENE_EIO;
+        }
+        if (tracked && file->revision != volume.revision) {
+            return -SCENE_EAGAIN;
+        }
         if (!scene_space_read(scene_space_current(), address, bytes, count)) {
             return -SCENE_EFAULT;
         }
@@ -570,6 +585,11 @@ static int64_t transfer(struct scene_open_file *file, bool write, uintptr_t addr
             file->position = (uint64_t)pos;
         }
         result = scene_fat_write(&volume, &file->file, file->position, bytes, count);
+        /* Still in the same VFS critical section. Only the staging
+         * descriptor's own commits may advance its accepted revision. */
+        if (tracked && result > 0) {
+            file->revision = volume.revision;
+        }
     } else {
         if (file->kind == CONSOLE) {
             return -SCENE_EAGAIN;
@@ -750,6 +770,13 @@ static int publish(struct scene_files *files, size_t slot, uintptr_t target) {
     }
     if (file->references != 1) {
         return -SCENE_EBUSY;
+    }
+    /* Discard by handle remains valid even after a conflict. */
+    if (target && (file->flags & SCENE_O_TRACK_REVISION) && volume.revision > INT64_MAX) {
+        return -SCENE_EIO;
+    }
+    if (target && (file->flags & SCENE_O_TRACK_REVISION) && file->revision != volume.revision) {
+        return -SCENE_EAGAIN;
     }
     struct scene_fat_info info;
     int error = scene_fat_fstat(&volume, file->parent, file->file, &info);

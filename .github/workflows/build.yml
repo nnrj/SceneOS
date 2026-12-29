@@ -251,7 +251,7 @@ jobs:
       - name: Check FAT32 upgrade, stale selections, recovery and both FATs on two boots
         run: python3 tools/scenectl.py smoke --files --timeout 15
 
-      - name: Check Unicode long paths and exclusive copy publication under local preemption
+      - name: Check long paths and reject destination replacement during copy under local preemption
         run: python3 tools/scenectl.py smoke --files --cpus 2 --lapic-scheduler --timeout 25
 
       - name: Validate VFS and FAT32 with PIC and TSC in Release

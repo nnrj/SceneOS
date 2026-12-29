@@ -190,6 +190,8 @@ Unicode simple case folding and allocates contiguous entry groups across
 fragmented FAT chains in one transaction. Legacy LIST keeps its output bound.
 Each FAT commit advances a mount revision. The VFS can atomically check it
 before a path operation to protect replacements from stale selections.
+Private staging can track its own commits. An intervening commit blocks
+further writes and publication by name during a tracked copy.
 Pipe endpoints close on exit. Pipe transfers wait outside scheduling exclusion
 and recheck readiness after entering it. The standalone `/bin/sh` parses
 commands, sets up pipes and redirections and waits for children in user space.

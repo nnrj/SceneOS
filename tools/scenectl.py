@@ -1066,6 +1066,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "FAT32 UTF-16 boundaries, Unicode folds, aliases and long moves verified",
             "Guarded file actions rejected stale selections after replacement and rewrite",
             "Stable readers, inherited handles, aliases and directory indices verified",
+            "Tracked copy rejected destination replacement and discarded staging",
             "Files long Unicode name, editor capacity and preview paging verified",
             "Found FAT32 Unicode names after reboot" if getattr(arguments, "reboot", False)
             else "Created FAT32 Unicode names and aliases",
