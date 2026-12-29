@@ -37,5 +37,32 @@ python tools/scenectl.py smoke --console
 错误能力链、设备页权限、每核并发读回以及未泄漏页框与页表。普通构建不含这些内核测试。
 `--shell` 检查 ABI 和管道，`--console` 在普通镜像检查命令输出。
 
-本步仅验收 Q35 静态发现。设备资源申请、驱动绑定、DMA、中断分配、热插拔、
-PCIe 扩展能力、ACPI AML 和实机兼容性需后续单独验证。识别 xHCI 不代表 USB 设备已可使用。
+## 资源与驱动验收
+
+`--pci` 在清单对照之外，用专用测试端点检查独占申请、BAR 长度、越界和重复映射、
+连续 DMA 页、过期代号及解绑后的寄存器和内存恢复。桥后 xHCI 用于验证 MSI-X 表保护，
+APIC 下检查向量注册、重复绑定拒绝与还原。控制器尚未接管 USB 输入。
+
+```powershell
+.\run.ps1 --virtio-disk
+python tools/scenectl.py smoke --block --virtio-disk --slow-disk --cpus 2 --timeout 30
+python tools/scenectl.py smoke --preset release --block --virtio-disk --pci-ports --pic --tsc-clock --timeout 20
+python tools/scenectl.py smoke --files --virtio-disk --cpus 2 --lapic-scheduler --timeout 25
+python tools/scenectl.py smoke --preset release --file-manager --virtio-disk
+```
+
+普通启动仍用 ATA。显式选择 `--virtio-disk` 时，QEMU 把同一份项目数据盘作为
+仅现代接口的 virtio-blk 设备，Limine 传入 `disk=virtio`。镜像命令也可写入该参数。
+目录启动用与固件配套的变量模板和临时快照，避免 OVMF 在 FAT 目录创建 NvVars。
+QEMU 自带的 x86-64 配置配对
+[edk2-i386-vars.fd](https://github.com/qemu/qemu/blob/master/pc-bios/descriptors/60-edk2-x86_64.json)。
+仅在副本上测试。虚拟机间不可并发写同一盘。
+
+`--block --virtio-disk` 只重建构建目录中的 `block-test.raw` 和 `block-readonly.raw`。
+在只读盘第 71 扇区通过 [blkdebug](https://www.qemu.org/docs/master/devel/testing/blkdebug.html)
+注入 EIO，验证错误返回、未覆盖调用方缓冲、相邻扇区读取、写保护、解绑、按序列号筛盘和无泄漏。
+可写盘使用两个工作线程，核对标记、边界、缓存刷新、队列复用、中断计数和整盘字节。
+`--files` 在两次启动间注入日志中断，宿主独立核对文件、簇与 FAT 镜像。
+图形测试通过 Files 操作同一套 VFS 接口。详细契约见[存储](../api/storage.md)。
+
+仍需覆盖 IOMMU、热插拔、PCIe 扩展能力、ACPI AML 和实机兼容性。

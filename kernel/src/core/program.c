@@ -87,7 +87,7 @@ bool scene_program_boot(const struct scene_boot_info *info) {
         return false;
     }
     scene_log_line("Boot initramfs: ready");
-    scene_vfs_init(&root);
+    scene_vfs_init(&root, info->virtio_disk);
     const char *mode = 0;
     if (info->console) {
         if (scene_console_start()) {

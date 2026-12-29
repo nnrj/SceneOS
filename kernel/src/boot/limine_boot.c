@@ -144,6 +144,8 @@ bool scene_boot_collect(struct scene_boot_info *info) {
         requested(command_request.response->cmdline, "console", 7);
     info->pci_ports = command_request.response != 0 &&
         requested(command_request.response->cmdline, "pci=ports", 9);
+    info->virtio_disk = command_request.response != 0 &&
+        requested(command_request.response->cmdline, "disk=virtio", 11);
     info->initramfs = 0;
     info->initramfs_size = 0;
     const struct limine_module_response *modules = module_request.response;

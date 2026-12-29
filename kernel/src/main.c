@@ -684,7 +684,7 @@ void kmain(void) {
 #endif
 
 #if defined(SCENEOS_BLOCK_SELF_TEST)
-    if (!scene_block_self_test()) {
+    if (!scene_block_self_test(boot_info.virtio_disk)) {
         scene_panic("Block device self-test failed");
     }
 #endif

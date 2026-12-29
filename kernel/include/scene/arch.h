@@ -40,6 +40,18 @@ _Noreturn void scene_arch_enter_user(
     uintptr_t code, uintptr_t top, uint64_t argument, uintptr_t thread_pointer
 );
 
+/* Allocate a fixed-delivery message to the BSP. Handlers must tolerate
+ * stale notifications and inspect their device before reporting work. */
+typedef void (*scene_message_handler)(void *context);
+struct scene_arch_message {
+    uint64_t address;
+    uint32_t data;
+};
+bool scene_arch_message_attach(scene_message_handler handler, void *context,
+    struct scene_arch_message *message);
+bool scene_arch_message_detach(scene_message_handler handler, void *context,
+    const struct scene_arch_message *message);
+
 bool scene_arch_irq_enable(uint32_t irq);
 bool scene_arch_irq_disable(uint32_t irq);
 uint64_t scene_arch_interrupts_save(void);

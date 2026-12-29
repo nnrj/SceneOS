@@ -1030,6 +1030,18 @@ python tools/scenectl.py smoke --mouse --timeout 10
 - `build/verify/memory-20261229/pci2/` 记录 Dev 和 Release 共 25 组回归，含硬件加速程序、
   双次启动文件恢复、内存、时钟、串口、桌面、Files 和最后的普通启动。未运行远端 CI。
 
+## M6 PCI 驱动资源与现代 virtio-blk
+
+- `ccd77a9` 后接入 [PCI 资源管理](docs/zh/api/pci.md)、内存 BAR 尺寸与恢复、DMA 页及代号、
+  MSI-X 表项 0 和独立向量。已验证驱动重复申请与注销、部分重叠映射拒绝和过期 DMA 记录拒绝。
+- `.\run.ps1 --virtio-disk` 让同一项目数据盘走现代 virtio-blk，缺省仍走 ATA。
+  只选目标序列号与卷格式，不在物理盘执行验收。目录启动使用固件变量的临时快照。
+  首次测试曾出现 OVMF 在数据盘写入 NvVars，隔离后按原断言通过两次启动恢复。
+- `build/verify/memory-20261229/virtio6/` 和 `virtio7/` 共 27 组 Dev/Release 通过。
+  QEMU 实测只读盘 EIO、同盘继续读、两线程写回和刷新、错误盘解绑、限速、PIC 轮询和 MSI-X。
+  FAT32 日志中断后重启恢复、Files、中文桌面、设置和默认 ATA 启动均通过。
+  仍限 Q35 直通物理地址、单队列和单个已绑定块设备。远端 CI 与真机未运行。
+
 ## 建议下一步
 
 交互目标已达到。M1 初版完成，保留 M2 及以后未完项，并发审计随新模块持续更新。
@@ -1037,8 +1049,8 @@ python tools/scenectl.py smoke --mouse --timeout 10
 1. 绝对坐标随设备驱动接入，多核线程调度
    随 SMP 推进。保留 M2 真机电源状态与变频验收。
 2. M4 初版完成。Files 已接入现有 VFS。后续按路线图推进现代存储。
-3. M5 定宽桌面初版完成。M6 已核验 PCI 启动枚举。接续资源管理、设备中断与 DMA，
-   用实际块设备验收驱动路径。继续推进 ACPI、SMP 调度、USB、音频、现代存储和网络，保留路线图远期工作。
+3. M5 定宽桌面初版完成。M6 已接入 PCI、MSI-X、DMA 和 virtio-blk。接续 ACPI 处理器识别、
+   多 IOAPIC 路由和 SMP 调度，继续推进 USB、音频、AHCI 和网络，保留路线图远期工作。
 
 每个阶段都应同步：实现、自动化 QEMU 验收、CI、中英文项目/开发/API 文档。
 用户已授权在适当阶段执行 `git add .` 与 `git commit`，完成必要验收后可直接

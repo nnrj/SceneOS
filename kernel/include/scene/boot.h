@@ -46,6 +46,7 @@ struct scene_boot_info {
     const struct scene_framebuffer *framebuffer;
     bool console;
     bool pci_ports;
+    bool virtio_disk;
     const uint8_t *initramfs;
     size_t initramfs_size;
     uint64_t memory_map_entries;

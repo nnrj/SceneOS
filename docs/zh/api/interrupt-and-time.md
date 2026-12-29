@@ -21,6 +21,13 @@
 初始化，最后才允许 `sti`。BSP 接收单一 IOAPIC 的设备中断。
 [多核](cpu.md)使用向量 49 执行地址失效、向量 50 唤醒并行任务。
 
+## 设备消息
+
+[PCI 驱动](pci.md)通过 MSI-X 向 BSP 投递中断。x86-64 保留向量 0x40–0x5f，
+独立于 16 条 ISA IRQ。注册、注销及回调执行时本地中断关闭。上下文须存活到注销成功。
+中断处理函数必须容忍延迟到达的通知，依设备状态判断进度。分派层发送 EOI。
+PIC 模式下注册失败。参见 [MSI 驱动指南](https://www.kernel.org/doc/html/latest/PCI/msi-howto.html)。
+
 ## IRQ 注册
 
 - `scene_irq_attach(irq, handler, context)`：注册独占 handler，并在架构层开放

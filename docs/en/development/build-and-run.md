@@ -119,6 +119,10 @@ covering editing, UTF-8 paths, input overflow, pipes, EOF and shell restart.
 
 ## Acceptance signal
 
+Use `.\run.ps1 --virtio-disk` for the existing `/data` disk on a modern PCI
+block device. Ordinary boot keeps ATA. The same option works with `image` and
+`smoke`. See [firmware variables and disposable disk checks](pci.md).
+
 Run `lspci` in Terminal or the serial shell. `python tools/scenectl.py smoke --pci`
 cross-checks bridges, functions and BARs via QMP. Add `--pci-ports` for the
 port fallback. See [firmware and PCI](pci.md).

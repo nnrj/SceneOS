@@ -44,6 +44,9 @@ set(SCENEOS_KERNEL_SOURCES
     src/arch/x86_64/acpi.c
     src/arch/x86_64/pci.c
     src/drivers/pci.c
+    src/drivers/pci_driver.c
+    src/drivers/virtio_pci.c
+    src/drivers/virtio_block.c
     src/arch/x86_64/ata.c
     src/arch/x86_64/apic.c
     src/arch/x86_64/hpet.c

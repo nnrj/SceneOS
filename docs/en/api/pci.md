@@ -1,7 +1,7 @@
 # PCI inventory and configuration reads
 
 The BSP publishes one immutable inventory before starting APs.
-See `kernel/include/scene/pci.h`. Existing drivers still use their own ports or ACPI resources.
+See `kernel/include/scene/pci.h`. Block drivers can claim resources after enumeration.
 
 | Interface | Contract |
 | --- | --- |
@@ -25,6 +25,33 @@ establish a safe access length. Enumeration does not measure sizes.
 `msi`, `msix` and `express` hold byte offsets in the standard capability list
 or zero if unavailable. Do not enable resources based on a malformed layout
 (`malformed_caps` or `malformed_bars`).
+
+## Device drivers
+
+Use `scene/pci_driver.h` from ordinary BSP work with interrupts enabled.
+Select a quiescent endpoint by vendor, device and class before taking control.
+One owner per function. Serialize driver access and teardown.
+
+| Interface | Contract |
+| --- | --- |
+| `scene_pci_claim(f)` | Known ordinary endpoints only. Reject bridges, display devices, invalid layouts, duplicate owners and active MSI or MSI-X. Returns a unique nonzero handle for this boot |
+| `scene_pci_bar_size(h, i)` | Verified memory BAR length in bytes. Zero for invalid indices, I/O and the second half of a wide BAR |
+| `scene_pci_region(h, i, offset, length)` | Map a nonempty MMIO span as kernel RW, NX, UC. Reject bounds errors, aliases and overlap with the MSI-X table or pending bits. A fully covering mapping can be reused by its owner. Partial overlap fails |
+| `scene_pci_dma_allocate(h, pages, align, out)` | Supply an all-zero record. Count and power-of-two alignment are in pages. Returns zeroed contiguous storage, HHDM pointer, bus address, length and cookie |
+| `scene_pci_master(h, enable)` | Requires allocated DMA pages to enable bus mastering. Initialize queues and descriptors before starting the device |
+| `scene_pci_msix_attach(h, fn, context)` | With mastering off and the whole table masked, route entry zero to the BSP. Drivers can select polling on failure |
+| `scene_pci_msix_detach(h)` | With mastering off, mask and restore the entry and free the vector. Keep the handler context alive until success |
+| `scene_pci_dma_free(h, buffer)` | After reset and master disable, submit the original record. Clears both data and record and rejects stale cookies, double and cross-device release |
+| `scene_pci_release(h)` | Stop access, detach interrupts, free all DMA and disable mastering first. Unmaps all MMIO, reclaims storage, restores command and invalidates the handle |
+
+Only firmware-assigned memory resources are supported. Measure masks with
+decoding off, restore and verify the BARs. Halfword command writes preserve
+status. Exclude known ranges, other assigned starts and complete claimed
+ranges. The firmware must assign non-overlapping resources because unclaimed
+BAR lengths are unknown. No reassignment or IOMMU. Q35 DMA uses coherent
+physical addresses and assumes trusted devices. See
+[PCI driver lifecycle](https://docs.kernel.org/PCI/pci.html) and
+[block storage](storage.md).
 
 ## User space
 

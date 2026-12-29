@@ -27,7 +27,10 @@ struct __attribute__((packed)) mcfg {
 
 _Static_assert(sizeof(struct allocation) == 16 && sizeof(struct mcfg) == 44, "MCFG layout");
 
-static struct pci_window windows[MAX_WINDOWS];
+static struct pci_window ecam[MAX_WINDOWS];
+static size_t ecam_count;
+static struct pci_window ports;
+static const struct pci_window *windows;
 static size_t window_count;
 static bool use_ports;
 
@@ -100,7 +103,9 @@ bool pci_windows_init(const struct scene_boot_info *boot) {
         return false;
     }
     const struct mcfg *table = (const void *)scene_acpi_find_table(boot, "MCFG");
-    if (!boot->pci_ports && parse_windows(boot, table, windows, &window_count)) {
+    if (parse_windows(boot, table, ecam, &ecam_count) && !boot->pci_ports) {
+        windows = ecam;
+        window_count = ecam_count;
         scene_log_u64("PCI ECAM windows: ", window_count);
         return true;
     }
@@ -108,7 +113,8 @@ bool pci_windows_init(const struct scene_boot_info *boot) {
         return false;
     }
     scene_log_line("PCI config: CF8/CFC");
-    windows[0] = (struct pci_window){.last = 255};
+    ports = (struct pci_window){.last = 255};
+    windows = &ports;
     window_count = 1;
     use_ports = true;
     return true;
@@ -141,21 +147,92 @@ bool scene_pci_ecam(struct scene_pci_address address) {
 
 /* Boot discovery runs on the BSP before AP startup. Later readers serialize
  * the temporary kernel mapping and the CF8/CFC selector with the memory guard. */
-bool pci_open(struct pci_view *view, struct scene_pci_address address) {
+static bool open_view(struct pci_view *view, struct scene_pci_address address, bool edit) {
     const struct pci_window *window = locate(address);
     if (!window) {
         return false;
     }
-    *view = (struct pci_view){.address = address};
+    *view = (struct pci_view){.address = address, .writable = edit};
     if (use_ports) {
         return true;
     }
     const uint64_t physical = bus_address(*window, address.bus) +
         ((uint64_t)address.slot << 15) + ((uint64_t)address.function << 12);
-    if (!scene_paging_map(CONFIG_PAGE, physical, SCENE_PAGE_DEVICE)) {
+    const uint64_t flags = SCENE_PAGE_DEVICE | (edit ? SCENE_PAGE_WRITABLE : 0U);
+    if (!scene_paging_map(CONFIG_PAGE, physical, flags)) {
         return false;
     }
     view->page = (const volatile uint32_t *)(uintptr_t)CONFIG_PAGE;
+    return true;
+}
+
+bool pci_open(struct pci_view *view, struct scene_pci_address address) {
+    return open_view(view, address, false);
+}
+
+bool pci_edit(struct pci_view *view, struct scene_pci_address address) {
+    return open_view(view, address, true);
+}
+
+static uint32_t selector(struct scene_pci_address addr, unsigned offset) {
+    return 0x80000000U | (uint32_t)addr.bus << 16 |
+        (uint32_t)addr.slot << 11 | (uint32_t)addr.function << 8 | (offset & ~3U);
+}
+
+/* Preserve adjacent write-one-to-clear status bits. Only command and MSI-X
+ * control are edited as halfwords. Full writes are limited to BAR sizing. */
+void pci_set16(struct pci_view *view, unsigned offset, uint16_t value) {
+    if (!view->writable || (offset & 1U) || offset >= 256U) {
+        scene_panic("Invalid PCI control write");
+    }
+    if (view->page) {
+        ((volatile uint16_t *)(uintptr_t)view->page)[offset / 2U] = value;
+        return;
+    }
+    const uint64_t flags = scene_arch_interrupts_save();
+    const uint32_t saved = in32(CAM_ADDRESS);
+    out32(CAM_ADDRESS, selector(view->address, offset));
+    const uint16_t port = (uint16_t)(CAM_DATA + (offset & 2U));
+    __asm__ volatile ("outw %0, %1" : : "a"(value), "Nd"(port) : "memory");
+    out32(CAM_ADDRESS, saved);
+    scene_arch_interrupts_restore(flags);
+}
+
+void pci_set_bar(struct pci_view *view, unsigned index, uint32_t value) {
+    if (!view->writable || index >= 6) {
+        scene_panic("Invalid PCI BAR write");
+    }
+    const unsigned offset = 0x10U + index * 4U;
+    if (view->page) {
+        ((volatile uint32_t *)(uintptr_t)view->page)[offset / 4U] = value;
+        return;
+    }
+    const uint64_t flags = scene_arch_interrupts_save();
+    const uint32_t saved = in32(CAM_ADDRESS);
+    out32(CAM_ADDRESS, selector(view->address, offset));
+    out32(CAM_DATA, value);
+    out32(CAM_ADDRESS, saved);
+    scene_arch_interrupts_restore(flags);
+}
+
+bool pci_mmio_span(const struct scene_boot_info *boot, uint64_t base, uint64_t size) {
+    if (!scene_boot_device_span(boot, base, size) || base + size > (UINT64_C(1) << x86_physical_bits())) {
+        return false;
+    }
+    for (size_t i = 0; i < ecam_count; ++i) {
+        const struct pci_window w = ecam[i];
+        if (base < bus_address(w, w.last + 1U) && bus_address(w, w.first) < base + size) {
+            return false;
+        }
+    }
+    /* Also exclude APIC and timer mappings in use, including non-default bases. */
+    for (uint64_t va = UINT64_C(0xffffe00000000000); va < CONFIG_PAGE; va += SCENE_PAGE_SIZE) {
+        uint64_t address;
+        if (scene_paging_translate(va, &address) && base < address + SCENE_PAGE_SIZE &&
+                address < base + size) {
+            return false;
+        }
+    }
     return true;
 }
 
@@ -173,12 +250,9 @@ uint32_t pci_get(const struct pci_view *view, unsigned offset) {
     if (view->page) {
         return view->page[offset / 4U];
     }
-    const struct scene_pci_address addr = view->address;
-    const uint32_t selector = 0x80000000U | (uint32_t)addr.bus << 16 |
-        (uint32_t)addr.slot << 11 | (uint32_t)addr.function << 8 | offset;
     const uint64_t flags = scene_arch_interrupts_save();
     const uint32_t saved = in32(CAM_ADDRESS);
-    out32(CAM_ADDRESS, selector);
+    out32(CAM_ADDRESS, selector(view->address, offset));
     const uint32_t result = in32(CAM_DATA);
     out32(CAM_ADDRESS, saved);
     scene_arch_interrupts_restore(flags);

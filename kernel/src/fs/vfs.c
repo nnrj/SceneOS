@@ -8,6 +8,7 @@
 #include <scene/slab.h>
 #include <scene/thread.h>
 #include <scene/vfs.h>
+#include <scene/virtio_block.h>
 
 #define CHUNK 4096U
 
@@ -47,10 +48,15 @@ static struct scene_fat32 volume;
 static bool mounted;
 static struct scene_files *active_files;
 
-void scene_vfs_init(const struct scene_initramfs *root) {
+void scene_vfs_init(const struct scene_initramfs *root, bool virtio) {
     archive = root;
-    mounted = scene_ata_probe("SCENEOS-DATA-0001", &disk) == SCENE_BLOCK_OK &&
-        scene_fat_mount(&volume, &disk);
+    const enum scene_block_result result = virtio ?
+        scene_virtio_block_probe("SCENEOS-DATA-0001", &disk) :
+        scene_ata_probe("SCENEOS-DATA-0001", &disk);
+    mounted = result == SCENE_BLOCK_OK && disk.write && disk.flush && scene_fat_mount(&volume, &disk);
+    if (virtio && result == SCENE_BLOCK_OK && !mounted) {
+        (void)scene_virtio_block_close(&disk);
+    }
     scene_log_line(mounted ? "VFS: mounted FAT32 at /data" : "VFS: boot archive only");
 }
 

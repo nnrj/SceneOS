@@ -248,6 +248,18 @@ jobs:
       - name: Cut FAT32 writes, validate fragmented VFAT, reject damaged journals and check ATA PIO
         run: python3 tools/scenectl.py smoke --block --timeout 15
 
+      - name: Verify virtio-blk MSI-X, read-only media, injected errors and delayed I/O
+        run: python3 tools/scenectl.py smoke --block --virtio-disk --slow-disk --cpus 2 --timeout 30
+
+      - name: Verify virtio-blk polling with PCI ports in Release
+        run: python3 tools/scenectl.py smoke --preset release --block --virtio-disk --pci-ports --pic --tsc-clock --timeout 20
+
+      - name: Recover the FAT32 journal over modern virtio-blk
+        run: python3 tools/scenectl.py smoke --files --virtio-disk --cpus 2 --lapic-scheduler --timeout 25
+
+      - name: Exercise the Release desktop file manager over virtio-blk
+        run: python3 tools/scenectl.py smoke --preset release --file-manager --virtio-disk
+
       - name: Validate ATA PIO with PIC and TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --block --pic --tsc-clock --timeout 15
 

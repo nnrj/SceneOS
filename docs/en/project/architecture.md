@@ -230,3 +230,8 @@ M6 separates x86 configuration access from generic [PCI discovery](../api/pci.md
 The BSP publishes the read-only inventory before starting APs. Kernel work
 can serialize fresh configuration reads. Processes receive fixed-size identity
 records. Device memory and I/O ports remain under kernel control.
+The optional [virtio-blk driver](../api/storage.md) uses the synchronous block
+layer, journal and FAT32. A separate transport handles modern PCI capabilities,
+feature negotiation, queues and interrupts. Only driver-owned DMA pages are
+published to the device. Copy results on completion and retain resources if
+reset is unconfirmed.

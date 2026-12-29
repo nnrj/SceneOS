@@ -10,7 +10,24 @@ scene_interrupt_stubs:
 %assign irq irq + 1
 %endrep
 
+global scene_message_stubs
+scene_message_stubs:
+%assign vec 64
+%rep 32
+    dq scene_message_stub_%+vec
+%assign vec vec + 1
+%endrep
+
 section .text
+
+%assign vec 64
+%rep 32
+scene_message_stub_%+vec:
+    push qword 0
+    push qword vec
+    jmp scene_interrupt_common
+%assign vec vec + 1
+%endrep
 
 extern scene_arch_interrupt_dispatch
 

@@ -115,7 +115,7 @@ observable completion criteria.
 ## M4: storage and Unix command line (initial version complete)
 
 - Synchronous block layer and ATA PIO validation driver. (initial version complete,
-  AHCI or virtio to follow)
+  virtio in M6, AHCI pending)
 - VFS, FAT32 read/write, file descriptors and native paths. (initial version complete)
 - FAT32 subdirectories, deletion, metadata, busy references, reboot and
   on-disk verification. (initial short-name version complete)
@@ -156,9 +156,11 @@ observable completion criteria.
 ## M6 and beyond
 
 - ACPI spans and MCFG validation, PCI boot inventory, ECAM and CF8/CFC, read-only `lspci`. (initial version complete, [acceptance](../development/pci.md))
-- PCI resource claims and release, driver binding, device interrupts and DMA, further ACPI support and hotplug.
+- Exclusive PCI ownership, MMIO, coherent DMA, single-vector MSI-X and teardown. (initial version complete, `--pci`, `--block --virtio-disk`)
+- Modern virtio-blk data disk, flush, I/O errors, journal recovery and desktop operations. (initial version complete, [acceptance](../development/pci.md))
+- Further ACPI support, hotplug, IOMMU and additional drivers.
 - SMP scheduling, migration and load balancing. M1 brings up APs for synchronous jobs.
-- USB, audio and modern storage.
+- USB, audio, and modern storage including AHCI.
 - Network stack with virtio-net or e1000.
 - AI service, structured operations, permissions, and auditing.
 - Dynamic linking, application bundles, and side-by-side runtimes.

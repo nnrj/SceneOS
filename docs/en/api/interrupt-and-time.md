@@ -25,6 +25,15 @@ ownership, APIC activation, device timer initialization, and only then `sti`.
 The BSP handles devices from one IOAPIC. [Multiprocessor operation](cpu.md)
 uses vector 49 for invalidation and vector 50 for job wakeup.
 
+## Device messages
+
+[PCI drivers](pci.md) can deliver MSI-X to the BSP. x86-64 reserves vectors
+0x40–0x5f separately from the 16 ISA lines. Attach, detach and callbacks run
+with local interrupts off. Retain contexts until successful detach. Handlers
+must tolerate stale notifications and check the device for progress. Dispatch
+sends EOI. PIC mode rejects attachment. See the
+[MSI driver guide](https://www.kernel.org/doc/html/latest/PCI/msi-howto.html).
+
 ## IRQ registration
 
 - `scene_irq_attach(irq, handler, context)` installs an exclusive handler and

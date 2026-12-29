@@ -102,7 +102,9 @@ INTL for é, or right Alt plus E in DE for €. For Chinese, type `echo ` with
 a trailing space, press F9, type `nihao`, press Space twice, then Enter.
 F9 returns to your previous layout. The [offline input method](docs/en/development/input-and-ps2.md)
 uses [redistributed font and dictionary data](THIRD_PARTY.md).
-The [block layer](docs/en/api/storage.md) has an ATA PIO validation driver.
+The [block layer](docs/en/api/storage.md) supports ATA PIO and modern virtio-blk.
+Use `.\run.ps1 --virtio-disk` to attach the existing project disk via PCI instead
+of the default ATA path. See [driver checks](docs/en/development/pci.md).
 Run `python tools/scenectl.py smoke --block --timeout 15` for isolated disk I/O.
 QEMU runs keep a project-local 64 MiB FAT32 disk at `build/<preset>/data.raw`,
 mounted at `/data`. Back it up before removing the build directory. The

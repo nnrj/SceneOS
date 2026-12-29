@@ -13,7 +13,7 @@ struct scene_files {
     char cwd[SCENE_PATH_CAP];
 };
 
-void scene_vfs_init(const struct scene_initramfs *root);
+void scene_vfs_init(const struct scene_initramfs *root, bool virtio);
 const struct scene_file_image *scene_vfs_executable(const char *path);
 void scene_files_init(struct scene_files *files, const struct scene_files *parent);
 bool scene_files_redirect(struct scene_files *files, uint64_t input, uint64_t output);

@@ -8,6 +8,7 @@
 #include "user.h"
 
 #include <scene/arch.h>
+#include <scene/cpu.h>
 #include <scene/descriptors.h>
 #include <scene/log.h>
 #include <scene/process.h>
@@ -37,6 +38,54 @@ extern void scene_tlb_stub(void);
 extern void scene_work_stub(void);
 
 static uint16_t interrupt_mask = UINT16_MAX;
+
+/* Reserve 0x40..0x5f for PCI messages. See interrupts.asm. All destinations
+ * are the BSP, as for legacy lines, with local interrupts off during changes. */
+#define MESSAGE_BASE 64U
+#define MESSAGE_COUNT 32U
+extern const uintptr_t scene_message_stubs[MESSAGE_COUNT];
+
+struct message_slot {
+    scene_message_handler handler;
+    void *context;
+};
+static struct message_slot messages[MESSAGE_COUNT];
+
+bool scene_arch_message_attach(scene_message_handler handler, void *context,
+        struct scene_arch_message *message) {
+    if (!handler || !message || !scene_arch_apic_ready() || scene_cpu_current() != 0 ||
+            scene_arch_local_apic_id() >= 255U) {
+        return false;
+    }
+    const uint64_t state = scene_arch_interrupts_save();
+    for (unsigned i = 0; i < MESSAGE_COUNT; ++i) {
+        if (!messages[i].handler) {
+            messages[i] = (struct message_slot){handler, context};
+            message->address = UINT64_C(0xfee00000) | (scene_arch_local_apic_id() << 12);
+            message->data = MESSAGE_BASE + i;
+            scene_arch_interrupts_restore(state);
+            return true;
+        }
+    }
+    scene_arch_interrupts_restore(state);
+    return false;
+}
+
+bool scene_arch_message_detach(scene_message_handler handler, void *context,
+        const struct scene_arch_message *message) {
+    if (!message || !handler || scene_cpu_current() != 0 ||
+            message->data - MESSAGE_BASE >= MESSAGE_COUNT) {
+        return false;
+    }
+    const uint64_t state = scene_arch_interrupts_save();
+    struct message_slot *slot = &messages[message->data - MESSAGE_BASE];
+    const bool same = slot->handler == handler && slot->context == context;
+    if (same) {
+        *slot = (struct message_slot){0};
+    }
+    scene_arch_interrupts_restore(state);
+    return same;
+}
 
 static void write_port8(uint16_t port, uint8_t value) {
     __asm__ volatile ("outb %0, %1" : : "a"(value), "Nd"(port));
@@ -128,6 +177,9 @@ bool scene_arch_irq_disable(uint32_t irq) {
 
 void scene_arch_interrupts_init(void) {
     scene_arch_interrupts_disable();
+    for (unsigned i = 0; i < MESSAGE_COUNT; ++i) {
+        scene_arch_idt_set_gate((uint8_t)(MESSAGE_BASE + i), scene_message_stubs[i], 0);
+    }
     scene_arch_idt_set_gate(SCENE_TLB_VECTOR, (uintptr_t)scene_tlb_stub, 0);
     scene_arch_idt_set_gate(SCENE_WORK_VECTOR, (uintptr_t)scene_work_stub, 0);
     for (uint8_t irq = 0; irq < SCENE_PIC_IRQ_COUNT; ++irq) {
@@ -236,6 +288,12 @@ void scene_arch_interrupt_dispatch(
         scene_arch_apic_eoi();
     } else if (frame->vector == SCENE_WORK_VECTOR) {
         /* Only wake the target. Jobs run in normal kernel context. */
+        scene_arch_apic_eoi();
+    } else if (frame->vector - MESSAGE_BASE < MESSAGE_COUNT) {
+        const struct message_slot *slot = &messages[frame->vector - MESSAGE_BASE];
+        if (slot->handler) {
+            slot->handler(slot->context);
+        }
         scene_arch_apic_eoi();
     } else if (frame->vector == SCENE_LOCAL_TIMER_VECTOR) {
         const bool tick = scene_local_timer_on_interrupt();

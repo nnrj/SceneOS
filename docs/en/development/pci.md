@@ -50,7 +50,41 @@ chains, device page permissions, parallel reads on every CPU and unchanged
 frame and table counts. Ordinary builds omit the kernel tests.
 `--shell` checks the ABI and a pipeline. `--console` checks ordinary command output.
 
-This stage covers static discovery on Q35. Resource claims, driver binding,
-DMA, interrupt allocation, hotplug, PCIe extended capabilities, ACPI AML
-and physical hardware need separate work. Discovering xHCI establishes
-controller presence only.
+## Resource and driver acceptance
+
+In addition to discovery, `--pci` uses a dedicated test endpoint for
+exclusive claims, BAR sizing, bounds and mapping reuse, contiguous DMA,
+stale cookies and register and memory restoration. Check protection of the
+MSI-X table on downstream xHCI. With APIC, verify vector ownership, duplicate
+rejection and restoration. USB input is still pending.
+
+```powershell
+.\run.ps1 --virtio-disk
+python tools/scenectl.py smoke --block --virtio-disk --slow-disk --cpus 2 --timeout 30
+python tools/scenectl.py smoke --preset release --block --virtio-disk --pci-ports --pic --tsc-clock --timeout 20
+python tools/scenectl.py smoke --files --virtio-disk --cpus 2 --lapic-scheduler --timeout 25
+python tools/scenectl.py smoke --preset release --file-manager --virtio-disk
+```
+
+ATA remains the default. Explicit `--virtio-disk` attaches the same project
+disk via modern-only virtio-blk and supplies `disk=virtio` to Limine.
+The image command accepts the same flag. Directory boot uses an ephemeral
+snapshot of the matching firmware variable template to avoid OVMF creating
+NvVars on FAT. QEMU pairs its x86-64 image with
+[edk2-i386-vars.fd](https://github.com/qemu/qemu/blob/master/pc-bios/descriptors/60-edk2-x86_64.json).
+Test with copies. Never have two guests write the same disk at once.
+
+`--block --virtio-disk` recreates only `block-test.raw` and
+`block-readonly.raw` as test disks in the build directory.
+Inject EIO on sector 71 of the read-only probe using
+[blkdebug](https://www.qemu.org/docs/master/devel/testing/blkdebug.html).
+Verify failure, preservation of caller bytes, a successful adjacent read,
+write protection, teardown, serial selection and resource reclamation.
+Two workers exercise the writable disk. Check its signature, bounds, flush,
+ring reuse, interrupt count and every byte of the image. `--files` injects a
+journal interruption across two boots and the host independently verifies
+files, cluster chains and both FAT copies. Files exercises the same VFS
+through the desktop. See [storage](../api/storage.md).
+
+IOMMU support, hotplug, PCIe extended capabilities, ACPI AML and physical
+hardware validation remain open.

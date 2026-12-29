@@ -12,6 +12,36 @@ One batch excludes BSP preemption while allowing hardware interrupts. Device
 errors can leave a prefix transferred. Callers own multi-call synchronization
 and recovery.
 
+## Modern virtio-blk
+
+`scene/virtio_block.h` supports `disk=virtio`. Bind one `1af4:1042` endpoint
+at a time. Probe multiple candidates with GET_ID and require an exact,
+nonempty, zero-padded serial of at most 20 bytes.
+`scene_virtio_block_probe(serial, out)` initializes a synchronous block
+device in normal BSP context. Retain the original record. Stop all users
+before `scene_virtio_block_close(&device)` resets and unbinds the device.
+Read-only media omit write and flush callbacks. Writable media require FLUSH.
+VFS mounts only a matching disk with both callbacks.
+
+The driver follows sections 2.7, 3.1, 4.1 and 5.2 of
+[VIRTIO 1.2](https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html).
+Use modern PCI capabilities, VERSION_1 and split queues. Reject ACCESS_PLATFORM
+because platform DMA mappings are unavailable. One outstanding request shares
+a dedicated DMA page with up to 32 descriptors, available and used rings,
+a 16-byte header, a 512-byte bounce buffer and a status byte. Memory barriers
+order publication and consumption. Check the configuration generation around
+capacity reads and validate completion ID, size, status and generation.
+Only successful reads reach caller buffers. Synchronous waits exclude BSP
+preemption with hardware interrupts enabled. Slow disks may delay the desktop.
+
+MSI-X or timer interrupts wake the waiter. The used index indicates completion.
+Without MSI-X, poll and read ISR. Limit each request to two seconds and reset
+to one second. An ordinary device I/O error preserves the queue. Timeouts,
+invalid completions and configuration changes stop transfers and trigger reset.
+Keep DMA memory pinned on unconfirmed reset. Multi-queue support, online
+resizing and hotplug are pending. See [PCI resources](pci.md) and
+[disposable disk checks](../development/pci.md).
+
 ## ATA validation
 
 `scene_ata_probe` identifies the first device on the primary legacy channel,
@@ -186,7 +216,7 @@ stays fixed through publication at EOF. Multiple sources are independent.
 
 ## Data volume recovery
 
-Mounting requires the project 64 MiB format, ATA serial, matching volume ID,
+Mounting requires the project 64 MiB format, device serial, matching volume ID,
 geometry and backup boot sector. Reserved sector 8 holds a little-endian
 `SCNJNL01` header and sectors 9 through 31 hold up to 23 original sectors.
 Older volumes require an all-zero journal area, initialized on first write.

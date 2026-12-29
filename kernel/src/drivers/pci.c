@@ -18,6 +18,7 @@ struct inventory {
 };
 
 static struct inventory devices;
+const struct scene_boot_info *pci_boot;
 
 static struct scene_pci_function *append(struct inventory *pending, uint64_t offset) {
     const size_t position = pending->count % CHUNK_SIZE;
@@ -197,6 +198,7 @@ bool scene_pci_init(const struct scene_boot_info *boot) {
         }
     }
     devices = pending;
+    pci_boot = boot;
     return true;
 }
 
@@ -230,7 +232,7 @@ const struct scene_pci_function *scene_pci_find(uint8_t class_code, uint8_t subc
     return 0;
 }
 
-static bool known(const struct scene_pci_function *function) {
+bool pci_known(const struct scene_pci_function *function) {
     size_t remaining = devices.count;
     for (const struct chunk *p = devices.head; p; p = p->next) {
         for (size_t i = 0; i < CHUNK_SIZE && remaining; ++i, --remaining) {
@@ -243,7 +245,7 @@ static bool known(const struct scene_pci_function *function) {
 }
 
 bool scene_pci_read32(const struct scene_pci_function *function, unsigned offset, uint32_t *value) {
-    if (!value || (offset & 3U) || !known(function) ||
+    if (!value || (offset & 3U) || !pci_known(function) ||
             offset >= (scene_pci_ecam(function->address) ? 4096U : 256U)) {
         return false;
     }

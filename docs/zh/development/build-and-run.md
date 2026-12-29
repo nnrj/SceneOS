@@ -115,6 +115,9 @@ Ctrl+A 再按 X 退出虚拟机。Windows 宿主键盘编码和快速粘贴受
 
 ## 验收
 
+`.\run.ps1 --virtio-disk` 让现有 `/data` 使用现代 PCI 块设备。普通启动保留 ATA。
+`image` 和 `smoke` 支持同名选项。参见[固件变量和独立盘回归](pci.md)。
+
 在普通终端或串口执行 `lspci`。运行 `python tools/scenectl.py smoke --pci` 通过 QMP
 核对桥、设备和 BAR。加 `--pci-ports` 覆盖端口回退，详见[固件表和 PCI](pci.md)。
 

@@ -1,5 +1,8 @@
 # Boot contract
 
+The token `disk=virtio` selects [modern virtio-blk](storage.md). ATA is the default.
+If the chosen disk is unavailable, only the boot archive is mounted.
+
 Separately from allocatable ranges, retain up to 256 merged, half-open non-RESERVED
 ranges. `scene_boot_firmware_span` requires continuous coverage by ACPI_RECLAIMABLE,
 ACPI_NVS or RESERVED_MAPPED and safe HHDM addition. `scene_boot_device_span`

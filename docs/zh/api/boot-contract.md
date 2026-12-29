@@ -1,5 +1,7 @@
 # 启动协议契约
 
+独立词 `disk=virtio` 选择[现代 virtio-blk](storage.md)，缺省仍使用 ATA。目标盘不可用时只挂载启动归档。
+
 适配层另保留至多 256 个合并后的非 RESERVED 半开区间，独立于物理分配器的可用区列表。
 `scene_boot_firmware_span` 要求读区间连续覆盖在 ACPI_RECLAIMABLE、ACPI_NVS 或
 RESERVED_MAPPED 内，且 HHDM 加法不溢出。`scene_boot_device_span` 排除与保留的区间重叠。

@@ -3,6 +3,8 @@
 #include "../drivers/pci_internal.h"
 
 #include <scene/cpu.h>
+#include <scene/heap.h>
+#include <scene/pci_driver.h>
 #include <scene/log.h>
 #include <scene/memory.h>
 #include <scene/paging.h>
@@ -189,6 +191,111 @@ static void report(const struct scene_pci_function *f) {
     }
 }
 
+static void no_work(void *unused) {
+    (void)unused;
+}
+
+static bool vectors(const struct scene_pci_function *usb) {
+    uint32_t table, pending, control;
+    if (!scene_pci_read32(usb, usb->msix, &control) ||
+            !scene_pci_read32(usb, usb->msix + 4U, &table) ||
+            !scene_pci_read32(usb, usb->msix + 8U, &pending)) {
+        return false;
+    }
+    const scene_pci_handle handle = scene_pci_claim(usb);
+    if (!handle || scene_pci_region(handle, table & 7U, table & ~7U, 1) ||
+            scene_pci_region(handle, pending & 7U, pending & ~7U, 1) ||
+            scene_pci_msix_detach(handle) || scene_pci_msix_attach(handle, 0, 0)) {
+        return false;
+    }
+    if (scene_pci_msix_attach(handle, no_work, 0)) {
+        uint32_t now;
+        if (scene_pci_release(handle) || scene_pci_msix_attach(handle, no_work, 0) ||
+                !scene_pci_read32(usb, usb->msix, &now) || !(now & 0x80000000U) ||
+                !scene_pci_msix_detach(handle) || scene_pci_msix_detach(handle) ||
+                !scene_pci_read32(usb, usb->msix, &now) || now != control) {
+            return false;
+        }
+        scene_log_line("PCI MSI-X ownership and restoration: verified");
+    }
+    return scene_pci_release(handle);
+}
+
+static bool resources(void) {
+    const struct scene_pci_function *f = 0;
+    for (size_t i = 0; i < scene_pci_count(); ++i) {
+        const struct scene_pci_function *candidate = scene_pci_at(i);
+        if (candidate->vendor == 0x1b36 && candidate->device == 5 &&
+                candidate->address.slot == 10 && !candidate->address.bus) {
+            f = candidate;
+        }
+    }
+    if (!f || scene_pci_claim(scene_pci_at(0)) || scene_pci_claim(0)) {
+        return false;
+    }
+    uint32_t before[7];
+    for (unsigned i = 0; i < 7; ++i) {
+        if (!scene_pci_read32(f, i ? 12U + i * 4U : 4U, &before[i])) {
+            return false;
+        }
+    }
+    const size_t heap = scene_heap_allocated_bytes();
+    const scene_pci_handle handle = scene_pci_claim(f);
+    const uint64_t size = scene_pci_bar_size(handle, 2);
+    if (!handle || scene_pci_claim(f) || size != 16U * 1024U * 1024U ||
+            scene_pci_bar_size(handle, 1) || scene_pci_bar_size(handle, 3) ||
+            scene_pci_bar_size(handle, 6) || scene_pci_region(handle, 2, UINT64_MAX, 1) ||
+            scene_pci_region(handle, 2, size - 1, 2) || scene_pci_region(handle, 2, 0, 0) ||
+            scene_pci_master(handle, true)) {
+        return false;
+    }
+    const uintptr_t memory = (uintptr_t)scene_pci_region(handle, 2, 4092, 12);
+    uint64_t physical, flags;
+    if (!memory || !scene_paging_translate(memory, &physical) ||
+            physical != f->bars[2].address + 4092 || !scene_paging_query_flags(memory, &flags) ||
+            flags != (SCENE_PAGE_WRITABLE | SCENE_PAGE_DEVICE) ||
+            (uintptr_t)scene_pci_region(handle, 2, 4096, 4) != memory + 4 ||
+            scene_pci_region(handle, 2, 4096, 8192) ||
+            !scene_pci_region(handle, 2, size - 1, 1)) {
+        return false;
+    }
+    struct scene_dma_buffer dma = {0};
+    if (scene_pci_dma_allocate(handle, 2, 3, &dma) ||
+            !scene_pci_dma_allocate(handle, 2, 2, &dma) || dma.size != 8192 || dma.bus % 8192 ||
+            !scene_paging_translate((uintptr_t)dma.cpu, &physical) || physical != dma.bus ||
+            scene_pci_release(handle)) {
+        return false;
+    }
+    for (size_t i = 0; i < dma.size; ++i) {
+        if (((uint8_t *)dma.cpu)[i]) {
+            return false;
+        }
+    }
+    struct scene_dma_buffer stale = dma;
+    struct scene_dma_buffer bad = dma;
+    bad.size--;
+    if (scene_pci_dma_free(handle, &bad) || !scene_pci_master(handle, true) ||
+            scene_pci_dma_free(handle, &dma) || !scene_pci_master(handle, false) ||
+            !scene_pci_dma_free(handle, &dma) || dma.cpu || scene_pci_dma_free(handle, &dma) ||
+            !scene_pci_dma_allocate(handle, 2, 2, &dma) || scene_pci_dma_free(handle, &stale) ||
+            scene_pci_dma_allocate(handle, 1, 1, &dma) || !scene_pci_dma_free(handle, &dma) ||
+            !scene_pci_release(handle) || scene_paging_translate(memory, &physical) ||
+            scene_pci_release(handle) || scene_pci_bar_size(handle, 2)) {
+        return false;
+    }
+    const scene_pci_handle again = scene_pci_claim(f);
+    if (!again || again == handle || scene_pci_release(handle) || !scene_pci_release(again)) {
+        return false;
+    }
+    for (unsigned i = 0; i < 7; ++i) {
+        uint32_t after;
+        if (!scene_pci_read32(f, i ? 12U + i * 4U : 4U, &after) || before[i] != after) {
+            return false;
+        }
+    }
+    return scene_heap_allocated_bytes() == heap;
+}
+
 bool scene_test_pci(const struct scene_boot_info *boot) {
     const uint64_t pages = scene_physical_free_pages();
     const size_t tables = scene_paging_owned_table_count();
@@ -226,5 +333,10 @@ bool scene_test_pci(const struct scene_boot_info *boot) {
             return false;
         }
     }
+    if (!resources() || !vectors(usb)) {
+        scene_log_line("PCI resource test failed");
+        return false;
+    }
+    scene_log_line("PCI exclusive claims, MMIO, DMA and rollback: verified");
     return pages == scene_physical_free_pages() && tables == scene_paging_owned_table_count();
 }
