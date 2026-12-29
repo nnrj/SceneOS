@@ -242,6 +242,19 @@ static bool verify_composition(void) {
         scene_compose_key(&state, SCENE_KEY_BACKSPACE, 0, false, out) != 0 || state.accent != 0) {
         return false;
     }
+    state.layout = SCENE_KEYBOARD_LAYOUT_AR;
+    if (scene_key_symbol(state.layout, SCENE_KEY_F, caps) != 0x628 ||
+        scene_key_symbol(state.layout, SCENE_KEY_Q, shift) != 0x64e ||
+        scene_key_symbol(state.layout, SCENE_KEY_F, altgr) ||
+        scene_key_symbol(state.layout, SCENE_KEY_SLASH, shift) != 0x61f ||
+        scene_compose_key(&state, SCENE_KEY_B, caps, false, out) != 2U ||
+        out[0] != 0x644 || out[1] != 0x627 ||
+        scene_compose_key(&state, SCENE_KEY_B, shift, true, out) != 2U || out[1] != 0x622 ||
+        scene_compose_key(&state, SCENE_KEY_G, shift, false, out) != 2U || out[1] != 0x623 ||
+        scene_compose_key(&state, SCENE_KEY_T, shift, false, out) != 2U || out[1] != 0x625 ||
+        scene_compose_key(&state, SCENE_KEY_G, 0, false, out) != 1U || out[0] != 0x644) {
+        return false;
+    }
     state.layout = SCENE_KEYBOARD_LAYOUT_DE;
     return scene_key_symbol(state.layout, SCENE_KEY_Y, 0) == 'z' &&
         scene_key_symbol(state.layout, SCENE_KEY_Z, shift) == 'Y' &&

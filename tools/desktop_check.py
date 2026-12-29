@@ -14,6 +14,8 @@ else:
 
 # Sample the centres of character cells, including the background between strokes.
 GLYPHS = {
+    "(": (2, 4, 8, 8, 8, 4, 2),
+    ")": (8, 4, 2, 2, 2, 4, 8),
     "v": (0, 0, 17, 17, 17, 10, 4),
     "g": (0, 0, 15, 17, 15, 1, 14),
     "h": (16, 16, 30, 17, 17, 17, 17),
@@ -109,12 +111,14 @@ def pointer(frame, x, y):
 def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = False,
            file_manager: bool = False, clipboard: bool = False, drag_drop: bool = False,
            settings: bool = False, reboot: bool = False, codepoints: bool = False,
-           phrases: bool = False) -> None:
+           phrases: bool = False, bidi: bool = False) -> None:
     directory = serial.parent
     dump = directory / "desktop-check.ppm"
     preview = directory / "desktop-clicked.png"
     composition = directory / "desktop-pinyin.png"
-    if phrases:
+    if bidi:
+        (directory / "desktop-bidi.png").unlink(missing_ok=True)
+    elif phrases:
         (directory / "desktop-phrases.png").unlink(missing_ok=True)
     elif codepoints:
         (directory / "desktop-unicode.png").unlink(missing_ok=True)
@@ -219,6 +223,115 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
     def click():
         send("mouse_button 1")
         send("mouse_button 0")
+
+    def direction_checks():
+        mint, ink, selected = 0x79E1C2, 0x142E40, 0xD8F2EB
+        paper, selection = 0xF8FAFB, 0x275573
+
+        def shape(frame, x, y, codes, color=mint, bg=TERM):
+            for code in codes:
+                width = 24 if 0xFEF5 <= code <= 0xFEFC else 12
+                for row in range(16):
+                    bits = plane[code * 32 + row]
+                    for col in range(width):
+                        src = ((col + 1) * 8 - 1) // width
+                        expected = color if bits & (128 >> src) else bg
+                        if pixel(frame, x + col, y + row) != expected:
+                            return False
+                x += width
+            return True
+
+        def narrow(frame, x, y, code):
+            return all(pixel(frame, x + col + 2, y + row) ==
+                       (mint if plane[code * 32 + row] & (128 >> col) else TERM)
+                       for row in range(16) for col in range(8))
+
+        def enter(c):
+            keys("ctrl-shift-u " + " ".join(f"{c:x}") + " ret")
+
+        salam = [0xFEE1, 0xFEFC, 0xFEB3]
+        keys("e c h o spc f8 f8 f8")
+        layout("AR")
+        keys("s b l")
+        expect("joined salam with lam-alef", lambda f:
+               shape(f, 172, 221, salam) and pixel(f, 172, 237) == mint)
+        keys("left left")
+        expect("caret inside lam-alef", lambda f: pixel(f, 196, 237) == mint)
+        keys("delete")
+        expect("remove only alef and rejoin", lambda f:
+               shape(f, 172, 221, [0xFEE2, 0xFEE0, 0xFEB3]) and pixel(f, 184, 237) == mint)
+        keys("h end shift-left shift-left shift-left shift-left ctrl-shift-c")
+        expect("logical selection on a visual run", lambda f:
+               shape(f, 172, 221, salam, mint, selection))
+        keys("end f8 spc shift-dot spc slash d a t a slash ctrl-v")
+        expect("Arabic clipboard into shell path", lambda f: shape(f, 328, 221, salam))
+        keys("ret")
+        expect("redirected Arabic bytes", lambda f: prompt(f, 4))
+        keys("c a t spc slash d a t a slash ctrl-v ret")
+        expect("Arabic read from disk", lambda f:
+               prompt(f, 6) and shape(f, 64, 261, salam, 0xE3EDF0))
+        keys("e c h o spc ctrl-v spc 1 2")
+        expect("numbers in mixed writing directions", lambda f:
+               text_at(f, 172, 281, "12 ", 2, mint, TERM) and shape(f, 208, 281, salam))
+        keys("left shift-left shift-left")
+        expect("one selection in two visual pieces", lambda f:
+               text_at(f, 172, 281, "1", 2, mint, selection)
+               and text_at(f, 184, 281, "2", 2, mint, TERM)
+               and text_at(f, 196, 281, " ", 2, mint, selection)
+               and shape(f, 208, 281, [0xFEE1], mint, TERM)
+               and shape(f, 220, 281, [0xFEFC, 0xFEB3]))
+        keys("ctrl-shift-c end spc ctrl-v")
+        expect("copied logical space and one", lambda f:
+               text_at(f, 172, 281, "1  12 ", 2, mint, TERM))
+        keys("backspace backspace backspace")
+        keys("end spc")
+        enter(0x5D0)
+        enter(0x5D1)
+        keys("shift-9 1 2 shift-0")
+        enter(0x5D2)
+        expect("mirrored brackets and Hebrew", lambda f:
+               narrow(f, 172, 281, 0x5D2) and text_at(f, 184, 281, "(12)", 2, mint, TERM)
+               and narrow(f, 232, 281, 0x5D1) and narrow(f, 244, 281, 0x5D0))
+        try:
+            send("screendump desktop-bidi.png -f png")
+        except ValueError as error:
+            print(f"Optional preview unavailable: {error}")
+        keys("esc a")
+        enter(0x202E)
+        keys("1 2")
+        expect("visible directional control in shell", lambda f:
+               han_at(f, 124, 281, "\u202e", mint) and text_at(f, 148, 281, "12", 2, mint, TERM))
+        keys("esc f8 f8 f8 f shift-q f")
+        expect("transparent vowel and connected baseline", lambda f:
+               shape(f, 112, 281, [0xFE90]) and pixel(f, 130, 283) == mint and
+               all(pixel(f, col, 291) == mint for col in range(122, 127)))
+        keys("esc f")
+        enter(0x200D)
+        expect("ZWJ requests joining form at line edge", lambda f:
+               shape(f, 112, 281, [0xFE91]))
+        keys("esc shift-b spc shift-g spc shift-t spc b")
+        expect("all four lam-alef keys", lambda f:
+               shape(f, 112, 281, [0xFEFB]) and shape(f, 148, 281, [0xFEF9])
+               and shape(f, 184, 281, [0xFEF7]) and shape(f, 220, 281, [0xFEF5]))
+        keys("esc f")
+        enter(0x200C)
+        keys("f")
+        expect("ZWNJ breaks joining", lambda f: shape(f, 112, 281, [0xFE8F, 0xFE8F]))
+        keys("esc f8 f1 down down down ret")
+        expect("Files displays Arabic name", lambda f: shape(f, 367, 290, salam, ink, selected))
+        keys("ret")
+        expect("Arabic preview", lambda f: shape(f, 224, 273, salam, ink, paper))
+        keys("esc f2 left left")
+        expect("Files cursor inside ligature", lambda f:
+               shape(f, 260, 385, salam, ink, 0xFFFFFF) and pixel(f, 284, 403) == 0x007D76)
+        keys("ctrl-c f8 f8 f8 f f f")
+        joined = [0xFE90, 0xFE92, 0xFE91]
+        expect("initial medial final forms", lambda f:
+               shape(f, 260, 385, joined, ink, 0xFFFFFF) and pixel(f, 260, 403) == 0x007D76)
+        keys("f8 ret")
+        expect("renamed Arabic path", lambda f: shape(f, 367, 290, joined, ink, selected))
+        keys("alt-f4")
+        expect("Files released Arabic path", lambda f: prompt(f, 6), "Desktop reaped browse")
 
     def phrase_checks():
         mint, ink, selected = 0x79E1C2, 0x142E40, 0xD8F2EB
@@ -461,7 +574,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         open_settings()
         expect("initial Settings state", lambda f:
                text_at(f, 242, 468, "Sessio", 2, 0x496374, 0xF8FAFB))
-        keys("right down right down left down right down left ret")
+        keys("right down right down left left down right down left ret")
         expect("night theme, Pinyin and 125 percent scale", lambda f: night(f) and
                text(f, 717, 578, "PIN", 125, 0xEAF3F3, 0x183448) and
                text(f, 242, 462, "Sessio", 125, 0xBBD4E5, 0x16263A) and
@@ -873,6 +986,9 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
             return
         expect("shell prompt, pointer and zero", lambda f: prompt(f, 3)
                and pointer(f, x, y) and digit(f, "0"), "Desktop ready")
+        if bidi:
+            direction_checks()
+            return
         if phrases:
             phrase_checks()
             return
@@ -988,6 +1104,8 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         move(937, 736)
         click()
         move(760, 616)
+        layout("AR")
+        keys("f8")
         layout("US")
         keys("e c h o spc f9")
         layout("PIN")

@@ -172,6 +172,15 @@ entries, seven clusters and both FATs. Default timeout is 75 seconds. The option
 preview is `build/<preset>/desktop-drag.png`. `--programs` also checks a 1023-byte
 path, fragment order, occlusion, peer identity, timeout and queue pressure.
 
+`python tools/scenectl.py smoke --bidi` switches to AR and checks contextual
+forms, four lam-alef combinations, marks, joining controls, visible directional
+controls, Hebrew, numbers and bracket mirroring. Check logical clipboard order
+across a visually split selection, redirection, cat, preview and rename, then
+check both FATs and the original UTF-8 from the host. Optional screenshot is
+`desktop-bidi.png`. `--programs` defaults to 25 seconds. User space verifies
+Unicode 16 BidiTest (770,241 directional cases) and BidiCharacterTest (91,707)
+through L2, plus malformed drawing requests and clipping.
+
 `python tools/scenectl.py smoke --phrases` checks full and partial matches,
 explicit boundaries, independent paging, undo and mouse selection on the
 ordinary desktop. After shell redirection and preview and rename in Files,
@@ -238,7 +247,7 @@ capabilities. `--desktop` also injects wheel and available side buttons over
 QMP and checks the resulting digits on screen.
 
 Run `python tools/scenectl.py smoke --text-input --timeout 15` for text
-translation. It checks three layouts, dead keys and all UTF-8 scalars, injects key groups and
+translation. It checks four layouts, dead keys and all UTF-8 scalars, injects key groups and
 requires `aAAa!b Z` with no queue loss. Add `--pic`, `--tsc-clock`, or
 `--preset release` for compatibility/optimized paths. `--text-input` is mutually
 exclusive with other focused self-tests; `SCENEOS_TEXT_INPUT_SELF_TEST` defaults

@@ -80,6 +80,30 @@ static const uint32_t de_altgr[SCENE_KEY_COUNT] = {
     [SCENE_KEY_RIGHT_BRACKET] = '~', [SCENE_KEY_M] = 0xb5, [SCENE_KEY_ISO_102] = '|'
 };
 
+/* Arabic 101. The four lam-alef keys expand in scene_compose_key, never
+ * putting presentation forms into applications or filenames. */
+static const struct key_symbols ar_symbols[SCENE_KEY_COUNT] = {
+    [SCENE_KEY_GRAVE] = {0x630, 0x651}, [SCENE_KEY_9] = {'9', ')'},
+    [SCENE_KEY_0] = {'0', '('},
+    [SCENE_KEY_Q] = {0x636, 0x64e}, [SCENE_KEY_W] = {0x635, 0x64b},
+    [SCENE_KEY_E] = {0x62b, 0x64f}, [SCENE_KEY_R] = {0x642, 0x64c},
+    [SCENE_KEY_T] = {0x641, 0x644}, [SCENE_KEY_Y] = {0x63a, 0x625},
+    [SCENE_KEY_U] = {0x639, 0x2018}, [SCENE_KEY_I] = {0x647, 0xf7},
+    [SCENE_KEY_O] = {0x62e, 0xd7}, [SCENE_KEY_P] = {0x62d, 0x61b},
+    [SCENE_KEY_LEFT_BRACKET] = {0x62c, '<'}, [SCENE_KEY_RIGHT_BRACKET] = {0x62f, '>'},
+    [SCENE_KEY_A] = {0x634, 0x650}, [SCENE_KEY_S] = {0x633, 0x64d},
+    [SCENE_KEY_D] = {0x64a, ']'}, [SCENE_KEY_F] = {0x628, '['},
+    [SCENE_KEY_G] = {0x644, 0x644}, [SCENE_KEY_H] = {0x627, 0x623},
+    [SCENE_KEY_J] = {0x62a, 0x640}, [SCENE_KEY_K] = {0x646, 0x60c},
+    [SCENE_KEY_L] = {0x645, '/'}, [SCENE_KEY_SEMICOLON] = {0x643, ':'},
+    [SCENE_KEY_APOSTROPHE] = {0x637, '"'}, [SCENE_KEY_Z] = {0x626, '~'},
+    [SCENE_KEY_X] = {0x621, 0x652}, [SCENE_KEY_C] = {0x624, '}'},
+    [SCENE_KEY_V] = {0x631, '{'}, [SCENE_KEY_B] = {0x644, 0x644},
+    [SCENE_KEY_N] = {0x649, 0x622}, [SCENE_KEY_M] = {0x629, 0x2019},
+    [SCENE_KEY_COMMA] = {0x648, ','}, [SCENE_KEY_PERIOD] = {0x632, '.'},
+    [SCENE_KEY_SLASH] = {0x638, 0x61f}, [SCENE_KEY_ISO_102] = {'\\', '|'}
+};
+
 static const struct key_symbols intl_altgr[SCENE_KEY_COUNT] = {
     [SCENE_KEY_1] = {0xa1, 0xb9}, [SCENE_KEY_2] = {0xb2, 0},
     [SCENE_KEY_3] = {0xb3, 0}, [SCENE_KEY_4] = {0xa4, 0xa3},
@@ -124,7 +148,7 @@ uint32_t scene_key_symbol(enum scene_keyboard_layout layout, uint32_t key, uint3
         SCENE_KEY_MODIFIER_ALT | SCENE_KEY_MODIFIER_ALTGR |
         SCENE_KEY_MODIFIER_NUM_LOCK | SCENE_KEY_MODIFIER_SCROLL_LOCK;
     if (key >= SCENE_KEY_COUNT || layout < SCENE_KEYBOARD_LAYOUT_US ||
-        layout > SCENE_KEYBOARD_LAYOUT_DE || (modifiers & ~allowed) != 0) {
+        layout > SCENE_KEYBOARD_LAYOUT_AR || (modifiers & ~allowed) != 0) {
         return 0;
     }
     const bool altgr = (modifiers & SCENE_KEY_MODIFIER_ALTGR) != 0;
@@ -156,6 +180,8 @@ uint32_t scene_key_symbol(enum scene_keyboard_layout layout, uint32_t key, uint3
             return 0;
         }
         pair = intl_altgr[key];
+    } else if (layout == SCENE_KEYBOARD_LAYOUT_AR && ar_symbols[key].plain) {
+        pair = ar_symbols[key];
     } else if (layout == SCENE_KEYBOARD_LAYOUT_DE && de_symbols[key].plain != 0) {
         pair = de_symbols[key];
     }
@@ -221,6 +247,17 @@ size_t scene_compose_key(struct scene_composition *state, uint32_t key,
         return 0;
     }
     const uint32_t previous = state->accent;
+    if (state->layout == SCENE_KEYBOARD_LAYOUT_AR && symbol == 0x644) {
+        state->accent = 0;
+        const bool shift = (modifiers & SCENE_KEY_MODIFIER_SHIFT) != 0;
+        output[0] = symbol;
+        if (key == SCENE_KEY_B || (shift && (key == SCENE_KEY_T || key == SCENE_KEY_G))) {
+            output[1] = key == SCENE_KEY_T ? 0x625 : key == SCENE_KEY_G ? 0x623 :
+                shift ? 0x622 : 0x627;
+            return 2;
+        }
+        return 1;
+    }
     const bool dead = !(modifiers & SCENE_KEY_MODIFIER_ALTGR) &&
         is_accent(state->layout, symbol);
     if (dead && repeat) {

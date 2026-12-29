@@ -6,6 +6,11 @@ from pathlib import Path
 import struct
 import zipfile
 
+if __package__:
+    from . import direction_tables
+else:
+    import direction_tables
+
 
 # Low nibble is Grapheme_Cluster_Break. Indic_Conjunct_Break uses bits 4–5.
 BREAKS = ("Other", "CR", "LF", "Control", "L", "V", "T", "LV", "LVT",
@@ -102,4 +107,7 @@ def vectors(archive):
 
 def generate(archive_path: Path):
     with zipfile.ZipFile(archive_path) as archive:
-        return {"unicode.h": tables(archive), "conform.bin": vectors(archive)}
+        return {"unicode.h": tables(archive), "conform.bin": vectors(archive),
+                "direction.h": direction_tables.tables(archive),
+                "joining.h": direction_tables.shaping(archive),
+                "direction.bin": direction_tables.vectors(archive)}

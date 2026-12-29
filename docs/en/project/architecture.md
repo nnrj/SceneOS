@@ -112,11 +112,13 @@ state and modifiers, and publishes press/release/repeat events. Special
 prefixes span interrupts. Bootstrap issues lock LED bytes and IRQ1 reads ACKs.
 INPUT_RAW delivers key positions only to the authorized desktop. INPUT retains
 US translation. Key maps and UTF-8 codecs are shared across kernel and user space.
-The desktop manages US, INTL and DE layouts, AltGr and dead keys. Focus changes
-cancel pending accents. Terminal edits scalars and sends UTF-8 through pipes.
+The desktop manages US, INTL, DE and AR layouts, AltGr and dead keys. Focus changes
+cancel pending accents. Terminal edits extended graphemes and sends UTF-8 through pipes.
 The desktop loads read-only bitmaps and a Pinyin index. Composition stays with
 the current focus and commits in one message to clients opting into text.
-Terminal and compositor use the same width data.
+Terminal, Files and the compositor share widths. Clients resolve each visible
+row before sending packets. They place mixed directions, selection and Arabic
+forms by visual column and preserve logical order in files and pipes.
 A shared i8042 controller layer also
 enables the second port. The mouse probes IntelliMouse and Explorer during boot.
 IRQ12 reads three or four bytes per packet according to the ID and publishes

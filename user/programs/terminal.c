@@ -5,6 +5,7 @@
 
 #define ROWS 17U
 #define COLS 48U
+_Static_assert(COLS <= RUN_CAP, "A whole terminal row must fit");
 #define BG style(0xff102536U, 0xff091524U)
 #define TEXT 0xffe3edf0U
 #define MINT style(0xff79e1c2U, 0xff93e4ffU)
@@ -132,29 +133,24 @@ static void paint_edit(void) {
         ++start;
     }
     unsigned visible = 0;
-    unsigned x = column, span = 0;
     size_t end = start;
     while (end < length && visible + widths[end] <= available) {
-        if (end < first_selected()) {
-            x += widths[end];
-        } else if (end < past_selected()) {
-            span += widths[end];
-        }
         visible += widths[end++];
     }
-    if (span) {
-        window_fill(18U + x * 12U, 14U + row * 20U, span * 12U, 18, 0xff275573);
-    }
     struct text_run run = {.x = 18U + column * 12U, .y = 14U + row * 20U, .color = MINT};
+    unsigned gap = 0;
     for (size_t i = start; i < end;) {
         size_t next = i + 1;
         while (next < end && !widths[next]) {
             ++next;
         }
         run_add(&run, edit + i, next - i, widths[i]);
+        run.items[run.count - 1U].selected = i >= first_selected() && i < past_selected();
+        gap += i < cursor;
         i = next;
     }
     run_flush(&run);
+    left = run_caret(&run, gap);
     window_fill(18U + (column + left) * 12U, 30U + row * 20U, 10, 2, MINT);
 }
 

@@ -21,7 +21,7 @@ static int verified;
 
 static int valid(const struct preferences *p) {
     return p->theme <= 1 && (p->scale == 100 || p->scale == 125 || p->scale == 150) &&
-        p->layout >= SCENE_KEYBOARD_LAYOUT_US && p->layout <= SCENE_KEYBOARD_LAYOUT_DE &&
+        p->layout >= SCENE_KEYBOARD_LAYOUT_US && p->layout <= SCENE_KEYBOARD_LAYOUT_AR &&
         p->pinyin <= 1 && (p->speed == 50 || p->speed == 100 || p->speed == 150);
 }
 
@@ -203,6 +203,12 @@ void preferences_sync(int id) {
 int preferences_test(void) {
     const struct preferences p = DEFAULT_PREFERENCES;
     const struct record original = encode(p);
+    struct preferences arabic = p;
+    arabic.layout = SCENE_KEYBOARD_LAYOUT_AR;
+    const struct record ar_record = encode(arabic);
+    if (!decode(&ar_record) || ar_record.values.layout != SCENE_KEYBOARD_LAYOUT_AR) {
+        return 0;
+    }
     if (!decode(&original)) {
         return 0;
     }

@@ -1,4 +1,5 @@
 #include <unicode.h>
+#include <bidi.h>
 #include <cells.h>
 #include <scene.h>
 #include <string.h>
@@ -83,19 +84,31 @@ static int check(void) {
         unicode_nfc((uint32_t[]){0xac01}, 1, out, 2) == SIZE_MAX && out[2] == 0;
 }
 
-int unicode_conformance(void) {
+static int verify_data(const char *path, size_t limit, int (*verify)(const uint8_t *, size_t)) {
     struct scene_stat info;
-    const char *path = "/share/conform.bin";
-    if (stat(path, &info) || !info.size || info.size > 1048576) {
+    if (stat(path, &info) || !info.size || info.size > limit) {
         return 0;
     }
     uint8_t *bytes = scene_map(info.size);
     if (!bytes) {
         return 0;
     }
-    data = bytes;
-    left = info.size;
-    const int ok = read_resource(path, bytes, left) && check();
-    data = 0;
+    const int ok = read_resource(path, bytes, info.size) && verify(bytes, info.size) == 0;
     return scene_unmap(bytes) == 0 && ok;
+}
+
+static int verify_unicode(const uint8_t *bytes, size_t size) {
+    data = bytes;
+    left = size;
+    const int ok = check();
+    data = 0;
+    return !ok;
+}
+
+int unicode_conformance(void) {
+    return verify_data("/share/conform.bin", 1048576, verify_unicode);
+}
+
+int bidi_conformance(void) {
+    return verify_data("/share/direction.bin", 5U * 1048576U, bidi_verify);
 }

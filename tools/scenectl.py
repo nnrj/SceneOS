@@ -681,7 +681,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     console = arguments.console or arguments.headless
     desktop_test = (arguments.desktop or arguments.windows or arguments.file_manager
                     or arguments.clipboard or arguments.drag_drop or arguments.settings
-                    or arguments.codepoints or arguments.phrases)
+                    or arguments.codepoints or arguments.phrases or arguments.bidi)
     if arguments.slow_disk and not arguments.block:
         raise SceneCtlError("--slow-disk requires --block")
     if arguments.accel != "tcg" and not (arguments.process or arguments.programs):
@@ -691,7 +691,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     if arguments.smp and (arguments.cpus < 2 or arguments.pic):
         raise SceneCtlError("--smp requires APIC and at least two CPUs")
     if arguments.timeout is None:
-        arguments.timeout = 75 if desktop_test else (25 if arguments.cpus > 1 or console else 10)
+        arguments.timeout = 75 if desktop_test else (
+            25 if arguments.cpus > 1 or console or arguments.programs else 10)
     emulator = find_tool("qemu")
     if emulator is None:
         raise SceneCtlError("QEMU was not found; run doctor for details")
@@ -752,7 +753,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                              file_manager=arguments.file_manager, clipboard=arguments.clipboard,
                              drag_drop=arguments.drag_drop, settings=arguments.settings,
                              reboot=getattr(arguments, "reboot", False), codepoints=arguments.codepoints,
-                             phrases=arguments.phrases)
+                             phrases=arguments.phrases, bidi=arguments.bidi)
     elif interactive_input_test:
         process = subprocess.Popen(
             command,
@@ -1035,6 +1036,9 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                 raise SceneCtlError("local scheduler stopped during normal use")
     if arguments.windows:
         expected += ("Desktop reaped calculator",)
+    if arguments.bidi:
+        expected += ("Desktop reaped browse",)
+        data_disk.verify_volume(data_path, {"ببب": "سلام\n".encode()})
     if arguments.phrases:
         expected += ("Desktop reaped browse",)
         data_disk.verify_volume(data_path, {"背景": "你好世界\n".encode()})
@@ -1144,6 +1148,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "Desktop settings permissions, record integrity and scale edges: verified",
             "Desktop supplementary glyphs and Unicode entry: verified",
             "Unicode 16: 1093 grapheme tests and 19965 NFC tests passed",
+            "Unicode 16: 770241 bidi class and 91707 bidi character cases passed",
+            "Desktop positioned glyph clipping and invalid requests: verified",
             "Terminal rejected incomplete input: verified",
             "Desktop raw and legacy input retry: verified",
         )
@@ -1437,7 +1443,7 @@ def parser() -> argparse.ArgumentParser:
     smoke.add_argument("--cpus", type=int, choices=range(1, 9), help="QEMU CPUs (1, or 4 for --smp)")
     smoke.add_argument("--lapic-scheduler", action="store_true",
                        help="prefer local APIC slices and one-shot idle wakeups, with PIT fallback")
-    smoke.add_argument("--timeout", type=int, help="seconds per boot (10, 25 for multiple CPUs or serial console, 75 for graphical tests)")
+    smoke.add_argument("--timeout", type=int, help="seconds per boot (10, 25 for multiple CPUs, programs or serial console, 75 for graphical tests)")
     smoke.add_argument("--slow-disk", action="store_true",
                        help="limit disposable --block media to two write requests per second")
     smoke.add_argument("--accel", choices=("tcg", "whpx", "kvm"), default="tcg",
@@ -1459,6 +1465,8 @@ def parser() -> argparse.ArgumentParser:
                              help="type and verify supplementary Unicode in Terminal and Files")
     fault_tests.add_argument("--phrases", action="store_true",
                              help="verify offline Pinyin phrases and multi-syllable edits")
+    fault_tests.add_argument("--bidi", action="store_true",
+                             help="verify mixed direction text, Arabic typing, selection and file paths")
     fault_tests.add_argument("--windows", action="store_true",
                              help="drive Start, overlapping clients and Calculator through PS/2")
     fault_tests.add_argument(

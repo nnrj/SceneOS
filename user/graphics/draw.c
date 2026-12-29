@@ -199,6 +199,59 @@ static void glyph_at(struct surface s, int x, int y, uint32_t scalar, int scale,
     }
 }
 
+/* Scale one 8-pixel Arabic outline to the exact width of its logical
+ * cells. The baseline reaches both edges, including at packet breaks.
+ * A lam-alef occupies two independently editable cell positions. */
+int positioned_glyph(struct surface s, const struct window_packet *p) {
+    if (p->width < 1 || p->width > 2 || p->height > 3 || !p->key || p->key > CLUSTER_LIMIT ||
+            p->x >= (uint32_t)s.width || p->y >= (uint32_t)s.height) {
+        return 0;
+    }
+    uint32_t values[CLUSTER_LIMIT];
+    memcpy(values, p->text, p->key * sizeof(*values));
+    const uint32_t glyph = values[0];
+    if (glyph > 0xffff || (glyph && cell_width(glyph) != 1) ||
+            (p->width == 2 && (glyph < 0xfef5 || glyph > 0xfefc)) ||
+            (p->width == 1 && glyph && glyph != 0x640 &&
+             !(glyph >= 0xfe80 && glyph < 0xfef5) && !(glyph >= 0xfb50 && glyph <= 0xfbff) &&
+             !(glyph >= 0x600 && glyph < 0x700))) {
+        return 0;
+    }
+    for (unsigned i = 1; i < p->key; ++i) {
+        const uint32_t c = values[i];
+        if (c != 0x200c && c != 0x200d && (c > 0x10ffff || !nonspacing_mark(c) || cell_width(c) != 1)) {
+            return 0;
+        }
+    }
+    const int x = (int)p->x, y = (int)p->y;
+    if (glyph) {
+        const int width = 12 * (int)p->width;
+        for (int row = 0; row < 16; ++row) {
+            uint8_t bits = plane[glyph][row];
+            if (row == 10) {
+                if (p->height & 1U) {
+                    bits |= 1;
+                }
+                if (p->height & 2U) {
+                    bits |= 128;
+                }
+            }
+            for (int col = 0; col < 8; ++col) {
+                if (bits & (128U >> col)) {
+                    const int left = col * width / 8;
+                    box(s, x + left, y + row, (col + 1) * width / 8 - left, 1, p->color);
+                }
+            }
+        }
+    }
+    for (unsigned i = 1; i < p->key; ++i) {
+        if (values[i] != 0x200c && values[i] != 0x200d) {
+            glyph_at(s, x, y, values[i], 2, p->color);
+        }
+    }
+    return 1;
+}
+
 static int draw_cluster(struct surface s, int x, int y, const uint32_t *text, size_t n,
         int scale, uint32_t color) {
     struct glyphs run;

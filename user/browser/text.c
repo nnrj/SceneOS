@@ -128,8 +128,9 @@ void edit_name(struct editor *edit, const struct window_packet *event) {
 
 /* Pack whole clusters, even when a row crosses several TEXT messages. */
 static size_t line(unsigned x, unsigned y, const char *s, size_t n, unsigned width,
-        uint32_t color, int draw) {
+        uint32_t color, int draw, size_t pos, unsigned *caret) {
     struct text_run run = {.x = x, .y = y, .color = color};
+    unsigned gap = 0;
     size_t i = 0;
     unsigned used = 0;
     while (i < n && used < width) {
@@ -142,22 +143,26 @@ static size_t line(unsigned x, unsigned y, const char *s, size_t n, unsigned wid
         }
         if (draw) {
             run_add(&run, values, length, cells);
+            gap += i < pos;
         }
         used += cells;
         i = next;
     }
     if (draw) {
         run_flush(&run);
+        if (caret) {
+            *caret = run_caret(&run, gap);
+        }
     }
     return i;
 }
 
 void show_text(unsigned x, unsigned y, const char *text, unsigned cells, uint32_t color) {
     const size_t n = strlen(text);
-    if (line(0, 0, text, n, cells, 0, 0) == n) {
-        (void)line(x, y, text, n, cells, color, 1);
+    if (line(0, 0, text, n, cells, 0, 0, 0, 0) == n) {
+        (void)line(x, y, text, n, cells, color, 1, 0, 0);
     } else {
-        (void)line(x, y, text, n, cells - 2U, color, 1);
+        (void)line(x, y, text, n, cells - 2U, color, 1, 0, 0);
         window_text(x + (cells - 2U) * 12U, y, "..", 2, color);
     }
 }
@@ -187,14 +192,15 @@ void show_tail(unsigned x, unsigned y, const char *text, unsigned cells, uint32_
         x += 24U;
         start = left_edge(text, n, cells - 2U, &used);
     }
-    (void)line(x, y, text + start, n - start, cells, color, 1);
+    (void)line(x, y, text + start, n - start, cells, color, 1, 0, 0);
 }
 
 void show_editor(const struct editor *edit) {
     unsigned used;
     const size_t start = left_edge(edit->bytes, edit->cursor, EDIT_CELLS - 1U, &used);
     const size_t total = strlen(edit->bytes) - start;
-    const size_t shown = line(58, 198, edit->bytes + start, total, EDIT_CELLS, style(0xff142e40, 0xfff2f9ff), 1);
+    const size_t shown = line(58, 198, edit->bytes + start, total, EDIT_CELLS,
+        style(0xff142e40, 0xfff2f9ff), 1, edit->cursor - start, &used);
     window_fill(58U + used * 12U, 216, 10, 2, style(0xff007d76, 0xff7fe5c4));
     if (start) {
         window_text(40, 198, "<", 2, style(0xff527080, 0xffbbd4e5));
@@ -237,7 +243,8 @@ size_t show_page(const struct browser *b, size_t offset, int draw) {
                 window_text(22, y, text, 2, style(0xff194a59, 0xffbbd4e5));
             }
         } else {
-            struct text_run run = {.x = 22, .y = y, .color = style(0xff142e40, 0xfff2f9ff)};
+            struct text_run run = {.x = 22, .y = y, .color = style(0xff142e40, 0xfff2f9ff),
+                .direction = BIDI_AUTO};
             unsigned cells = 0;
             while (offset < b->size) {
                 uint32_t values[CLUSTER_LIMIT];

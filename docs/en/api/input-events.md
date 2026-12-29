@@ -98,8 +98,10 @@ to the raw queue. The desktop uses the following shared interfaces.
 - `scene/keys.h` defines physical positions and modifiers. Right Alt alone
   sets ALT and ALTGR. Both Alt keys together set only ALT. Ctrl, ordinary Alt
   and unknown modifier bits suppress text.
-- `scene_key_symbol(layout, key, modifiers)` in `scene/keymap.h` returns one
-  symbol or zero. Layouts are US, INTL and DE. Letter case uses Shift XOR Caps.
+- `scene_key_symbol(layout, key, modifiers)` in `scene/keymap.h` returns the
+  first symbol or zero. Layouts are US, INTL, DE and AR. Latin case uses Shift
+  XOR Caps. Use `scene_compose_key` for two-scalar AR keys. B, Shift+B, Shift+G
+  and Shift+T return U+0644 followed by U+0627, U+0622, U+0623 and U+0625 respectively.
 - Modifier bits 5 and 6 represent Num Lock and Scroll Lock. New key codes follow
   ISO_102. `scene_key_action(key, modifiers)` maps keypad Enter and navigation
   to editing keys and preserves positions in numeric mode. DE uses a decimal

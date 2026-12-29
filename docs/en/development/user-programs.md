@@ -127,8 +127,12 @@ Wide characters occupy two terminal cells.
 In Terminal or a Files name field type `nihaoshijie`, then 6 twice for 你好世界.
 Use 6–8 or click a word, Page Up and Page Down to browse words, and Backspace
 to undo one selection.
-F8 or the taskbar layout button cycles US, INTL and DE. In INTL type apostrophe
-then E for é. In DE press right Alt with E for €. Terminal edits extended
+F8 or the taskbar layout button cycles US, INTL, DE and AR. In INTL type apostrophe
+then E for é. In DE press right Alt with E for €. For Arabic, type `echo ` in US, press F8 three
+times, type S, B, L for سلام, then Enter and F8 to restore US. B inserts two
+letters. Arrow keys move in logical order, including between those letters.
+Deletion, clipboard and file names use the original characters.
+Terminal edits extended
 grapheme clusters, sends up to 4095 UTF-8 bytes plus newline and recalls the previous
 command. Each program argument accepts up to 1023 bytes plus terminator.
 Use Left, Right, Home, End,

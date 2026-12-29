@@ -10,6 +10,8 @@ struct surface {
 };
 
 int font_init(void);
+struct window_packet;
+int positioned_glyph(struct surface s, const struct window_packet *p);
 
 void box(struct surface s, int x, int y, int w, int h, uint32_t color);
 void round_box(struct surface s, int x, int y, int w, int h, int radius, uint32_t color);

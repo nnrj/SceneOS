@@ -10,7 +10,7 @@ directory states otherwise.
 | Scene Bitmap | Fixed-cell BMP and supplementary glyphs and widths | [SIL OFL 1.1](third_party/text/font.txt) | Converted from GNU Unifont 16.0.04 |
 | Android PinyinIME | Offline Chinese phrases | [Apache-2.0](third_party/text/words.txt) | Converted from AOSP rawdict |
 | Unihan 16.0.0 | Mandarin readings and ranking | [Unicode License v3](third_party/text/unicode.txt) | Converted into a syllable index |
-| Unicode Character Database 16.0.0 | Grapheme boundaries, NFC and conformance tests | [Unicode License v3](third_party/text/unicode.txt) | Compiled properties and test vectors |
+| Unicode Character Database 16.0.0 | Grapheme boundaries, NFC, direction, shaping and conformance tests | [Unicode License v3](third_party/text/unicode.txt) | Compiled properties and test vectors |
 | Unicode CaseFolding 16.0.0 | VFAT filename lookup | [Unicode License v3](third_party/text/unicode.txt) | Compiled from `third_party/text/casefold.h` into the kernel |
 
 Build tools such as CMake, Ninja, LLVM, NASM, QEMU, and xorriso are
@@ -23,7 +23,7 @@ three notices. The MIT license for the conversion tool does not cover these data
 Normal builds verify hashes offline. To reproduce the assets with
 `python tools/text_assets.py --rebuild`, place the following inputs in
 `.scene-sdk/downloads/`. The tool checks the eight input SHA-256 digests before their respective conversions
-and checks all eleven outputs against the committed digests before writing.
+and checks all fourteen outputs against the committed digests before writing.
 
 - [unifont-16.0.04.hex.gz](https://unifoundry.com/pub/unifont/unifont-16.0.04/font-builds/unifont-16.0.04.hex.gz)
   supplies bitmap rows for `plane.bin` and cell counts for `width.bin`.
@@ -48,7 +48,11 @@ and checks all eleven outputs against the committed digests before writing.
   `UCD-16.0.0.zip`. `tools/unicode_tables.py` builds `unicode.h` from
   GraphemeBreakProperty, DerivedCoreProperties, emoji-data, UnicodeData and
   DerivedNormalizationProps. It packs GraphemeBreakTest and NormalizationTest
-  into `conform.bin`, included only with `smoke --programs`.
+  into `conform.bin`. The same archive supplies DerivedBidiClass, BidiBrackets,
+  BidiMirroring, DerivedJoiningType and UnicodeData for `direction.h` and
+  `joining.h`. `tools/direction_tables.py` packs both BidiTest and
+  BidiCharacterTest into `direction.bin`. Both test files are included only
+  with `smoke --programs` under the [Unicode terms](third_party/text/unicode.txt).
 - Save [CaseFolding.txt](https://www.unicode.org/Public/16.0.0/ucd/CaseFolding.txt)
   as `CaseFolding-16.0.0.txt`. The converter compresses the C and S mappings
   into 210 ranges, expands and compares all 1484 pairs. The binary kernel

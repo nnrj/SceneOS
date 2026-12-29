@@ -117,7 +117,7 @@ and buffering at most 64 rows. Speed scales physical motion with fractional carr
   changes. Requests require a ready, focused, visible window with working input.
   WINDOW_SETTINGS_GET (22) refreshes state. SET (23) and SAVE (24) carry the
   current nonzero version in x. The start of text holds five little-endian
-  uint32 values for theme, scale percentage (100/125/150), layout (1/2/3),
+  uint32 values for theme, scale percentage (100/125/150), layout (1/2/3/4 for US/INTL/DE/AR),
   Pinyin (0/1) and pointer speed percentage (50/100/150). Other header fields
   are zero. A stale version returns EAGAIN.
 - The first commit, a change or a request triggers WINDOW_SETTINGS_STATE (25).
@@ -192,8 +192,17 @@ and sends the focused client a single WINDOW_INSERT (9). text carries up to
 96 UTF-8 bytes including the terminator. Pinyin commits at most 84 payload
 bytes. The code point panel commits one scalar. Terminal validates a full
 record before replacing the selection, rejecting truncation, U+FFFD, controls
-and overflow. Cursor, wrapping and rendering share `shape_cluster`. Each TEXT
-is shaped independently. `run_add` and `run_flush` pack whole graphemes.
+and overflow. Cursor, wrapping and rendering share `shape_cluster`. Arabic
+lam-alef keys send two ordinary letters in a single WINDOW_INSERT.
+`run_add` collects up to 48 graphemes. `run_flush` lays out a visible row
+before splitting messages. One logical selection can span several highlights.
+`run_caret` returns the column for a logical gap. TEXT carries whole graphemes.
+WINDOW_GLYPH (26) paints Arabic forms at x,y. width is one or two cells.
+The two low bits of height request connections to the right and left.
+key counts 1–23 little-endian uint32 values in text. The first is a glyph
+code followed by nonspacing marks or joining controls. Only lam-alef can
+span two cells. A zero first code overlays marks on the right cell.
+The server checks the fields before drawing and clips to client bounds.
 Clusters above 23 scalars or 32 cells show a one-cell replacement and retain
 their original bytes. Failed insertion or input over
 4095 bytes displays a warning and blocks submission until Esc or Ctrl+C

@@ -8,12 +8,16 @@
 #define BUTTONS 3
 
 static const char *const rows[] = {"Theme", "Scale", "Keyboard", "Pinyin", "Pointer"};
-static const char *const labels[ROWS][3] = {
-    {"Day", "Night"}, {"100%", "125%", "150%"}, {"US", "Intl", "DE"},
+static const char *const labels[ROWS][4] = {
+    {"Day", "Night"}, {"100%", "125%", "150%"}, {"US", "Intl", "DE", "AR"},
     {"Off", "On"}, {"Slow", "Normal", "Fast"}
 };
 static const char *const actions[] = {"Defaults", "Apply", "Save"};
-static const int counts[] = {2, 3, 3, 2, 3};
+static const int counts[] = {2, 3, 4, 2, 3};
+
+static uint32_t spacing(int row) {
+    return row == 2 ? 100U : 134U;
+}
 static int choice[ROWS];
 static int selected;
 static int button = 1;
@@ -38,13 +42,14 @@ static void paint(void) {
         }
         window_text(20, y + 10U, rows[row], 2, selected == row ? ACCENT : INK);
         for (int i = 0; i < counts[row]; ++i) {
-            const uint32_t x = 164U + (uint32_t)i * 134U;
+            const uint32_t x = 164U + (uint32_t)i * spacing(row);
+            const uint32_t width = spacing(row) - 8U;
             const int on = choice[row] == i;
             const char *s = labels[row][i];
-            window_fill(x, y, 126, 34, on ? 0xff136a68 : style(0xffe4edf2, 0xff273c54));
+            window_fill(x, y, width, 34, on ? 0xff136a68 : style(0xffe4edf2, 0xff273c54));
             const uint32_t color = !enabled(row, i) ? style(0xff94a5ae, 0xff687e93) :
                 on ? 0xffffffff : INK;
-            window_text(x + 63U - (uint32_t)strlen(s) * 6U, y + 10U, s, 2, color);
+            window_text(x + width / 2U - (uint32_t)strlen(s) * 6U, y + 10U, s, 2, color);
         }
     }
     window_text(20, 278, message, 2, error ? style(0xffae3c20, 0xffffb699) : MUTED);
@@ -120,10 +125,11 @@ static void click(uint32_t x, uint32_t y) {
             button = i;
             action(i);
         }
-    } else if (x >= 164 && y >= 62 && (y - 62U) % 42U < 34 && (x - 164U) % 134U < 126) {
+    } else if (x >= 164 && y >= 62 && (y - 62U) % 42U < 34) {
         const int row = (int)((y - 62U) / 42U);
-        const int i = (int)((x - 164U) / 134U);
-        if (row < ROWS && i < counts[row] && enabled(row, i)) {
+        const int i = (int)((x - 164U) / spacing(row));
+        if (row < ROWS && (x - 164U) % spacing(row) < spacing(row) - 8U &&
+                i < counts[row] && enabled(row, i)) {
             selected = row;
             choice[row] = i;
             update();

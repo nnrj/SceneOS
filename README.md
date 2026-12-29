@@ -26,6 +26,10 @@ To type 你好世界, press F9 in Terminal, type `nihaoshijie`, then press
 6 twice. Pick words with 6–8 or click them. Page Up and Page Down show
 more words. Use `smoke --phrases` to test input, redirection and renaming.
 
+For Arabic, type `echo ` in US, press F8 three times to select AR, then
+type S, B, L for سلام. Press Enter to run it and F8 to switch back to US.
+Use `smoke --bidi` to verify mixed directions, selection and file names.
+
 Open **Settings** with F1, Up, Enter. Choose a theme, scale, keyboard layout,
 Pinyin mode or pointer speed. Apply changes for the session or press S to save
 on the [data disk](docs/en/development/user-programs.md#settings).
@@ -47,7 +51,7 @@ on demand, adjusts input queue capacity under pressure, decodes a PS/2 keyboard
 through IRQ1 and a PS/2 mouse through
 IRQ12 with Explorer five-button and two-axis scrolling, IntelliMouse and
 three-byte compatibility, translates
-semantic keys through selectable US, International and German layouts into Unicode text
+semantic keys through selectable US, International, German and Arabic layouts into Unicode text
 with UTF-8 encoding, and draws a simple framebuffer scene. Initial cooperative
 BSP threads add guarded kernel stacks, context switching, exit, and explicit
 reaping. Worker records grow in groups of eight up to 32, releasing empty
@@ -89,7 +93,7 @@ it, then runs the [user-space desktop](docs/en/api/desktop.md).
 Screen and window buffers use guarded private mappings. `scene_map` and
 `scene_unmap` also let other processes request and release [anonymous memory](docs/en/api/process.md).
 The terminal connects the shell's standard streams to pipes. Boot diagnostics
-still go to serial. Press F8 or click the taskbar layout button to cycle US, INTL and DE.
+still go to serial. Press F8 or click the taskbar layout button to cycle US, INTL, DE and AR.
 The terminal edits Unicode scalars and sends UTF-8. Try apostrophe then E in
 INTL for é, or right Alt plus E in DE for €. For Chinese, type `echo ` with
 a trailing space, press F9, type `nihao`, press Space twice, then Enter.

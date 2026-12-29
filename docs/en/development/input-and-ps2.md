@@ -46,7 +46,7 @@ press, release, and repeat events.
 Key events carry positions and a modifier snapshot. Right Alt has an AltGr flag.
 The ISO extra key has its own code. `common/text` provides stateless symbol lookup
 and an optional composition state. Default US retains the original behavior.
-F8 or a click on the layout button cycles US, INTL and DE. INTL uses apostrophe,
+F8 or a click on the layout button cycles US, INTL, DE and AR. INTL uses apostrophe,
 double quote, grave, tilde and circumflex as dead keys. DE maps QWERTZ, umlauts
 and an AltGr layer. INTL apostrophe followed by E yields é. German right Alt
 plus E yields €. The taskbar shows the pending accent. Changes in focus, layout
@@ -66,8 +66,30 @@ display a box. Terminal retains grapheme state across pipe reads and wraps
 clusters as a unit. Files edits, clips and paginates at the same boundaries.
 Rendering uses an NFC copy and overlays remaining nonspacing marks. Clusters
 above 23 scalars or 32 cells display a replacement while retaining boundaries
-and original bytes. Joined pictographs use separate bitmaps. Complex shaping
-remains open.
+and original bytes. Joined pictographs use separate bitmaps.
+
+### Bidirectional text and Arabic joining
+
+AR uses the [base and Shift positions of Arabic 101](https://kbdlayout.info/KBDA1/overview%2Btext).
+Type `echo ` in US, press F8 three times and type S, B, L for سلام.
+B inserts two ordinary letters, each individually editable. Clients without
+text input keep US shortcuts. Settings can select and save AR.
+
+`bidi_resolve` implements [UAX #9](https://www.unicode.org/reports/tr9/) for
+one single-line paragraph with automatic or fixed direction, up to 192 scalars.
+Terminal and Files use the first scalar of each grapheme as its directional
+representative per visible row. Navigation and deletion follow logical clusters.
+Terminal, paths and editors use an LTR base. Preview follows the first strong
+direction per row. Direction controls retain visible named boxes and count as
+neutral for layout. At a direction change the caret follows the start of the
+next logical cluster, or the end of the previous one at line end.
+
+Following [Unicode 16 chapter 9](https://www.unicode.org/versions/Unicode16.0.0/core-spec/chapter-9/),
+76 letters with bitmap forms use contextual joining. Transparent marks, ZWJ,
+ZWNJ and four common two-cell lam-alef ligatures are supported. Pipes, clipboard
+and files retain original bytes. This fixed-cell layout resolves rows separately.
+Cross-wrap paragraphs, joining in other scripts and advanced font positioning
+remain limited.
 
 ### Code point input
 

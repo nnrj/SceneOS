@@ -2,6 +2,8 @@
 #include <pinyin.h>
 #include <preferences.h>
 #include <unicode.h>
+#include <bidi.h>
+#include <scene/utf8.h>
 #include "../desktop/windows.h"
 
 int drag = -1;
@@ -95,7 +97,8 @@ static void panel(void) {
     paint_launcher(y);
     const char *layout = ime.enabled ? "PIN" :
         composition.layout == SCENE_KEYBOARD_LAYOUT_US ? "US" :
-        composition.layout == SCENE_KEYBOARD_LAYOUT_INTL ? "INTL" : "DE";
+        composition.layout == SCENE_KEYBOARD_LAYOUT_INTL ? "INTL" :
+        composition.layout == SCENE_KEYBOARD_LAYOUT_DE ? "DE" : "AR";
     const int lx = screen.width - 136;
     round_box(screen, lx, y + 10, 116, 38, 8, 0xff183448);
     if (clipboard_hint()) {
@@ -210,6 +213,8 @@ static void receive(void) {
                 p.text[sizeof(p.text) - 1U] = 0;
                 label(stage, (int)p.x, (int)p.y, p.text, (int)p.width, p.color);
                 damage(w, (int)p.y, 8 * (int)p.width);
+            } else if (p.operation == WINDOW_GLYPH && positioned_glyph(stage, &p)) {
+                damage(w, (int)p.y, 16);
             }
         }
     }
@@ -218,7 +223,7 @@ static void receive(void) {
 static void change_layout(void) {
     cancel_composition();
     ime.enabled = false;
-    composition.layout = composition.layout == SCENE_KEYBOARD_LAYOUT_DE
+    composition.layout = composition.layout == SCENE_KEYBOARD_LAYOUT_AR
         ? SCENE_KEYBOARD_LAYOUT_US : composition.layout + 1;
     preferences_input();
     redraw = 1;
@@ -438,11 +443,28 @@ static void keyboard(const struct scene_raw_event *raw) {
         }
         return;
     }
+    if (!w->accepts_text && composition.layout == SCENE_KEYBOARD_LAYOUT_AR) {
+        const uint32_t symbol = scene_key_symbol(SCENE_KEYBOARD_LAYOUT_US, code, modifiers);
+        if (symbol) {
+            enqueue(focus, WINDOW_KEY, symbol, (int)modifiers, 0);
+        }
+        return;
+    }
     const uint32_t previous = composition.accent;
     uint32_t scalars[2];
     const size_t count = scene_compose_key(&composition, code, modifiers, repeat, scalars);
     if (composition.accent != previous) {
         redraw = 1;
+    }
+    if (count == 2 && composition.layout == SCENE_KEYBOARD_LAYOUT_AR && w->accepts_text) {
+        struct window_packet *packet = enqueue(focus, WINDOW_INSERT, 0, 0, 0);
+        if (packet) {
+            uint8_t *bytes = (uint8_t *)packet->text;
+            size_t used = scene_text_input_encode_utf8(scalars[0], bytes, 4);
+            used += scene_text_input_encode_utf8(scalars[1], bytes + used, 4);
+            bytes[used] = 0;
+        }
+        return;
     }
     if (count + (size_t)w->count <= EVENT_LIMIT) {
         for (size_t i = 0; i < count; ++i) {
@@ -493,6 +515,47 @@ static void input(const struct scene_raw_event *raw) {
     paint_cursor();
 }
 
+#if defined(SCENEOS_PROGRAM_SELF_TEST)
+static int glyph_test(void) {
+    uint32_t pixels[2 + 24 * 16] = {0};
+    struct surface canvas = {pixels + 1, 24, 16};
+    struct window_packet p = {.operation = WINDOW_GLYPH, .width = 2, .height = 1,
+        .key = 1, .color = 0xff336699};
+    const uint32_t values[] = {0xfefc, 0x64e, 0x110000};
+    memcpy(p.text, values, sizeof(values));
+    if (!positioned_glyph(canvas, &p) || pixels[11 * 24] != p.color) {
+        return 0;
+    }
+    p.key = 2;
+    p.x = 23;
+    p.y = 15;
+    if (!positioned_glyph(canvas, &p) || pixels[0] || pixels[24 * 16 + 1]) {
+        return 0;
+    }
+    p.key = 3;
+    if (positioned_glyph(canvas, &p)) {
+        return 0;
+    }
+    p.key = 24;
+    if (positioned_glyph(canvas, &p)) {
+        return 0;
+    }
+    p.key = 1;
+    p.width = 1;
+    if (positioned_glyph(canvas, &p)) {
+        return 0;
+    }
+    p.width = 2;
+    p.height = 4;
+    if (positioned_glyph(canvas, &p)) {
+        return 0;
+    }
+    p.height = 0;
+    p.x = UINT32_MAX;
+    return !positioned_glyph(canvas, &p);
+}
+#endif
+
 int main(void) {
     struct scene_display_mode mode;
     if (scene_call(SCENE_SYS_DISPLAY, (uintptr_t)&mode, 0, 0, 0) < 0 ||
@@ -528,6 +591,15 @@ int main(void) {
         return 15;
     }
     puts("Unicode 16: 1093 grapheme tests and 19965 NFC tests passed");
+    if (!bidi_conformance()) {
+        puts("Bidirectional conformance failed");
+        return 16;
+    }
+    puts("Unicode 16: 770241 bidi class and 91707 bidi character cases passed");
+    if (!glyph_test()) {
+        return 17;
+    }
+    puts("Desktop positioned glyph clipping and invalid requests: verified");
     if (!windows_test()) {
         return 10;
     }

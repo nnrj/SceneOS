@@ -34,6 +34,9 @@ SOURCES = {
     "Unicode-License.txt": "e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96",
 }
 COMPILED = {
+    "joining.h": "a85fd1272a9fa117f03b00cfb65a804ac5259ccfd6e0119cb609607d9ecd251e",
+    "direction.h": "35e9ff1b96f7d0e6a7fb2643b4423b8989a4a977c8b82825bd8402f3d0df103d",
+    "direction.bin": "a783ddbd5d02562069bfdd3ed4c2ecd025a939c8e191b7678acb65bf7ea593db",
     "unicode.h": "8415660b999e11276adee51fba606b3b04d7baf1ee9b2cd64444ee8651a3d5aa",
     "conform.bin": "4bf82b33f1b0810a6990b3c54eb8d08896f20eadffaec10e9933172604ff7b2f",
 }
@@ -58,10 +61,12 @@ def checked(path: Path, digest: str) -> bytes:
 
 def resources(test: bool = False) -> dict[str, bytes]:
     checked(DEST / "casefold.h", CASE_OUTPUT)
-    checked(DEST / "unicode.h", COMPILED["unicode.h"])
     result = {f"share/{name}": checked(DEST / name, digest) for name, digest in ASSETS.items()}
-    if test:
-        result["share/conform.bin"] = checked(DEST / "conform.bin", COMPILED["conform.bin"])
+    for name, digest in COMPILED.items():
+        if name.endswith(".h"):
+            checked(DEST / name, digest)
+        elif test:
+            result[f"share/{name}"] = checked(DEST / name, digest)
     return result
 
 

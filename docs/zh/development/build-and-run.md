@@ -151,6 +151,13 @@ Start、计算器和错误恢复、重复启动的应用各自独立、开满八
 限时 75 秒，宿主核对六项、七簇及两份 FAT。可选截图为 `build/<preset>/desktop-drag.png`。
 `--programs` 还验 1023 字节路径、丢包与乱序保护、遮挡、身份、超时和队列压力。
 
+`python tools/scenectl.py smoke --bidi` 通过键盘切到 AR，检查上下文字形、四种 Lam-Alef、
+组合标记、连接控制、方向控制符可见性、数字、希伯来字母与括号镜像。选区跨越两个显示区域，
+验证复制后的逻辑顺序。再经重定向、cat、Files 预览与改名，宿主检查 FAT 和原始 UTF-8。
+截图为可选的 `desktop-bidi.png`。`--programs` 默认限时 25 秒，在用户态执行
+Unicode 16 的 BidiTest（按方向展开 770241 组）和 BidiCharacterTest（91707 组），
+核对方向、级别与显示顺序至 L2，另测绘制请求拒绝与边界裁剪。
+
 `python tools/scenectl.py smoke --phrases` 在普通桌面验证拼音整词及前缀、分音、
 两排独立翻页、撤销和点击。经 Shell 重定向和 Files 预览、改名，由宿主核对
 “背景”中的“你好世界”和换行、两份 FAT。可选截图 `desktop-phrases.png`。
@@ -202,7 +209,7 @@ ID 0。三种模式先测试协商与解码边界，再分步注入事件。支�
 `--desktop` 还会经 QMP 注入滚轮和可用侧键，通过屏幕字形核对计数变化。
 
 文本转换验收使用 `python tools/scenectl.py smoke --text-input --timeout 15`。
-它先验证三种布局、死键和全量 UTF-8 标量，再逐组注入按键，要求文本为 `aAAa!b Z` 且队列
+它先验证四种布局、死键和全量 UTF-8 标量，再逐组注入按键，要求文本为 `aAAa!b Z` 且队列
 无丢失。可追加 `--pic`、`--tsc-clock` 或 `--preset release` 验证兼容/优化路径。
 `--text-input` 与其他专项自测互斥；`SCENEOS_TEXT_INPUT_SELF_TEST` 默认 OFF。
 输入注入按串口就绪标记推进，异常或等待失败会清理本次 QEMU。普通 `build` 或

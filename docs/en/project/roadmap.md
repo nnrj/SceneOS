@@ -74,7 +74,7 @@ observable completion criteria.
   idle reclamation. (initial BSP version complete)
 - Explorer five-button and two-axis scrolling, desktop routing and Counter
   screen checks. (initial version complete)
-- US, INTL and DE switching, AltGr, Latin dead keys and UTF-8 terminal
+- US, INTL, DE and AR switching, AltGr, Latin dead keys and UTF-8 terminal
   round trips. (initial version complete)
 - Offline Pinyin, keyboard and mouse selection and multi-character commits. (initial version complete)
 - BSP kernel input subscriptions, filtering, slow reader isolation and wakeups. (initial version complete)
@@ -130,7 +130,7 @@ observable completion criteria.
 - User shell, pipelines, redirection and basic Unix tools. (initial version
   complete, on-screen terminal in M5)
 
-## M5: first-class desktop (in progress)
+## M5: first-class desktop (initial version complete)
 
 - User-space window server, 32-bit ARGB compositor and window protocol.
   (initial version complete)
@@ -141,7 +141,7 @@ observable completion criteria.
 - BMP and supplementary bitmaps, offline Pinyin and Unicode code point input. (initial version complete, `smoke --codepoints`, `--desktop`)
 - Unicode 16 extended grapheme editing and NFC display. (initial version complete, `--programs`, `--files`, `--codepoints`)
 - Offline Pinyin phrases, explicit boundaries, mixed selection and word undo. (initial version complete, `--programs`, `--phrases`)
-- Continue complex shaping.
+- Unicode 16 single-line bidirectional ordering, Arabic keyboard and contextual shaping, mixed direction editing. (initial fixed-cell version complete, `--programs`, `--bidi`, `--text-input`)
 - General registration, Start, multiple instances, Calculator and input loss
   recovery. (initial checks in `smoke --windows`, `--programs` and `--thread-wait`)
 - Mount revisions, guarded paths and tracked staging protect replacements
