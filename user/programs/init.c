@@ -36,6 +36,19 @@ int main(int argc, char **argv) {
         }
         return strcmp(argv[1], "idle") == 0 ? 0 : 1;
     }
+#if defined(SCENEOS_NETWORK_SELF_TEST)
+    const char *test[] = {"/bin/net_test"};
+    const int64_t client = spawn(1, test);
+    const int code = client > 0 && waitpid((uint64_t)client, &status) == client &&
+        !status.fault ? status.code : 103;
+    const int64_t server = service_pid(SCENE_SERVICE_NETWORK);
+    struct scene_request stop = {.size = 4, .bytes = {'S','T','O','P'}};
+    const uint64_t now = (uint64_t)scene_call(SCENE_SYS_CLOCK_NS, 0, 0, 0, 0);
+    if (server < 0 || request_call((uint64_t)server, &stop, now + UINT64_C(2000000000)) != 4) {
+        return 104;
+    }
+    return code;
+#endif
 #if defined(SCENEOS_AUDIO_SELF_TEST)
     const char *test[] = {"/bin/audio_test"};
     const int64_t audio = spawn(1, test);

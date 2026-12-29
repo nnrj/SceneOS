@@ -10,6 +10,7 @@ Current contracts cover boot, the kernel and initial system calls.
 - [Input event interfaces](input-events.md)
 - [USB xHCI and HID](usb.md)
 - [PCM audio output](audio.md)
+- [IPv4 service and UDP](network.md)
 - [Kernel thread interfaces](kernel-threads.md)
 - [Physical pages and reservations](physical.md)
 - [Kernel heap and slab caches](heap.md)

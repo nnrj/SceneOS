@@ -316,6 +316,15 @@ jobs:
       - name: Check HDA polling, pipe conversion and DMA restart in Release
         run: python3 tools/scenectl.py smoke --preset release --audio --pic --pci-ports --tsc-clock --timeout 45
 
+      - name: Check virtio-net with a private Ethernet peer and shared MSI-X
+        run: python3 tools/scenectl.py smoke --network --cpus 4 --virtio-disk --lapic-scheduler --timeout 45
+
+      - name: Check e1000 DHCP expiry, ICMP and UDP over a private link
+        run: python3 tools/scenectl.py smoke --preset release --network --net e1000 --pic --pci-ports --tsc-clock --timeout 45
+
+      - name: Check ordinary desktop input and DHCP with an isolated user network
+        run: python3 tools/scenectl.py smoke --desktop --net --cpus 2 --timeout 90
+
       - name: Validate delayed ATA completion and on-disk contents
         run: python3 tools/scenectl.py smoke --block --slow-disk --cpus 4 --timeout 30
 

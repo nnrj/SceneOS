@@ -54,5 +54,6 @@ int request_call(uint64_t pid, struct scene_request *request, uint64_t deadline)
 int request_next(struct scene_request *request, uint64_t deadline);
 int request_reply(uint64_t token, const void *bytes, size_t size);
 int64_t request_peer(uint64_t token);
+int64_t service_pid(unsigned service);
 
 #endif

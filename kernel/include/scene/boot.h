@@ -56,6 +56,7 @@ struct scene_boot_info {
     enum scene_disk_kind disk;
     bool usb;
     bool audio;
+    unsigned network;
     const uint8_t *initramfs;
     size_t initramfs_size;
     uint64_t memory_map_entries;

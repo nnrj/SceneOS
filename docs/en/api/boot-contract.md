@@ -3,6 +3,9 @@
 The token `input=usb` skips PS/2 and selects [xHCI input](usb.md) for a
 graphical boot. Serial mode takes precedence.
 
+Use `net=virtio` or `net=e1000` to select the [NIC and network service](network.md).
+Both tokens, neither token or no matching device leave the guest offline.
+
 The token `audio=hda` requests [HDA output](audio.md) on graphical and serial
 boots. Startup can continue if the device is unavailable.
 

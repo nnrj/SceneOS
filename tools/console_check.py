@@ -7,7 +7,7 @@ import time
 from typing import BinaryIO
 
 
-def verify(command: list[str], serial_log: Path, timeout: int) -> None:
+def verify(command: list[str], serial_log: Path, timeout: int, net: str | None = None) -> None:
     # Redirected QEMU stdio on Windows consumes CR and can drop burst input.
     # A loopback socket preserves octets and supplies UART backpressure.
     with socket.socket() as endpoint:
@@ -21,14 +21,14 @@ def verify(command: list[str], serial_log: Path, timeout: int) -> None:
                 channel, _ = endpoint.accept()
                 endpoint.close()
                 with channel, serial_log.open("wb", buffering=0) as log:
-                    exercise(channel, log, deadline)
+                    exercise(channel, log, deadline, net)
             finally:
                 guest.kill()
                 guest.wait(timeout=5)
     print("COM1 shell editing, pipelines, EOF, respawn and UTF-8 disk paths verified")
 
 
-def exercise(channel: socket.socket, log: BinaryIO, deadline: float) -> None:
+def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | None) -> None:
     pending = bytearray()
 
     def until(marker: bytes) -> bytes:
@@ -60,8 +60,15 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float) -> None:
         if not result and (b"sh: " in reply or b"cannot " in reply):
             raise ValueError(f"COM1 unexpected error: {reply[-140:]!r}")
 
-    until(b"SceneOS serial console")
-    until(b"/ $ ")
+    welcome = until(b"SceneOS serial console") + until(b"/ $ ")
+    if net:
+        if b"netd DHCP lease acquired" not in welcome:
+            until(b"netd DHCP lease acquired")
+        card = "virtio-net" if net == "virtio" else "e1000"
+        check("net info\r", card + " up  52:54:00:12:34:56")
+        check("net info | upper\r", "IPV4 10.0.2.15  MASK 255.255.255.0")
+    else:
+        check("net info\r", "Network unavailable")
     check("echo serial | upper\r\n", "SERIAL")
     check("calc (1.5+2)*3\n", "10.5")
     check("lspci\r", "0000:00:00.0 8086:29c0 060000 Host bridge")

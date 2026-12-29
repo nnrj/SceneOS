@@ -1,0 +1,50 @@
+# 网卡、IPv4 和隔离对端验收
+
+```powershell
+.\run.ps1 --net
+.\run.ps1 --net e1000 --console
+python tools/scenectl.py smoke --network --cpus 4 --virtio-disk --lapic-scheduler
+python tools/scenectl.py smoke --network --net e1000 --pic --tsc-clock --pci-ports --preset release
+python tools/scenectl.py smoke --desktop --net --cpus 2
+python tools/scenectl.py smoke --headless --net e1000
+```
+
+默认不启用网络。`run --net` 使用 QEMU 用户模式网络，默认 virtio-net，无主机端口转发。
+客户端可以向外发包。串口和图形终端均可使用[网络命令与接口](../api/network.md)。
+`image --net` 写入相同启动参数，虚拟机还需自行提供匹配的 PCI 网卡。
+
+- `net info` 查看链路、地址、网关、DNS 和计数。等待地址从 0.0.0.0 变为租约地址。
+- `net ping 10.0.2.15` 测试 QEMU 默认租约地址的本地回显。外部 ICMP 受用户网络后端限制。
+- `net send 192.0.2.10 9000 "hello there"` 向指定 UDP 对端发送。请替换为自己控制的对端。
+- `net listen 9000` 最多等待五秒并原样写出一个报文，可重定向输出。外部发起的连接需要独立配置网络。
+
+## 实现和边界
+
+两个驱动共用 PCI 设备认领、寄存器映射、DMA 和释放规则。现代 1af4:1041 使用一对
+split virtqueue，无卸载、无合并，接收和发送各至多 32 个描述符。MSI-X 计数，事件循环
+主动检查完成项。强制 PIC 时轮询。未协商合并时每次只返回一个缓冲区，本地 QEMU
+11.0.50 实测把接收计数留为 0，兼容 0 或 1，帧长和索引仍需合法。
+8086:100e 使用寄存器 BAR0 和两个 32 项传统描述符环，屏蔽 INTx 并轮询。
+服务退出时先复位并停止总线主控再释放 DMA，无法证明已停机时保留资源。
+
+`netd` 在 BSP 上运行。每轮最多取 32 帧和 8 次服务请求，空闲时等待请求或短时限。
+DHCPv4 支持直接服务器、重试、单播续租、广播重绑定、NAK 和租约到期清理。
+采用 16 项 ARP 缓存、直连子网与一条默认路由。入站回显需要解析下一跳时最多暂存
+4 个答复。IPv4 固定 20 字节首部，MTU 1500，拒绝分片，校验 IP、ICMP 和非零 UDP
+校验和。此阶段无 VLAN、IPv6、DHCP 中继、冲突检测、DNS 查询或 TCP。尚未验证物理网卡。
+
+## 回归判据
+
+`smoke --net` 使用 restrict=on，检查服务启动、实际 DHCP 获租和驱动模式。
+串口测试还执行 `net info | upper`。无网卡串口测试验证离线提示。
+`smoke --network` 以仅监听 127.0.0.1 临时端口的独立 Python 对端接收 QEMU 以太网帧。
+不接入外部网络。测试程序、关闭服务的测试请求仅在这个专项构建中存在。
+
+1. 对端丢弃首次发现包，检查重试、事务号、选项与地址，注入错误事务号和短选项。
+   先应答续租再停止应答，检查广播重绑定、过期唤醒、重新获租、端口复用和旧句柄失效。
+2. 对端在 ARP 解析前发起回显，核对双向 ARP、跨网段回显及不可达超时。
+   逐字节核对 72 轮 UDP、空报文、奇数长度和满载，核对错校验、短缓冲重试、满队列行为。
+3. 客户端检查服务冒用、越权帧访问、端点归属、容量与故障退出清理，启动真实 `net` 子进程。
+   验证 MSI-X 投递、服务退出撤销登记、驱动释放和进程及文件 slab 清空。
+
+[Virtio 1.2 §5.1](https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html) · [Intel 8254x](https://www.intel.com/content/dam/doc/manual/pci-pci-x-family-gbe-controllers-software-dev-manual.pdf) · [QEMU](https://www.qemu.org/docs/master/system/invocation.html) · [ARP](https://www.rfc-editor.org/rfc/rfc826.html) · [IPv4](https://www.rfc-editor.org/rfc/rfc791.html) · [ICMP](https://www.rfc-editor.org/rfc/rfc792.html) · [UDP](https://www.rfc-editor.org/rfc/rfc768.html) · [DHCP](https://www.rfc-editor.org/rfc/rfc2131.html) · [DHCP options](https://www.rfc-editor.org/rfc/rfc2132.html)

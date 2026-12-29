@@ -15,6 +15,7 @@ set(SCENEOS_KERNEL_SOURCES
     src/core/ipc.c
     src/core/irq.c
     src/core/log.c
+    src/core/nic.c
     src/core/process.c
     src/core/program.c
     src/core/request.c
@@ -56,6 +57,8 @@ set(SCENEOS_KERNEL_SOURCES
     src/drivers/pci_driver.c
     src/drivers/virtio_pci.c
     src/drivers/ahci.c
+    src/drivers/virtio_net.c
+    src/drivers/e1000.c
     src/drivers/virtio_block.c
     src/arch/x86_64/ata.c
     src/arch/x86_64/apic.c
@@ -212,7 +215,10 @@ endif()
 if(SCENEOS_AUDIO_SELF_TEST)
     target_compile_definitions(scene-kernel PRIVATE SCENEOS_AUDIO_SELF_TEST=1)
 endif()
-if(SCENEOS_FILES_SELF_TEST OR SCENEOS_SHELL_SELF_TEST OR SCENEOS_AUDIO_SELF_TEST)
+if(SCENEOS_NETWORK_SELF_TEST)
+    target_compile_definitions(scene-kernel PRIVATE SCENEOS_NETWORK_SELF_TEST=1)
+endif()
+if(SCENEOS_FILES_SELF_TEST OR SCENEOS_SHELL_SELF_TEST OR SCENEOS_AUDIO_SELF_TEST OR SCENEOS_NETWORK_SELF_TEST)
     target_compile_definitions(scene-kernel PRIVATE SCENEOS_CHECK_PROGRAM_SLABS=1)
 endif()
 if(SCENEOS_FILES_SELF_TEST)

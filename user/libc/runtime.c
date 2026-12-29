@@ -217,6 +217,10 @@ int request_reply(uint64_t token, const void *bytes, size_t size) {
     return (int)scene_call(SCENE_SYS_REQUEST, SCENE_REQUEST_REPLY, token, (uintptr_t)bytes, size);
 }
 
+int64_t service_pid(unsigned service) {
+    return scene_call(SCENE_SYS_SERVICE, service, 0, 0, 0);
+}
+
 int64_t request_peer(uint64_t token) {
     return scene_call(SCENE_SYS_REQUEST, SCENE_REQUEST_PEER, token, 0, 0);
 }

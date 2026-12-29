@@ -76,6 +76,8 @@ Other calls enable interrupts during execution and mask them again for return. T
 | 44 | AFFINITY | Replace the caller's user execution mask with a nonempty subset of available CPUs, returning zero |
 | 45 | AUDIO | [Open, write, set gain, drain and close the process PCM stream](audio.md) |
 | 46 | REQUEST | Call a user service, receive a request, reply or check an active caller |
+| 47 | SERVICE | Look up a [service PID](network.md) registered by the kernel |
+| 48 | NIC | [Ethernet operations](network.md) for the authorized network service |
 
 Pass zero for unused arguments. Each process can hold up to 32 regions of
 1 byte through 16 MiB each. Total rounded to 4096 bytes per region cannot
@@ -110,8 +112,10 @@ Only bit zero is available on a single CPU or in PIC mode.
 
 ## Synchronous service requests
 
-Requests share mailbox permissions and parent relationships but use a separate
-queue. Call 46 takes operation, peer or token, user buffer, value and two zeros.
+Requests use a separate queue with mailbox permissions and parent relationships.
+A public service registered by the kernel also accepts requests from unrelated
+processes. This does not grant mailbox access.
+Call 46 takes operation, peer or token, user buffer, value and two zeros.
 The 2080-byte `scene_request` contains three 64-bit fields token, sender and
 deadline, a 32-bit size, a zero reserved word and 2048 payload bytes. The
 kernel supplies identity, token and deadline and clears unused bytes. Each

@@ -2,6 +2,8 @@
 
 独立词 `input=usb` 在图形启动时跳过 PS/2，选择 [xHCI 输入](usb.md)。串口模式优先。
 
+独立词 `net=virtio` 或 `net=e1000` 选择[网卡与网络服务](network.md)。两个词同时出现、未选或没有匹配设备时保持离线。
+
 独立词 `audio=hda` 在图形和串口启动时启用 [HDA 输出](audio.md)，失败时仍可启动。
 
 独立词 `disk=virtio` 或 `disk=ahci` 选择[数据控制器](storage.md)，缺省仍使用 ATA。

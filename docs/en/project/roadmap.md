@@ -174,7 +174,8 @@ observable completion criteria.
 - [PCI MSI, HDA output, process mixing, file and pipe playback](../development/audio.md). (Initial QEMU version complete)
 - [SATA AHCI data disk, DMA transfers, flush, recovery and FAT32](../development/pci.md). (Initial QEMU version complete)
 - Extend USB devices, hubs, audio routing and storage controllers as needed.
-- Network stack with virtio-net or e1000.
+- [virtio-net, e1000, DHCPv4, ARP, ICMP and UDP](../development/network.md). (Initial QEMU version complete, `--network`)
+- Continue DNS, TCP and applications. Hardware validation remains open.
 - AI service, structured operations, permissions, and auditing.
 - Dynamic linking, application bundles, and side-by-side runtimes.
 - Stable ABI, self-hosting toolchain, and continuous legacy compatibility.

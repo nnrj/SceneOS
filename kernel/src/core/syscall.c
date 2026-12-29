@@ -1,6 +1,7 @@
 #include <scene/abi.h>
 #include <scene/address_space.h>
 #include <scene/audio.h>
+#include <scene/nic.h>
 #include <scene/pci.h>
 #include <scene/clock.h>
 #include <scene/display.h>
@@ -24,6 +25,7 @@ bool scene_syscall_local(uint64_t number, uint64_t first) {
         case SCENE_SYS_SEND:
         case SCENE_SYS_RECEIVE:
         case SCENE_SYS_ALLOW_SENDER:
+        case SCENE_SYS_SERVICE:
         case SCENE_SYS_REQUEST:
         case SCENE_SYS_PCI_INFO:
             return true;
@@ -40,6 +42,10 @@ bool scene_syscall_local(uint64_t number, uint64_t first) {
 int64_t scene_syscall(uint64_t number, uint64_t a, uint64_t b, uint64_t c,
     uint64_t d, uint64_t e, uint64_t f) {
     switch (number) {
+        case SCENE_SYS_SERVICE:
+            return (b | c | d | e | f) ? -SCENE_EINVAL : scene_service_lookup(a);
+        case SCENE_SYS_NIC:
+            return (d | e | f) ? -SCENE_EINVAL : scene_nic_call(a, b, c);
         case SCENE_SYS_REQUEST:
             return (e | f) ? -SCENE_EINVAL : scene_request_call(a, b, c, d);
         case SCENE_SYS_AUDIO:

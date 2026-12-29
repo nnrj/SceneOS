@@ -51,6 +51,23 @@
 #define SCENE_SYS_AFFINITY 44
 #define SCENE_SYS_AUDIO 45
 #define SCENE_SYS_REQUEST 46
+#define SCENE_SYS_SERVICE 47
+#define SCENE_SYS_NIC 48
+
+#define SCENE_SERVICE_NETWORK 1U
+#define SCENE_NET_VIRTIO 1U
+#define SCENE_NET_E1000 2U
+#define SCENE_FRAME_MAX 1514U
+#define SCENE_NIC_INFO 0U
+#define SCENE_NIC_RECEIVE 1U
+#define SCENE_NIC_TRANSMIT 2U
+#define SCENE_NIC_ALIVE 3U
+
+struct scene_nic_info {
+    uint8_t mac[6], kind, link;
+    uint64_t received, transmitted, drops, interrupts;
+};
+_Static_assert(sizeof(struct scene_nic_info) == 40, "Network device ABI changed");
 
 #define SCENE_REQUEST_CALL 0U
 #define SCENE_REQUEST_NEXT 1U
@@ -240,6 +257,9 @@ struct scene_message {
 #define SCENE_ENOSYS 38
 #define SCENE_ENOTEMPTY 39
 #define SCENE_EMSGSIZE 90
+#define SCENE_EADDRINUSE 98
+#define SCENE_ENETDOWN 100
+#define SCENE_ENETUNREACH 101
 #define SCENE_ETIMEDOUT 110
 #define SCENE_ECANCELED 125
 #endif

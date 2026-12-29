@@ -21,6 +21,46 @@ static struct pending *requests;
 static struct scene_wait_queue incoming;
 static uint64_t next_token = 1;
 
+/* Only bootstrap designates a service. Request permission never grants
+ * asynchronous mailbox delivery or access to the underlying device. */
+static scene_pid services[SCENE_SERVICE_NETWORK + 1];
+
+bool scene_service_publish(unsigned id, scene_pid pid) {
+    if (!id || id >= sizeof(services) / sizeof(services[0]) || !scene_thread_bootstrap()) {
+        return false;
+    }
+    const uint64_t state = scene_condition_lock();
+    scene_pid parent;
+    const bool ok = !services[id] && scene_process_mailbox(pid, &parent) && !parent;
+    if (ok) {
+        services[id] = pid;
+    }
+    scene_condition_unlock(state);
+    return ok;
+}
+
+int64_t scene_service_lookup(uint64_t id) {
+    if (!id || id >= sizeof(services) / sizeof(services[0])) {
+        return -SCENE_EINVAL;
+    }
+    const uint64_t state = scene_condition_lock();
+    const scene_pid pid = services[id];
+    scene_condition_unlock(state);
+    return pid ? (int64_t)pid : -SCENE_ENODEV;
+}
+
+static int64_t permitted(scene_pid sender, scene_pid target) {
+    const int64_t error = scene_ipc_permitted(sender, target);
+    if (error == -SCENE_EACCES) {
+        for (unsigned i = 1; i < sizeof(services) / sizeof(services[0]); ++i) {
+            if (services[i] == target) {
+                return 0;
+            }
+        }
+    }
+    return error;
+}
+
 static int64_t wait_error(enum scene_wait_result result, uint64_t deadline) {
     if (result == SCENE_WAIT_TIMED_OUT) {
         return deadline ? -SCENE_ETIMEDOUT : -SCENE_EAGAIN;
@@ -46,9 +86,15 @@ static bool active(struct pending *p) {
 }
 
 void scene_request_recheck(void) {
+    for (unsigned i = 1; i < sizeof(services) / sizeof(services[0]); ++i) {
+        scene_pid parent;
+        if (services[i] && !scene_process_mailbox(services[i], &parent)) {
+            services[i] = 0;
+        }
+    }
     for (struct pending *p = requests; p; p = p->next) {
         if (!p->result) {
-            const int64_t access = scene_ipc_permitted(p->message.sender, p->target);
+            const int64_t access = permitted(p->message.sender, p->target);
             if (access) {
                 finish(p, access);
             }
@@ -97,7 +143,7 @@ static int64_t request(scene_pid sender, scene_pid target, uintptr_t data, uint6
     p.message.sender = sender;
     p.message.deadline = deadline;
     const uint64_t state = scene_condition_lock();
-    int64_t error = scene_ipc_permitted(sender, target);
+    int64_t error = permitted(sender, target);
     if (!error) {
         if (!deadline || (deadline != SCENE_WAIT_FOREVER && scene_clock_monotonic_ns() >= deadline)) {
             error = deadline ? -SCENE_ETIMEDOUT : -SCENE_EAGAIN;

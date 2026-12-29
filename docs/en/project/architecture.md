@@ -130,6 +130,10 @@ drop copies independently. A dedicated [USB xHCI](../api/usb.md) worker handles
 control transfers, hotplug and HID reports. Keyboards share modifier and lock
 logic. Pointers support relative motion and normalized absolute positions.
 
+The kernel owns [network](../api/network.md) devices, DMA and service registration.
+Only the boot instance of `netd` owns raw frames. A user event loop maintains leases,
+neighbors and per-process endpoints for public requests from all CPUs.
+
 Optional [HDA output](../api/audio.md) keeps process queues and a shared DMA
 ring on the BSP. User space decodes WAV and converts rates. A worker mixes
 and refills the ring using MSI notifications or timed polling.
@@ -167,8 +171,8 @@ private root and worker. Timer preemption covers both user execution and system
 calls. The parent waits for and reaps normal and fault exits. Each process
 owns a bounded mailbox. Parent and child can send directly. Other senders
 need the receiver's grant. Workers and user programs share monotonic sleep.
-Synchronous services use a separate queue with the same permissions and
-cross-CPU wait lock. The caller owns the request copy. The receiver replies
+Synchronous services use a separate queue with mailbox grants for ordinary peers and
+a shared cross-CPU wait lock. The caller owns the request copy. The receiver replies
 using a single-use token. Expiry, revocation and exit terminate waits.
 Kernel join claims ordinary workers exclusively. The process layer collects
 process threads. Each CPU preserves x87, MMX and SSE2 on every switch.

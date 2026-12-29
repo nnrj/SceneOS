@@ -142,6 +142,9 @@ Use `.\run.ps1 --audio --wav .\sample.wav` with your own 16-bit PCM WAV.
 Run `play /share/input.wav` in Terminal. For a file-only test, run
 `python tools/scenectl.py smoke --audio`. See [audio checks](audio.md).
 
+Boot with `.\run.ps1 --net` or `.\run.ps1 --net e1000`, then run `net info`.
+Use `python tools/scenectl.py smoke --network` to [check traffic on a private link](network.md).
+
 The QEMU serial console should report `SceneOS kernel bootstrap`, GDT/TSS/IDT,
 bootloader, memory-map, `Local APIC + IOAPIC`, IRQ registration, PIT GSI,
 hardware ticks, the HPET/TSC clock source, timer-queue verification, first

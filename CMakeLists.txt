@@ -36,6 +36,7 @@ option(SCENEOS_PROGRAM_SELF_TEST "Validate image rejection and user child lifeti
 option(SCENEOS_BLOCK_SELF_TEST "Validate ATA PIO on a disposable disk" OFF)
 option(SCENEOS_FILES_SELF_TEST "Validate FAT32 and VFS across two boots" OFF)
 option(SCENEOS_AUDIO_SELF_TEST "Validate HDA playback, mixing and stream lifetime" OFF)
+option(SCENEOS_NETWORK_SELF_TEST "Exercise the IPv4 service with a private Ethernet peer" OFF)
 option(SCENEOS_SHELL_SELF_TEST "Validate user shell, redirection and pipes" OFF)
 
 add_subdirectory(kernel)

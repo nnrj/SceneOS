@@ -4,18 +4,21 @@
 #include <scene/heap.h>
 #include <scene/display.h>
 #include <scene/log.h>
+#include <scene/nic.h>
 #include <scene/process.h>
 #include <scene/program.h>
 #include <scene/slab.h>
 #include <scene/thread.h>
 #include <scene/vfs.h>
 #include <scene/usb.h>
+#include "request_internal.h"
 #if defined(SCENEOS_PROGRAM_SELF_TEST)
 #include "../tests/program.h"
 #endif
 
 static struct scene_initramfs root;
 static scene_pid init;
+static scene_pid network;
 
 static int64_t launch(size_t argc, const char *const *argv, const struct scene_streams *streams) {
     const struct scene_file_image *image = scene_vfs_executable(argv[0]);
@@ -120,6 +123,24 @@ bool scene_program_boot(const struct scene_boot_info *info) {
         return false;
     }
     init = (scene_pid)pid;
+    if (info->network) {
+        const char *daemon[] = {"/bin/netd"};
+        if (scene_nic_start(info->network)) {
+            const int64_t service = launch(1, daemon, 0);
+            if (service > 0) {
+                network = (scene_pid)service;
+                scene_nic_publish(network);
+                if (!scene_service_publish(SCENE_SERVICE_NETWORK, network)) {
+                    scene_panic("Cannot register network service");
+                }
+            } else {
+                (void)scene_nic_stop();
+            }
+        }
+        if (!network) {
+            scene_log_line("Network device unavailable");
+        }
+    }
     if (info->audio && !scene_audio_start()) {
         scene_log_line("HDA output unavailable");
     }
@@ -133,6 +154,26 @@ void scene_program_collect(void) {
     scene_audio_collect();
     scene_usb_collect();
     struct scene_exit_status status;
+    if (network && scene_process_try_wait(network, &status)) {
+        network = 0;
+        const bool stopped = scene_nic_stop();
+        scene_log_u64("Network service exit: ", (uint32_t)status.code);
+        scene_log_u64("Network service fault: ", status.fault);
+        if (stopped) {
+            scene_log_line("Network DMA released");
+        }
+#if defined(SCENEOS_NETWORK_SELF_TEST)
+        if (!stopped || status.code || status.fault ||
+            scene_service_lookup(SCENE_SERVICE_NETWORK) != -SCENE_ENODEV) {
+            scene_panic("Network cleanup failed");
+        }
+#endif
+    }
+#if defined(SCENEOS_NETWORK_SELF_TEST)
+    if (network) {
+        return;
+    }
+#endif
     if (init != 0 && scene_process_try_wait(init, &status)) {
         init = 0;
         if (status.fault != 0 || status.code != 0) {

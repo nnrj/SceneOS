@@ -1,3 +1,4 @@
+#include <scene/abi.h>
 #include <scene/boot.h>
 #include <scene/arch.h>
 #include <scene/memory.h>
@@ -153,6 +154,9 @@ bool scene_boot_collect(struct scene_boot_info *info) {
         requested(command_request.response->cmdline, "input=usb", 9);
     info->audio = command_request.response != 0 &&
         requested(command_request.response->cmdline, "audio=hda", 9);
+    const bool virtio_net = requested(options, "net=virtio", 10);
+    const bool e1000 = requested(options, "net=e1000", 9);
+    info->network = virtio_net == e1000 ? 0 : virtio_net ? SCENE_NET_VIRTIO : SCENE_NET_E1000;
     info->initramfs = 0;
     info->initramfs_size = 0;
     const struct limine_module_response *modules = module_request.response;

@@ -1173,6 +1173,16 @@ python tools/scenectl.py smoke --mouse --timeout 10
   失败复制重试、撤权、服务异常退出、旧邮箱与 ELF64 进程树。普通双配置启动通过。
   下一步对可信服务开放受限设备接口，协议处理继续在用户态。
 
+### M6 以太网、IPv4 与用户态网络服务
+
+- `.\run.ps1 --net` 或 `--net e1000` 开启，终端用 `net info` 查看租约。
+  内核调用 47 查询服务，48 仅授权启动的 netd。协议、ARP、DHCP、ICMP 和 UDP
+  位于用户态，普通客户端通过请求访问。详见[接口](docs/zh/api/network.md)和[验收](docs/zh/development/network.md)。
+- net1 暴露只验桌面的问题，net2 定位 QEMU 未填非合并接收计数，net3 双配置取租通过。
+  net4 双驱动独立对端通过，net5 四组含广播重绑定、失租、重获和八核 USB。
+  net6 十组含首包 ICMP 等待 ARP、72 轮 UDP、串口命令、图形键鼠、Shell 和双配置普通启动。
+  专项用本机隔离对端，未验证外部网络与真机。
+
 ## 建议下一步
 
 交互目标已达到。M1 初版完成，保留 M2 及以后未完项，并发审计随新模块持续更新。
@@ -1181,7 +1191,8 @@ python tools/scenectl.py smoke --mouse --timeout 10
    保留 M2 真机电源状态与变频验收。
 2. M4 初版完成。Files 已接入现有 VFS，三种磁盘路径共用块队列与日志。
 3. M5 定宽桌面初版完成。M6 已接入 PCI、MSI-X、DMA、virtio-blk 和跨核块请求。
-   USB HID、HDA 输出和 AHCI 初版已接入。接续网络栈与网卡驱动，持续完善共享服务并发与 ACPI，保留路线图远期工作。
+   USB HID、HDA 输出、AHCI、两种网卡与 IPv4 数据报初版已接入。接续 DNS、TCP 和应用，
+   持续完善共享服务并发与 ACPI，保留路线图远期工作。
 
 每个阶段都应同步：实现、自动化 QEMU 验收、CI、中英文项目/开发/API 文档。
 用户已授权在适当阶段执行 `git add .` 与 `git commit`，完成必要验收后可直接
