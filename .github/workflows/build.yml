@@ -262,7 +262,7 @@ jobs:
       - name: Validate user IPC with PIC and TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --ipc --pic --tsc-clock --timeout 15
 
-      - name: Validate ELF64 images, TLS, anonymous memory limits and fault reclamation
+      - name: Validate archive directory conflicts, ELF64 images, TLS, anonymous memory and fault cleanup
         run: python3 tools/scenectl.py smoke --programs --timeout 25
 
       - name: Check TLS across local timer preemption and user sleep
@@ -334,7 +334,7 @@ jobs:
       - name: Validate delayed ATA completion and on-disk contents
         run: python3 tools/scenectl.py smoke --block --slow-disk --cpus 4 --timeout 30
 
-      - name: Check FAT32 upgrade, stale selections, recovery and both FATs on two boots
+      - name: Check nested SDK files, FAT32 upgrade, stale selections and two-boot recovery
         run: python3 tools/scenectl.py smoke --files --timeout 45
 
       - name: Check long paths and reject destination replacement during copy under local preemption

@@ -507,6 +507,16 @@ def initramfs_bytes(programs: dict[str, bytes]) -> bytes:
     """Produce a deterministic uncompressed newc archive of regular files."""
     if len(programs) > 128:
         raise SceneCtlError("boot archive exceeds the kernel's 128-file index")
+    directories = set()
+    for path in programs:
+        parts = path.split("/")
+        if (not path.isascii() or not path.isprintable() or "\\" in path or len(path) >= 127
+                or len(parts) < 2 or parts[0] not in ("bin", "share")
+                or any(part in ("", ".", "..") for part in parts)):
+            raise SceneCtlError(f"invalid archive path {path!r}")
+        directories.update("/".join(parts[:n]) for n in range(1, len(parts)))
+    if len(directories) > 128 or directories.intersection(programs):
+        raise SceneCtlError("boot archive directory limit or file/directory collision")
     archive = bytearray()
     for inode, path in enumerate([*sorted(programs), "TRAILER!!!"], 1):
         name = path.encode("ascii") + b"\0"
@@ -1431,6 +1441,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         expected += (
             "Found FAT32 file after reboot" if getattr(arguments, "reboot", False)
             else "FAT32 file created across three clusters",
+            "Nested archive directories and header lookup verified",
             "FAT32 data, shared offsets and checked reads verified",
             "VFS paths, truncation, inheritance and directory growth verified",
             "Nested directories, deletion, slot reuse, inherited handles and stat verified",
@@ -1496,6 +1507,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             raise SceneCtlError(f"{driver} test disk differs from expected sector contents")
     if arguments.programs:
         expected += (
+            "Archive directory conflicts and unordered entries verified",
             "Rejected malformed initramfs and ELF64 images",
             "ELF64 TLS guard pages, legacy image and allocation rollback: verified",
             "Anonymous page rollback and image collision protection: verified",

@@ -196,7 +196,7 @@ version their SONAMEs. [Compatibility checks](compatibility-policy.md) cover
 target declarations, dynamic exports and runtime behavior.
 
 Limine supplies a [boot filesystem](../development/user-programs.md) as a
-separate module. The kernel indexes read-only files, maps static ELF64 segments
+separate module. The kernel indexes read-only files and implicit directories, maps static ELF64 segments
 and builds the argument stack. The runtime calls `main` from `_start`.
 The immutable `/bin/pkg` embeds the same linker to resolve
 [packages](../development/packages.md), private libraries and user runtimes.

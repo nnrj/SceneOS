@@ -192,15 +192,6 @@ static bool same(const char *a, const char *b) {
     return *a == *b;
 }
 
-static bool prefix(const char *path, const char *part) {
-    while (*part != 0) {
-        if (*path++ != *part++) {
-            return false;
-        }
-    }
-    return true;
-}
-
 struct resolved {
     uint32_t ancestors[SCENE_PATH_DEPTH + 1U];
     char path[SCENE_PATH_CAP];
@@ -236,15 +227,19 @@ static int identify(struct resolved *node) {
             node->fat.read_only ? SCENE_FILE_READ_ONLY : 0};
         return 0;
     }
-    const struct scene_file_image *file = scene_initramfs_open(archive, node->path, false);
-    if (file == 0) {
+    const struct scene_archive_node *entry = scene_initramfs_lookup(archive, node->path);
+    if (!entry) {
         return -SCENE_ENOENT;
     }
-    const uint32_t executable = scene_initramfs_open(archive, node->path, true) != 0
-        ? SCENE_FILE_EXECUTABLE : 0;
-    node->status = (struct scene_stat){file->size, SCENE_FILE_REGULAR,
-        SCENE_FILE_READ_ONLY | executable};
     node->fat.cluster = 0;
+    if (!entry->slot) {
+        node->status = (struct scene_stat){0, SCENE_FILE_DIRECTORY, SCENE_FILE_READ_ONLY};
+        return 0;
+    }
+    const size_t slot = entry->slot - 1U;
+    const uint32_t executable = archive->files[slot].executable ? SCENE_FILE_EXECUTABLE : 0;
+    node->status = (struct scene_stat){archive->files[slot].image.size, SCENE_FILE_REGULAR,
+        SCENE_FILE_READ_ONLY | executable};
     return 0;
 }
 
@@ -836,26 +831,16 @@ static int64_t list(struct scene_files *files, uintptr_t address, size_t index, 
             return 0;
         }
         copy_name(name, index == 0 ? "bin" : index == 1U && mounted ? "data" : "share");
-    } else if (same(path, "/bin") || same(path, "/share")) {
-        const bool bin = same(path, "/bin");
-        size_t i = 0;
-        for (; i < archive->count; ++i) {
-            if (prefix(archive->files[i].name, bin ? "bin/" : "share/") && index-- == 0) {
-                copy_name(name, archive->files[i].name + (bin ? 4 : 6));
-                break;
-            }
-        }
-        if (i == archive->count) {
+    } else if (!node.fat.cluster) {
+        if (!scene_initramfs_child(archive, path, index, name)) {
             return 0;
         }
-    } else if (node.fat.cluster != 0) {
+    } else {
         error = scene_fat_list(&volume, node.fat.cluster, index, name,
             capacity < sizeof(name) ? capacity : sizeof(name), legacy);
         if (error != 0) {
             return error == -SCENE_ENOENT ? 0 : error;
         }
-    } else {
-        return -SCENE_ENOTDIR;
     }
     size_t n = 1;
     while (name[n - 1U] != 0) {
@@ -896,18 +881,8 @@ static int64_t directory_index(struct scene_files *files, uintptr_t path, uint64
     if (node.parent) {
         return node.fat.index;
     }
-    const char *base = prefix(node.path, "/bin/") ? "bin/" : "share/";
-    int64_t ordinal = 0;
-    for (size_t i = 0; i < archive->count; ++i) {
-        const char *name = archive->files[i].name;
-        if (same(name, node.path + 1)) {
-            return ordinal;
-        }
-        if (prefix(name, base)) {
-            ++ordinal;
-        }
-    }
-    return -SCENE_ENOENT;
+    const struct scene_archive_node *entry = scene_initramfs_lookup(archive, node.path);
+    return entry ? (int64_t)entry->ordinal : -SCENE_ENOENT;
 }
 
 static bool contains_cluster(const uint32_t *clusters, uint32_t cluster) {

@@ -70,9 +70,52 @@ static bool tls_layout(const struct scene_file_image *image, uint8_t *bytes) {
     return true;
 }
 
+/* A zero-byte newc record, sufficient for testing paths and indices. */
+static size_t record(uint8_t *p, const char *name) {
+    size_t n = 0;
+    for (size_t i = 0; i < 110; ++i) {
+        p[i] = i < 6 ? (uint8_t)"070701"[i] : (uint8_t)'0';
+    }
+    p[18] = '8'; /* 0100000 regular */
+    p[45] = '1'; /* one hard link */
+    do {
+        p[110 + n] = (uint8_t)name[n];
+    } while (name[n++]);
+    p[100] = (uint8_t)"0123456789abcdef"[n >> 4];
+    p[101] = (uint8_t)"0123456789abcdef"[n & 15U];
+    return (110U + n + 3U) & ~(size_t)3U;
+}
+
+static bool archive_tree(struct scene_initramfs *fs) {
+    uint8_t data[640] = {0};
+    char name[SCENE_PATH_MAX];
+    const char *file = "share/test", *nested = "share/test/a";
+    for (unsigned i = 0; i < 3; ++i) {
+        size_t n = record(data, i ? file : nested);
+        n += record(data + n, i == 1 ? nested : file);
+        n += record(data + n, "TRAILER!!!");
+        if (scene_initramfs_mount(fs, data, n) || fs->count || fs->nodes) {
+            return false;
+        }
+    }
+    size_t n = record(data, nested);
+    n += record(data + n, "share/test.h");
+    n += record(data + n, "share/test/b");
+    n += record(data + n, "TRAILER!!!");
+    if (!scene_initramfs_mount(fs, data, n) || fs->count != 3 || fs->nodes != 5 ||
+        !scene_initramfs_child(fs, "/share/test", 1, name) || name[0] != 'b' || name[1] ||
+        scene_initramfs_child(fs, "/share", 2, name) || scene_initramfs_open(fs, "/share/test", false) ||
+        !scene_initramfs_open(fs, "/share/test/b", false)) {
+        return false;
+    }
+    fs->count = fs->nodes = 0;
+    scene_log_line("Archive directory conflicts and unordered entries verified");
+    return true;
+}
+
 static bool malformed(const struct scene_boot_info *info, const struct scene_file_image *file) {
     static struct scene_initramfs fs;
-    if (scene_initramfs_mount(&fs, info->initramfs, info->initramfs_size - 1U) ||
+    if (!archive_tree(&fs) || scene_initramfs_mount(&fs, info->initramfs, info->initramfs_size - 1U) ||
         fs.count != 0 || scene_initramfs_mount(&fs, file->bytes, file->size) ||
         scene_initramfs_mount(&fs, info->initramfs, 100U)) {
         return false;

@@ -46,6 +46,67 @@ static bool valid_name(const char *name, size_t length) {
     return true;
 }
 
+static size_t component_length(const char *s) {
+    size_t n = 0;
+    while (s[n] && s[n] != '/') {
+        ++n;
+    }
+    return n;
+}
+
+static const struct scene_archive_node *child(const struct scene_initramfs *fs,
+        uint16_t parent, const char *name, size_t length, uint16_t *ordinal) {
+    *ordinal = 0;
+    for (size_t i = 0; i < fs->nodes; ++i) {
+        const struct scene_archive_node *node = &fs->tree[i];
+        if (node->parent != parent) {
+            continue;
+        }
+        ++*ordinal;
+        if (node->length == length) {
+            size_t n = 0;
+            while (n < length && name[n] == node->component[n]) {
+                ++n;
+            }
+            if (n == length) {
+                return node;
+            }
+        }
+    }
+    return 0;
+}
+
+/* newc need not order siblings together. Insert each directory once on
+ * first encounter and reject file/directory collisions in either order. */
+static bool index_path(struct scene_initramfs *fs, const char *name) {
+    uint16_t parent = 0;
+    for (;;) {
+        const size_t length = component_length(name);
+        const bool leaf = !name[length];
+        uint16_t ordinal;
+        const struct scene_archive_node *node = child(fs, parent, name, length, &ordinal);
+        if (node) {
+            if (leaf || node->slot) {
+                return false;
+            }
+        } else {
+            if ((!leaf && fs->nodes - fs->count >= SCENE_INITRAMFS_DIRS) ||
+                fs->nodes == SCENE_INITRAMFS_DIRS + SCENE_INITRAMFS_FILES) {
+                return false;
+            }
+            fs->tree[fs->nodes] = (struct scene_archive_node){
+                name, (uint16_t)length, parent, ordinal, (uint16_t)(leaf ? fs->count + 1U : 0U)
+            };
+            node = &fs->tree[fs->nodes++];
+        }
+        if (leaf) {
+            return true;
+        }
+        parent = (uint16_t)(node - fs->tree + 1);
+        name += length + 1U;
+    }
+}
+
 static bool index_files(struct scene_initramfs *fs, const uint8_t *bytes, size_t size) {
     size_t pos = 0;
     while (size - pos >= NEWC_HEADER) {
@@ -82,12 +143,9 @@ static bool index_files(struct scene_initramfs *fs, const uint8_t *bytes, size_t
             fs->count == SCENE_INITRAMFS_FILES) {
             return false;
         }
-        for (size_t i = 0; i < fs->count; ++i) {
-            if (equal(fs->files[i].name, name)) {
-                return false;
-            }
+        if (!index_path(fs, name)) {
+            return false;
         }
-        fs->files[fs->count].name = name;
         fs->files[fs->count].executable = (fields[1] & 0111U) != 0;
         fs->files[fs->count].image = (struct scene_file_image){bytes + pos, payload};
         ++fs->count;
@@ -103,24 +161,60 @@ bool scene_initramfs_mount(struct scene_initramfs *fs, const uint8_t *bytes, siz
     if (fs == 0) {
         return false;
     }
-    fs->count = 0;
+    fs->count = fs->nodes = 0;
     if (bytes == 0 || size > UINT32_MAX || !index_files(fs, bytes, size)) {
-        fs->count = 0;
+        fs->count = fs->nodes = 0;
         return false;
     }
     return true;
 }
 
+const struct scene_archive_node *scene_initramfs_lookup(const struct scene_initramfs *fs,
+        const char *path) {
+    if (!fs || !path || *path != '/') {
+        return 0;
+    }
+    uint16_t parent = 0;
+    while (*path == '/') {
+        ++path;
+        const size_t length = component_length(path);
+        uint16_t ordinal;
+        const struct scene_archive_node *node = child(fs, parent, path, length, &ordinal);
+        if (!node || !path[length]) {
+            return node;
+        }
+        parent = (uint16_t)(node - fs->tree + 1);
+        path += length;
+    }
+    return 0;
+}
+
+bool scene_initramfs_child(const struct scene_initramfs *fs, const char *path,
+        size_t index, char name[SCENE_PATH_MAX]) {
+    const struct scene_archive_node *dir = scene_initramfs_lookup(fs, path);
+    if (!dir || dir->slot) {
+        return false;
+    }
+    const uint16_t parent = (uint16_t)(dir - fs->tree + 1);
+    for (size_t i = 0; i < fs->nodes; ++i) {
+        const struct scene_archive_node *node = &fs->tree[i];
+        if (node->parent == parent && node->ordinal == index) {
+            for (size_t j = 0; j < node->length; ++j) {
+                name[j] = node->component[j];
+            }
+            name[node->length] = 0;
+            return true;
+        }
+    }
+    return false;
+}
+
 const struct scene_file_image *scene_initramfs_open(
     const struct scene_initramfs *fs, const char *path, bool executable
 ) {
-    if (fs == 0 || path == 0 || *path != '/') {
+    const struct scene_archive_node *node = scene_initramfs_lookup(fs, path);
+    if (!node || !node->slot || (executable && !fs->files[node->slot - 1U].executable)) {
         return 0;
     }
-    for (size_t i = 0; i < fs->count; ++i) {
-        if ((!executable || fs->files[i].executable) && equal(path + 1, fs->files[i].name)) {
-            return &fs->files[i].image;
-        }
-    }
-    return 0;
+    return &fs->files[node->slot - 1U].image;
 }

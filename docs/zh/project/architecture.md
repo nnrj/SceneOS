@@ -151,7 +151,7 @@ FIFO 单个/批量唤醒与醒后重检。输入 IRQ 可把阻塞消费者标记
 [兼容基线](compatibility-policy.md)同时检查目标平台的声明、动态导出和运行行为。
 
 Limine 以独立模块装入[启动文件系统](../development/user-programs.md)。内核索引
-只读文件，按静态 ELF64 段映射并构造参数栈。用户运行库从 `_start` 调用 `main`。
+只读文件与隐式目录，按静态 ELF64 段映射并构造参数栈。用户运行库从 `_start` 调用 `main`。
 只读 `/bin/pkg` 嵌入同一链接器，解析[应用包](../development/packages.md)、
 私有库和用户共享运行库。包在 FAT32 上按版本独立发布。系统程序仅依赖只读归档。
 `/bin/init` 在普通启动时创建并回收 `/bin/echo`，然后启动并等待桌面服务。

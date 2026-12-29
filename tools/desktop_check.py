@@ -45,6 +45,7 @@ GLYPHS = {
     "d": (1, 1, 15, 17, 17, 17, 15),
     "e": (0, 0, 14, 17, 31, 16, 14),
     "i": (4, 0, 12, 4, 4, 4, 14),
+    "k": (16, 16, 18, 20, 24, 20, 18),
     "l": (12, 4, 4, 4, 4, 4, 14),
     "o": (0, 0, 14, 17, 17, 17, 14),
     "p": (0, 0, 30, 17, 30, 16, 16),
@@ -928,8 +929,15 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         monitor.wheel("down")
         expect("wheel moves selection", lambda f: pixel(f, 321, 324) == teal)
         at(56, 219)
-        keys("right down down down down down")
-        expect("width resource selected", lambda f: row(f, 5, "wid"))
+        keys("right down")
+        expect("SDK folder selected", lambda f: row(f, 1, "sdk"))
+        keys("ret")
+        expect("SDK include folder", lambda f: row(f, 0, "inc") and row(f, 1, "src", 0xFFFFFF))
+        keys("ret down down ret")
+        expect("nested SDK headers", lambda f: row(f, 0, "abi") and row(f, 1, "mem", 0xFFFFFF))
+        at(56, 219)
+        keys("home right right")
+        expect("width resource selected", lambda f: row(f, 0, "wid"))
         keys("c slash d a t a slash 2 ret")
         expect("binary copy from archive", lambda f: status(f, "Copy"))
         keys("home down down down")

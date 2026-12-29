@@ -12,8 +12,12 @@ files. While preparing media, `scenectl.py` sorts the programs by name and
 writes an uncompressed [CPIO newc](https://docs.kernel.org/driver-api/early-userspace/buffer-format.html)
 archive at `/boot/initramfs.cpio`. The [Limine configuration](https://github.com/Limine-Bootloader/Limine/blob/trunk/CONFIG.md)
 loads it via `module_path`. The archive omits host timestamps. The kernel
-borrows module bytes and indexes up to 128 regular files, rejecting truncation,
-missing trailers, duplicates, dot components, links and out-of-range records.
+borrows module bytes and indexes up to 128 regular files and 128 implicit directories.
+It rejects truncation, missing trailers, duplicates, file/directory collisions,
+dot components, links and out-of-range records. Read the actual public header at
+`/share/sdk/include/scene/abi.h` and six command sources in `/share/sdk/src`.
+`--programs` checks unordered and conflicting entries. `--files` checks relative
+paths, enumeration and read-only enforcement.
 
 Bootstrap enables two-tick PIT slices and loads `/bin/init` and the
 [automation service](automation.md) `/bin/aid` from the read-only root. The runtime reads arguments on the private stack, calls C `main` and

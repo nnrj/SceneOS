@@ -173,9 +173,12 @@ precedes publication of the child and leaves the parent's table unchanged.
 
 Paths allow 1024 bytes including the final zero and up to 128 levels. Absolute and relative paths,
 repeated slashes, dot and parent components work with root clamping.
-Read-only `/bin` and `/share` are case-sensitive. The latter holds bitmap,
-width, Pinyin syllable and phrase data and three notices. Listing and reading are allowed.
-Execution and writing are denied. Optional `/data` mounts a project-created
+Read-only `/bin` and `/share` are case-sensitive. The archive builds a tree
+of components with directories ordered by first descendant. LIST and LIST_EX
+enumerate immediate children only. DIR_INDEX follows that same order. A directory
+is read-only, reports size zero and supports CHDIR. A file used as an intermediate
+component returns -20. `/share` holds fonts, input data, notices, libraries and
+the SDK. Reads are allowed. Direct execution and writing are denied. Optional `/data` mounts a project-created
 [FAT32 volume](https://elm-chan.org/docs/fat_e.html) with one 512-byte sector
 per cluster, mirrored FATs and extensible directories. Short names accept ASCII
 letters, digits, underscores, tildes and hyphens, stored and listed as uppercase 8.3.

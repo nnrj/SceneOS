@@ -390,7 +390,7 @@ static int guarded_actions(void) {
     if (before <= 0 || scene_call(SCENE_SYS_FS_REVISION, 1, 0, 0, 0) != -SCENE_EINVAL ||
         dir_index("/", before) != -SCENE_EINVAL || dir_index("/bin", before) != 0 ||
         dir_index("/share", before) != 2 || dir_index("/data", before) != 1 ||
-        dir_index("/share/width.bin", before) != 11 || dir_index("test.dat", before) != 1 ||
+        dir_index("/share/width.bin", before) != 12 || dir_index("test.dat", before) != 1 ||
         dir_index("资料 2026", before) != 20 ||
         dir_index("资料 2026/ABCDEF~2.TXT", before) != 1 ||
         dir_index((const char *)UINTPTR_MAX, before) != -SCENE_EFAULT ||
@@ -665,16 +665,37 @@ int main(int argc, char **argv) {
         listdir("/share", 4, name) != 1 || strcmp(name, "primes.c") != 0 ||
         listdir("/share", 5, name) != 1 || strcmp(name, "scene-arithmetic@1") != 0 ||
         listdir("/share", 6, name) != 1 || strcmp(name, "scene-c@1") != 0 ||
-        listdir("/share", 7, name) != 1 || strcmp(name, "unicode.txt") != 0 ||
-        listdir("/share", 8, name) != 1 || strcmp(name, "units1.spk") != 0 ||
-        listdir("/share", 9, name) != 1 || strcmp(name, "units2.spk") != 0 ||
-        listdir("/share", 10, name) != 1 || strcmp(name, "upper.bin") != 0 ||
-        listdir("/share", 11, name) != 1 || strcmp(name, "width.bin") != 0 ||
-        listdir("/share", 12, name) != 1 || strcmp(name, "words.bin") != 0 ||
-        listdir("/share", 13, name) != 1 || strcmp(name, "words.txt") != 0 ||
-        listdir("/share", 14, name) != 0) {
+        listdir("/share", 7, name) != 1 || strcmp(name, "sdk") != 0 ||
+        listdir("/share", 8, name) != 1 || strcmp(name, "unicode.txt") != 0 ||
+        listdir("/share", 9, name) != 1 || strcmp(name, "units1.spk") != 0 ||
+        listdir("/share", 10, name) != 1 || strcmp(name, "units2.spk") != 0 ||
+        listdir("/share", 11, name) != 1 || strcmp(name, "upper.bin") != 0 ||
+        listdir("/share", 12, name) != 1 || strcmp(name, "width.bin") != 0 ||
+        listdir("/share", 13, name) != 1 || strcmp(name, "words.bin") != 0 ||
+        listdir("/share", 14, name) != 1 || strcmp(name, "words.txt") != 0 ||
+        listdir("/share", 15, name) != 0) {
         return 31;
     }
+    struct scene_stat header;
+    const int64_t revision = fs_revision();
+    if (chdir("/share/sdk/include/scene") || stat(".", &header) ||
+        header.type != SCENE_FILE_DIRECTORY || header.flags != SCENE_FILE_READ_ONLY ||
+        listdir(".", 0, name) != 1 || strcmp(name, "abi.h") ||
+        listdir(".", 1, name) != 1 || strcmp(name, "memory.h") || listdir(".", 2, name) ||
+        listdir("..", 1, name) != 1 || strcmp(name, "scene.h") ||
+        listdir("..", 2, name) != 1 || strcmp(name, "scene") ||
+        dir_index("memory.h", revision) != 1 || dir_index("../scene", revision) != 2 ||
+        dir_index("../../src", revision) != 1 || dir_index("/share/sdk", revision) != 7 ||
+        dir_index("../../src/cat.c", revision) != 0 || listdir_ex(".", 0, name, 5) != -SCENE_ENAMETOOLONG ||
+        stat("../scene.h", &header) || header.type != SCENE_FILE_REGULAR ||
+        header.flags != SCENE_FILE_READ_ONLY || open("abi.h", SCENE_O_STABLE) != 3 ||
+        read(3, actual, 7) != 7 || memcmp(actual, "#ifndef", 7) || close(3) ||
+        open("../scene", 0) != -SCENE_EISDIR || open("abi.h/..", 0) != -SCENE_ENOTDIR ||
+        unlink("abi.h") != -SCENE_EROFS || mkdir("../new") != -SCENE_EROFS ||
+        rename("abi.h", "/data/abi.h") != -SCENE_EROFS || chdir("../../../../data")) {
+        return 119;
+    }
+    puts("Nested archive directories and header lookup verified");
     const int result = round_trip();
     if (result != 0) {
         return result;

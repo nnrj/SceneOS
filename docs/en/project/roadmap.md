@@ -186,5 +186,6 @@ observable completion criteria.
   Initial single-user version. `--packages` checks interruption recovery and two
   incompatible ABIs. Publisher verification and a management UI remain.
 - [Stable ABI and continuous legacy compatibility](compatibility-policy.md). x86-64 discovery and frozen fixtures in place. Stable release and wider app and data coverage remain.
+- Read-only archive subdirectories, public headers and command sources. (Initial version complete, `--programs`, `--files`, `--file-manager`)
 - [Self-hosting toolchain](../development/native-compiler.md). C subset compiler rebuilds itself and builds applications in the guest (`--toolchain`). System tools, kernel and media rebuilds remain.
 - GPU acceleration, 3D composition, and a VR shell.

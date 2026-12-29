@@ -20,7 +20,14 @@ def sources() -> dict[str, bytes]:
     if not pieces or set(pieces) != {p.name for p in (ROOT / "compiler").glob("*.c")}:
         raise ValueError("inconsistent native compiler sources")
     code = b"\n".join((ROOT / "compiler" / fn).read_bytes() for fn in pieces)
-    return {"share/cc.c": code, "share/primes.c": (ROOT / "examples/primes.c").read_bytes()}
+    result = {"share/cc.c": code, "share/primes.c": (ROOT / "examples/primes.c").read_bytes()}
+    for name in ("scene.h", "errno.h", "string.h"):
+        result["share/sdk/include/" + name] = (ROOT / "include" / name).read_bytes()
+    for name in ("scene/abi.h", "scene/memory.h"):
+        result["share/sdk/include/" + name] = (ROOT.parent / "include" / name).read_bytes()
+    for name in ("echo", "upper", "wc", "cat", "pwd", "ls"):
+        result[f"share/sdk/src/{name}.c"] = (ROOT / f"programs/{name}.c").read_bytes()
+    return result
 
 
 def rejected() -> dict[str, bytes]:
