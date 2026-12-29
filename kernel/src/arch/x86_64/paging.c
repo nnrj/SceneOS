@@ -710,7 +710,10 @@ static bool copy_range(
 ) {
     const bool write = in != 0;
     const uintptr_t buffer = write ? (uintptr_t)in : (uintptr_t)out;
-    if ((write && scene_cpu_current() != 0) ||
+    /* A migrating syscall may copy out only to its own pinned private
+     * space. Kernel AP jobs cannot write another process's memory. */
+    if ((write && scene_cpu_current() != 0 &&
+            (id == SCENE_KERNEL_SPACE || id != scene_space_current())) ||
         address < SCENE_PAGE_SIZE || address >= SCENE_USER_LIMIT ||
         size > SCENE_USER_LIMIT - address || !scene_arch_interrupts_enabled() ||
         (size != 0 && (!is_canonical(buffer) || buffer < SCENE_USER_LIMIT ||

@@ -184,6 +184,12 @@ scene_process_test_begin:
     cmp rax, rcx
     jne .failure
     call .check_cpu
+    ; Repeat the mask update to force a BSP service round trip even when
+    ; identity and yield are local to the executing AP.
+    xor edi, edi
+    bts edi, ebp
+    call .pin
+    call .check_cpu
     mov eax, 2
     int 0x81
     cmp rax, r12

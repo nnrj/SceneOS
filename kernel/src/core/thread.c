@@ -135,6 +135,17 @@ static void unlock_waits(void) {
     }
 }
 
+uint64_t scene_condition_lock(void) {
+    const uint64_t state = scene_arch_interrupts_save();
+    lock_waits();
+    return state;
+}
+
+void scene_condition_unlock(uint64_t state) {
+    unlock_waits();
+    scene_arch_interrupts_restore(state);
+}
+
 /* Only the BSP touches join ownership, thread groups and its READY list.
  * A remote wake may precede the BSP stack switch. The pending IPI cannot
  * run there until the switch has committed with IF clear. */

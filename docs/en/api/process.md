@@ -108,6 +108,13 @@ Only bit zero is available on a single CPU or in PIC mode.
 
 ## Interprocess messages
 
+Identity and parent queries, sleep, yield, mailbox operations and read-only
+PCI queries can execute on the caller's CPU. Creation, exit and reaping stay
+on the BSP. Registry publication, unlink, reparenting, permissions and queue
+changes share the wait predicate lock. User copies run outside it. The sole
+receiver owns the head until its copy succeeds. Other CPUs only append.
+Waking senders recheck the peer's PID, liveness and permission.
+
 Each process has an eight-entry FIFO mailbox. Messages carry 1 to 128 bytes.
 The kernel records sender PID and length, zeroes unused payload bytes and
 copies out the full 144-byte record. Send and receive return payload size.
@@ -138,6 +145,12 @@ Both rounds check clean registers at entry, MMX across a yield, x87 and XMM0–1
 after preemption, x87 divide by zero, misaligned FXSAVE and XGETBV traps.
 See [build and run](../development/build-and-run.md) for hardware validation
 of SSE divide by zero and invalid MXCSR.
+
+With multiple CPUs, `--ipc` pins both endpoints and records successful
+sends and receives on every CPU. After both endpoints are ready, mailbox
+operations must not make extra trips to the BSP. Eight competing senders
+then block together. Separate rounds verify per-sender order across 256
+messages and delivery of `-SCENE_ESRCH` to every waiter on receiver exit.
 
 `--ipc` uses two Ring 3 peers to check empty queues, timeout and denied sends.
 It fills the queue and verifies the ninth send actually blocks before testing

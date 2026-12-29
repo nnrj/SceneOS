@@ -363,6 +363,9 @@ of the reserved bit. Other discrepancies fail the test.
 `python tools/scenectl.py smoke --ipc --timeout 15` exercises interprocess
 messages, blocking on full queues, revocation, timeouts, cross-page buffers
 and peer exit. PIC, TSC and Release work with this exclusive mode.
+`--ipc --cpus 8` requires direct sends and receives on every CPU, wakes
+all eight waiters and checks process and thread slot reclamation. Use
+`--ipc --cpus 4 --accel whpx` or `--accel kvm` for a hardware-backed run.
 `SCENEOS_IPC_SELF_TEST` defaults off.
 
 Ordinary boot loads `/bin/init` and `/bin/echo` from a read-only boot filesystem.

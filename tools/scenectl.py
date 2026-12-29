@@ -709,8 +709,9 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                     or arguments.codepoints or arguments.phrases or arguments.bidi)
     if arguments.slow_disk and not arguments.block:
         raise SceneCtlError("--slow-disk requires --block")
-    if arguments.accel != "tcg" and not (arguments.process or arguments.programs or arguments.smp):
-        raise SceneCtlError("hardware acceleration requires --process, --programs or --smp")
+    if arguments.accel != "tcg" and not (
+            arguments.process or arguments.programs or arguments.smp or arguments.ipc):
+        raise SceneCtlError("hardware acceleration requires --process, --programs, --ipc or --smp")
     if arguments.cpus is None:
         arguments.cpus = 4 if arguments.smp else 1
     if arguments.cpu_slots is not None and arguments.cpu_slots < arguments.cpus:
@@ -1222,6 +1223,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         expected += (
             "Mailbox blocking, FIFO wrap and checked user buffers: verified",
             "Mailbox deadline, permission revocation and peer exit: verified",
+            f"Mailbox direct send and receive CPU mask: {1 if arguments.pic else (1 << arguments.cpus) - 1}",
+            "Mailbox eight blocked senders, ordered drain and receiver teardown: verified",
             "User IPC: verified",
         )
     if arguments.process:
@@ -1539,7 +1542,7 @@ def parser() -> argparse.ArgumentParser:
     smoke.add_argument("--slow-disk", action="store_true",
                        help="limit disposable --block media to two write requests per second")
     smoke.add_argument("--accel", choices=("tcg", "whpx", "kvm"), default="tcg",
-                       help="use hardware for --process (all SIMD traps required), --programs or --smp")
+                       help="use hardware for --process (all SIMD traps required), --programs, --ipc or --smp")
     fault_tests = smoke.add_mutually_exclusive_group()
     fault_tests.add_argument("--console", action="store_true",
                              help="exercise COM1 and the shell with a usable framebuffer")

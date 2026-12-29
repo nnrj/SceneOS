@@ -301,6 +301,8 @@ QEMU 11.0.50 未交付这两种异常。只有两轮都得到除零标志加正�
 
 `python tools/scenectl.py smoke --ipc --timeout 15` 运行用户进程间消息测试，
 覆盖满队列等待、撤权、超时、跨页缓冲区和对端退出。支持 PIC、TSC 和 Release。
+`--ipc --cpus 8` 检查每个核都直接收发消息，八个等待者全部唤醒，进程和线程槽位回收。
+可用 `--ipc --cpus 4 --accel whpx` 或 `--accel kvm` 复测。
 `SCENEOS_IPC_SELF_TEST` 默认关闭，与其他专项互斥。
 
 普通启动从只读启动文件系统加载独立的 `/bin/init` 和 `/bin/echo`，随后运行桌面。

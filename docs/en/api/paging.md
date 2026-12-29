@@ -63,6 +63,10 @@ root runs, generic map, map_new and unmap may only modify the shared higher half
 | `scene_space_read(id, va, buffer, size)` | Copy from the specified space to a kernel buffer |
 | `scene_space_write(id, va, buffer, size)` | Copy from the kernel to a fully writable user range |
 
+An AP can use `scene_space_write` only on its currently pinned private
+root. Jobs without a process can read only. The BSP can still write an
+explicit user space.
+
 Copies check the complete range and permissions before transferring bytes.
 Failure leaves the destination untouched. Callers supply a trusted, mapped
 higher-half buffer with no alias of the user range. Copies can span pages

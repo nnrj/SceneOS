@@ -238,6 +238,7 @@ jobs:
           if test -r /dev/kvm && test -w /dev/kvm; then
             python3 tools/scenectl.py smoke --process --cpus 2 --accel kvm --timeout 25
             python3 tools/scenectl.py smoke --programs --accel kvm --timeout 20
+            python3 tools/scenectl.py smoke --ipc --cpus 2 --accel kvm --timeout 25
           else
             echo "::notice::KVM unavailable. SIMD trap delivery needs a hardware-backed run."
           fi
@@ -247,6 +248,12 @@ jobs:
 
       - name: Validate process messaging and permissions
         run: python3 tools/scenectl.py smoke --ipc --timeout 15
+
+      - name: Exercise shared inboxes and peer exit on all eight CPUs
+        run: python3 tools/scenectl.py smoke --ipc --cpus 8 --timeout 35
+
+      - name: Verify remote user copy isolation
+        run: python3 tools/scenectl.py smoke --address-space --cpus 4 --timeout 25
 
       - name: Validate user IPC with PIC and TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --ipc --pic --tsc-clock --timeout 15

@@ -32,8 +32,9 @@ struct process {
 
 _Static_assert(sizeof(struct process) <= SCENE_PAGE_SIZE - 128U, "Process exceeds slab space");
 
-/* BSP list mutations exclude scheduling. IRQ handlers do not walk the list.
- * Waiters retain a PID, never a child pointer, across a blocking operation. */
+/* Only the BSP publishes, reparents and unlinks processes. These changes
+ * share the condition lock with AP lookups and mailbox predicates. A BSP
+ * reader with scheduling excluded can also walk the list directly. */
 static struct scene_slab_cache process_cache = SCENE_SLAB_CACHE(struct process);
 static struct process *processes;
 static struct scene_wait_queue exits;
@@ -41,9 +42,6 @@ static scene_pid next_pid = 1;
 static size_t count;
 
 static struct process *current(void) {
-    if (scene_cpu_current() != 0) {
-        return 0;
-    }
     const scene_thread_id id = scene_thread_current();
     for (struct process *p = processes; p != 0; p = p->next) {
         if (p->thread == id) {
@@ -54,6 +52,9 @@ static struct process *current(void) {
 }
 
 struct scene_files *scene_process_files(void) {
+    if (scene_cpu_current()) {
+        return 0;
+    }
     const uint64_t state = scene_arch_interrupts_save();
     struct process *p = current();
     scene_arch_interrupts_restore(state);
@@ -61,6 +62,9 @@ struct scene_files *scene_process_files(void) {
 }
 
 int64_t scene_process_memory(uint64_t number, uintptr_t value) {
+    if (scene_cpu_current()) {
+        return -SCENE_EINVAL;
+    }
     /* This worker owns its space through exit. Large allocations can be
      * preempted between pages without exposing partial results to a peer. */
     const uint64_t state = scene_arch_interrupts_save();
@@ -75,23 +79,26 @@ int64_t scene_process_memory(uint64_t number, uintptr_t value) {
 }
 
 scene_pid scene_process_current(void) {
-    const uint64_t state = scene_arch_interrupts_save();
+    const uint64_t state = scene_condition_lock();
     const struct process *p = current();
     const scene_pid pid = p == 0 ? SCENE_KERNEL_PID : p->pid;
-    scene_arch_interrupts_restore(state);
+    scene_condition_unlock(state);
     return pid;
 }
 
 scene_pid scene_process_parent(void) {
-    const uint64_t state = scene_arch_interrupts_save();
+    const uint64_t state = scene_condition_lock();
     const struct process *p = current();
     const scene_pid parent = p == 0 ? SCENE_KERNEL_PID : p->parent;
-    scene_arch_interrupts_restore(state);
+    scene_condition_unlock(state);
     return parent;
 }
 
 size_t scene_process_count(void) {
-    return count;
+    const uint64_t state = scene_condition_lock();
+    const size_t total = count;
+    scene_condition_unlock(state);
+    return total;
 }
 
 struct scene_mailbox *scene_process_mailbox(scene_pid pid, scene_pid *parent) {
@@ -213,9 +220,11 @@ bool scene_process_spawn_streams(scene_image_loader loader, const void *image,
             p->orphan = false;
             p->exited = false;
             scene_mailbox_init(&p->inbox);
+            const uint64_t state = scene_condition_lock();
             p->next = processes;
             processes = p;
             ++count;
+            scene_condition_unlock(state);
             *pid = p->pid;
             created = true;
         } else {
@@ -229,10 +238,17 @@ bool scene_process_spawn_streams(scene_image_loader loader, const void *image,
 
 static _Noreturn void finish(struct scene_exit_status status) {
     (void)scene_arch_interrupts_save();
+    if (scene_cpu_current()) {
+        scene_panic("Process exit outside BSP");
+    }
     struct process *p = current();
     if (p == 0 || p->exited || scene_space_current() != p->space) {
         scene_panic("Invalid process exit");
     }
+    /* Pipe peers need EOF even when this zombie has no waiter. Drop files
+     * before locking the process list. No user copies or allocation inside. */
+    scene_files_release(&p->files);
+    const uint64_t state = scene_condition_lock();
     for (struct process *child = processes; child != 0; child = child->next) {
         scene_mailbox_forget(&child->inbox, p->pid);
         if (child->parent == p->pid) {
@@ -240,13 +256,11 @@ static _Noreturn void finish(struct scene_exit_status status) {
             child->orphan = true;
         }
     }
-    /* Pipe peers need EOF even when this zombie has no active waiter.
-     * Descriptor release never sleeps or performs I/O. */
-    scene_files_release(&p->files);
     p->status = status;
     p->exited = true;
     scene_ipc_notify_exit();
     (void)scene_wait_queue_wake_all(&exits);
+    scene_condition_unlock(state);
     /* No scheduling gap between the status becoming visible and EXITED. */
     scene_thread_exit_locked();
 }
@@ -272,13 +286,15 @@ static void reap(struct process **link) {
     if (!p->exited || !scene_thread_reap_process(p->thread)) {
         scene_panic("Process worker still live");
     }
+    const uint64_t state = scene_condition_lock();
     *link = p->next;
     --count;
+    scene_condition_unlock(state);
     release(p);
 }
 
 bool scene_process_try_wait(scene_pid pid, struct scene_exit_status *status) {
-    if (status == 0 || !scene_thread_preempt_disable()) {
+    if (scene_cpu_current() || status == 0 || !scene_thread_preempt_disable()) {
         return false;
     }
     struct process **link = child_link(pid);
@@ -297,7 +313,7 @@ static bool child_done(void *context) {
 }
 
 bool scene_process_wait(scene_pid pid, struct scene_exit_status *status) {
-    return status != 0 && scene_thread_wait(&exits, child_done, &pid) &&
+    return !scene_cpu_current() && status != 0 && scene_thread_wait(&exits, child_done, &pid) &&
         scene_process_try_wait(pid, status);
 }
 
@@ -321,7 +337,7 @@ int64_t scene_process_wait_user(scene_pid pid, uintptr_t address, bool block) {
 }
 
 void scene_process_reap_orphans(void) {
-    if (count == 0 || scene_process_current() != SCENE_KERNEL_PID ||
+    if (scene_cpu_current() || count == 0 || scene_process_current() != SCENE_KERNEL_PID ||
         !scene_thread_preempt_disable()) {
         return;
     }

@@ -9,6 +9,11 @@ bool scene_thread_create_process(scene_space_id space, scene_thread_entry entry,
     void *context, scene_thread_id *id);
 bool scene_thread_reap_process(scene_thread_id id);
 
+/* Share the wait predicate lock with a short resource state transition.
+ * Nesting is allowed. No allocation, user copies, scheduling or I/O inside. */
+uint64_t scene_condition_lock(void);
+void scene_condition_unlock(uint64_t state);
+
 /* Clock survey complete, IF enabled on the BSP. */
 void scene_parallel_init(void);
 /* Architecture idle and interrupt paths, always IF clear. */

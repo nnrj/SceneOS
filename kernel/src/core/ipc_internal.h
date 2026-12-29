@@ -16,7 +16,8 @@ struct scene_mailbox {
     struct scene_message messages[SCENE_MAILBOX_DEPTH];
 };
 
-/* Borrow only with scheduling excluded. Null for a missing or exited process. */
+/* Borrow under the wait predicate lock. Only a live single-threaded receiver
+ * may keep its own box after unlock. Null for a missing or exited peer. */
 struct scene_mailbox *scene_process_mailbox(scene_pid pid, scene_pid *parent);
 void scene_mailbox_init(struct scene_mailbox *box);
 void scene_mailbox_forget(struct scene_mailbox *box, scene_pid sender);

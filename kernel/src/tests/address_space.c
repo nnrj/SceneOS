@@ -2,6 +2,8 @@
 
 #include <scene/address_space.h>
 #include <scene/arch.h>
+#include <scene/boot.h>
+#include <scene/cpu.h>
 #include <scene/heap.h>
 #include <scene/log.h>
 #include <scene/paging.h>
@@ -121,6 +123,22 @@ static bool mapping_lifetime(void) {
         scene_physical_free_pages() == before && scene_heap_allocated_bytes() == heap;
 }
 
+struct remote_copy {
+    scene_space_id space;
+    bool checked[SCENE_BOOT_MAX_CPUS];
+};
+
+static void check_remote_copy(size_t cpu, void *context) {
+    struct remote_copy *copy = context;
+    const uintptr_t address = USER_BASE + SCENE_PAGE_SIZE - 3U;
+    const uint64_t replacement = UINT64_MAX;
+    uint64_t word;
+    copy->checked[cpu] = (!cpu ||
+        !scene_space_write(copy->space, address, &replacement, sizeof(replacement))) &&
+        scene_space_read(copy->space, address, &word, sizeof(word)) &&
+        word == UINT64_C(0x0123456789abcdef);
+}
+
 static bool check_copies(void) {
     scene_space_id space;
     const uint64_t before = scene_physical_free_pages();
@@ -143,6 +161,15 @@ static bool check_copies(void) {
         !scene_space_write(space, end - 3U, &value, sizeof(value)) ||
         !scene_space_read(space, end - 3U, &out, sizeof(out)) || out != value) {
         return false;
+    }
+    struct remote_copy copy = {.space = space};
+    if (!scene_cpu_run_all(check_remote_copy, &copy)) {
+        return false;
+    }
+    for (size_t cpu = 0; cpu < scene_cpu_count(); ++cpu) {
+        if (!copy.checked[cpu]) {
+            return false;
+        }
     }
     return scene_space_destroy(space) && scene_physical_free_pages() == before;
 }

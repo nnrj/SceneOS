@@ -165,7 +165,8 @@ observable completion criteria.
 - Mixed BSP/AP wait queues, remote wake and cancellation, sleep and deadlines. (initial version complete, `--smp`)
 - [Preempted user migration, inherited affinity and remote fault collection](../development/kernel-threads.md).
   (Initial version complete, `--process --cpus 4` and `--shell --cpus 2`)
-- Improve shared subsystem concurrency. Process management, IPC, files and device services still run on the BSP.
+- Cross-CPU mailboxes, grant revocation, eight competing senders and exit cleanup. (Initial version complete, `--ipc --cpus 8`)
+- Improve shared subsystem concurrency. Process lifecycle, file and device services still run on the BSP.
 - USB, audio, and modern storage including AHCI.
 - Network stack with virtio-net or e1000.
 - AI service, structured operations, permissions, and auditing.

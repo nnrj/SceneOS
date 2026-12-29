@@ -1,14 +1,27 @@
 #include "ipc_internal.h"
+#include "thread_internal.h"
 
-#include <scene/arch.h>
+#if defined(SCENEOS_IPC_SELF_TEST)
+#include <scene/cpu.h>
+#endif
 
 _Static_assert(sizeof(struct scene_message) == 144U, "Unexpected user message layout");
 
 /* Outlives every target. Sleeping senders retain only a PID and a private copy
- * on their own kernel stack. All predicates run with local interrupts masked. */
+ * on their own kernel stack. The condition lock covers process lookup,
+ * grants, queue indices and publication, including notifications. */
 static struct scene_wait_queue writable;
 
 #if defined(SCENEOS_IPC_SELF_TEST)
+static uint32_t send_cpus, receive_cpus;
+
+void scene_test_ipc_cpus(uint32_t *sent, uint32_t *received) {
+    const uint64_t state = scene_condition_lock();
+    *sent = send_cpus;
+    *received = receive_cpus;
+    scene_condition_unlock(state);
+}
+
 size_t scene_test_ipc_blocked_senders(void) {
     return scene_wait_queue_pending(&writable);
 }
@@ -48,7 +61,7 @@ int64_t scene_ipc_allow(scene_pid sender, uint64_t enable) {
     if (sender == 0 || receiver == sender || enable > 1U) {
         return -SCENE_EINVAL;
     }
-    const uint64_t state = scene_arch_interrupts_save();
+    const uint64_t state = scene_condition_lock();
     scene_pid parent;
     struct scene_mailbox *box = scene_process_mailbox(receiver, &parent);
     int64_t result = 0;
@@ -65,7 +78,7 @@ int64_t scene_ipc_allow(scene_pid sender, uint64_t enable) {
             *slot = sender;
         }
     }
-    scene_arch_interrupts_restore(state);
+    scene_condition_unlock(state);
     return result;
 }
 
@@ -98,6 +111,9 @@ static bool enqueue(void *context) {
             message->bytes[i] = i < send->size ? send->bytes[i] : 0;
         }
         ++box->count;
+#if defined(SCENEOS_IPC_SELF_TEST)
+        send_cpus |= UINT32_C(1) << scene_cpu_current();
+#endif
         (void)scene_wait_queue_wake_one(&box->readable);
         send->result = (int64_t)send->size;
     }
@@ -138,10 +154,10 @@ static bool readable(void *context) {
 int64_t scene_ipc_receive(uintptr_t address, uint64_t deadline) {
     /* One user thread owns the receiving end through return. Producers only
      * append, so a failed copy can leave the head untouched for a retry. */
-    const uint64_t state = scene_arch_interrupts_save();
+    const uint64_t state = scene_condition_lock();
     scene_pid parent;
     struct scene_mailbox *box = scene_process_mailbox(scene_process_current(), &parent);
-    scene_arch_interrupts_restore(state);
+    scene_condition_unlock(state);
     if (box == 0) {
         return -SCENE_ESRCH;
     }
@@ -155,10 +171,13 @@ int64_t scene_ipc_receive(uintptr_t address, uint64_t deadline) {
     if (!scene_space_write(scene_space_current(), address, message, sizeof(*message))) {
         return -SCENE_EFAULT;
     }
-    const uint64_t saved = scene_arch_interrupts_save();
+    const uint64_t saved = scene_condition_lock();
     box->head = (box->head + 1U) % SCENE_MAILBOX_DEPTH;
     --box->count;
+#if defined(SCENEOS_IPC_SELF_TEST)
+    receive_cpus |= UINT32_C(1) << scene_cpu_current();
+#endif
     (void)scene_wait_queue_wake_all(&writable);
-    scene_arch_interrupts_restore(saved);
+    scene_condition_unlock(saved);
     return size;
 }

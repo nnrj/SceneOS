@@ -295,7 +295,9 @@ void scene_arch_interrupt_dispatch(
                 }
             }
         } else {
-            scene_thread_user_service();
+            if (!scene_syscall_local(frame->rax)) {
+                scene_thread_user_service();
+            }
             if (!user || scene_process_current() == SCENE_KERNEL_PID) {
                 scene_panic("System call outside a user process");
             }
