@@ -1,4 +1,5 @@
 #include <scene/image.h>
+#include <scene/memory.h>
 #include <scene/paging.h>
 #include <scene/physical.h>
 #include <scene/process.h>
@@ -72,14 +73,51 @@ static bool valid_tls(const struct scene_file_image *file, const struct program_
     return false;
 }
 
-static bool validate(const struct scene_file_image *file, const struct elf_header *h,
-        const struct program_header **tls) {
+static bool header_valid(const struct scene_file_image *file, const struct elf_header *h,
+        uint16_t type) {
     const uint8_t *id = h->ident;
     if (id[0] != 0x7f || id[1] != 'E' || id[2] != 'L' || id[3] != 'F' ||
-        id[4] != 2 || id[5] != 1 || id[6] != 1 || h->type != 2 || h->machine != 62 ||
+        id[4] != 2 || id[5] != 1 || id[6] != 1 || h->type != type || h->machine != 62 ||
         h->version != 1 || h->size != sizeof(*h) || h->phsize != sizeof(struct program_header) ||
         h->count == 0 || h->count > ELF_PHDR_LIMIT || h->phoff < h->size ||
         h->phoff > file->size || h->count > (file->size - h->phoff) / h->phsize) {
+        return false;
+    }
+    return true;
+}
+
+bool scene_elf_interpreted(const struct scene_file_image *file) {
+    if (!file || !file->bytes || file->size < sizeof(struct elf_header)) {
+        return false;
+    }
+    const struct elf_header *h = (const void *)file->bytes;
+    if (!header_valid(file, h, 3)) {
+        return false;
+    }
+    const struct program_header *ph = (const void *)(file->bytes + h->phoff);
+    bool interpreter = false, dynamic = false;
+    for (size_t i = 0; i < h->count; ++i) {
+        const struct program_header *s = &ph[i];
+        if (s->type == 3) {
+            if (interpreter || s->filesz != sizeof(SCENE_INTERPRETER) ||
+                s->offset > file->size || s->filesz > file->size - s->offset ||
+                memcmp(file->bytes + s->offset, SCENE_INTERPRETER, sizeof(SCENE_INTERPRETER))) {
+                return false;
+            }
+            interpreter = true;
+        } else if (s->type == 2) {
+            if (dynamic) {
+                return false;
+            }
+            dynamic = true;
+        }
+    }
+    return interpreter && dynamic;
+}
+
+static bool validate(const struct scene_file_image *file, const struct elf_header *h,
+        const struct program_header **tls) {
+    if (!header_valid(file, h, 2)) {
         return false;
     }
     const struct program_header *ph = (const void *)(file->bytes + h->phoff);

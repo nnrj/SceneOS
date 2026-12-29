@@ -49,6 +49,7 @@
 | `scene_space_destroy(id)` | 销毁私有根及独占的中间表和数据页。内核根、无效 ID、当前根以及仍有线程引用的根均拒绝 |
 | `scene_space_current()` | 返回当前地址空间 ID |
 | `scene_space_map(id, va, flags, data, size)` | 页对齐、非零的用户低半区地址，必须含 USER。分配清零页并在发布前从内核缓冲区复制 0 到 4096 字节 |
+| `scene_space_seal(id, va, executable)` | BSP 将可写不可执行的用户页单向转为只读或读执行，逐页通知各核失效。匿名区边界由上层检查 |
 | `scene_space_unmap(id, va)` | 移除并释放用户数据页，逐级回收空的私有中间表 |
 | `scene_space_query(id, va, physical, flags)` | 查询含偏移的物理地址与有效标志，两个输出必须非空且分离，失败保持原值 |
 | `scene_space_read(id, va, buffer, size)` | 从指定空间读入内核缓冲区 |

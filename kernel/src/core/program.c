@@ -34,12 +34,23 @@ static int64_t launch(size_t argc, const char *const *argv, const struct scene_s
     if (responder && streams) {
         return -SCENE_EACCES;
     }
+    enum scene_process_profile profile = responder ? SCENE_PROCESS_RESPONDER : SCENE_PROCESS_NATIVE;
+    if (scene_elf_interpreted(image)) {
+        if (responder || desktop) {
+            return -SCENE_ENOEXEC;
+        }
+        image = scene_initramfs_open(&root, SCENE_INTERPRETER, true);
+        if (!image) {
+            return -SCENE_ENOEXEC;
+        }
+        profile = SCENE_PROCESS_LINKER;
+    }
     if (!scene_thread_preempt_disable()) {
         return -SCENE_EINVAL;
     }
     scene_pid pid;
     const bool launched = scene_process_spawn_streams(scene_elf_load, image,
-        argc, argv, streams, responder ? SCENE_PROCESS_RESPONDER : SCENE_PROCESS_NATIVE, &pid);
+        argc, argv, streams, profile, &pid);
     if (launched && desktop) {
         if (!scene_service_desktop(pid)) {
             scene_panic("Cannot register desktop");

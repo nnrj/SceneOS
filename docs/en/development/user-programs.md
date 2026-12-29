@@ -42,7 +42,7 @@ The runtime keeps entry, system calls and integer copies in `user/arch/x86_64`.
 `user/libc` provides string and memory operations, output, process and messaging
 functions. It implements early SceneOS interfaces with limited POSIX coverage.
 
-## Loader limits
+## Static loader limits
 
 The kernel validates [ELF program headers](https://gabi.xinuos.com/elf/07-pheader.html)
 for little-endian static x86-64 ET_EXEC. Limits are 64 program headers and
@@ -66,8 +66,28 @@ back to it. Following [LLD's x86-64 Variant II layout](https://github.com/llvm/l
 below the pointer preserves the template address modulo its alignment.
 Private writable NX pages hold the initialized bytes and zero fill. A guard
 below the block excludes image mappings. Images without PT_TLS need no extra
-pages. The runtime uses C17 `_Thread_local` for `errno`. Dynamic TLS remains
-part of the dynamic linking work.
+pages. The runtime uses C17 `_Thread_local` for `errno`.
+
+## Dynamic programs
+
+Run `calc '(1.5+2)*3' | cat` in an ordinary Terminal for `10.5`. The static
+desktop calculator and `scene-arithmetic@1` build the same arithmetic source.
+The shell calculator and that library share one `scene-c@1` module per process.
+
+In `user/loader/runtime.cmake`, use `scene_shared(target identity sources...)`
+for a library and `scene_pie(name sources...)` for an application. Declare each
+direct dependency using `scene_needs(target library)`. Add programs to `bin/`
+and libraries to `share/` in the archive builder. The targets use PIC, SysV
+hashing, eager binding, a non-executable stack and RELRO. Use default visibility
+and distinct public symbol names under the [startup ABI](../api/runtime-linking.md).
+
+`python tools/scenectl.py smoke --shell --cpus 4 --timeout 45` checks real pipelines,
+transitive calls, constructors, reverse finalization, multi-page zero fill, TLS
+alignment and errno, RELRO and code write protection and non-executable data.
+Only this profile packages negative images covering missing libraries, identity
+and path errors, absent symbols, invalid tables, bounds and stack flags. Require
+exit 126, the expected diagnostic and no application output, then launch again
+successfully via a relative path.
 
 ## Validation
 

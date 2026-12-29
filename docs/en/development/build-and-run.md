@@ -424,8 +424,8 @@ The host separately decodes UTF-16 and verifies aliases, 29 files and directorie
 argument and checks a full 16-entry argument vector inside the child.
 Run `python tools/scenectl.py smoke --block --slow-disk --timeout 20` for delayed writes.
 
-`python tools/scenectl.py smoke --shell --timeout 45` checks the user shell,
-command streams, three-stage pipes, FAT32 redirection, binary copies, moves
+`python tools/scenectl.py smoke --shell --timeout 45` checks dynamic linking, TLS,
+the user shell, command streams, three-stage pipes, FAT32 redirection, binary copies, moves
 and collisions. PIC, TSC and Release
 work with this exclusive mode. See [user programs](user-programs.md).
 

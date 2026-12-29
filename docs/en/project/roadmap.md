@@ -179,6 +179,9 @@ observable completion criteria.
 - [TCP, DNS truncation fallback and shell streams](../development/network.md). (Initial version complete, `--network`, `--headless --net`, hardware and long-run checks pending)
 - [User-space aid, structured actions, desktop consent and session audit](../development/automation.md). (Initial gateway complete, `--shell`, `--automation`)
 - [Offline intent model, restricted responder and refusal checks](../development/automation.md). (Initial version complete, broader coverage, permissions and audit extensions pending)
-- Dynamic linking, application bundles, and side-by-side runtimes.
+- [Dynamic linking](../api/runtime-linking.md) loads archive PIEs with startup TLS,
+  versioned SONAMEs and RELRO. Check calc pipelines, transitive dependencies,
+  constructors, finalizers, fault isolation and missing libraries. Application
+  bundles, side-by-side runtime stores and installation rollback remain.
 - Stable ABI, self-hosting toolchain, and continuous legacy compatibility.
 - GPU acceleration, 3D composition, and a VR shell.

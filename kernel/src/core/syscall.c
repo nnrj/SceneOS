@@ -43,6 +43,8 @@ bool scene_syscall_local(uint64_t number, uint64_t first) {
 int64_t scene_syscall(uint64_t number, uint64_t a, uint64_t b, uint64_t c,
     uint64_t d, uint64_t e, uint64_t f) {
     switch (number) {
+        case SCENE_SYS_LINK:
+            return (d | e | f) ? -SCENE_EINVAL : scene_process_link(a, b, c);
         case SCENE_SYS_RANDOM:
             return (c | d | e | f) ? -SCENE_EINVAL : scene_entropy_read(a, b);
         case SCENE_SYS_SERVICE:

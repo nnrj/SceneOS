@@ -1,17 +1,26 @@
 set(USER_LINKER "${CMAKE_CURRENT_SOURCE_DIR}/x86_64.ld")
 
-add_library(scene-libc OBJECT arch/x86_64/runtime.asm libc/runtime.c libc/string.c
+set(SCENE_LIBC_SOURCES arch/x86_64/runtime.asm libc/runtime.c libc/string.c
     ../common/arch/x86_64/memory.asm ../common/memory.c)
-target_include_directories(scene-libc PUBLIC include "${PROJECT_SOURCE_DIR}/include")
+add_library(scene-static-options INTERFACE)
+add_library(scene-libc OBJECT ${SCENE_LIBC_SOURCES})
+target_link_libraries(scene-libc PUBLIC scene-static-options)
+target_include_directories(scene-static-options INTERFACE include "${PROJECT_SOURCE_DIR}/include")
 set_target_properties(scene-libc PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
-target_compile_options(scene-libc PUBLIC
+target_compile_options(scene-static-options INTERFACE
     "$<$<COMPILE_LANGUAGE:C>:-ffreestanding;-fno-builtin;-fno-stack-protector;-fno-pic;-fno-pie;-ftls-model=local-exec;-m64;-mno-red-zone;-msse2;-mno-avx;-Wall;-Wextra;-Wpedantic;-Wshadow;-Wconversion>"
     $<$<AND:$<COMPILE_LANGUAGE:C>,$<BOOL:${SCENEOS_WARNINGS_AS_ERRORS}>>:-Werror>
 )
 
 function(scene_user_program name)
     add_executable(scene-user-${name} programs/${name}.c)
-    target_link_libraries(scene-user-${name} PRIVATE scene-libc)
+    if(name STREQUAL "ld-scene")
+        target_sources(scene-user-${name} PRIVATE ${SCENE_LIBC_SOURCES})
+        target_compile_definitions(scene-user-${name} PRIVATE SCENE_INTERPRETER_RUNTIME=1)
+        target_link_libraries(scene-user-${name} PRIVATE scene-static-options)
+    else()
+        target_link_libraries(scene-user-${name} PRIVATE scene-libc)
+    endif()
     target_link_options(scene-user-${name} PRIVATE
         -static --build-id=none -z max-page-size=0x1000 -T "${USER_LINKER}")
     set_target_properties(scene-user-${name} PROPERTIES
@@ -53,8 +62,7 @@ scene_user_program(pwd)
 scene_user_program(upper)
 scene_user_program(wc)
 scene_user_program(sleep)
-scene_user_program(calc)
-target_sources(scene-user-calc PRIVATE libc/arithmetic.c)
+include(loader/runtime.cmake)
 scene_user_program(mkdir)
 scene_user_program(rmdir)
 scene_user_program(rm)
@@ -98,7 +106,7 @@ if(SCENEOS_SHELL_SELF_TEST)
     add_custom_command(OUTPUT "${INTENT_VECTORS}"
         COMMAND "${SCENEOS_PYTHON}" "${TRAINER}" --vectors "${INTENT_VECTORS}"
         DEPENDS "${TRAINER}" automation/intents.json automation/held-out.json VERBATIM)
-    target_sources(scene-user-commands PRIVATE "${INTENT_VECTORS}" programs/intent_test.c)
+    target_sources(scene-user-commands PRIVATE "${INTENT_VECTORS}" programs/intent_test.c programs/link_test.c)
     target_include_directories(scene-user-commands PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
     target_sources(scene-user-commands PRIVATE programs/stream_test.c programs/request_test.c)
     target_sources(scene-user-commands PRIVATE programs/automation_test.c automation/json.c

@@ -343,7 +343,7 @@ jobs:
       - name: Validate VFS and FAT32 with PIC and TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --files --pic --tsc-clock --timeout 45
 
-      - name: Validate cp, mv, shell pipelines, double arithmetic and redirection
+      - name: Validate the PIE loader, TLS, RELRO, invalid dependencies, cp, mv and pipelines
         run: python3 tools/scenectl.py smoke --shell --timeout 45
 
       - name: Check service request isolation, shared archive offsets and pipes across eight CPUs

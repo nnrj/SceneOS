@@ -79,6 +79,25 @@ int64_t scene_process_memory(uint64_t number, uintptr_t value) {
         scene_region_unmap(p->space, &p->regions, value);
 }
 
+int64_t scene_process_link(uint64_t mode, uintptr_t address, size_t length) {
+    if (scene_cpu_current()) {
+        return -SCENE_EINVAL;
+    }
+    const uint64_t state = scene_condition_lock();
+    struct process *p = current();
+    if (!p || p->profile != SCENE_PROCESS_LINKER) {
+        scene_condition_unlock(state);
+        return -SCENE_EACCES;
+    }
+    if (mode == SCENE_LINK_FINISH && !address && !length) {
+        p->profile = SCENE_PROCESS_NATIVE;
+        scene_condition_unlock(state);
+        return 0;
+    }
+    scene_condition_unlock(state);
+    return scene_region_seal(p->space, &p->regions, address, length, mode);
+}
+
 scene_pid scene_process_current(void) {
     const uint64_t state = scene_condition_lock();
     const struct process *p = current();
@@ -95,7 +114,7 @@ bool scene_process_authorized(uint64_t number, uint64_t operation) {
     }
     const enum scene_process_profile profile = p->profile;
     scene_condition_unlock(state);
-    if (profile == SCENE_PROCESS_NATIVE) {
+    if (profile == SCENE_PROCESS_NATIVE || profile == SCENE_PROCESS_LINKER) {
         return true;
     }
     /* CPU and clock are also available via the read-only scalar fast path.
@@ -221,7 +240,8 @@ bool scene_process_spawn_streams(scene_image_loader loader, const void *image,
     enum scene_process_profile profile, scene_pid *pid) {
     struct scene_preemption_info info;
     if (loader == 0 || pid == 0 || argc > SCENE_ARG_MAX || (argc != 0 && argv == 0) ||
-        (profile != SCENE_PROCESS_NATIVE && (profile != SCENE_PROCESS_RESPONDER || streams)) ||
+        (profile != SCENE_PROCESS_NATIVE && profile != SCENE_PROCESS_LINKER &&
+            (profile != SCENE_PROCESS_RESPONDER || streams)) ||
         !scene_thread_preemption_get_info(&info) ||
         info.quantum_ticks == 0 || !scene_thread_preempt_disable()) {
         return false;
@@ -232,7 +252,7 @@ bool scene_process_spawn_streams(scene_image_loader loader, const void *image,
         p->space = SCENE_KERNEL_SPACE;
         p->image = (struct scene_image_start){0};
         p->profile = profile;
-        scene_files_init(&p->files, profile == SCENE_PROCESS_NATIVE ? scene_process_files() : 0);
+        scene_files_init(&p->files, profile == SCENE_PROCESS_RESPONDER ? 0 : scene_process_files());
         if ((streams == 0 || scene_files_redirect(&p->files, streams->input, streams->output)) &&
             next_pid <= INT64_MAX && scene_space_create(&p->space) &&
             loader(p->space, image, &p->image) && prepare_stack(p) &&

@@ -22,9 +22,9 @@ import urllib.request
 import zipfile
 
 if __package__:
-    from . import audio_check, console_check, data_disk, desktop_check, network_check, pci_check, qemu_monitor, text_assets
+    from . import audio_check, console_check, data_disk, desktop_check, link_check, network_check, pci_check, qemu_monitor, text_assets
 else:
-    import audio_check, console_check, data_disk, desktop_check, network_check, pci_check, qemu_monitor, text_assets
+    import audio_check, console_check, data_disk, desktop_check, link_check, network_check, pci_check, qemu_monitor, text_assets
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -544,8 +544,10 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
         for name in ("init", "echo", "sh", "cat", "ls", "lspci", "cpu", "pwd", "upper", "wc",
                      "desktop", "terminal", "counter", "sleep", "calc", "mkdir", "rmdir", "rm",
                      "cp", "mv", "calculator", "browse", "settings", "play", "netd", "net",
-                     "aid", "ai", "intent")
+                     "aid", "ai", "intent", "ld-scene")
     }
+    for name in ("scene-c@1", "scene-arithmetic@1"):
+        programs[f"share/{name}"] = (build_directory / "bin" / f"{name}.elf").read_bytes()
     if getattr(arguments, "network", False):
         programs["bin/net_test"] = (build_directory / "bin" / "net_test.elf").read_bytes()
     if audio_smoke(arguments):
@@ -558,6 +560,7 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
     if getattr(arguments, "files", False):
         programs["bin/files"] = (build_directory / "bin" / "files.elf").read_bytes()
     if getattr(arguments, "shell", False):
+        programs.update(link_check.fixtures(build_directory / "bin"))
         programs["bin/commands"] = (build_directory / "bin" / "commands.elf").read_bytes()
         programs["share/offsets.bin"] = b"".join(
             value.to_bytes(4, "little") + (value ^ 0xffffffff).to_bytes(4, "little")
@@ -1339,6 +1342,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     if arguments.files or arguments.shell or arguments.audio or arguments.network:
         expected += ("Process and file slab reclamation: verified",)
     if arguments.shell:
+        expected += tuple("ld-scene  " + error for error in link_check.ERRORS)
+        expected += ("ELF dependencies, constructors, dynamic TLS, RELRO, NX and rejection verified",)
         stream_cpus = 1 if arguments.pic else (1 << arguments.cpus) - 1
         expected += (
             f"Pipe read CPU mask: {stream_cpus}",
@@ -1440,6 +1445,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "Rejected malformed initramfs and ELF64 images",
             "ELF64 TLS guard pages, legacy image and allocation rollback: verified",
             "Anonymous page rollback and image collision protection: verified",
+            "Linker seal bounds, overlap rollback and immutable permissions: verified",
             "User anonymous isolation, guards, reuse and NX: verified",
             "User monotonic sleep: verified",
             "User full argument vector and length bounds: verified",

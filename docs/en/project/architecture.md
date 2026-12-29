@@ -185,8 +185,9 @@ using a single-use token. Expiry, revocation and exit terminate waits.
 Kernel join claims ordinary workers exclusively. The process layer collects
 process threads. Each CPU preserves x87, MMX and SSE2 on every switch.
 The switch also preserves FS and GS. Static ELF64 loads initialize PT_TLS for
-the single migratable user thread in each process. Dynamic TLS remains part of
-dynamic linking.
+the single migratable user thread in each process. The [user linker](../api/runtime-linking.md)
+lays out PIE and library TLS in that process. It resolves symbols and seals
+code and RELRO before running constructors or calling the entry.
 
 Limine supplies a [boot filesystem](../development/user-programs.md) as a
 separate module. The kernel indexes read-only files, maps static ELF64 segments

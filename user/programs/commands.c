@@ -59,6 +59,7 @@ extern int stream_peer(int argc, char **argv);
 extern int request_test(void);
 extern int automation_test(void);
 extern int intent_test(void);
+extern int link_test(void);
 extern int request_peer_test(char mode);
 
 int main(int argc, char **argv) {
@@ -68,6 +69,11 @@ int main(int argc, char **argv) {
     if (argc > 1) {
         return stream_peer(argc, argv);
     }
+    const int linking = link_test();
+    if (linking) {
+        return 500 + linking;
+    }
+    puts("ELF dependencies, constructors, dynamic TLS, RELRO, NX and rejection verified");
     const int requests = request_test();
     if (requests) {
         return 70 + requests;

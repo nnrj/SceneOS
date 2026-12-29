@@ -1,8 +1,8 @@
 bits 64
 default rel
 section .text
+%ifndef SCENE_SHARED
 global _start
-global scene_raw_call
 extern main
 extern _Exit
 _start:
@@ -13,8 +13,10 @@ _start:
     mov edi, eax
     call _Exit
     ud2
+%endif
 
 ; C passes (number, a, b, c, d) in RDI, RSI, RDX, RCX, R8.
+global scene_raw_call
 scene_raw_call:
     mov rax, rdi
     mov rdi, rsi

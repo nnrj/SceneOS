@@ -152,6 +152,21 @@ static bool region_rollback(void) {
             return false;
         }
     }
+    /* A bad span cannot partially revoke the first page. A sealed
+     * read-only page cannot be upgraded to executable. */
+    if (scene_region_seal(space, &regions, base + 1, 4096, SCENE_LINK_READ) != -SCENE_EINVAL ||
+        scene_region_seal(space, &regions, base, 4095, SCENE_LINK_EXEC) != -SCENE_EINVAL ||
+        scene_region_seal(space, &regions, base, 16384, SCENE_LINK_READ) != -SCENE_EINVAL ||
+        scene_region_seal(space, &regions, base + 4096, 4096, SCENE_LINK_READ) ||
+        scene_region_seal(space, &regions, base, 8192, SCENE_LINK_EXEC) != -SCENE_EACCES ||
+        !scene_space_query(space, base, &physical, &flags) || flags != rw ||
+        !scene_space_query(space, base + 4096, &physical, &flags) || flags != SCENE_PAGE_USER ||
+        scene_region_seal(space, &regions, base, 4096, SCENE_LINK_EXEC) ||
+        !scene_space_query(space, base, &physical, &flags) ||
+        flags != (SCENE_PAGE_USER | SCENE_PAGE_EXECUTABLE)) {
+        return false;
+    }
+    scene_log_line("Linker seal bounds, overlap rollback and immutable permissions: verified");
     if (scene_region_unmap(space, &regions, base) != 0 ||
         scene_physical_free_pages() != free || scene_paging_owned_table_count() != tables) {
         return false;

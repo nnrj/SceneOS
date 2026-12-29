@@ -26,6 +26,7 @@ const struct scene_file_image *scene_initramfs_open(
     const struct scene_initramfs *fs, const char *path, bool executable
 );
 struct scene_image_start;
+bool scene_elf_interpreted(const struct scene_file_image *file);
 bool scene_elf_load(scene_space_id space, const void *image, struct scene_image_start *start);
 
 #endif

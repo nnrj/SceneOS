@@ -348,7 +348,7 @@ Dev 使用无日志旧盘，Release 使用带日志新盘。只在首轮核验�
 子进程收到完整的 16 项参数向量。
 `python tools/scenectl.py smoke --block --slow-disk --timeout 20` 复验延迟写入。
 
-`python tools/scenectl.py smoke --shell --timeout 45` 验证用户态 Shell、命令流、
+`python tools/scenectl.py smoke --shell --timeout 45` 验证动态链接与 TLS、用户态 Shell、命令流、
 三段管道、FAT32 重定向、二进制复制、移动和重名保护。专项互斥，支持 PIC、TSC 和 Release。详见[用户程序](user-programs.md)。
 
 `python tools/scenectl.py smoke --clock-check --timeout 10` 验证 CPUID 频率

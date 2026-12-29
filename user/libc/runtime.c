@@ -3,7 +3,13 @@
 #include <string.h>
 
 extern int64_t scene_raw_call(uint64_t number, uint64_t a, uint64_t b, uint64_t c, uint64_t d);
+#if defined(SCENE_INTERPRETER_RUNTIME)
+/* Leave the entire static TLS template to the application. The linker
+ * runs before any application code in the single startup thread. */
+static int last_error;
+#else
 static _Thread_local int last_error;
+#endif
 
 int *scene_errno_location(void) {
     return &last_error;

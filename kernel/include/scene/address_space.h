@@ -20,6 +20,8 @@ bool scene_space_map(
     scene_space_id id, uintptr_t address, uint64_t flags, const void *data, size_t size
 );
 bool scene_space_unmap(scene_space_id id, uintptr_t address);
+/* Permanently drop write access to one private RW/NX leaf. */
+bool scene_space_seal(scene_space_id id, uintptr_t address, bool executable);
 bool scene_space_query(
     scene_space_id id, uintptr_t address, uint64_t *physical, uint64_t *flags
 );

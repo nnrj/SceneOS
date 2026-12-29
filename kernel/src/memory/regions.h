@@ -13,5 +13,7 @@ struct scene_regions {
 
 int64_t scene_region_map(scene_space_id space, struct scene_regions *regions, size_t bytes);
 int64_t scene_region_unmap(scene_space_id space, struct scene_regions *regions, uintptr_t base);
+int64_t scene_region_seal(scene_space_id space, const struct scene_regions *regions,
+    uintptr_t address, size_t length, uint64_t mode);
 
 #endif

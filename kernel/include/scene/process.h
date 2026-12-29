@@ -29,7 +29,7 @@ struct scene_streams {
     uint64_t input;
     uint64_t output;
 };
-enum scene_process_profile { SCENE_PROCESS_NATIVE, SCENE_PROCESS_RESPONDER };
+enum scene_process_profile { SCENE_PROCESS_NATIVE, SCENE_PROCESS_RESPONDER, SCENE_PROCESS_LINKER };
 bool scene_process_spawn_streams(scene_image_loader loader, const void *image,
     size_t argc, const char *const *argv, const struct scene_streams *streams,
     enum scene_process_profile profile, scene_pid *pid);

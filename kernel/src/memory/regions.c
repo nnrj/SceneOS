@@ -76,6 +76,37 @@ int64_t scene_region_map(scene_space_id space, struct scene_regions *regions, si
     return -SCENE_ENOSPC;
 }
 
+int64_t scene_region_seal(scene_space_id space, const struct scene_regions *regions,
+        uintptr_t address, size_t length, uint64_t mode) {
+    if (!length || length > SCENE_REGION_MAX || ((address | length) & (SCENE_PAGE_SIZE - 1U)) ||
+        (mode != SCENE_LINK_READ && mode != SCENE_LINK_EXEC)) {
+        return -SCENE_EINVAL;
+    }
+    for (size_t i = 0; i < SCENE_REGION_COUNT; ++i) {
+        const uintptr_t base = slot_base(i);
+        if (address < base || length > regions->bytes[i] ||
+            address - base > regions->bytes[i] - length) {
+            continue;
+        }
+        /* The only owner is this thread. Validate the entire span before
+         * changing a leaf, including overlaps with previous seals. */
+        for (size_t j = 0; j < length; j += SCENE_PAGE_SIZE) {
+            uint64_t physical, flags;
+            if (!scene_space_query(space, address + j, &physical, &flags) ||
+                flags != (SCENE_PAGE_USER | SCENE_PAGE_WRITABLE)) {
+                return -SCENE_EACCES;
+            }
+        }
+        for (size_t j = 0; j < length; j += SCENE_PAGE_SIZE) {
+            if (!scene_space_seal(space, address + j, mode == SCENE_LINK_EXEC)) {
+                scene_panic("Linker region changed during sealing");
+            }
+        }
+        return 0;
+    }
+    return -SCENE_EINVAL;
+}
+
 int64_t scene_region_unmap(scene_space_id space, struct scene_regions *regions, uintptr_t base) {
     for (size_t i = 0; i < SCENE_REGION_COUNT; ++i) {
         if (regions->bytes[i] != 0 && slot_base(i) == base) {

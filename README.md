@@ -108,8 +108,10 @@ schedulable CPU. In Terminal use `cpu` to inspect affinity and `cpu 1 calc 1+2`
 to run a child on the second CPU. Shared services still run on the BSP.
 `smoke --smp` checks CPU identity, interrupt routing, cross-CPU release and TLB invalidation.
 Add `--cpus 2 --cpu-slots 8` to exercise six offline MADT slots.
-Normal boot enables two-tick preemption and loads [static ELF64 programs](docs/en/development/user-programs.md)
-from an initramfs. The loader supports local-exec TLS. User programs can use
+Normal boot enables two-tick preemption and loads [ELF64 programs](docs/en/development/user-programs.md)
+from an initramfs. Static programs use local-exec TLS. The [user linker](docs/en/api/runtime-linking.md)
+loads PIEs and their versioned libraries, including TLS and RELRO. Try `calc 6*7 | cat`
+in Terminal to exercise both `scene-c@1` and `scene-arithmetic@1`. User programs can use
 `_Thread_local` and `<errno.h>` alongside the existing negative error returns.
 The bootstrap thread drives interruptible idle and bounded
 timer dispatch. The user process `/bin/init` spawns `/bin/echo` and waits for

@@ -37,7 +37,7 @@ init，串口报告 `Init process reaped`。运行库的架构入口、系统调
 位于 `user/arch/x86_64`，`user/libc` 提供字符串与内存操作、输出、进程和消息函数。
 它使用 SceneOS 早期接口，尚未提供完整 POSIX 兼容性。
 
-## 加载边界
+## 静态程序加载边界
 
 内核按 [ELF 程序头](https://gabi.xinuos.com/elf/07-pheader.html)校验小端
 x86-64 静态 ET_EXEC。最多 64 个程序头和 4096 个映像页。PT_LOAD 按虚拟地址
@@ -57,7 +57,25 @@ x86-64 静态 ET_EXEC。最多 64 个程序头和 4096 个映像页。PT_LOAD �
 [LLD 的 x86-64 Variant II 计算](https://github.com/llvm/llvm-project/blob/main/lld/ELF/InputSection.cpp)，在指针下方预留对齐填充，
 使模板起点与原虚拟地址对齐余数相同。映射私有可写 NX 页后复制初始化数据，
 其余清零。下方保留一页，禁止映像覆盖。无 PT_TLS 的旧程序无需额外页。
-`_Thread_local` 可用于静态程序，运行库已使用它保存 `errno`。动态 TLS 留到动态链接阶段。
+`_Thread_local` 可用于静态程序，运行库已使用它保存 `errno`。
+
+## 动态程序
+
+普通终端可执行 `calc '(1.5+2)*3' | cat`，输出 `10.5`。同一套算术实现由静态
+桌面计算器使用，也构建为 `scene-arithmetic@1`。后者和命令行计算器都使用
+`scene-c@1`。用户态加载器会把同一库身份解析到进程内同一模块。
+
+在 `user/loader/runtime.cmake` 用 `scene_shared(target identity sources...)`
+构建库，`scene_pie(name sources...)` 构建程序。通过 `scene_needs(target library)`
+声明每条直接依赖。构建工具将程序和库分别放入启动归档的 `bin/` 和 `share/`。
+编译器使用 PIC，链接使用 SysV 哈希、立即绑定、不可执行栈和 RELRO。
+现阶段使用默认可见性和[动态启动 ABI](../api/runtime-linking.md)，库接口需避免同名冲突。
+
+`python tools/scenectl.py smoke --shell --cpus 4 --timeout 45` 运行实际管道、
+跨库调用和独立子进程，校验构造与反向析构顺序、跨页零初始化、TLS 对齐、
+错误码、RELRO/代码写保护与数据页不可执行。仅该专项打包的异常映像用于检查
+缺库、错误身份、库名中的路径分隔符、符号缺失、错误表项、越界和栈权限。逐一核对退出码
+126、诊断和应用输出为空，最后从相对路径再次成功启动。
 
 ## 验收
 

@@ -676,6 +676,31 @@ bool scene_space_map(
     return mapped;
 }
 
+bool scene_space_seal(scene_space_id id, uintptr_t address, bool executable) {
+    if (!scene_arch_interrupts_enabled() || scene_cpu_current() != 0 || address < SCENE_PAGE_SIZE ||
+        address >= SCENE_USER_LIMIT || (address & (SCENE_PAGE_SIZE - 1U))) {
+        return false;
+    }
+    const bool acquired = scene_memory_guard_enter();
+    struct scene_space *space = find_space(id);
+    uint64_t physical, flags;
+    bool changed = false;
+    if (space && translate_page(space->root, address, &physical, &flags) &&
+        flags == (SCENE_PAGE_USER | SCENE_PAGE_WRITABLE)) {
+        volatile uint64_t *table = physical_table(space->root);
+        for (size_t level = 3; level; --level) {
+            table = physical_table(table[index_at(address, level)] & X86_PAGE_ADDRESS_MASK);
+        }
+        volatile uint64_t *entry = &table[index_at(address, 0)];
+        /* One aligned store. Never expose a writable executable leaf. */
+        *entry &= ~(X86_PAGE_WRITABLE | (executable ? X86_PAGE_NO_EXECUTE : 0));
+        scene_smp_invalidate(address);
+        changed = true;
+    }
+    scene_memory_guard_leave(acquired);
+    return changed;
+}
+
 bool scene_space_unmap(scene_space_id id, uintptr_t address) {
     if (!scene_arch_interrupts_enabled() || scene_cpu_current() != 0 || address >= SCENE_USER_LIMIT) {
         return false;

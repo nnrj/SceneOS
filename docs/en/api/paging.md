@@ -58,6 +58,7 @@ root runs, generic map, map_new and unmap may only modify the shared higher half
 | `scene_space_destroy(id)` | Release the root, owned tables and leaves. Reject the kernel root, invalid IDs, active or pinned roots |
 | `scene_space_current()` | Return the active space ID |
 | `scene_space_map(id, va, flags, data, size)` | Require a nonzero aligned lower-half user address and USER. Allocate a zeroed page and copy 0 to 4096 bytes from kernel memory before publishing it |
+| `scene_space_seal(id, va, executable)` | BSP changes a user RW/NX leaf once to R or RX and invalidates it across CPUs. The caller checks allocation boundaries |
 | `scene_space_unmap(id, va)` | Remove and free a user page and prune empty private tables |
 | `scene_space_query(id, va, physical, flags)` | Get the physical byte address and effective flags. Both outputs must be distinct and non-null. Failure preserves them |
 | `scene_space_read(id, va, buffer, size)` | Copy from the specified space to a kernel buffer |

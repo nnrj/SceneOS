@@ -829,7 +829,7 @@ python tools/scenectl.py smoke --mouse --timeout 10
   无 TLS 模板、父子隔离、休眠和孤儿回收。进程专项独立验证不同 FS 基址与 GS 选择子。
 - `build/verify/memory-20261229/tls/` 21 组 Dev/Release 通过。含 WHPX、
   PIT 和本地计时器、四核普通桌面、IPC、文件重启、Shell 和两种预设默认启动。
-  M3 单 BSP 初版完成。每个进程仍限一条用户线程。动态 TLS 留到动态链接阶段。
+  M3 单 BSP 初版完成。每个进程仍限一条用户线程。动态 TLS 在下文的 M6 动态启动阶段接入。
 
 ### 2026-12-29 M4 FAT32 子目录和文件删除
 
@@ -1226,6 +1226,17 @@ python tools/scenectl.py smoke --mouse --timeout 10
 - intent2 揭示超长参数登记次序与 COM1 早期通知竞争，已修正。intent3 最终 13 组通过，
   覆盖双配置 Shell、USB 与 PS/2 桌面、两种网卡串口、进程、IPC、AHCI、网络和普通启动。
 
+### M6 ELF 动态启动
+
+- [启动 ABI](docs/zh/api/runtime-linking.md)保留静态 ET_EXEC。内核识别 PIE 并选择
+  `/bin/ld-scene`，加载器按广度优先解析系统库的精确 SONAME，完成七种 RELA、
+  启动期 TLS、代码页与 RELRO 封闭。调用 50 仅授权本次加载，执行任何构造函数前失效。
+  `calc '(1.5+2)*3' | cat` 通过两个库输出 10.5。每个进程独立映射，不共享物理页。
+- [验收](docs/zh/development/user-programs.md)记录于 build/verify/memory-20261229。
+  ld2 暴露样本名冲突，修正后 ld3 八组通过，含三种 Shell、USB 确认与普通启动。
+  ld4 增加内核越界与重叠封页检查，双调度配置和八核 Shell 通过。
+  新库改变归档索引，更新 files 全十项核对后，ld5 的 AHCI 与 virtio-blk 双启动恢复通过。
+
 ## 建议下一步
 
 交互目标已达到。M1 初版完成，保留 M2 及以后未完项，并发审计随新模块持续更新。
@@ -1234,7 +1245,8 @@ python tools/scenectl.py smoke --mouse --timeout 10
    保留 M2 真机电源状态与变频验收。
 2. M4 初版完成。Files 已接入现有 VFS，三种磁盘路径共用块队列与日志。
 3. M5 定宽桌面初版完成。M6 已接入 PCI、MSI-X、DMA、virtio-blk 和跨核块请求。
-   USB HID、HDA 输出、AHCI、两种网卡、IPv4、DNS、TCP、aid 网关和受限模型已接入。接续动态加载 ABI、用户态链接与应用包，
+   USB HID、HDA 输出、AHCI、两种网卡、IPv4、DNS、TCP、aid 网关和受限模型已接入。动态启动已接入。
+   接续应用包、私有与用户级并列运行库、安装及回滚，
    持续完善共享服务并发与 ACPI，保留路线图远期工作。
 
 每个阶段都应同步：实现、自动化 QEMU 验收、CI、中英文项目/开发/API 文档。
