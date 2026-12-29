@@ -998,7 +998,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         expect("copied bytes in Terminal", lambda f: prompt(f, 10) and
                text_at(f, 64, 341, "hello", 2, 0xE3EDF0, TERM))
         move(825, 602)
-        command_line("ai open Calculator")
+        command_line("ai ask calculator")
         expect("named application awaiting consent", lambda f: review(f) and
                text_at(f, 236, 364, "Calculator", 2, 0x142E40, 0xF8FAFB))
         keys("ctrl-ret")

@@ -22,7 +22,7 @@ Use `.\run.ps1 --usb` for an xHCI keyboard and absolute tablet, or
 `.\run.ps1 --usb mouse` for relative motion. The ordinary boot keeps PS/2.
 [USB checks](docs/en/development/usb.md) include live removal and reconnection.
 
-Use `ai calc '6*7'` or `ai open Calculator` in Terminal.
+Use `ai ask 'please calculate this' '6*7'` or `ai ask calculator` in Terminal.
 [Automation](docs/en/development/automation.md) runs in user space on every boot.
 Confirm a launch with Ctrl+Enter or the green button. F10 opens the session log.
 

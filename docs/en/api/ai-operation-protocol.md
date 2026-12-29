@@ -49,6 +49,7 @@ native application environment still allows direct VFS calls.
 | Action | Capability | Required arguments | Result and restrictions |
 | --- | --- | --- | --- |
 | system.info | system.read | {} | uptime_ns, schedulable cpu_mask |
+| system.propose | intent.classify | text | Proposal only. Returns action, app, operands, score and margin |
 | system.calculate | math.evaluate | expression | Decimal string value from calc, invalid_expression on error |
 | process.info | process.self | {} | Caller pid and current parent from the live request |
 | network.info | network.status | {} | Link and IPv4 configured booleans from netd, unavailable without service |
@@ -68,6 +69,16 @@ empty components, dot traversal, tilde aliases and the root data files
 SCENE.CFG and SCENE.TMP are denied. Invalid scope returns `scope_denied`.
 FAT comparison rules still apply. No arbitrary executable, shell string,
 deletion, keystroke or approval field is accepted.
+
+Proposal text takes 1–256 UTF-8 bytes. The model returns a numeric class and
+integer scores. The gateway maps ten classes to system, process, network or
+window summaries, calculation, metadata, copy and three app launches. Only
+window.open has a nonempty app. The operand count is zero, one expression
+or path, or two paths. Score and lead over the runner-up use thousandths
+with minima of 470 and 110. Abstention returns `unknown_intent`, an absent
+model `unavailable`. Inference calls are capped at one second. A proposal
+carries no parameters, consent or rights. Audit omits the phrase. Submit an
+independent, fully checked action request for execution.
 
 ## Confirmation, replay and audit
 

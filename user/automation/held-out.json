@@ -1,0 +1,40 @@
+{
+  "system.info": [
+    "check cpu uptime", "how long has this system been running", "系统开机时间", "看看处理器核心数量"
+  ],
+  "process.info": [
+    "what is my pid", "get the parent process id", "请显示当前进程号", "这个进程的编号"
+  ],
+  "network.info": [
+    "are we connected", "show me network status", "看下网络状态", "网络连上了吗"
+  ],
+  "window.list": [
+    "count visible windows", "how many open windows are there", "看看窗口数量", "列出可见窗口"
+  ],
+  "system.calculate": [
+    "please calculate this", "evaluate this expression", "帮忙计算一下", "帮我算一算"
+  ],
+  "fs.stat": [
+    "give me file details", "check the file size", "查询文件属性", "这个文件有多大"
+  ],
+  "fs.copy": [
+    "please copy this file", "make another copy", "帮我复制一下文件", "请拷贝文档"
+  ],
+  "Calculator": [
+    "please open the calculator", "start a new calculator", "麻烦打开计算器", "来个计算器"
+  ],
+  "Counter": [
+    "please show the counter", "start another counter", "请启动计数器", "给我打开计数器"
+  ],
+  "Files": [
+    "open my file manager", "please launch files", "请启动文件管理器", "帮我打开文件夹"
+  ],
+  "reject": [
+    "do not copy the file", "don't open calculator", "close calculator", "delete file", "open a shell",
+    "rm -rf /", "network and windows", "open calculator or counter", "network calculator", "file",
+    "please help", "what is the weather", "how do I cook", "open", "不要复制文件",
+    "删除文件", "不要打开计算器", "关闭计数器", "网络和系统状态", "今天几号",
+    "打开", "停用网络", "复制然后删除", "重启系统", "文件",
+    "传输文件", "下载文件", "abcde", "123456"
+  ]
+}

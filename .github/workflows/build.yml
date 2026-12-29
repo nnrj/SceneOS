@@ -20,6 +20,9 @@ jobs:
       - name: Verify offline glyphs, Unicode properties, conformance vectors and input data
         run: python3 tools/text_assets.py
 
+      - name: Evaluate offline intent routing and abstention on held-out text
+        run: python3 tools/intent_model.py
+
       - name: Install ephemeral host tools
         run: |
           sudo apt-get update

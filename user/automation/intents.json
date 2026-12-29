@@ -1,0 +1,74 @@
+{
+  "system.info": [
+    "system information", "show cpu count", "system uptime", "how long has the system been running", "available cpus",
+    "cpu mask", "system status", "uptime", "cpu", "系统信息",
+    "看看系统", "查看系统状态", "运行时间", "开机多久了", "处理器数量",
+    "多少个核心", "系统运行多久", "有哪些处理器"
+  ],
+  "process.info": [
+    "process information", "show my pid", "current process", "parent process", "what is my process id",
+    "current pid", "parent pid", "pid", "my process", "进程信息",
+    "我的进程号", "查看进程", "父进程", "当前进程", "进程编号",
+    "进程号是多少", "进程身份", "查询父进程"
+  ],
+  "network.info": [
+    "network status", "check the network", "is the connection online", "am i connected", "network connection",
+    "link status", "show connectivity", "network", "internet connection", "网络状态",
+    "检查网络", "联网了吗", "网络连接", "当前网络", "查看网卡",
+    "能上网吗", "是否联网", "查看连接状态"
+  ],
+  "window.list": [
+    "list windows", "count windows", "show open windows", "how many windows", "window count",
+    "which windows are visible", "list visible windows", "minimized windows", "windows", "窗口列表",
+    "有几个窗口", "查看窗口", "打开了多少窗口", "窗口数量", "显示窗口列表",
+    "最小化窗口", "列出所有窗口", "可见窗口"
+  ],
+  "system.calculate": [
+    "calculate", "evaluate expression", "work out the result", "compute the answer", "calculate expression",
+    "arithmetic", "evaluate", "do the math", "compute", "计算",
+    "帮我算一下", "求值", "算一算", "计算表达式", "算个数",
+    "做算术", "计算结果", "算一下"
+  ],
+  "fs.stat": [
+    "file size", "size of file", "file details", "show file metadata", "how big is the file",
+    "file information", "inspect file", "stat", "metadata", "文件信息",
+    "文件大小", "查看文件属性", "查询文件大小", "文件有多大", "查看大小",
+    "文件类型", "检查文件", "文件详情"
+  ],
+  "fs.copy": [
+    "copy a file", "make a copy", "duplicate file", "copy data", "copy",
+    "duplicate", "copy a document", "duplicate document", "make a duplicate", "复制文件",
+    "拷贝一份", "复制一份", "拷贝文件", "复制", "拷贝",
+    "制作副本", "备份文件", "复制文档"
+  ],
+  "Calculator": [
+    "open calculator", "launch the calculator", "start calculator", "calculator app", "show calculator",
+    "run calculator", "bring up calculator", "calculator", "open a new calculator", "打开计算器",
+    "启动计算器", "运行计算器", "计算器", "打开一个计算器", "显示计算器",
+    "调出计算器", "开启计算器", "请打开计算器"
+  ],
+  "Files": [
+    "open files", "launch files app", "show file manager", "start the file manager", "open file browser",
+    "browse files", "files app", "file manager", "file browser", "打开文件管理器",
+    "启动文件管理器", "浏览文件", "打开文件浏览器", "文件管理器", "查看文件夹",
+    "显示文件管理器", "运行文件管理器", "打开文件夹"
+  ],
+  "Counter": [
+    "open counter", "launch counter", "start a counter", "counter app", "show the counter",
+    "run counter", "bring up counter", "counter", "open a new counter", "打开计数器",
+    "启动计数器", "运行计数器", "计数器", "打开一个计数器", "显示计数器",
+    "调出计数器", "开启计数器", "请打开计数器"
+  ],
+  "veto": [
+    "no", "not", "never", "without", "cancel",
+    "stop", "quit", "close", "delete", "remove",
+    "erase", "move", "overwrite", "format", "send",
+    "upload", "download", "install", "reboot", "password",
+    "shell", "sudo", "kill", "rm", "and",
+    "or", "then", "instead", "不", "别",
+    "勿", "没", "停", "删", "移",
+    "取消", "关闭", "覆盖", "格式", "发送",
+    "传输", "上传", "下载", "重启", "密码",
+    "安装", "或者", "然后", "同时", "并且"
+  ]
+}

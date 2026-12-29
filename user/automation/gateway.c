@@ -1,4 +1,5 @@
 #include "gateway.h"
+#include "intent.h"
 #include "review.h"
 #include <string.h>
 
@@ -15,6 +16,7 @@ static const struct {
     [COPY] = {"fs.copy", "fs.create", "source", "destination"},
     [WINDOW_LIST] = {"window.list", "window.read", 0, 0},
     [WINDOW_OPEN] = {"window.open", "window.launch", "app", 0},
+    [PROPOSE] = {"system.propose", "intent.classify", "text", 0},
 };
 
 #define AUDIT_COUNT 128U
@@ -102,7 +104,8 @@ static const char *decode(struct json_doc *doc, struct ai_command *cmd) {
             return "invalid_arguments";
         }
     }
-    if (cmd->action == AUDIT && !identifier(cmd->first)) {
+    if ((cmd->action == AUDIT && !identifier(cmd->first)) ||
+            (cmd->action == PROPOSE && strlen(cmd->first) > INTENT_TEXT)) {
         return "invalid_arguments";
     }
     struct json_field *options = json_take(doc, 0, "options");

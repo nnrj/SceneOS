@@ -7,6 +7,7 @@ int main(void) {
     if (getppid() || service_pid(SCENE_SERVICE_AUTOMATION) != getpid() || supervisor <= 0) {
         return 1;
     }
+    puts(ai_model_start() ? "aid isolated intent model ready" : "aid intent model unavailable");
     puts("aid scene.ai/1 ready");
     for (;;) {
         struct scene_request r;
@@ -19,6 +20,9 @@ int main(void) {
             return 2;
         }
         if (r.sender == (uint64_t)supervisor && n == 4 && !memcmp(r.bytes, "STOP", 4)) {
+            if (!ai_model_stop()) {
+                return 3;
+            }
             (void)request_reply(r.token, "DONE", 4);
             return 0;
         }

@@ -37,6 +37,42 @@ choose IDs and retry in one process via the [JSON API](../api/ai-operation-proto
 echo '{"protocol":"scene.ai/1","request_id":"n1","action":"system.info","arguments":{}}' | ai request
 ```
 
+## Offline intent recognition
+
+```sh
+ai suggest 'please calculate this'
+ai ask 'please calculate this' '6*7'
+ai ask 'show me network status'
+ai ask 'copy a file' /data/a.txt /data/c.txt
+ai ask calculator
+```
+
+`suggest` only proposes an action. `ask` follows a proposal with a separate
+request ID and explicit operands through the same gateway. Supply expressions
+and paths separately. The model receives only the phrase. Copies and launches
+still require desktop consent. For `unknown_intent`, use an explicit command.
+Missing or extra operands give exit status 2. Both stages share one deadline.
+
+`tools/intent_model.py` builds a deterministic weighted nearest-neighbour index
+from 180 English and Chinese training examples in the repository. The build
+uses local files. Features include English words, Han characters and adjacent
+Han pairs, downweighted by document frequency. Each class takes its highest
+weighted Dice similarity in thousandths. Reject scores below 470, margins below
+110, vetoed terms such as negation and inputs over 128 features. This classifier
+only covers the documented actions. Scores are not calibrated probabilities.
+No user phrases or paths are added to training.
+
+Run `python tools/intent_model.py` for 69 separate held-out examples. Require
+at least 90% coverage on 40 supported requests, no incorrect routing and all
+29 negatives rejected. The first model recognized 37/40, abstained on
+“check cpu uptime”, “系统开机时间” and “帮我复制一下文件”, and rejected 29/29
+negative examples. This small set cannot establish accuracy on new wording.
+The shell test compares guest labels, scores and margins to the reference
+for every example. It launches a restricted process via a path with a dot
+component and checks denials for redirection, files, devices, spawn and
+outbound IPC. Desktop tests follow `ai ask calculator` through consent,
+calculation and exit. Serial tests cover Chinese calculation and refusal.
+
 ## Acceptance
 
 ```powershell

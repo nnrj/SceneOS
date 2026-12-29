@@ -157,6 +157,8 @@ const char *ai_execute(struct ai_command *cmd, struct json_output *out) {
     }
     cmd->decision = "allow";
     switch (cmd->action) {
+        case PROPOSE:
+            return ai_propose(cmd, out);
         case WINDOW_LIST:
             return ai_windows(out);
         case SYSTEM_INFO:

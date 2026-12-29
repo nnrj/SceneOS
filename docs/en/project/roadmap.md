@@ -178,7 +178,7 @@ observable completion criteria.
 - [virtio-rng, DNS A records and alias following](../api/network.md). (Initial UDP version complete, `--network`)
 - [TCP, DNS truncation fallback and shell streams](../development/network.md). (Initial version complete, `--network`, `--headless --net`, hardware and long-run checks pending)
 - [User-space aid, structured actions, desktop consent and session audit](../development/automation.md). (Initial gateway complete, `--shell`, `--automation`)
-- Separate model for the AI service, isolated proposals and rejection checks. Continue permission and audit work.
+- [Offline intent model, restricted responder and refusal checks](../development/automation.md). (Initial version complete, broader coverage, permissions and audit extensions pending)
 - Dynamic linking, application bundles, and side-by-side runtimes.
 - Stable ABI, self-hosting toolchain, and continuous legacy compatibility.
 - GPU acceleration, 3D composition, and a VR shell.

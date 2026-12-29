@@ -42,6 +42,7 @@
 | 操作 | 能力 | 必填参数 | 结果与限制 |
 | --- | --- | --- | --- |
 | system.info | system.read | {} | uptime_ns 和可调度 cpu_mask |
+| system.propose | intent.classify | text | 仅返回 action、app、operands、score、margin，不提交操作 |
 | system.calculate | math.evaluate | expression | calc 计算的十进制字符串 value，失败返回 invalid_expression |
 | process.info | process.self | {} | 活动请求的调用方 pid 和当前 parent |
 | network.info | network.status | {} | netd 的 link 与 IPv4 configured 布尔值，未启动返回 unavailable |
@@ -58,6 +59,13 @@
 拒绝隐藏名、空段、点路径穿越、带波浪线的别名和数据盘根目录的 SCENE.CFG 及 SCENE.TMP。
 越界返回 `scope_denied`。仍按 FAT 规则比较文件名。没有任意可执行文件、Shell 字符串、
 删除、按键注入或自批字段。
+
+提案 text 限 1 至 256 个 UTF-8 字节。模型只返回十类意图编号之一和整数分数。
+网关映射为系统、进程、网络或窗口概况、计算、文件元数据、复制及三种应用启动。
+app 仅在 window.open 时有值。operands 分别为零、一个表达式或路径、两条路径。
+score 和 margin 是千分制相似度与领先分差，最低分别为 470 和 110。拒识返回
+`unknown_intent`，模型缺失返回 `unavailable`，模型调用最多一秒。提案无权携带
+操作参数、确认或权限。审计省略短语。发起实际操作要重新通过校验和确认。
 
 ## 确认、重试与审计
 

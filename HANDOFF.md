@@ -1214,6 +1214,18 @@ python tools/scenectl.py smoke --mouse --timeout 10
   12 组覆盖 PS/2、USB、确认超时与历史、双份 FAT 主机核对、八核 Shell、AHCI 重启、
   普通桌面、网络、串口、进程生命周期及双配置普通启动。独立模型和进程能力限制待实现。
 
+### M6 独立离线意图模型
+
+- `aid` 启动只读归档中的 `/bin/intent` 子进程。内核按映像身份限制为接收和回复，
+  保留只读进程身份、CPU、时钟及退出。禁用主动通信、文件、设备、重定向和再启动。
+  模型只返回编号和分数。网关映射为 [system.propose](docs/zh/api/ai-operation-protocol.md)。
+  `ai suggest '打开计算器'` 只提案，`ai ask calculator` 仍须人工确认。
+- [模型与验收](docs/zh/development/automation.md)采用本地样本，不访问外部服务。
+  180 条训练样本，独立 40 条支持请求识别 37 条，另 3 条拒识。29 条负样本均拒绝。
+  C 实现与 Python 逐条核对标签、分数和分差。范围为十类意图，表达式和路径单独输入。
+- intent2 揭示超长参数登记次序与 COM1 早期通知竞争，已修正。intent3 最终 13 组通过，
+  覆盖双配置 Shell、USB 与 PS/2 桌面、两种网卡串口、进程、IPC、AHCI、网络和普通启动。
+
 ## 建议下一步
 
 交互目标已达到。M1 初版完成，保留 M2 及以后未完项，并发审计随新模块持续更新。
@@ -1222,7 +1234,7 @@ python tools/scenectl.py smoke --mouse --timeout 10
    保留 M2 真机电源状态与变频验收。
 2. M4 初版完成。Files 已接入现有 VFS，三种磁盘路径共用块队列与日志。
 3. M5 定宽桌面初版完成。M6 已接入 PCI、MSI-X、DMA、virtio-blk 和跨核块请求。
-   USB HID、HDA 输出、AHCI、两种网卡、IPv4、DNS、TCP 和 aid 网关已接入。接续独立模型与提案隔离，
+   USB HID、HDA 输出、AHCI、两种网卡、IPv4、DNS、TCP、aid 网关和受限模型已接入。接续动态加载 ABI、用户态链接与应用包，
    持续完善共享服务并发与 ACPI，保留路线图远期工作。
 
 每个阶段都应同步：实现、自动化 QEMU 验收、CI、中英文项目/开发/API 文档。

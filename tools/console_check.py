@@ -69,11 +69,15 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
             raise ValueError(f"COM1 unexpected error: {reply[-140:]!r}")
 
     welcome = until(b"SceneOS serial console") + until(b"/ $ ")
+    # Account for asynchronous boot notices before draining the first command.
+    for notice in (b"aid scene.ai/1 ready", b"netd DHCP lease acquired" if net else b""):
+        if notice and notice not in welcome:
+            welcome += until(notice)
     prefix = '{"protocol":"scene.ai/1","request_id":"cli","ok":'
     check("ai calc '6*7'\r", prefix + 'true,"result":{"value":"42"}}')
+    check("ai ask '帮忙计算一下' '3*9'\r", prefix + 'true,"result":{"value":"27"}}')
+    check("ai suggest '删除文件'\r", prefix + 'false,"error":"unknown_intent"}')
     if net:
-        if b"netd DHCP lease acquired" not in welcome:
-            until(b"netd DHCP lease acquired")
         card = "virtio-net" if net == "virtio" else "e1000"
         check("net info\r", card + " up  52:54:00:12:34:56")
         check("ai net\r", prefix + 'true,"result":{"link":true,"configured":true}}')

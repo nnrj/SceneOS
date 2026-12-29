@@ -131,7 +131,10 @@ control transfers, hotplug and HID reports. Keyboards share modifier and lock
 logic. Pointers support relative motion and normalized absolute positions.
 
 The [automation service](../api/ai-operation-protocol.md) `aid` runs in its own user process.
-It handles versioning, policy, execution and auditing. The kernel registers services and checks
+It handles versioning, policy, execution and auditing. A separate restricted responder,
+`/bin/intent`, classifies text locally. The gateway maps numeric labels to proposals.
+Clients submit explicit operands independently. The model cannot initiate requests
+or access files and devices. The kernel registers services and checks
 identity and communication permissions. The desktop owns input and presentation and confirms
 each file creation or application launch independently.
 

@@ -58,6 +58,7 @@ extern int stream_test(void);
 extern int stream_peer(int argc, char **argv);
 extern int request_test(void);
 extern int automation_test(void);
+extern int intent_test(void);
 extern int request_peer_test(char mode);
 
 int main(int argc, char **argv) {
@@ -87,6 +88,23 @@ int main(int argc, char **argv) {
         return 200;
     }
     puts("Automation identity, JSON, scopes, retries, preview and private audit verified");
+    const int intents = intent_test();
+    if (intents) {
+        return 400 + intents;
+    }
+    if (run("ai ask '帮忙计算一下' '6*7' > /data/answer") ||
+        !check("/data/answer", "{\"protocol\":\"scene.ai/1\",\"request_id\":\"cli\","
+            "\"ok\":true,\"result\":{\"value\":\"42\"}}\n") ||
+        run("ai ask 'delete file' /data/answer > /data/reject") != 1 ||
+        !check("/data/reject", "{\"protocol\":\"scene.ai/1\",\"request_id\":\"proposal\","
+            "\"ok\":false,\"error\":\"unknown_intent\"}\n") ||
+        run("ai ask 'duplicate file' /data/answer") != 2 ||
+        run("ai ask 'copy' /data/answer /data/new") != 1 ||
+        run("ai ask 'open calculator'") != 1 ||
+        unlink("/data/answer") || unlink("/data/reject")) {
+        return 400;
+    }
+    puts("Isolated intent classifier, held-out labels, scores, margins and refusal verified");
     const int streams = stream_test();
     if (streams) {
         return 30 + streams;

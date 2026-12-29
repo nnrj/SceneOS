@@ -116,6 +116,16 @@ unused arguments to be zero. Invalid selectors, reserved arguments, empty masks
 and unavailable bits return `-SCENE_EINVAL` and leave the mask unchanged.
 Only bit zero is available on a single CPU or in PIC mode.
 
+## Restricted responders
+
+The resolved read-only archive image selects an immutable responder profile
+for `/bin/intent`. It does not inherit the parent's descriptors or working
+directory. Redirection is refused. Allowed calls cover exit, PID, parent PID,
+CPU queries, monotonic time and request operations 1, 2 and 3. Other calls
+return -13 including file and device access, service lookup, outgoing calls,
+mailboxes and spawning. Native applications keep their usual permissions.
+Arguments and model scores have no effect on this profile.
+
 ## Synchronous service requests
 
 Requests use a separate queue with mailbox permissions and parent relationships.

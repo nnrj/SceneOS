@@ -208,6 +208,7 @@ static int execute(const char *line, int *stop) {
             puts("Commands  echo cat ls pwd upper wc sleep calc lspci cpu play net ai");
             puts("Files  mkdir rm rmdir cp mv    Try mkdir /data/docs");
             puts("Built-ins  cd help exit    Try sleep 0.5");
+            puts("Offline assistant  ai ask calculator    F10 shows automation history");
             puts("Try: echo hello | upper    or    ls /bin");
             puts("Save: echo notes > /data/a.txt    Read: cat /data/a.txt");
             return 0;

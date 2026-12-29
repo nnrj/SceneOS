@@ -6,7 +6,7 @@
 
 enum ai_action {
     INVALID, SYSTEM_INFO, CALCULATE, PROCESS_INFO, NETWORK_INFO, STAT, AUDIT, COPY,
-    WINDOW_LIST, WINDOW_OPEN
+    WINDOW_LIST, WINDOW_OPEN, PROPOSE
 };
 
 struct ai_command {
@@ -20,6 +20,9 @@ struct ai_command {
 };
 
 void ai_dispatch(const struct scene_request *request);
+bool ai_model_start(void);
+bool ai_model_stop(void);
+const char *ai_propose(const struct ai_command *cmd, struct json_output *out);
 void ai_history(const struct scene_request *request);
 const char *ai_execute(struct ai_command *cmd, struct json_output *result);
 const char *ai_audit(const struct ai_command *cmd, struct json_output *result);

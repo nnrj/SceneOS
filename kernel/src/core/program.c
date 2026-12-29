@@ -29,12 +29,17 @@ static int64_t launch(size_t argc, const char *const *argv, const struct scene_s
     }
     const bool desktop = init != 0 && scene_process_current() == init &&
         image == scene_initramfs_open(&root, "/bin/desktop", true);
+    /* Compare resolved immutable images, including launches via relative paths. */
+    const bool responder = image == scene_initramfs_open(&root, "/bin/intent", true);
+    if (responder && streams) {
+        return -SCENE_EACCES;
+    }
     if (!scene_thread_preempt_disable()) {
         return -SCENE_EINVAL;
     }
     scene_pid pid;
     const bool launched = scene_process_spawn_streams(scene_elf_load, image,
-        argc, argv, streams, &pid);
+        argc, argv, streams, responder ? SCENE_PROCESS_RESPONDER : SCENE_PROCESS_NATIVE, &pid);
     if (launched && desktop) {
         if (!scene_service_desktop(pid)) {
             scene_panic("Cannot register desktop");

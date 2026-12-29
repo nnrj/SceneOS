@@ -298,12 +298,13 @@ void scene_arch_interrupt_dispatch(
             if (scene_cpu_current() && !scene_syscall_local(frame->rax, frame->rdi)) {
                 scene_thread_user_service();
             }
-            if (!user || scene_process_current() == SCENE_KERNEL_PID) {
+            if (!user) {
                 scene_panic("System call outside a user process");
             }
+            const bool allowed = scene_process_authorized(frame->rax, frame->rdi);
             scene_arch_interrupts_enable();
-            frame->rax = (uint64_t)scene_syscall(frame->rax, frame->rdi, frame->rsi,
-                frame->rdx, frame->r10, frame->r8, frame->r9);
+            frame->rax = allowed ? (uint64_t)scene_syscall(frame->rax, frame->rdi, frame->rsi,
+                frame->rdx, frame->r10, frame->r8, frame->r9) : (uint64_t)-SCENE_EACCES;
             scene_arch_interrupts_disable();
             scene_thread_user_return();
         }

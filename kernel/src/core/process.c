@@ -23,6 +23,7 @@ struct process {
     scene_thread_id thread;
     struct scene_image_start image;
     uintptr_t stack;
+    enum scene_process_profile profile;
     bool orphan;
     bool exited;
     struct scene_exit_status status;
@@ -84,6 +85,25 @@ scene_pid scene_process_current(void) {
     const scene_pid pid = p == 0 ? SCENE_KERNEL_PID : p->pid;
     scene_condition_unlock(state);
     return pid;
+}
+
+bool scene_process_authorized(uint64_t number, uint64_t operation) {
+    const uint64_t state = scene_condition_lock();
+    const struct process *p = current();
+    if (!p || !p->pid) {
+        scene_panic("System call outside a user process");
+    }
+    const enum scene_process_profile profile = p->profile;
+    scene_condition_unlock(state);
+    if (profile == SCENE_PROCESS_NATIVE) {
+        return true;
+    }
+    /* CPU and clock are also available via the read-only scalar fast path.
+     * Responders cannot initiate IPC, acquire handles or start children. */
+    return number == SCENE_SYS_EXIT || number == SCENE_SYS_GETPID ||
+        number == SCENE_SYS_GETPPID || number == SCENE_SYS_CPU || number == SCENE_SYS_CLOCK_NS ||
+        (number == SCENE_SYS_REQUEST && (operation == SCENE_REQUEST_NEXT ||
+            operation == SCENE_REQUEST_REPLY || operation == SCENE_REQUEST_PEER));
 }
 
 scene_pid scene_process_parent(void) {
@@ -193,13 +213,15 @@ bool scene_process_spawn(scene_image_loader loader, const void *image, scene_pid
 
 bool scene_process_spawn_args(scene_image_loader loader, const void *image,
     size_t argc, const char *const *argv, scene_pid *pid) {
-    return scene_process_spawn_streams(loader, image, argc, argv, 0, pid);
+    return scene_process_spawn_streams(loader, image, argc, argv, 0, SCENE_PROCESS_NATIVE, pid);
 }
 
 bool scene_process_spawn_streams(scene_image_loader loader, const void *image,
-    size_t argc, const char *const *argv, const struct scene_streams *streams, scene_pid *pid) {
+    size_t argc, const char *const *argv, const struct scene_streams *streams,
+    enum scene_process_profile profile, scene_pid *pid) {
     struct scene_preemption_info info;
     if (loader == 0 || pid == 0 || argc > SCENE_ARG_MAX || (argc != 0 && argv == 0) ||
+        (profile != SCENE_PROCESS_NATIVE && (profile != SCENE_PROCESS_RESPONDER || streams)) ||
         !scene_thread_preemption_get_info(&info) ||
         info.quantum_ticks == 0 || !scene_thread_preempt_disable()) {
         return false;
@@ -209,7 +231,8 @@ bool scene_process_spawn_streams(scene_image_loader loader, const void *image,
     if (p != 0) {
         p->space = SCENE_KERNEL_SPACE;
         p->image = (struct scene_image_start){0};
-        scene_files_init(&p->files, scene_process_files());
+        p->profile = profile;
+        scene_files_init(&p->files, profile == SCENE_PROCESS_NATIVE ? scene_process_files() : 0);
         if ((streams == 0 || scene_files_redirect(&p->files, streams->input, streams->output)) &&
             next_pid <= INT64_MAX && scene_space_create(&p->space) &&
             loader(p->space, image, &p->image) && prepare_stack(p) &&

@@ -370,6 +370,7 @@ def command_configure(arguments: argparse.Namespace) -> None:
             cmake,
             *configure_options,
             "--preset", arguments.preset,
+            f"-DSCENEOS_PYTHON={sys.executable}",
             f"-DSCENEOS_EXCEPTION_SELF_TEST={self_test}",
             f"-DSCENEOS_PAGE_FAULT_SELF_TEST={page_fault_test}",
             f"-DSCENEOS_KEYBOARD_SELF_TEST={keyboard_test}",
@@ -542,7 +543,8 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
         f"bin/{name}": (build_directory / "bin" / f"{name}.elf").read_bytes()
         for name in ("init", "echo", "sh", "cat", "ls", "lspci", "cpu", "pwd", "upper", "wc",
                      "desktop", "terminal", "counter", "sleep", "calc", "mkdir", "rmdir", "rm",
-                     "cp", "mv", "calculator", "browse", "settings", "play", "netd", "net", "aid", "ai")
+                     "cp", "mv", "calculator", "browse", "settings", "play", "netd", "net",
+                     "aid", "ai", "intent")
     }
     if getattr(arguments, "network", False):
         programs["bin/net_test"] = (build_directory / "bin" / "net_test.elf").read_bytes()
@@ -1222,6 +1224,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                 "SceneOS user program launched by init",
                 "Init waited for /bin/echo",
                 "aid scene.ai/1 ready",
+                "aid isolated intent model ready",
                 "Bootstrap complete. Entering BSP idle loop.",
             )
             if console:
@@ -1344,6 +1347,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "All shell pipes reclaimed",
             "Service FIFO, sender identity, cycles, expiry, faults and revocation verified",
             "Automation identity, JSON, scopes, retries, preview and private audit verified",
+            "Isolated intent classifier, held-out labels, scores, margins and refusal verified",
             "Shared archive offsets and concurrent pipe readers and writers verified",
             "Shell multi-stage pipeline and FAT32 redirection verified",
             "Shell mkdir, ls -p, rm and rmdir verified",

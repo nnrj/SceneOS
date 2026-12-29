@@ -49,6 +49,7 @@
     "request": {
       "oneOf": [
         { "$ref": "#/$defs/system.info" },
+        { "$ref": "#/$defs/system.propose" },
         { "$ref": "#/$defs/system.calculate" },
         { "$ref": "#/$defs/process.info" },
         { "$ref": "#/$defs/network.info" },
@@ -83,6 +84,7 @@
             "invalid_id",
             "unsupported_protocol",
             "unknown_action",
+            "unknown_intent",
             "invalid_arguments",
             "invalid_options",
             "overwrite_forbidden",
@@ -122,6 +124,7 @@
         "result": {
           "oneOf": [
             { "$ref": "#/$defs/system.info.result" },
+            { "$ref": "#/$defs/system.propose.result" },
             { "$ref": "#/$defs/system.calculate.result" },
             { "$ref": "#/$defs/process.info.result" },
             { "$ref": "#/$defs/network.info.result" },
@@ -133,6 +136,66 @@
           ]
         }
       },
+      "additionalProperties": false
+    },
+    "system.propose": {
+      "type": "object",
+      "required": ["protocol", "request_id", "action", "arguments"],
+      "properties": {
+        "protocol": { "const": "scene.ai/1" },
+        "request_id": { "$ref": "#/$defs/id" },
+        "action": { "const": "system.propose" },
+        "arguments": {
+          "type": "object",
+          "required": ["text"],
+          "properties": {
+            "text": { "type": "string", "minLength": 1, "maxLength": 256 }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "system.propose.result": {
+      "type": "object",
+      "required": ["action", "app", "operands", "score", "margin"],
+      "properties": {
+        "action": { "type": "string" },
+        "app": { "type": "string" },
+        "operands": { "type": "integer" },
+        "score": { "type": "integer", "minimum": 470, "maximum": 1000 },
+        "margin": { "type": "integer", "minimum": 110, "maximum": 1000 }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "action": { "enum": ["system.info", "process.info", "network.info", "window.list"] },
+            "app": { "const": "" },
+            "operands": { "const": 0 }
+          }
+        },
+        {
+          "properties": {
+            "action": { "enum": ["system.calculate", "fs.stat"] },
+            "app": { "const": "" },
+            "operands": { "const": 1 }
+          }
+        },
+        {
+          "properties": {
+            "action": { "const": "fs.copy" },
+            "app": { "const": "" },
+            "operands": { "const": 2 }
+          }
+        },
+        {
+          "properties": {
+            "action": { "const": "window.open" },
+            "app": { "enum": ["Calculator", "Files", "Counter"] },
+            "operands": { "const": 0 }
+          }
+        }
+      ],
       "additionalProperties": false
     },
     "system.info": {

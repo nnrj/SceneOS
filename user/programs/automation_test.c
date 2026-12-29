@@ -79,11 +79,30 @@ int automation_test(void) {
     CHECK(call(REQ("C", "system.calculate", "{\"expression\":\"(1+2)*\\u0037\"}") "}", 0) &&
         matches("value", "21"));
     CHECK(call(REQ("fail", "system.calculate", "{\"expression\":\"1/0\"}") "}", "invalid_expression"));
+    CHECK(call(REQ("suggest", "system.propose", "{\"text\":\"打开计算器\"}") "}", 0) &&
+        matches("action", "window.open") && matches("app", "Calculator") &&
+        number("score", 1000) && number("operands", 0));
+    CHECK(call(REQ("copy", "system.propose", "{\"text\":\"copy a file\"}") "}", 0) &&
+        matches("action", "fs.copy") && matches("app", "") && number("operands", 2));
+    CHECK(call(REQ("deny", "system.propose", "{\"text\":\"不要复制文件\"}") "}", "unknown_intent"));
+    CHECK(call(REQ("inject", "system.propose", "{\"text\":\"copy\",\"source\":\"/bin/init\"}") "}",
+        "unknown_field"));
+    CHECK(call(REQ("confirm", "system.propose", "{\"text\":\"copy\"}")
+        ",\"options\":{\"dry_run\":false}}", "invalid_options"));
+    char large[SCENE_REQUEST_MAX + 1] = REQ("long", "system.propose", "{\"text\":\"");
+    const size_t prefix = strlen(large);
+    memset(large + prefix, 'a', 257);
+    memcpy(large + prefix + 257, "\"}}", 4);
+    CHECK(call(large, "invalid_arguments"));
+    memset(large + prefix + 260, ' ', SCENE_REQUEST_MAX - prefix - 260);
+    large[SCENE_REQUEST_MAX] = 0;
+    CHECK(call(large, "invalid_arguments"));
     CHECK(call(REQ("time", "system.info", "{}") "}", 0) && number("cpu_mask", scene_cpu_available()));
     char first[256];
     CHECK(strlen(response) < sizeof(first));
     memcpy(first, response, strlen(response) + 1);
     CHECK(call(REQ("time", "system.info", "{}") "}", 0) && !strcmp(first, response));
+    CHECK(call(REQ("time", "system.info", "{}") "} ", "id_conflict"));
     CHECK(call(REQ("time", "process.info", "{}") "}", "id_conflict"));
     CHECK(call(REQ("a", "fs.stat", "{\"path\":\"/data/../bin/init\"}") "}", "scope_denied"));
     CHECK(call(REQ("b", "fs.stat", "{\"path\":\"/data/\\u002e\\u002e/bin/init\"}") "}", "scope_denied"));
