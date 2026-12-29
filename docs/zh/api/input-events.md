@@ -96,7 +96,15 @@ IF 关闭；错误设备、空读取目标或超时会失败，失败读取不�
   解码器和两个输出槽位须有效，跨读取保留状态。
 
 编码范围见 [RFC 3629 §3](https://www.rfc-editor.org/rfc/rfc3629#section-3)。
-[桌面](desktop.md)管理布局和焦点，终端按标量编辑。尚无通用规范化和字素簇分段。
+[桌面](desktop.md)管理布局和焦点，图形终端与 Files 按扩展字素簇编辑。
+
+`user/include/unicode.h` 提供 Unicode 16 [扩展字素簇](https://www.unicode.org/reports/tr29/tr29-45.html)
+分段。`grapheme_step` 输入一个标量，返回该标量之前是否为边界。段首状态清零。
+`grapheme_next` 从边界计算下一簇长度，`grapheme_previous` 返回前一簇起点，
+`grapheme_ceil` 将拼接后的光标调整到不小于目标位置的第一个边界。索引以标量计。
+`unicode_nfc` 写入独立缓冲区，返回标量数。非法标量或分解空间不足返回 SIZE_MAX，
+此时丢弃输出。使用[规范分解、排序和重组](https://www.unicode.org/reports/tr15/tr15-56.html)
+以及[韩文算法](https://www.unicode.org/versions/Unicode16.0.0/core-spec/chapter-3/)。
 
 `cells_init` 加载基本平面宽度与 `/share/upper.bin` 索引，合成器用 `cells_load`
 还读取点阵。SG01 四字节标识之后是小端 uint32 记录数，范围 1 至 24576。

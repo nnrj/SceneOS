@@ -353,6 +353,32 @@ static int browser_text(void) {
         show_page(&b, PREVIEW_LIMIT - 1U, 0) != PREVIEW_LIMIT) {
         return 98;
     }
+    b.edit = (struct editor){0};
+    paste_name(&b.edit, "e\xcc\x81", 3);
+    paste_name(&b.edit, "🚀", 4);
+    edit_name(&b.edit, &(struct window_packet){.operation = WINDOW_KEY, .key = SCENE_SPECIAL_LEFT});
+    edit_name(&b.edit, &(struct window_packet){.operation = WINDOW_KEY, .key = '\b'});
+    if (b.edit.cursor || b.edit.invalid || strcmp(b.edit.bytes, "🚀")) {
+        return 106;
+    }
+    b.binary = 0;
+    memset(b.preview, 'x', 48U * 10U);
+    b.preview[479] = 'e';
+    memcpy(b.preview + 480, "\xcc\x81\r\nz", 5);
+    b.size = 485;
+    if (show_page(&b, 0, 0) != 484 || show_page(&b, 484, 0) != 485) {
+        return 107;
+    }
+    b.size = PREVIEW_LIMIT;
+    b.preview[0] = 'a';
+    for (size_t i = 1; i < PREVIEW_LIMIT - 1; i += 2) {
+        b.preview[i] = 0xcc;
+        b.preview[i + 1] = 0x81;
+    }
+    b.preview[PREVIEW_LIMIT - 1] = 'b';
+    if (show_page(&b, 0, 0) != PREVIEW_LIMIT) {
+        return 108;
+    }
     puts("Files long Unicode name, editor capacity and preview paging verified");
     return 0;
 }

@@ -13,16 +13,26 @@ import tarfile
 import unicodedata
 import zipfile
 
+if __package__:
+    from .unicode_tables import generate
+else:
+    from unicode_tables import generate
+
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / ".scene-sdk" / "downloads"
 DEST = ROOT / "third_party" / "text"
 CASE_SOURCE = "6f1f9c588eb4a5c718d9e8f93b782685e5c7fec872cf05e8e6878053599e09bb"
 CASE_OUTPUT = "8c6189776fcf01344bdfbe813d31f98b2e006fd27214cdd2336b557560ee91ba"
 SOURCES = {
+    "UCD-16.0.0.zip": "c86dd81f2b14a43b0cc064aa5f89aa7241386801e35c59c7984e579832634eb2",
     "unifont-16.0.04.hex.gz": "f9c8c7802453f47be02677176aeac2342ee96d354fad7a26cedcce48e68e1d9f",
     "unifont-16.0.04.tar.gz": "2bd4e4679757126f48e1bf2c1be40b09aa92162bfedda4683ce5fbc70a2a5972",
     "Unihan-16.0.0.zip": "b8f000df69de7828d21326a2ffea462b04bc7560022989f7cc704f10521ef3e0",
     "Unicode-License.txt": "e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96",
+}
+COMPILED = {
+    "unicode.h": "8415660b999e11276adee51fba606b3b04d7baf1ee9b2cd64444ee8651a3d5aa",
+    "conform.bin": "4bf82b33f1b0810a6990b3c54eb8d08896f20eadffaec10e9933172604ff7b2f",
 }
 ASSETS = {
     "upper.bin": "cf966f4b20685cf734525c119ac6fe85d7a00657f655dec098fc7559b5ca35ed",
@@ -41,9 +51,13 @@ def checked(path: Path, digest: str) -> bytes:
     return data
 
 
-def resources() -> dict[str, bytes]:
+def resources(test: bool = False) -> dict[str, bytes]:
     checked(DEST / "casefold.h", CASE_OUTPUT)
-    return {f"share/{name}": checked(DEST / name, digest) for name, digest in ASSETS.items()}
+    checked(DEST / "unicode.h", COMPILED["unicode.h"])
+    result = {f"share/{name}": checked(DEST / name, digest) for name, digest in ASSETS.items()}
+    if test:
+        result["share/conform.bin"] = checked(DEST / "conform.bin", COMPILED["conform.bin"])
+    return result
 
 
 def case_table() -> bytes:
@@ -179,6 +193,7 @@ def rebuild() -> dict[str, bytes]:
         "plane.bin": plane, "width.bin": width, "upper.bin": upper,
         "pinyin.bin": pinyin(available),
         "font.txt": font_notice.encode("utf-8"),
+        **generate(CACHE / "UCD-16.0.0.zip"),
         "unicode.txt": (CACHE / "Unicode-License.txt").read_bytes(),
     }
 
@@ -192,14 +207,17 @@ def main():
         if hashlib.sha256(case).hexdigest() != CASE_OUTPUT:
             raise ValueError("unexpected case table")
         data = rebuild()
+        expected = {**ASSETS, **COMPILED}
+        if data.keys() != expected.keys():
+            raise ValueError("missing or unexpected text files")
         for name, value in data.items():
-            if hashlib.sha256(value).hexdigest() != ASSETS[name]:
+            if hashlib.sha256(value).hexdigest() != expected[name]:
                 raise ValueError(f"unexpected generated output for {name}")
         DEST.mkdir(parents=True, exist_ok=True)
         (DEST / "casefold.h").write_bytes(case)
         for name, value in data.items():
             (DEST / name).write_bytes(value)
-    resources()
+    resources(test=True)
     print("Desktop text assets verified")
 
 

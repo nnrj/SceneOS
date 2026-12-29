@@ -100,18 +100,12 @@ Tab 和 Shift+Tab 按槽位顺序切换，Alt+F4 关闭前台应用。应用目�
 [受保护地打开](storage.md)已有文件，用一笔带日志的写操作更新，不截断。
 冲突、损坏或暂存名占用时拒绝覆盖。异常退出可能留下暂存文件。
 
-## 预编辑提交
-
-WINDOW_ACCEPT_TEXT（1）允许焦点窗口接收 WINDOW_INSERT（9）。拼音提交一段
-完整文字，Ctrl+Shift+U 提交一个标量。text 为零结尾 UTF-8，包含终止符最多 96 字节。
-客户端先校验完整载荷与剩余空间，再替换当前选区。预编辑期间 Enter 由桌面消费。
-
 ## 文件与导航键
 
 窗口 KEY 保留原有编辑动作。Page Up、Page Down、F2、F5 分别映射到
 `SCENE_SPECIAL_PAGE_UP`、`SCENE_SPECIAL_PAGE_DOWN`、`SCENE_SPECIAL_RENAME`
 和 `SCENE_SPECIAL_REFRESH`。这些值在 Unicode 标量范围以外。旧客户端可忽略。
-Files 接收组合文本，在改名等对话框中使用 UTF-8 字节位置和字形格宽编辑。
+Files 接收组合文本，在改名等对话框中按字素簇编辑，保留对应 UTF-8 字节位置。
 详情见[文件管理器](../development/user-programs.md)。
 
 ## 会话剪贴板
@@ -149,9 +143,11 @@ KEY 的 x 携带修饰键位图，Ctrl+A 的 key 为 1。通过 WINDOW_CLIPBOARD
 ## 组合文本
 
 REGISTER 或旧式 OPEN 的 key 位 0（WINDOW_ACCEPT_TEXT）声明接收文本。
-未声明时保留普通按键。拼音预编辑和候选面板在桌面进程内，按焦点路由。确认后
-发送一个 WINDOW_INSERT（9），text 为带终止零的 UTF-8，最多 84 个有效字节。
-终端校验整条消息，拒绝截断、U+FFFD、
-控制符和超长提交。成功时在光标处插入，光标、换行与重绘共用 `cell_width` 的
-单格或双格宽度。插入失败或超过 4095 字节后，终端显示提示，按 Esc 或 Ctrl+C 清行前禁止提交。
+未声明时保留普通按键。桌面管理预编辑，消费确认键，向焦点窗口发送一个
+WINDOW_INSERT（9）。text 为带终止零的 UTF-8，连同终止符至多 96 字节。
+拼音最多提交 84 个有效字节。码位面板提交一个标量。终端校验完整消息后替换选区，
+拒绝截断、U+FFFD、控制符与越界。光标、换行与重绘共享 `shape_cluster`。
+每条 TEXT 独立整形，`run_add` 与 `run_flush` 按完整字素簇打包。
+单个簇超过 23 个标量或 32 格时显示一格替代符，保留原字节。
+插入失败或超过 4095 字节后，终端显示提示，按 Esc 或 Ctrl+C 清行前禁止提交。
 实际运行和画面验收见[构建与运行](../development/build-and-run.md)。

@@ -134,21 +134,13 @@ replacement. Updates compare the old record, [open at the same revision](storage
 and use one journaled write without truncating. Reject conflicts, malformed
 records and occupied staging names. Abnormal exit may leave a staging file.
 
-## Composition commits
-
-WINDOW_ACCEPT_TEXT (1) enables WINDOW_INSERT (9) for the focused client.
-Pinyin commits a full edit. Ctrl+Shift+U commits one scalar. text holds up
-to 96 bytes of UTF-8 including the terminating zero. Validate the complete
-payload and available space before replacing a selection. The desktop
-consumes Enter during composition.
-
 ## File and navigation keys
 
 KEY retains the existing editing actions. Page Up, Page Down, F2 and F5
 produce `SCENE_SPECIAL_PAGE_UP`, `SCENE_SPECIAL_PAGE_DOWN`,
 `SCENE_SPECIAL_RENAME` and `SCENE_SPECIAL_REFRESH`. Values are outside the
 Unicode scalar range and can be ignored by older clients. Files accepts
-composed text and edits UTF-8 at scalar boundaries using glyph cell widths.
+composed text and edits UTF-8 at grapheme boundaries.
 See the [file manager](../development/user-programs.md).
 
 ## Session clipboard
@@ -195,11 +187,15 @@ WINDOW_CLIPBOARD (bit 1). See [shortcuts](../development/user-programs.md).
 ## Composed text
 
 REGISTER or legacy OPEN key bit 0 (WINDOW_ACCEPT_TEXT) opts into text.
-Other clients retain ordinary keys. The desktop owns the focused Pinyin edit
-and candidate panel. Selection sends one WINDOW_INSERT (9) containing up to
-84 UTF-8 bytes plus NUL in text. Terminal checks the entire record, rejecting truncation,
-U+FFFD, controls and overflow. It inserts at the cursor. Cursor, wrapping
-and rendering share one or two cells per scalar via `cell_width`. Failed insertion or input over
+Other clients retain ordinary keys. The desktop consumes confirmation keys
+and sends the focused client a single WINDOW_INSERT (9). text carries up to
+96 UTF-8 bytes including the terminator. Pinyin commits at most 84 payload
+bytes. The code point panel commits one scalar. Terminal validates a full
+record before replacing the selection, rejecting truncation, U+FFFD, controls
+and overflow. Cursor, wrapping and rendering share `shape_cluster`. Each TEXT
+is shaped independently. `run_add` and `run_flush` pack whole graphemes.
+Clusters above 23 scalars or 32 cells show a one-cell replacement and retain
+their original bytes. Failed insertion or input over
 4095 bytes displays a warning and blocks submission until Esc or Ctrl+C
 clears the line.
 See [build and run](../development/build-and-run.md) for screen checks.

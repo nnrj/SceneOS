@@ -139,7 +139,8 @@ observable completion criteria.
   (initial version complete)
 - Ordinary-boot keyboard, mouse, screen and process-reaping checks. (`smoke --desktop`)
 - BMP and supplementary bitmaps, offline Pinyin and Unicode code point input. (initial version complete, `smoke --codepoints`, `--desktop`)
-- Continue grapheme editing, shaping and Pinyin phrases.
+- Unicode 16 extended grapheme editing and NFC display. (initial version complete, `--programs`, `--files`, `--codepoints`)
+- Continue complex shaping and Pinyin phrases.
 - General registration, Start, multiple instances, Calculator and input loss
   recovery. (initial checks in `smoke --windows`, `--programs` and `--thread-wait`)
 - Mount revisions, guarded paths and tracked staging protect replacements

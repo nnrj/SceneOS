@@ -176,8 +176,14 @@ path, fragment order, occlusion, peer identity, timeout and queue pressure.
 four glyphs against the original bitmaps. It checks invalid surrogates, focus
 changes, preview correction, mixed widths, selection and paste. After a shell
 write and Files preview and rename, the host verifies the long name, contents
-and both FAT copies. Optional screenshot in `build/<preset>/desktop-unicode.png`.
+and both FAT copies. Check original decomposed bytes, Hangul composition and
+joined pictographs. Optional screenshot in `build/<preset>/desktop-unicode.png`.
 Default timeout is 75 seconds.
+
+`--programs` runs all 1,093 Unicode 16 grapheme cases and NFC assertions on
+all 19,965 normalization cases in user space. It also verifies backspace,
+long clusters and full-row reflow. `--files` tests accents at a page boundary
+and long sequences in a maximum preview. Ordinary archives omit the test vectors.
 
 `python tools/scenectl.py smoke --settings` boots the same disposable disk
 twice with a default limit of 75 seconds per boot. Check half-speed clicks at

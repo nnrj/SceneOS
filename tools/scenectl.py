@@ -534,7 +534,7 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
         programs["bin/files"] = (build_directory / "bin" / "files.elf").read_bytes()
     if getattr(arguments, "shell", False):
         programs["bin/commands"] = (build_directory / "bin" / "commands.elf").read_bytes()
-    programs.update(text_assets.resources())
+    programs.update(text_assets.resources(test=getattr(arguments, "programs", False)))
     (image_root / "boot" / "initramfs.cpio").write_bytes(initramfs_bytes(programs))
     config = (ROOT / "boot" / "limine.conf").read_bytes()
     if getattr(arguments, "console", False):
@@ -1036,7 +1036,10 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         expected += ("Desktop reaped calculator",)
     if arguments.codepoints:
         expected += ("Desktop reaped browse",)
-        data_disk.verify_volume(data_path, {"\U00020000\U00030000": "\U00010400\U0001F680\n".encode()})
+        data_disk.verify_volume(data_path, {
+            "\U00020000\U00030000e\u0301": "\U00010400\U0001F680\n".encode(),
+            "1": "e\u0301\n".encode(),
+        })
     if arguments.settings:
         expected += ("Desktop reaped settings",)
         if getattr(arguments, "reboot", False):
@@ -1135,6 +1138,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "Desktop drag routing, timeout, stale peers and pressure: verified",
             "Desktop settings permissions, record integrity and scale edges: verified",
             "Desktop supplementary glyphs and Unicode entry: verified",
+            "Unicode 16: 1093 grapheme tests and 19965 NFC tests passed",
             "Terminal rejected incomplete input: verified",
             "Desktop raw and legacy input retry: verified",
         )

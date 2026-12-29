@@ -1,4 +1,6 @@
 #include <cells.h>
+#include <scene/utf8.h>
+#include <unicode.h>
 #include <scene.h>
 #include <string.h>
 
@@ -99,4 +101,63 @@ unsigned cell_width(uint32_t scalar) {
         return 1U;
     }
     return 1U + ((wide[scalar / 8U] >> (scalar % 8U)) & 1U);
+}
+
+static int invisible(uint32_t c) {
+    return c == 0x200cU || c == 0x200dU || (c >= 0xfe00U && c <= 0xfe0fU) ||
+        (c >= 0xe0100U && c <= 0xe01efU) || (c >= 0xe0020U && c <= 0xe007fU);
+}
+
+static unsigned missing(struct glyphs *g) {
+    g->count = 1;
+    g->value[0] = SCENE_UTF8_INVALID;
+    g->column[0] = 0;
+    return 1;
+}
+
+/* Map a grapheme onto fixed cells. Compose on a display copy only.
+ * Remaining nonspacing marks share the previous base. Joined pictographs
+ * keep their separate bitmaps and form one indivisible editing unit. */
+unsigned shape_cluster(struct glyphs *g, const uint32_t *text, size_t length) {
+    if (!length || length > CLUSTER_LIMIT) {
+        return missing(g);
+    }
+    if (length == 1 && text[0] < 128U) {
+        g->count = 1;
+        g->value[0] = text[0];
+        g->column[0] = 0;
+        return 1;
+    }
+    const size_t n = unicode_nfc(text, length, g->value, CLUSTER_LIMIT * 4U);
+    if (n == SIZE_MAX) {
+        return missing(g);
+    }
+    g->count = 0;
+    unsigned cells = 0, base = 0, base_width = 0;
+    for (size_t i = 0; i < n; ++i) {
+        const uint32_t c = g->value[i];
+        if (invisible(c)) {
+            continue;
+        }
+        const unsigned width = cell_width(c);
+        if (!cells || !nonspacing_mark(c)) {
+            base = cells;
+            base_width = width;
+            cells += width;
+        } else if (width > base_width) {
+            cells += width - base_width;
+            base_width = width;
+        }
+        if (cells > 32U) {
+            return missing(g);
+        }
+        g->column[g->count] = (uint8_t)base;
+        g->value[g->count++] = c;
+    }
+    return cells ? cells : missing(g);
+}
+
+unsigned cluster_width(const uint32_t *text, size_t length) {
+    struct glyphs glyphs;
+    return shape_cluster(&glyphs, text, length);
 }

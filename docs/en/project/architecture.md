@@ -212,6 +212,9 @@ gestures control transfers. Clients own selection, validation and edits.
 File drag and drop uses separate pointer capture and transfer tokens to relay an
 absolute path and revision. The recipient checks the revision and owns the action.
 The desktop keeps the recipient PID private and delegates file I/O to clients.
+Desktop, Files and Terminal share [user-space segmentation and NFC](../api/input-events.md).
+Only the display copy is normalized. Disk paths, clipboard and process arguments
+keep the original bytes. Kernel filename case folding is unchanged.
 `/bin/settings` edits versioned display and input preferences through the
 [window protocol](../api/desktop.md). The desktop persists its own preferences
 and synchronizes clients that request theme updates. Composition, hit testing

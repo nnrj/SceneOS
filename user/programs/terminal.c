@@ -1,6 +1,6 @@
 #include <clipboard.h>
 #include <scene/keys.h>
-#include <cells.h>
+#include <text_run.h>
 #include <scene/utf8.h>
 
 #define ROWS 17U
@@ -10,9 +10,13 @@
 #define MINT style(0xff79e1c2U, 0xff93e4ffU)
 #define LINE_BYTES 4096U
 
-/* Keep editing coordinates in Unicode scalars. Only IPC and pipes carry
- * UTF-8 bytes. A partial scalar from a pipe can span multiple reads. */
-static uint32_t lines[ROWS][COLS + 1U];
+/* Original scalars stay in edit and history, even when display uses NFC. */
+struct output_cluster {
+    uint32_t values[CLUSTER_LIMIT];
+    unsigned count, cells;
+};
+static struct output_cluster lines[ROWS][COLS];
+static struct grapheme output_state;
 static unsigned line_length[ROWS];
 static uint32_t line_color[ROWS];
 static unsigned row;
@@ -55,24 +59,37 @@ static void newline(void) {
     } else {
         ++row;
     }
-    lines[row][0] = 0;
+    output_state = (struct grapheme){0};
     line_length[row] = 0;
     line_color[row] = TEXT;
     column = 0;
 }
 
+/* Preserve the last cluster across reads, including after a full row.
+ * If an extension changes its width, reflow that entire cluster. */
 static void append(uint32_t scalar) {
     if (scalar == '\n') {
         newline();
     } else if (scalar != '\r') {
-        const uint32_t value = scalar >= 32 && scalar != 127 ? scalar : SCENE_UTF8_INVALID;
-        const unsigned cells = cell_width(value);
-        if (column + cells > COLS) {
-            newline();
+        const uint32_t c = scalar >= 32 && scalar != 127 ? scalar : SCENE_UTF8_INVALID;
+        struct output_cluster current = {0};
+        if (!grapheme_step(&output_state, c) && line_length[row]) {
+            current = lines[row][--line_length[row]];
+            column -= current.cells;
         }
-        lines[row][line_length[row]++] = value;
-        lines[row][line_length[row]] = 0;
-        column += cells;
+        if (current.count < CLUSTER_LIMIT) {
+            current.values[current.count++] = c;
+        } else {
+            current.count = CLUSTER_LIMIT + 1U;
+        }
+        current.cells = cluster_width(current.values, current.count);
+        if (column + current.cells > COLS) {
+            const struct grapheme saved = output_state;
+            newline();
+            output_state = saved;
+        }
+        lines[row][line_length[row]++] = current;
+        column += current.cells;
     }
 }
 
@@ -84,66 +101,73 @@ static void banner(const char *text, uint32_t color) {
     newline();
 }
 
-static void paint_text(unsigned col, unsigned line, const uint32_t *scalars, size_t count,
-        uint32_t color) {
-    while (count > 0 && *scalars != 0) {
-        struct window_packet packet = {
-            .operation = WINDOW_TEXT, .x = 18U + col * 12U,
-            .y = 14U + line * 20U, .width = 2, .color = color
-        };
-        size_t offset = 0;
-        while (count > 0 && *scalars != 0) {
-            size_t n = scene_text_input_encode_utf8(*scalars, (uint8_t *)packet.text + offset,
-                sizeof(packet.text) - 1U - offset);
-            if (n == 0) {
-                break;
-            }
-            offset += n;
-            col += cell_width(*scalars);
-            ++scalars;
-            --count;
-        }
-        if (offset == 0) {
-            return;
-        }
-        window_send(&packet);
+static void paint_line(unsigned i) {
+    struct text_run run = {.x = 18, .y = 14U + i * 20U, .color = line_color[i]};
+    for (unsigned j = 0; j < line_length[i]; ++j) {
+        const struct output_cluster *cluster = &lines[i][j];
+        run_add(&run, cluster->values, cluster->count, cluster->cells);
     }
+    run_flush(&run);
+}
+
+static void paint_edit(void) {
+    static uint8_t widths[LINE_BYTES];
+    const unsigned available = COLS - column;
+    size_t start = 0;
+    unsigned left = 0;
+    for (size_t i = 0; i < length;) {
+        const size_t n = grapheme_next(edit + i, length - i);
+        const unsigned width = cluster_width(edit + i, n);
+        widths[i] = (uint8_t)width;
+        memset(widths + i + 1, 0, n - 1);
+        if (i < cursor) {
+            left += width;
+        }
+        i += n;
+    }
+    while (start < cursor && left >= available) {
+        left -= widths[start++];
+    }
+    while (start < cursor && !widths[start]) {
+        ++start;
+    }
+    unsigned visible = 0;
+    unsigned x = column, span = 0;
+    size_t end = start;
+    while (end < length && visible + widths[end] <= available) {
+        if (end < first_selected()) {
+            x += widths[end];
+        } else if (end < past_selected()) {
+            span += widths[end];
+        }
+        visible += widths[end++];
+    }
+    if (span) {
+        window_fill(18U + x * 12U, 14U + row * 20U, span * 12U, 18, 0xff275573);
+    }
+    struct text_run run = {.x = 18U + column * 12U, .y = 14U + row * 20U, .color = MINT};
+    for (size_t i = start; i < end;) {
+        size_t next = i + 1;
+        while (next < end && !widths[next]) {
+            ++next;
+        }
+        run_add(&run, edit + i, next - i, widths[i]);
+        i = next;
+    }
+    run_flush(&run);
+    window_fill(18U + (column + left) * 12U, 30U + row * 20U, 10, 2, MINT);
 }
 
 static void paint(void) {
+    if (column == COLS && length) {
+        newline();
+    }
     const unsigned top = 14U + changed * 20U;
     window_fill(0, top, TERMINAL_W, (row - changed + 1U) * 20U, BG);
     for (unsigned i = changed; i <= row; ++i) {
-        paint_text(0, i, lines[i], COLS, line_color[i]);
+        paint_line(i);
     }
-    const unsigned available = COLS - column;
-    size_t start = cursor;
-    unsigned left = 0;
-    while (start > 0 && left + cell_width(edit[start - 1U]) < available) {
-        left += cell_width(edit[--start]);
-    }
-    size_t visible = cursor - start;
-    unsigned cells = left;
-    while (start + visible < length && cells + cell_width(edit[start + visible]) <= available) {
-        cells += cell_width(edit[start + visible++]);
-    }
-    if (anchor != cursor) {
-        unsigned x = column;
-        unsigned span = 0;
-        for (size_t i = start; i < start + visible && i < past_selected(); ++i) {
-            if (i < first_selected()) {
-                x += cell_width(edit[i]);
-            } else {
-                span += cell_width(edit[i]);
-            }
-        }
-        if (span) {
-            window_fill(18U + x * 12U, 14U + row * 20U, span * 12U, 18, 0xff275573);
-        }
-    }
-    paint_text(column, row, edit + start, visible, MINT);
-    window_fill(18U + (column + left) * 12U,
-        30U + row * 20U, 10, 2, MINT);
+    paint_edit();
     if (rejected != warning_visible) {
         window_fill(0, TERMINAL_H - 19U, TERMINAL_W, 19, BG);
         if (rejected) {
@@ -207,9 +231,9 @@ static void edit_key(uint32_t key, int extend) {
         } else if (!extend && cursor != anchor) {
             cursor = key == SCENE_SPECIAL_LEFT ? first_selected() : past_selected();
         } else if (key == SCENE_SPECIAL_LEFT && cursor) {
-            --cursor;
+            cursor = grapheme_previous(edit, cursor);
         } else if (key == SCENE_SPECIAL_RIGHT && cursor < length) {
-            ++cursor;
+            cursor += grapheme_next(edit + cursor, length - cursor);
         }
         if (!extend) {
             anchor = cursor;
@@ -235,12 +259,9 @@ static void edit_key(uint32_t key, int extend) {
         remove_selection();
     } else if ((key == '\b' && cursor != 0) ||
                (key == SCENE_SPECIAL_DELETE && cursor < length)) {
-        if (key == '\b') {
-            --cursor;
-        }
-        line_bytes -= encoded_size(edit[cursor]);
-        --length;
-        memmove(edit + cursor, edit + cursor + 1U, (length - cursor) * sizeof(*edit));
+        anchor = key == '\b' ? grapheme_previous(edit, cursor) :
+            cursor + grapheme_next(edit + cursor, length - cursor);
+        remove_selection();
     } else if (key == SCENE_SPECIAL_UP) {
         cursor = length = history_size;
         line_bytes = history_bytes;
@@ -263,7 +284,7 @@ static void edit_key(uint32_t key, int extend) {
         ++length;
         line_bytes += size;
     }
-    anchor = cursor;
+    anchor = cursor = grapheme_ceil(edit, length, cursor);
 }
 
 /* Reject the whole commit on invalid UTF-8, control characters or a full
@@ -295,8 +316,7 @@ static int insert_text(const char *text, size_t capacity) {
     memmove(edit + cursor + count, edit + cursor, (length - cursor) * sizeof(*edit));
     memcpy(edit + cursor, scalars, count * sizeof(*edit));
     length += count;
-    cursor += count;
-    anchor = cursor;
+    anchor = cursor = grapheme_ceil(edit, length, cursor + count);
     line_bytes += bytes;
     return 1;
 }
@@ -437,6 +457,47 @@ static int edit_test(void) {
         return 0;
     }
     edit_key(27, 0);
+    /* Splicing a joiner between two existing pictographs must leave the
+     * caret at the new boundary, even before the next repaint. */
+    edit_key(0x1f680, 0);
+    edit_key(0x1f680, 0);
+    edit_key(SCENE_SPECIAL_LEFT, 0);
+    edit_key(0x200d, 0);
+    if (cursor != 3 || anchor != cursor || line_bytes != 11) {
+        return 0;
+    }
+    edit_key('\b', 0);
+    if (line_bytes || cursor || length) {
+        return 0;
+    }
+    edit_key('e', 0);
+    for (unsigned i = 0; i < 128; ++i) {
+        edit_key(0x301, 0);
+    }
+    edit_key(SCENE_SPECIAL_LEFT, 1);
+    if (selected_bytes() != 257 || cluster_width(edit, length) != 1 || cursor) {
+        return 0;
+    }
+    edit_key(SCENE_SPECIAL_DELETE, 0);
+    if (line_bytes || length || cursor || anchor) {
+        return 0;
+    }
+    for (unsigned i = 0; i < COLS - 2; ++i) {
+        append('a');
+    }
+    append(0x1f680);
+    append(0x200d);
+    if (column != COLS || row) {
+        return 0;
+    }
+    append(0x1f680);
+    if (column != 4 || row != 1 || line_length[0] != COLS - 2U ||
+        line_length[1] != 1 || lines[1][0].count != 3) {
+        return 0;
+    }
+    row = column = 0;
+    line_length[0] = 0;
+    output_state = (struct grapheme){0};
     return 1;
 }
 #endif
@@ -466,13 +527,16 @@ int main(void) {
         puts("Open Terminal from the taskbar.");
         return 1;
     }
+    if (!cells_init()) {
+        return 1;
+    }
 #if defined(SCENEOS_PROGRAM_SELF_TEST)
     if (!edit_test()) {
         return 4;
     }
     puts("Terminal rejected incomplete input: verified");
 #endif
-    if (!cells_init() || start_shell() != 0) {
+    if (start_shell() != 0) {
         return 1;
     }
     window_fill(0, 0, TERMINAL_W, TERMINAL_H, BG);
@@ -532,9 +596,6 @@ int main(void) {
                     append(scalars[j]);
                 }
             }
-            if (column == COLS) {
-                newline();
-            }
             dirty = 1;
             flags = pollfd(output);
         }
@@ -542,9 +603,6 @@ int main(void) {
             uint32_t last[2];
             if (scene_utf8_finish(&decoder, last) != 0) {
                 append(last[0]);
-                if (column == COLS) {
-                    newline();
-                }
                 paint();
             }
             struct scene_exit_status status;

@@ -1,6 +1,7 @@
 #include <draw.h>
 #include <window.h>
 #include <cells.h>
+#include <unicode.h>
 #include <scene/keymap.h>
 #include <scene/utf8.h>
 
@@ -98,8 +99,7 @@ void round_box(struct surface s, int x, int y, int w, int h, int radius, uint32_
     }
 }
 
-/* The fixed-cell terminal needs one glyph per decoded scalar. Decompose
- * accented Latin letters into a base and a two-row mark at draw time. */
+/* Render supported accented Latin letters in the same style as ASCII. */
 static const struct {
     uint32_t scalar;
     uint8_t rows[7];
@@ -199,18 +199,41 @@ static void glyph_at(struct surface s, int x, int y, uint32_t scalar, int scale,
     }
 }
 
+static int draw_cluster(struct surface s, int x, int y, const uint32_t *text, size_t n,
+        int scale, uint32_t color) {
+    struct glyphs run;
+    const unsigned cells = shape_cluster(&run, text, n);
+    for (size_t i = 0; i < run.count; ++i) {
+        glyph_at(s, x + 6 * scale * run.column[i], y, run.value[i], scale, color);
+    }
+    return 6 * scale * (int)cells;
+}
+
 void label(struct surface s, int x, int y, const char *text, int scale, uint32_t color) {
     struct scene_utf8_stream stream = {0};
-    uint32_t scalars[2];
-    while (*text != 0) {
-        const size_t count = scene_utf8_feed(&stream, (uint8_t)*text++, scalars);
+    struct grapheme state = {0};
+    uint32_t cluster[CLUSTER_LIMIT], scalars[2];
+    size_t n = 0;
+    for (;;) {
+        const uint8_t byte = (uint8_t)*text++;
+        const size_t count = byte ? scene_utf8_feed(&stream, byte, scalars) :
+            scene_utf8_finish(&stream, scalars);
         for (size_t i = 0; i < count; ++i) {
-            glyph_at(s, x, y, scalars[i], scale, color);
-            x += 6 * scale * (int)cell_width(scalars[i]);
+            if (grapheme_step(&state, scalars[i]) && n) {
+                x += draw_cluster(s, x, y, cluster, n, scale, color);
+                n = 0;
+            }
+            if (n < CLUSTER_LIMIT) {
+                cluster[n] = scalars[i];
+            }
+            ++n;
+        }
+        if (!byte) {
+            break;
         }
     }
-    if (scene_utf8_finish(&stream, scalars) != 0) {
-        glyph_at(s, x, y, scalars[0], scale, color);
+    if (n) {
+        (void)draw_cluster(s, x, y, cluster, n, scale, color);
     }
 }
 

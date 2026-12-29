@@ -17,7 +17,7 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
-      - name: Verify offline glyph, case folding and input data
+      - name: Verify offline glyphs, Unicode properties, conformance vectors and input data
         run: python3 tools/text_assets.py
 
       - name: Install ephemeral host tools
@@ -322,6 +322,9 @@ jobs:
 
       - name: Verify Unicode entry, supplementary bitmaps and file names
         run: python3 tools/scenectl.py smoke --codepoints
+
+      - name: Verify grapheme editing, NFC display and preserved disk bytes with two CPUs
+        run: python3 tools/scenectl.py smoke --codepoints --cpus 2 --lapic-scheduler
 
       - name: Verify Unicode text in Release through PIC
         run: python3 tools/scenectl.py smoke --preset release --codepoints --pic --tsc-clock

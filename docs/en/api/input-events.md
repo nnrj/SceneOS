@@ -122,8 +122,17 @@ to the raw queue. The desktop uses the following shared interfaces.
   output slots.
 
 See [RFC 3629 §3](https://www.rfc-editor.org/rfc/rfc3629#section-3) for the
-encoding range. The [desktop](desktop.md) owns layout and focus. Terminal edits
-scalars. General normalization and grapheme segmentation remain pending.
+encoding range. The [desktop](desktop.md) owns layout and focus. Terminal and Files
+edit [extended grapheme clusters](https://www.unicode.org/reports/tr29/tr29-45.html).
+
+In `user/include/unicode.h`, `grapheme_step` consumes a scalar and reports a
+boundary before it. Start with zero state. `grapheme_next` takes a boundary
+and returns the next cluster length. `grapheme_previous` returns the previous
+cluster start. `grapheme_ceil` moves a splice position to the first boundary
+at or after it. Index in scalars. `unicode_nfc` writes into separate storage
+and returns a scalar count. Discard output on SIZE_MAX for invalid scalars or
+insufficient decomposition space. See [canonical decomposition, ordering and composition](https://www.unicode.org/reports/tr15/tr15-56.html)
+and the [Hangul algorithm](https://www.unicode.org/versions/Unicode16.0.0/core-spec/chapter-3/).
 
 `cells_init` loads BMP widths and the index of `/share/upper.bin`. The
 compositor uses `cells_load` to also read bitmaps. The four-byte SG01 magic

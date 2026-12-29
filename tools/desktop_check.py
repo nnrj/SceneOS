@@ -292,8 +292,52 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         keys("ret")
         expect("supplementary name committed", lambda f:
                match(f, 367, 290, planes, ink, 0xD8F2EB))
+        keys("f2 e")
+        start(0x301)
+        keys("ret")
+        expect("Files composes for display", lambda f:
+               text_at(f, 308, 385, "é", 2, ink, 0xFFFFFF) and pixel(f, 320, 403) == 0x007D76)
+        keys("left delete")
+        expect("Files deletes a whole grapheme", lambda f:
+               pixel(f, 308, 403) == 0x007D76 and text_at(f, 308, 385, " ", 2, ink, 0xFFFFFF))
+        keys("e")
+        start(0x301)
+        keys("ret ret")
+        expect("decomposed filename", lambda f:
+               match(f, 367, 290, planes, ink, 0xD8F2EB)
+               and text_at(f, 415, 290, "é", 2, ink, 0xD8F2EB))
         keys("alt-f4")
         expect("Files closed", lambda f: prompt(f, 6), "Desktop reaped browse")
+        keys("e c h o spc e")
+        start(0x301)
+        keys("ret shift-left ctrl-shift-c")
+        expect("one selected cell for the accented letter", lambda f:
+               text_at(f, 172, 281, "é", 2, mint, 0x275573) and pixel(f, 172, 297) == mint)
+        keys("backspace")
+        expect("backspace removed base and mark", lambda f:
+               pixel(f, 172, 297) == mint and text_at(f, 172, 281, " ", 2, mint, TERM))
+        keys("ctrl-v spc shift-dot spc slash d a t a slash 1 ret")
+        expect("original bytes sent through the clipboard and shell", lambda f: prompt(f, 7))
+        keys("c a t spc slash d a t a slash 1 ret")
+        expect("composed rendering of decomposed disk text", lambda f:
+               prompt(f, 9) and text_at(f, 64, 321, "é", 2, 0xE3EDF0, TERM))
+        keys("e c h o spc")
+        for jamo in (0x1100, 0x1161, 0x11A8):
+            start(jamo)
+            keys("ret")
+        expect("three Korean jamo use one wide syllable", lambda f:
+               han_at(f, 172, 341, "각", mint) and pixel(f, 196, 357) == mint)
+        keys("left delete")
+        expect("delete removed one Hangul syllable", lambda f:
+               pixel(f, 172, 357) == mint and text_at(f, 172, 341, "  ", 2, mint, TERM))
+        for value in (0x1F680, 0x200D, 0x1F680):
+            start(value)
+            keys("spc")
+        expect("joined pictographs use two bitmaps", lambda f:
+               match(f, 172, 341, [0x1F680] * 2) and pixel(f, 220, 357) == mint)
+        keys("backspace")
+        expect("joined pictographs removed in one edit", lambda f:
+               pixel(f, 172, 357) == mint and text_at(f, 172, 341, "    ", 2, mint, TERM))
 
     def settings_checks():
         def pos(n, scale, extent):

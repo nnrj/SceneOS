@@ -1,6 +1,7 @@
 #include <draw.h>
 #include <pinyin.h>
 #include <preferences.h>
+#include <unicode.h>
 #include "../desktop/windows.h"
 
 int drag = -1;
@@ -522,6 +523,11 @@ int main(void) {
         return 14;
     }
     puts("Desktop supplementary glyphs and Unicode entry: verified");
+    if (!unicode_conformance()) {
+        puts("Unicode conformance failed");
+        return 15;
+    }
+    puts("Unicode 16: 1093 grapheme tests and 19965 NFC tests passed");
     if (!windows_test()) {
         return 10;
     }

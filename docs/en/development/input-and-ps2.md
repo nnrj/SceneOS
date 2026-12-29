@@ -56,13 +56,18 @@ or drop count clear it. The key tables define the exact mappings. See
 
 Kernel callers can use `scene_text_input_translate` to query a symbol with
 its source sequence and repeat flag. Ordinary desktop receives INPUT_RAW and
-composes in user space before routing by focus. Terminal edits Unicode scalars
+composes in user space before routing by focus. Terminal edits graphemes
 and uses [UTF-8](https://www.rfc-editor.org/rfc/rfc3629) for pipes and windows.
 A streaming decoder carries prefixes across reads and replaces malformed or
 truncated input. Built-in glyphs handle ASCII and layout-specific Latin symbols.
 Other text uses read-only tables with 57,086 BMP bitmaps and 19,572 printing
 glyphs from planes 1–3. Missing supplementary characters occupy one cell and
-display a box. Normalization, grapheme editing and complex shaping remain pending.
+display a box. Terminal retains grapheme state across pipe reads and wraps
+clusters as a unit. Files edits, clips and paginates at the same boundaries.
+Rendering uses an NFC copy and overlays remaining nonspacing marks. Clusters
+above 23 scalars or 32 cells display a replacement while retaining boundaries
+and original bytes. Joined pictographs use separate bitmaps. Complex shaping
+remains open.
 
 ### Code point input
 

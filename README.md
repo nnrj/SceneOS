@@ -18,7 +18,9 @@ focused window. See [Quick start](#quick-start).
 
 In Terminal or a Files name field, press Ctrl+Shift+U, type `1f680` and
 click the preview to insert 🚀. Use `smoke --codepoints` to test mixed-width
-text and supplementary file names.
+text and supplementary file names. Terminal and Files edit whole graphemes.
+Type `e`, then Ctrl+Shift+U, `301`, Enter to see `é` while retaining the
+original two code points.
 
 Open **Settings** with F1, Up, Enter. Choose a theme, scale, keyboard layout,
 Pinyin mode or pointer speed. Apply changes for the session or press S to save

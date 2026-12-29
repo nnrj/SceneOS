@@ -116,12 +116,17 @@ digits such as `1f680`. Press Enter, Space or click the preview to insert 🚀.
 Use Backspace to correct or Esc to cancel. Insertion never runs the command.
 Missing glyphs use a box and keep the original UTF-8 bytes on disk.
 
+Type `e`, then Ctrl+Shift+U, `301`, Enter. The displayed `é` takes one
+cursor step in Terminal and Files. Backspace or Delete removes it in one edit.
+Selections, clipboard transfers and shell input preserve the original bytes.
+Canonically equivalent names may still designate different files.
+
 F9 or Ctrl+Space toggles [offline Pinyin](input-and-ps2.md). Type `echo `
 then F9, `nihao`, Space twice and Enter. F9 restores the previous layout.
 Wide characters occupy two terminal cells.
 F8 or the taskbar layout button cycles US, INTL and DE. In INTL type apostrophe
-then E for é. In DE press right Alt with E for €. Terminal edits Unicode
-scalars, sends up to 4095 UTF-8 bytes plus newline and recalls the previous
+then E for é. In DE press right Alt with E for €. Terminal edits extended
+grapheme clusters, sends up to 4095 UTF-8 bytes plus newline and recalls the previous
 command. Each program argument accepts up to 1023 bytes plus terminator.
 Use Left, Right, Home, End,
 Backspace and Delete for editing, Up to recall the previous command and

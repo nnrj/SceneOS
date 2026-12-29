@@ -12,4 +12,14 @@ static inline int cells_init(void) { return cells_load(0); }
 int extra_glyph(uint32_t scalar);
 unsigned cell_width(uint32_t scalar);
 
+#define CLUSTER_LIMIT 23U
+struct glyphs {
+    uint32_t value[CLUSTER_LIMIT * 4U];
+    uint8_t column[CLUSTER_LIMIT * 4U];
+    size_t count;
+};
+
+unsigned shape_cluster(struct glyphs *g, const uint32_t *text, size_t length);
+unsigned cluster_width(const uint32_t *text, size_t length);
+
 #endif

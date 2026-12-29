@@ -1,5 +1,5 @@
 #include "browser.h"
-#include <cells.h>
+#include <text_run.h>
 #include <scene/utf8.h>
 
 /* All slices begin at scalar boundaries. Reject incomplete input rather
@@ -18,14 +18,41 @@ static size_t scalar(const char *text, size_t end, size_t i, uint32_t *value) {
     return i;
 }
 
-static size_t previous(const char *text, size_t i) {
-    if (i) {
-        --i;
-        while (i && ((uint8_t)text[i] & 0xc0U) == 0x80U) {
-            --i;
+/* Decode a full grapheme, retaining bounded display data while returning
+ * the true end even for arbitrarily long combining sequences. */
+static size_t cluster(const char *text, size_t end, size_t pos, uint32_t *out, size_t *length) {
+    struct grapheme state = {0};
+    *length = 0;
+    while (pos < end) {
+        uint32_t c;
+        const size_t next = scalar(text, end, pos, &c);
+        if (grapheme_step(&state, c) && *length) {
+            break;
         }
+        if (*length < CLUSTER_LIMIT) {
+            out[*length] = c;
+        }
+        ++*length;
+        pos = next;
     }
-    return i;
+    return pos;
+}
+
+static size_t boundary(const char *text, size_t end, size_t pos, int previous) {
+    struct grapheme state = {0};
+    size_t last = 0;
+    for (size_t i = 0; i < end;) {
+        uint32_t c;
+        const size_t next = scalar(text, end, i, &c);
+        if (grapheme_step(&state, c)) {
+            if (i >= pos) {
+                return previous ? last : i;
+            }
+            last = i;
+        }
+        i = next;
+    }
+    return previous ? last : end;
 }
 
 void paste_name(struct editor *edit, const char *add, size_t bytes) {
@@ -45,7 +72,7 @@ void paste_name(struct editor *edit, const char *add, size_t bytes) {
     char *at = edit->bytes + edit->cursor;
     memmove(at + bytes, at, end - edit->cursor + 1);
     memcpy(at, add, bytes);
-    edit->cursor += bytes;
+    edit->cursor = boundary(edit->bytes, end + bytes, edit->cursor + bytes, 0);
 }
 
 void edit_name(struct editor *edit, const struct window_packet *event) {
@@ -53,7 +80,6 @@ void edit_name(struct editor *edit, const struct window_packet *event) {
     const char *add;
     size_t bytes = 0;
     char typed[4];
-    uint32_t value;
     char *text = edit->bytes;
     const size_t end = strlen(text);
     const size_t pos = edit->cursor;
@@ -73,16 +99,18 @@ void edit_name(struct editor *edit, const struct window_packet *event) {
         edit->cursor = key == SCENE_SPECIAL_HOME ? 0 : end;
         return;
     } else if (key == SCENE_SPECIAL_LEFT || key == '\b') {
-        edit->cursor = previous(text, pos);
+        edit->cursor = boundary(text, end, pos, 1);
         if (key == '\b') {
             memmove(text + edit->cursor, text + pos, end - pos + 1);
+            edit->cursor = boundary(text, strlen(text), edit->cursor, 0);
         }
         return;
     } else if (key == SCENE_SPECIAL_RIGHT || key == SCENE_SPECIAL_DELETE) {
         if (pos < end) {
-            const size_t next = scalar(text, end, pos, &value);
+            const size_t next = boundary(text, end, pos + 1, 0);
             if (key == SCENE_SPECIAL_DELETE) {
                 memmove(text + pos, text + next, end - next + 1);
+                edit->cursor = boundary(text, strlen(text), pos, 0);
             } else {
                 edit->cursor = next;
             }
@@ -98,37 +126,28 @@ void edit_name(struct editor *edit, const struct window_packet *event) {
     paste_name(edit, add, bytes);
 }
 
-/* Draw bounded lines with as many IPC records as needed. */
+/* Pack whole clusters, even when a row crosses several TEXT messages. */
 static size_t line(unsigned x, unsigned y, const char *s, size_t n, unsigned width,
         uint32_t color, int draw) {
-    char packet[96];
-    size_t i = 0, start = 0;
+    struct text_run run = {.x = x, .y = y, .color = color};
+    size_t i = 0;
     unsigned used = 0;
     while (i < n && used < width) {
-        uint32_t value;
-        const size_t next = scalar(s, n, i, &value);
-        const unsigned cells = cell_width(value);
+        uint32_t values[CLUSTER_LIMIT];
+        size_t length;
+        const size_t next = cluster(s, n, i, values, &length);
+        const unsigned cells = cluster_width(values, length);
         if (used + cells > width) {
             break;
         }
-        if (next - start >= sizeof(packet)) {
-            if (draw) {
-                memcpy(packet, s + start, i - start);
-                packet[i - start] = 0;
-                window_text(x, y, packet, 2, color);
-            }
-            x += used * 12U;
-            width -= used;
-            used = 0;
-            start = i;
+        if (draw) {
+            run_add(&run, values, length, cells);
         }
         used += cells;
         i = next;
     }
-    if (draw && i > start) {
-        memcpy(packet, s + start, i - start);
-        packet[i - start] = 0;
-        window_text(x, y, packet, 2, color);
+    if (draw) {
+        run_flush(&run);
     }
     return i;
 }
@@ -144,19 +163,19 @@ void show_text(unsigned x, unsigned y, const char *text, unsigned cells, uint32_
 }
 
 static size_t left_edge(const char *text, size_t pos, unsigned cells, unsigned *used) {
+    size_t start = 0;
     *used = 0;
-    while (pos) {
-        const size_t prev = previous(text, pos);
-        uint32_t value;
-        (void)scalar(text, pos, prev, &value);
-        const unsigned width = cell_width(value);
-        if (*used + width > cells) {
-            break;
+    for (size_t i = 0; i < pos;) {
+        uint32_t values[CLUSTER_LIMIT];
+        size_t length;
+        i = cluster(text, pos, i, values, &length);
+        *used += cluster_width(values, length);
+        while (*used > cells) {
+            start = cluster(text, pos, start, values, &length);
+            *used -= cluster_width(values, length);
         }
-        *used += width;
-        pos = prev;
     }
-    return pos;
+    return start;
 }
 
 void show_tail(unsigned x, unsigned y, const char *text, unsigned cells, uint32_t color) {
@@ -218,34 +237,31 @@ size_t show_page(const struct browser *b, size_t offset, int draw) {
                 window_text(22, y, text, 2, style(0xff194a59, 0xffbbd4e5));
             }
         } else {
-            char text[48 * 4];
-            size_t n = 0;
+            struct text_run run = {.x = 22, .y = y, .color = style(0xff142e40, 0xfff2f9ff)};
             unsigned cells = 0;
             while (offset < b->size) {
-                uint32_t value;
-                const size_t next = scalar(s, b->size, offset, &value);
-                if (value == '\r' || value == '\n') {
+                uint32_t values[CLUSTER_LIMIT];
+                size_t length;
+                const size_t next = cluster(s, b->size, offset, values, &length);
+                if (values[0] == '\r' || values[0] == '\n') {
                     offset = next;
-                    if (value == '\r' && offset < b->size && s[offset] == '\n') {
-                        ++offset;
-                    }
                     break;
                 }
-                const unsigned width = cell_width(value);
+                if (values[0] == '\t') {
+                    values[0] = ' ';
+                }
+                const unsigned width = cluster_width(values, length);
                 if (cells + width > 48U) {
                     break;
                 }
-                if (value == '\t') {
-                    text[n++] = ' ';
-                } else {
-                    memcpy(text + n, s + offset, next - offset);
-                    n += next - offset;
+                if (draw) {
+                    run_add(&run, values, length, width);
                 }
                 cells += width;
                 offset = next;
             }
             if (draw) {
-                (void)line(22, y, text, n, 48, style(0xff142e40, 0xfff2f9ff), 1);
+                run_flush(&run);
             }
         }
     }
