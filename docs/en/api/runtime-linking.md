@@ -80,7 +80,7 @@ after binding. Zero-filled pages follow for globals. The package pins the system
 
 ### Guest object files
 
-`cc -c` produces little-endian ELF64 AMD64 ET_REL. The [linker](../../../user/compiler/object.c)
+`cc -c` and `cc -a` produce little-endian ELF64 AMD64 ET_REL. The [linker](../../../user/compiler/object.c)
 checks section headers, file spans, symbol names and binding groups, relocation
 sites and targets. Each file is limited to 2560 KiB, 64 sections and 4097 symbols
 including null entries. It combines executable `.text`, read-only `.rodata` and

@@ -75,6 +75,27 @@ pkg run local -c 'echo guest | upper'
 可以用函数声明和 `extern` 变量声明引用其他文件。链接器优先使用输入文件中的定义，
 仅为缺少定义的 SDK 函数生成运行库跳转桩。所有输入共用卷修订号，已有输出保持不变。
 
+## 机内汇编
+
+`cc -a SOURCE OUTPUT.o [-D SYMBOL]` 可处理一个 [NASM 语法](https://www.nasm.us/doc/nasm03.html)
+子集。下面把原始内存拷贝例程与 `sh.c` 链接。安装后应输出 `ASSEMBLED`。
+
+```text
+cc -a /share/sdk/src/memory.asm /data/copy.o
+cc -c /share/sdk/src/sh.c /data/main.o
+cc -o /data/ash.spk ash 1 /data/main.o /data/copy.o
+pkg install /data/ash.spk
+pkg run ash -c 'echo assembled | upper'
+```
+
+[汇编器](../../../user/compiler/assembler.c)支持小写指令、`bits 64`、`default rel`、
+`section .text`、`global`、`extern`、局部标签和分号注释。
+`-D` 提供一个条件符号，支持 [`%ifdef`、`%ifndef`、`%else` 与 `%endif`](https://www.nasm.us/doc/nasm05.html)。
+例如 `cc -a /share/sdk/src/runtime.asm /data/sys.o -D SCENE_SHARED` 只生成系统调用入口。
+可用的操作包括通用寄存器间传送、基址加位移、显式 RIP 相对引用、
+整数运算、移位、栈、条件跳转、调用、字符串拷贝和部分系统指令。
+尚无通用宏、数据指令、比例变址或完整指令集。用户态程序仍无权执行特权指令。
+
 ## 语言和链接边界
 
 - 每个源文件独立编译，程序入口 `int main(void)` 或 `int main(int argc, char **argv)`。
@@ -96,7 +117,7 @@ pkg run local -c 'echo guest | upper'
   遵守实际[运行库声明](../../../user/include/scene.h)。仅部分类型检查，`const` 不强制只读。
   栈为 64 KiB，不检查运行期递归深度、指针或数组下标。
 - 解析深度限 56，函数局部存储限 32 KiB，全局存储限 12 MiB，机器码限 1 MiB。
-  暂缺完整预处理、结构按值传递、浮点和机内汇编器。尚不能独立构建内核或启动介质。
+  暂缺完整预处理、结构按值传递和浮点。尚不能独立构建内核或启动介质。
 
 ## 自举验收
 
@@ -105,7 +126,7 @@ pkg run local -c 'echo guest | upper'
 机内直接生成 AMD64 指令、PC 相对引用、[ELF64 PIE 和应用包](../api/runtime-linking.md)。
 没有运行期编译服务或可写可执行映射。应用经[包管理器](packages.md)启动。
 
-`python tools/scenectl.py smoke --toolchain --virtio-disk --timeout 360` 在独立测试盘上
+`python tools/scenectl.py smoke --toolchain --virtio-disk --timeout 420` 在独立测试盘上
 逐字节比较两代自编译包和两份素数程序，安装并执行，检查参数、退出码、递归、管道、
 机内新增源码、24 组错误输入与发布冲突。用自举编译器重建六个命令和 Shell，
 以 `-c` 和标准输入检查引号、管道、追加、目录继承、错误码及 `exit`，
@@ -114,7 +135,11 @@ pkg run local -c 'echo guest | upper'
 也执行分文件编译、链接、安装和管道，无需测试专用 init。
 
 自举回归还将编译器自身编译成目标文件再链接，逐字节比对直出的包。
-Shell 的两个 C 库文件由机内编译器构建，`memcpy` 和 `memset` 由宿主 NASM 编译
-[系统内存例程](../../../common/arch/x86_64/memory.asm)提供。验证文件内同名符号、
+Shell 的两个 C 库和[内存汇编例程](../../../common/arch/x86_64/memory.asm)
+均由机内编译器构建。将汇编目标换为宿主 NASM 的版本，包应逐字节相同。
+另验机内汇编的 `scene_raw_call` 可读取正确的进程号，7 组错误输入均拒绝发布。
+宿主比较内存例程、普通及共享入口、内核 `halt`、`descriptors` 和 `user` 六份目标的
+机器码、符号可见性、标签位置和调用重定位。三份内核目标仅比较产物，启动内核仍由宿主构建。
+验证文件内同名符号、
 共享全局变量、缺失与重复定义、损坏目标及发布冲突。宿主独立解析目标文件与
 最终导入符号，再用 LLVM LLD 分别链接机内生成的编译器、Shell 和跨文件程序。

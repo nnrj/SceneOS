@@ -49,7 +49,7 @@ static bool cannot_link(const char *line) {
 }
 
 static bool invalid_objects(void) {
-    if (!cannot_link("pkg run self -o /data/bad.spk bad 1 /data/first.o") ||
+    if (!cannot_link("pkg run self -o /data/bad.spk bad 1 /data/first.o /data/shared.o") ||
         !cannot_link("pkg run self -o /data/bad.spk bad 1 /data/second.o") ||
         !cannot_link("pkg run self -o /data/bad.spk bad 1 /data/first.o /data/first.o") ||
         !cannot_link("pkg run self -o /data/bad.spk bad 1 /data/sh.spk") ||
@@ -88,11 +88,25 @@ static bool invalid_objects(void) {
         buf[offsets[i]] ^= 0x80;
         fd = open("/data/bad.o", SCENE_O_WRONLY | SCENE_O_CREAT | SCENE_O_EXCL);
         if (fd < 0 || write_all(fd, buf, (size_t)n) || close(fd) ||
-            !cannot_link("pkg run self -o /data/bad.spk bad 1 /data/bad.o /data/second.o") ||
+            !cannot_link("pkg run self -o /data/bad.spk bad 1 /data/bad.o /data/second.o /data/shared.o") ||
             unlink("/data/bad.o")) return false;
         buf[offsets[i]] ^= 0x80;
     }
     puts("Missing, duplicate, malformed and conflicting link inputs rejected");
+    return true;
+}
+
+static bool assembler_errors(void) {
+    for (unsigned i = 0; i < 7; ++i) {
+        char line[] = "pkg run self -a /share/invalid0.asm /data/bad.o";
+        line[sizeof("pkg run self -a /share/invalid") - 1] = (char)('0' + i);
+        struct scene_stat st;
+        if (run(line) != 2 || stat("/data/bad.o", &st) != -SCENE_ENOENT) {
+            puts(line);
+            return false;
+        }
+    }
+    puts("Invalid assembly rejected without publishing objects");
     return true;
 }
 
@@ -104,11 +118,18 @@ static bool objects(void) {
         "cc -c /share/sdk/src/sh.c /data/seed.o",
         "pkg run self -c /share/sdk/src/string.c /data/str.o",
         "pkg run self -c /share/sdk/src/memory.c /data/mem.o",
-        "pkg run self -o /data/sh.spk sh 1 /data/sh.o /data/str.o /data/mem.o /share/arch.o",
+        "pkg run self -a /share/sdk/src/memory.asm /data/memory.o",
+        "pkg run self -a /share/sdk/src/runtime.asm /data/runtime.o",
+        "pkg run self -a /share/sdk/src/runtime.asm /data/shared.o -D SCENE_SHARED",
+        "pkg run self -a /share/sdk/src/kernel/halt.asm /data/halt.o",
+        "pkg run self -a /share/sdk/src/kernel/descriptors.asm /data/desc.o",
+        "pkg run self -a /share/sdk/src/kernel/user.asm /data/user.o",
+        "pkg run self -o /data/sh.spk sh 1 /data/sh.o /data/str.o /data/mem.o /data/memory.o",
+        "pkg run self -o /data/alt.spk sh 1 /data/sh.o /data/str.o /data/mem.o /share/arch.o",
         "pkg install /data/sh.spk",
         "pkg run self -c /share/first.c /data/first.o",
         "pkg run self -c /share/second.c /data/second.o",
-        "pkg run self -o /data/multi.spk multi 1 /data/second.o /data/first.o",
+        "pkg run self -o /data/multi.spk multi 1 /data/second.o /data/first.o /data/shared.o",
         "pkg install /data/multi.spk",
         "pkg run multi > /data/out",
     };
@@ -118,7 +139,8 @@ static bool objects(void) {
             return false;
         }
     }
-    if (!identical("/data/linked.spk", "/data/one.spk") ||
+    if (!identical("/data/sh.spk", "/data/alt.spk") ||
+        !identical("/data/linked.spk", "/data/one.spk") ||
         !identical("/data/sh.o", "/data/seed.o") || !output("two files\n")) return false;
     puts("Relinked compiler identical, cross-file globals and private names verified");
     return true;
@@ -186,7 +208,7 @@ int main(void) {
     puts("Native compiler rebuilt itself byte for byte");
     if (run("pkg run self /share/layout.c /data/layout.spk layout 1") ||
         run("pkg install /data/layout.spk") || run("pkg run layout")) return 8;
-    if (!objects() || !invalid_objects()) return 10;
+    if (!objects() || !invalid_objects() || !assembler_errors()) return 10;
     if (!commands()) return 7;
     puts("Six system commands built from original sources and executed");
     if (!shell()) return 9;

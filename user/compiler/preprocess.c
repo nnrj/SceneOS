@@ -160,14 +160,7 @@ void directive(long p, long end, long base) {
     diagnostic("unsupported directive");
 }
 
-void preprocess(char *path, long header) {
-    if (header_depth >= 12) diagnostic("include depth limit");
-    long base = conditional_depth;
-    long saved = line_no;
-    long old_origin = from_header;
-    from_header = header;
-    line_no = 1;
-    header_depth = header_depth + 1;
+void read_source(char *path) {
     int fd = fs_guarded(revision_id, 12, path, 128);
     if (fd < 0) diagnostic("cannot open source or header");
     long p = raw_end;
@@ -180,6 +173,18 @@ void preprocess(char *path, long header) {
         if (raw_end - p > 131072) diagnostic("source exceeds 128 KiB");
     }
     if (close(fd)) diagnostic("source close failed");
+}
+
+void preprocess(char *path, long header) {
+    if (header_depth >= 12) diagnostic("include depth limit");
+    long base = conditional_depth;
+    long saved = line_no;
+    long old_origin = from_header;
+    from_header = header;
+    line_no = 1;
+    header_depth = header_depth + 1;
+    long p = raw_end;
+    read_source(path);
     long end = raw_end;
     while (p < end) {
         long q = p;

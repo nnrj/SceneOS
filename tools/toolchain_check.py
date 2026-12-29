@@ -30,6 +30,10 @@ def sources() -> dict[str, bytes]:
         result["share/sdk/include/" + name] = (ROOT.parent / "include" / name).read_bytes()
     result["share/sdk/src/string.c"] = (ROOT / "libc/string.c").read_bytes()
     result["share/sdk/src/memory.c"] = (ROOT.parent / "common/memory.c").read_bytes()
+    result["share/sdk/src/memory.asm"] = (ROOT.parent / "common/arch/x86_64/memory.asm").read_bytes()
+    result["share/sdk/src/runtime.asm"] = (ROOT / "arch/x86_64/runtime.asm").read_bytes()
+    for name in ("halt", "descriptors", "user"):
+        result[f"share/sdk/src/kernel/{name}.asm"] = (ROOT.parent / f"kernel/src/arch/x86_64/{name}.asm").read_bytes()
     for name in COMMANDS:
         result[f"share/sdk/src/{name}.c"] = (ROOT / f"programs/{name}.c").read_bytes()
     return result
@@ -59,10 +63,15 @@ def rejected(binary_dir: Path) -> dict[str, bytes]:
         b"int a[2147483647 * 2147483647]; int main(void){}",
     ]
     bad = {f"share/bad{i:02d}.c": text for i, text in enumerate(cases)}
+    invalid = (b"mov ax, eax", b"jmp nowhere", b"int 0x100", b"main: ret\nmain: ret",
+               b"global missing\nret", b"mov rax, [rsi + 2147483648]", b"%ifdef OTHER\nret")
+    for i, code in enumerate(invalid):
+        bad[f"share/invalid{i}.asm"] = b"bits 64\nsection .text\n" + code
     bad["share/first.c"] = (
+        b"extern long scene_raw_call(long number, long a, long b, long c, long d); "
         b"extern long n; long update(long value); static long local; "
         b"static long step(void){return ++local;}"
-        b"int main(void){n=37; if(step()!=1 || update(4)!=42 || n!=42 || step()!=2) return 1;"
+        b"int main(void){if(scene_raw_call(SCENE_SYS_GETPID,0,0,0,0)!=getpid()) return 2; n=37; if(step()!=1 || update(4)!=42 || n!=42 || step()!=2) return 1;"
         b'return puts("two files");}')
     bad["share/second.c"] = (
         b"long n; static long local; static long step(void){return ++local;}"
@@ -109,6 +118,48 @@ def object_parts(raw: bytes) -> tuple[bytes, bytes, int, list, list]:
     return data(1), data(2), sh[3][5], symbols, rels
 
 
+def asm_signature(raw: bytes) -> tuple[bytes, dict, list]:
+    """Compare NASM and guest code, named addresses and external calls by name."""
+    header = struct.unpack_from("<16sHHIQQQIHHHHHH", raw)
+    sections = [struct.unpack_from("<II4QIIQQ", raw, header[6] + 64 * i) for i in range(header[12])]
+
+    def content(i: int) -> bytes:
+        start, length = sections[i][4:6]
+        return raw[start:start + length]
+
+    strings = content(header[13])
+    ids = {strings[s[0]:].split(b"\0", 1)[0]: i for i, s in enumerate(sections)}
+    text = ids[b".text"]
+    symtab = ids[b".symtab"]
+    names = content(sections[symtab][6])
+    symbols = []
+    offsets = {}
+    for off, info, _, sec, value, _ in struct.iter_unpack("<IBBHQQ", content(symtab)):
+        name = names[off:].split(b"\0", 1)[0]
+        symbols.append(name)
+        if sec == text and name and info & 15 != 3:
+            offsets[name] = (value, info >> 4)
+    calls = []
+    if b".rela.text" in ids:
+        for off, kind, index, add in struct.iter_unpack("<QIIq", content(ids[b".rela.text"])):
+            if kind not in (2, 4) or add != -4 or not symbols[index]:
+                raise ValueError("unexpected assembly relocation")
+            calls.append((off, symbols[index]))
+    return content(text), offsets, calls
+
+
+def verify_assembly(files: dict[str, bytes], expected: dict[str, bytes], binary_dir: Path) -> None:
+    for name in ("memory", "runtime", "shared", "halt", "descriptors", "user"):
+        key = "DESC.O" if name == "descriptors" else name.upper() + ".O"
+        raw = files[key]
+        text, _, _, _, _ = object_parts(raw)
+        if asm_signature(raw) != asm_signature((binary_dir / (name + ".o")).read_bytes()):
+            raise ValueError(f"assembly differs from NASM: {name}")
+        expected[key] = raw
+        print(f"Guest assembly {name} {len(text)} code bytes SHA-256 {sha256(raw).hexdigest()}")
+    print("NASM parity for code, label offsets, symbol visibility and calls")
+
+
 def verify_objects(files: dict[str, bytes], expected: dict[str, bytes]) -> None:
     for name in ("CC", "SH", "STR", "MEM", "FIRST", "SECOND"):
         key = name + ".O"
@@ -139,10 +190,10 @@ def verify_lld(files: dict[str, bytes], binary_dir: Path, linker: str) -> None:
     with tempfile.TemporaryDirectory(dir=binary_dir.parent) as temp:
         work = Path(temp)
         for key, data in files.items():
-            if key in ("CC.O", "SH.O", "STR.O", "MEM.O", "FIRST.O", "SECOND.O"):
+            if key in ("CC.O", "SH.O", "STR.O", "MEM.O", "FIRST.O", "SECOND.O", "SHARED.O", "MEMORY.O"):
                 (work / key).write_bytes(data)
-        for name, inputs in (("compiler", ["CC.O"]), ("multi", ["FIRST.O", "SECOND.O"]),
-                             ("shell", ["SH.O", "STR.O", "MEM.O", str(binary_dir / "memory.o")])):
+        for name, inputs in (("compiler", ["CC.O"]), ("multi", ["FIRST.O", "SECOND.O", "SHARED.O"]),
+                             ("shell", ["SH.O", "STR.O", "MEM.O", "MEMORY.O"])):
             output = work / (name + ".elf")
             subprocess.run([linker, "-pie", "-e", "main", "--no-undefined", "--fatal-warnings",
                             "--dynamic-linker=/bin/ld-scene", "-o", str(output),
@@ -160,6 +211,8 @@ def verify(path: Path, linker: str) -> None:
                 "PACKAGES": b"", "STATS": b"1 3 16\n", "COUNT": b"2 3 10\n",
                 "CHECK.SH": b"cd /data\npwd\necho test | upper\nexit\necho unreachable\n"}
     verify_objects(files, expected)
+    verify_assembly(files, expected, path.parent / "bin")
+    expected["ALT.SPK"] = files["SH.SPK"]
     products = [("multi", 1, ["MULTI"]), ("self", 1, ["ONE", "TWO", "LINKED"]), ("primes", 1, ["SEED", "PRIME"]),
                 ("hello", 2, ["NEW"]), ("layout", 1, ["LAYOUT"])]
     products.extend((name, 1, [name.upper()]) for name in COMMANDS)

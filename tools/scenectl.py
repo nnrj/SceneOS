@@ -891,7 +891,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     if arguments.smp and (arguments.cpus < 2 or arguments.pic):
         raise SceneCtlError("--smp requires APIC and at least two CPUs")
     if arguments.timeout is None:
-        arguments.timeout = (360 if arguments.toolchain else 75 if desktop_test else 45 if arguments.packages or arguments.files or arguments.shell or arguments.audio or arguments.network else
+        arguments.timeout = (420 if arguments.toolchain else 75 if desktop_test else 45 if arguments.packages or arguments.files or arguments.shell or arguments.audio or arguments.network else
                              25 if arguments.cpus > 1 or console or arguments.programs or arguments.usb or arguments.net else 10)
     emulator = find_tool("qemu")
     if emulator is None:
@@ -1404,7 +1404,10 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                      "expected x86-64 relocatable ELF", "invalid section table", "invalid object section",
                      "invalid object relocations", "invalid object symbol", "unterminated object strings",
                      "invalid relocation range", "unsupported object relocation", "invalid named addend",
-                     "invalid local addend",
+                     "invalid local addend", "Invalid assembly rejected without publishing objects",
+                     "assembly operand width mismatch", "undefined assembly label", "interrupt vector out of range",
+                     "conflicting assembly label", "missing assembly global", "address displacement overflow",
+                     "unterminated assembly conditional",
                      "Guest-built shell ran commands, pipelines, redirection, cd and exit",
                      "sh: syntax error", "sh: cannot run command", "cat: no such file /data/notthere",
                      "too many array initializers", "zero divisor in array bound", "array bound out of range",
@@ -1845,7 +1848,7 @@ def parser() -> argparse.ArgumentParser:
             command.add_argument("--lapic-scheduler", action="store_true")
         if name == "image":
             command.add_argument("--audio", action="store_true", help="enable HDA output")
-            command.add_argument("--source", type=Path, help="include C source as /share/input.c")
+            command.add_argument("--source", type=Path, help="include C or assembly source as /share/input.c")
             command.add_argument("--package", type=Path, help="include an application or library as /share/input.spk")
             command.add_argument("--wav", type=Path, help="include WAV as /share/input.wav with --audio")
             command.add_argument("--usb", action="store_true", help="use xHCI HID input")
@@ -1859,7 +1862,7 @@ def parser() -> argparse.ArgumentParser:
         command.set_defaults(handler=handler)
 
     run_command = subcommands.add_parser("run")
-    run_command.add_argument("--source", type=Path, help="include C source as /share/input.c")
+    run_command.add_argument("--source", type=Path, help="include C or assembly source as /share/input.c")
     run_command.add_argument("--package", type=Path, help="include an application or library as /share/input.spk")
     run_command.add_argument("--wav", type=Path, help="include WAV as /share/input.wav with --audio")
     run_command.add_argument("--audio", nargs="?", choices=("dsound", "sdl", "pa", "alsa", "coreaudio"),
@@ -1899,7 +1902,7 @@ def parser() -> argparse.ArgumentParser:
     smoke.add_argument("--cpus", type=int, choices=range(1, 9), help="QEMU CPUs (1, or 4 for --smp)")
     smoke.add_argument("--lapic-scheduler", action="store_true",
                        help="prefer local APIC slices and one-shot idle wakeups, with PIT fallback")
-    smoke.add_argument("--timeout", type=int, help="seconds per boot (10, 25 for USB, net, multiple CPUs, programs or serial console, 45 for packages, files, shell, audio or network, 75 for graphical tests, 360 for toolchain)")
+    smoke.add_argument("--timeout", type=int, help="seconds per boot (10, 25 for USB, net, multiple CPUs, programs or serial console, 45 for packages, files, shell, audio or network, 75 for graphical tests, 420 for toolchain)")
     smoke.add_argument("--slow-disk", action="store_true",
                        help="limit disposable --block media to two write requests per second")
     smoke.add_argument("--accel", choices=("tcg", "whpx", "kvm"), default="tcg",

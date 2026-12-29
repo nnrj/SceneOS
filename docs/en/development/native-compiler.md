@@ -84,6 +84,31 @@ and `extern` object declarations across files. Input definitions take precedence
 Only unresolved SDK functions need runtime jump stubs. One volume revision
 covers the link inputs. Existing outputs are preserved.
 
+## Assemble in the guest
+
+`cc -a SOURCE OUTPUT.o [-D SYMBOL]` accepts a subset of
+[NASM syntax](https://www.nasm.us/doc/nasm03.html). Link the original memory
+routines into the shell as follows. The last command prints `ASSEMBLED`.
+
+```text
+cc -a /share/sdk/src/memory.asm /data/copy.o
+cc -c /share/sdk/src/sh.c /data/main.o
+cc -o /data/ash.spk ash 1 /data/main.o /data/copy.o
+pkg install /data/ash.spk
+pkg run ash -c 'echo assembled | upper'
+```
+
+The [assembler](../../../user/compiler/assembler.c) accepts lowercase instructions,
+`bits 64`, `default rel`, `section .text`, `global`, `extern`, local labels and
+semicolon comments. One optional `-D` symbol controls
+[`%ifdef`, `%ifndef`, `%else` and `%endif`](https://www.nasm.us/doc/nasm05.html).
+For example `cc -a /share/sdk/src/runtime.asm /data/sys.o -D SCENE_SHARED`
+emits only the syscall entry. Supported operations include register transfers,
+base plus displacement addressing, explicit RIP-relative references, integer
+arithmetic, shifts, stack operations, conditional branches, calls, string copies
+and selected system instructions. General macros, data directives, scaled indexing
+and full instruction coverage remain. Privileged instructions still require kernel mode.
+
 ## Language and linkage limits
 
 - Compile each file independently. The program entry is `int main(void)` or `int main(int argc, char **argv)`.
@@ -115,7 +140,7 @@ covers the link inputs. Existing outputs are preserved.
   pointers and array bounds are unchecked.
 - Parsing depth is limited to 56, function frames to 32 KiB, global storage
   to 12 MiB and machine code to 1 MiB. Full preprocessing, structures by value,
-  floating point and a native assembler remain open. Rebuilding
+  and floating point remain open. Rebuilding
   the kernel or boot media independently is further work.
 
 ## Bootstrap acceptance
@@ -127,7 +152,7 @@ archive concatenates the same compiler fragments in include order into
 neither a compiler service nor writable executable mappings. The
 [package manager](packages.md) starts installed programs.
 
-`python tools/scenectl.py smoke --toolchain --virtio-disk --timeout 360` compares
+`python tools/scenectl.py smoke --toolchain --virtio-disk --timeout 420` compares
 two compiler generations and two sieve builds byte for byte on an isolated
 test volume. It checks installation, arguments, exit status, recursion, pipes,
 new guest source, 24 invalid inputs and publication conflicts. The guest-built
@@ -142,7 +167,14 @@ also compiles separate files, links, installs and pipes output without a test-sp
 The compiler's own object must relink to the exact directly emitted package.
 The shell links two guest-built C library objects with `memcpy` and `memset`
 from the [system memory routines](../../../common/arch/x86_64/memory.asm)
-assembled by host NASM. Tests check duplicate file-local names, shared globals,
+assembled by the guest. Substituting host NASM's memory object must give an
+identical package. A second program uses the guest-assembled `scene_raw_call`
+to read its process ID. Seven invalid assembly inputs must fail before publication.
+Compare machine code, symbol visibility, label offsets and external calls against
+NASM for the memory routines, both runtime variants and the kernel's `halt`,
+`descriptors` and `user` objects. These kernel objects undergo file comparison
+only. The booted kernel still uses host tools.
+Tests check duplicate file-local names, shared globals,
 missing and duplicate definitions, malformed objects and publication conflicts.
 The host independently checks the objects and final imports, then links the guest
 compiler, shell and cross-file program with LLVM LLD.

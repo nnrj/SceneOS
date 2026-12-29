@@ -38,20 +38,26 @@ long version_number(char *name, char *s) {
 }
 
 int main(int argc, char **argv) {
+    long assembly = argc > 1 && !strcmp(argv[1], "-a");
     long emit_object = argc > 1 && !strcmp(argv[1], "-c");
     long link = argc > 1 && !strcmp(argv[1], "-o");
-    if (emit_object ? argc != 4 : link ? argc < 6 : argc != 5) {
+    if (assembly ? (argc != 4 && (argc != 6 || strcmp(argv[4], "-D"))) :
+        emit_object ? argc != 4 : link ? argc < 6 : argc != 5) {
         puts("cc SOURCE OUTPUT.spk NAME RELEASE");
         puts("cc -c SOURCE OUTPUT.o");
+        puts("cc -a SOURCE OUTPUT.o [-D SYMBOL]");
         puts("cc -o OUTPUT.spk NAME RELEASE INPUT.o ...");
         return 2;
     }
     line_no = 1;
     long revision = fs_revision();
     if (revision < 0) diagnostic("data volume unavailable");
-    if (emit_object) {
-        input(argv[2], revision);
-        compile();
+    if (emit_object || assembly) {
+        if (assembly) assemble(argv[2], argc == 6 ? argv[5] : 0, revision);
+        else {
+            input(argv[2], revision);
+            compile();
+        }
         write_object();
         save(argv[3], revision, object, object_bytes);
         puts("Compiled relocatable ELF");
