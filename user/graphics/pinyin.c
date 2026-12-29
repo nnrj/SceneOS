@@ -1,5 +1,6 @@
 #include <cells.h>
 #include <pinyin.h>
+#include "phrases.h"
 #include <scene.h>
 #include <scene/utf8.h>
 #include <string.h>
@@ -70,7 +71,7 @@ bool pinyin_init(void) {
         return false;
     }
     const bool valid = load_table(fd);
-    return close(fd) == 0 && valid;
+    return close(fd) == 0 && valid && phrases_init();
 }
 
 void pinyin_cancel(struct pinyin *ime) {
@@ -103,6 +104,7 @@ static size_t lookup(const char *text, size_t length) {
 static void segment(struct pinyin *ime) {
     const size_t start = ime->offsets[ime->selected];
     size_t cost[IME_LIMIT + 1U];
+    phrases_match(ime);
     ime->page = 0;
     ime->consumed = 0;
     ime->entry = dictionary_size;
@@ -140,6 +142,36 @@ static size_t encode_prefix(const struct pinyin *ime, char *out) {
     return length;
 }
 
+static void select_text(struct pinyin *ime, const uint16_t *text, size_t n, size_t end, char *out) {
+    const size_t previous = ime->selected;
+    if (!n || previous + n > IME_LIMIT || end <= ime->offsets[previous] || end > ime->length) {
+        return;
+    }
+    for (size_t i = 0; i < n; ++i) {
+        ime->prefix[ime->selected++] = text[i];
+    }
+    ime->previous[ime->selected] = previous;
+    ime->offsets[ime->selected] = end;
+    if (end == ime->length) {
+        (void)encode_prefix(ime, out);
+        pinyin_cancel(ime);
+    } else {
+        segment(ime);
+    }
+}
+
+static void select_word(struct pinyin *ime, size_t position, char *out) {
+    size_t end;
+    const uint16_t *text = phrases_get(ime, position, &end);
+    if (text) {
+        size_t n = 0;
+        while (n < 4 && text[n]) {
+            ++n;
+        }
+        select_text(ime, text, n, end, out);
+    }
+}
+
 static void select_item(struct pinyin *ime, size_t position, char *out) {
     if (ime->entry >= dictionary_size || ime->consumed == 0) {
         return;
@@ -149,14 +181,7 @@ static void select_item(struct pinyin *ime, size_t position, char *out) {
     if (index >= item->count) {
         return;
     }
-    ime->prefix[ime->selected++] = characters[item->start + index];
-    ime->offsets[ime->selected] = ime->consumed;
-    if (ime->consumed == ime->length) {
-        (void)encode_prefix(ime, out);
-        pinyin_cancel(ime);
-    } else {
-        segment(ime);
-    }
+    select_text(ime, characters + item->start + index, 1, ime->consumed, out);
 }
 
 static void change_page(struct pinyin *ime, bool next) {
@@ -187,7 +212,7 @@ bool pinyin_key(struct pinyin *ime, uint32_t key, char out[IME_OUTPUT]) {
         pinyin_cancel(ime);
     } else if (key == '\b') {
         if (ime->selected != 0) {
-            --ime->selected;
+            ime->selected = ime->previous[ime->selected];
         } else {
             ime->spelling[--ime->length] = 0;
         }
@@ -199,6 +224,10 @@ bool pinyin_key(struct pinyin *ime, uint32_t key, char out[IME_OUTPUT]) {
         pinyin_cancel(ime);
     } else if (key == ' ' || (key >= '1' && key < '1' + IME_PAGE)) {
         select_item(ime, key == ' ' ? 0 : key - '1', out);
+    } else if (key >= '6' && key < '6' + PHRASE_PAGE) {
+        select_word(ime, key - '6', out);
+    } else if (key == SCENE_SPECIAL_PAGE_DOWN || key == SCENE_SPECIAL_PAGE_UP) {
+        phrases_page(ime, key == SCENE_SPECIAL_PAGE_DOWN);
     } else if (key == '-' || key == SCENE_SPECIAL_LEFT || key == SCENE_SPECIAL_UP) {
         change_page(ime, false);
     } else if (key == '=' || key == SCENE_SPECIAL_RIGHT || key == SCENE_SPECIAL_DOWN) {
@@ -219,6 +248,12 @@ bool pinyin_click(struct pinyin *ime, int x, int y, int width, int baseline, cha
     }
     const int local = x - left - 12;
     if (y >= top + 34 && y < top + 68 && local >= 0) {
+        if (local < (int)PHRASE_PAGE * WORD_STEP && local % WORD_STEP < WORD_STEP - 4) {
+            select_word(ime, (size_t)local / WORD_STEP, out);
+        } else if (local >= 456 && local < 544) {
+            phrases_page(ime, local >= 500);
+        }
+    } else if (y >= top + 78 && y < top + 112 && local >= 0) {
         if (local < (int)IME_PAGE * STEP) {
             select_item(ime, (size_t)local / STEP, out);
         } else if (local >= 456 && local < 544) {
@@ -233,7 +268,7 @@ void pinyin_panel(const struct pinyin *ime, struct surface screen, int baseline)
         return;
     }
     const int x = (screen.width - IME_PANEL_WIDTH) / 2;
-    const int y = baseline - IME_PANEL_HEIGHT;
+    int y = baseline - IME_PANEL_HEIGHT;
     round_box(screen, x, y, IME_PANEL_WIDTH, IME_PANEL_HEIGHT, 9, 0xff112f43);
     char preview[IME_OUTPUT];
     const size_t n = encode_prefix(ime, preview);
@@ -243,6 +278,8 @@ void pinyin_panel(const struct pinyin *ime, struct surface screen, int baseline)
     const size_t total = ime->selected * 2U + ime->length - offset;
     const size_t skip = total > 42U ? (total - 42U + 1U) / 2U : 0;
     label(screen, x + 18, y + 10, preview + 3U * skip, 2, 0xff7fe5c4);
+    phrases_draw(ime, screen, x, y + 34);
+    y += 44;
     if (ime->entry >= dictionary_size || ime->consumed == 0) {
         label(screen, x + 18, y + 44, "Enter  Latin     Esc  Cancel", 2, 0xffabc9d5);
         return;
@@ -266,6 +303,56 @@ void pinyin_panel(const struct pinyin *ime, struct surface screen, int baseline)
 }
 
 #if defined(SCENEOS_PROGRAM_SELF_TEST)
+static bool sequence(const char *input, const char *expected) {
+    struct pinyin ime = {.enabled = true};
+    char out[IME_OUTPUT];
+    for (size_t i = 0; input[i]; ++i) {
+        if (!pinyin_key(&ime, (uint8_t)input[i], out) || (out[0] && input[i + 1])) {
+            return false;
+        }
+    }
+    if (ime.length || strcmp(out, expected)) {
+        puts("Pinyin sequence mismatch");
+        puts(expected);
+        puts(out);
+        return false;
+    }
+    return true;
+}
+
+static bool word_test(void) {
+    if (!phrases_test()) {
+        return false;
+    }
+    puts("Pinyin lookup and prefix order for 48068 phrases: verified");
+    if (!sequence("nihaoshijie66", "你好世界") ||
+        !sequence("nihaoshijie6\b66", "你好世界") || !sequence("nihaoshijie  6", "你好世界") ||
+        !sequence("shijienihao6  ", "世界你好") || !sequence("nihaoshijie6\n", "你好shijie") ||
+        !sequence("xi'an6", "西安") || !sequence("caozuoxitong6", "操作系统") ||
+        !sequence("chongqing6", "重庆") || !sequence("lvewei6", "略微") ||
+        !sequence("beijing7", "背景") || !sequence("jintian'dianying66", "今天电影")) {
+        return false;
+    }
+    struct pinyin ime = {.enabled = true};
+    char out[IME_OUTPUT];
+    const char *bad = "nih'ao";
+    for (size_t i = 0; bad[i]; ++i) {
+        (void)pinyin_key(&ime, (uint8_t)bad[i], out);
+    }
+    if (ime.matches) {
+        return false;
+    }
+    pinyin_cancel(&ime);
+    const char *many = "shishi";
+    for (size_t i = 0; many[i]; ++i) {
+        (void)pinyin_key(&ime, (uint8_t)many[i], out);
+    }
+    if (!pinyin_key(&ime, SCENE_SPECIAL_PAGE_DOWN, out) || ime.word_page != 1 || ime.page) {
+        return false;
+    }
+    return pinyin_key(&ime, '6', out) && !strcmp(out, "实时") && !ime.length;
+}
+
 /* Exercise the installed data through the same segmentation and commit
  * paths as the desktop, including the final partial candidate pages. */
 bool pinyin_test(void) {
@@ -316,6 +403,6 @@ bool pinyin_test(void) {
     (void)pinyin_key(&ime, 'q', out);
     (void)pinyin_key(&ime, 'z', out);
     (void)pinyin_key(&ime, '\n', out);
-    return !ime.length && strcmp(out, "qz") == 0;
+    return !ime.length && strcmp(out, "qz") == 0 && word_test();
 }
 #endif

@@ -145,7 +145,14 @@ total length. See [data sources](../../../THIRD_PARTY.md).
 
 `user/include/pinyin.h` is user-space only. After loading cell widths,
 `pinyin_init` validates the little-endian PY01 index with a 16-byte header,
-16-byte syllable records and 16-bit candidates. `pinyin_key` and `pinyin_click`
+16-byte syllable records and 16-bit candidates. It also checks the PW01 magic,
+little-endian uint32 record count (1 to 50000) and length of `/share/words.bin`.
+Each 32-byte record contains 21 bytes of terminated lowercase spelling, three
+increasing syllable offsets in bytes and four little-endian uint16 Han values
+with zero padding. Binary searches on each unread prefix filter by explicit
+boundaries. There are at most 32 matches, 26 in the current dictionary. Word
+and character picks share composition state until the last selection.
+`pinyin_key` and `pinyin_click`
 return whether the event was consumed. Provide IME_OUTPUT bytes. Nonempty
 output indicates one complete commit. `pinyin_cancel` resets composition
 and preserves the enabled flag.

@@ -8,6 +8,7 @@ directory states otherwise.
 | Limine protocol header | Boot protocol declarations | 0BSD | Vendored in `third_party/limine/` with provenance and checksum |
 | Limine bootloader | BIOS/UEFI bootloader and host utility | BSD-2-Clause | Downloaded on demand to ignored `.scene-sdk/` |
 | Scene Bitmap | Fixed-cell BMP and supplementary glyphs and widths | [SIL OFL 1.1](third_party/text/font.txt) | Converted from GNU Unifont 16.0.04 |
+| Android PinyinIME | Offline Chinese phrases | [Apache-2.0](third_party/text/words.txt) | Converted from AOSP rawdict |
 | Unihan 16.0.0 | Mandarin readings and ranking | [Unicode License v3](third_party/text/unicode.txt) | Converted into a syllable index |
 | Unicode Character Database 16.0.0 | Grapheme boundaries, NFC and conformance tests | [Unicode License v3](third_party/text/unicode.txt) | Compiled properties and test vectors |
 | Unicode CaseFolding 16.0.0 | VFAT filename lookup | [Unicode License v3](third_party/text/unicode.txt) | Compiled from `third_party/text/casefold.h` into the kernel |
@@ -18,11 +19,11 @@ not part of SceneOS and are not redistributed by this repository.
 ## Desktop text data
 
 The repository and boot archive contain the converted resources together with
-both notices. The MIT license for the conversion tool does not cover these data.
+three notices. The MIT license for the conversion tool does not cover these data.
 Normal builds verify hashes offline. To reproduce the assets with
 `python tools/text_assets.py --rebuild`, place the following inputs in
-`.scene-sdk/downloads/`. The tool checks the six input SHA-256 digests before their respective conversions
-and checks all nine outputs against the committed digests before writing.
+`.scene-sdk/downloads/`. The tool checks the eight input SHA-256 digests before their respective conversions
+and checks all eleven outputs against the committed digests before writing.
 
 - [unifont-16.0.04.hex.gz](https://unifoundry.com/pub/unifont/unifont-16.0.04/font-builds/unifont-16.0.04.hex.gz)
   supplies bitmap rows for `plane.bin` and cell counts for `width.bin`.
@@ -36,6 +37,13 @@ and checks all nine outputs against the committed digests before writing.
 - Save [Unihan.zip](https://www.unicode.org/Public/zipped/16.0.0/Unihan.zip) as
   `Unihan-16.0.0.zip`. The index `pinyin.bin` uses kMandarin, kHanyuPinlu and
   kHanyuPinyin from Unihan_Readings.txt. See [Unicode UAX #38](https://www.unicode.org/reports/tr38/).
+- For `words.bin` and `words.txt`, download the Android Open Source Project
+  PinyinIME [dictionary](https://android.googlesource.com/platform/packages/inputmethods/PinyinIME/+/49aebad1c1cfbbcaa9288ffed5161e79e57c3679/jni/data/rawdict_utf16_65105_freq.txt?format=TEXT)
+  and [NOTICE](https://android.googlesource.com/platform/packages/inputmethods/PinyinIME/+/49aebad1c1cfbbcaa9288ffed5161e79e57c3679/NOTICE?format=TEXT).
+  Base64-decode the responses into `PinyinIME-rawdict_utf16_65105_freq.txt`
+  (keep UTF-16) and `PinyinIME-NOTICE`. The converter retains multi-character
+  entries, changes lue/nue to lve/nve and sorts by spelling, descending
+  decimal frequency and code point order.
 - Save [UCD.zip](https://www.unicode.org/Public/zipped/16.0.0/UCD.zip) as
   `UCD-16.0.0.zip`. `tools/unicode_tables.py` builds `unicode.h` from
   GraphemeBreakProperty, DerivedCoreProperties, emoji-data, UnicodeData and

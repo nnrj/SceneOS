@@ -9,7 +9,9 @@
 #define IME_LIMIT 28U
 #define IME_OUTPUT (IME_LIMIT * 3U + 1U)
 #define IME_PANEL_WIDTH 568
-#define IME_PANEL_HEIGHT 76
+#define IME_PANEL_HEIGHT 120
+#define PHRASE_PAGE 3U
+#define PHRASE_MAX 32U
 
 struct pinyin {
     bool enabled;
@@ -18,9 +20,14 @@ struct pinyin {
     size_t selected;
     uint32_t prefix[IME_LIMIT];
     size_t offsets[IME_LIMIT + 1U];
+    size_t previous[IME_LIMIT + 1U];
     size_t consumed;
     size_t entry;
     size_t page;
+    struct {
+        size_t index, consumed;
+    } words[PHRASE_MAX];
+    size_t matches, word_page;
 };
 
 bool pinyin_init(void);

@@ -108,12 +108,15 @@ def pointer(frame, x, y):
 
 def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = False,
            file_manager: bool = False, clipboard: bool = False, drag_drop: bool = False,
-           settings: bool = False, reboot: bool = False, codepoints: bool = False) -> None:
+           settings: bool = False, reboot: bool = False, codepoints: bool = False,
+           phrases: bool = False) -> None:
     directory = serial.parent
     dump = directory / "desktop-check.ppm"
     preview = directory / "desktop-clicked.png"
     composition = directory / "desktop-pinyin.png"
-    if codepoints:
+    if phrases:
+        (directory / "desktop-phrases.png").unlink(missing_ok=True)
+    elif codepoints:
         (directory / "desktop-unicode.png").unlink(missing_ok=True)
     elif settings:
         if not reboot:
@@ -216,6 +219,64 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
     def click():
         send("mouse_button 1")
         send("mouse_button 0")
+
+    def phrase_checks():
+        mint, ink, selected = 0x79E1C2, 0x142E40, 0xD8F2EB
+
+        def word(f, text, position=0, full=True):
+            return han_at(f, 276 + position * 148, 625, text, 0xF2F9FA,
+                          0x246487 if full else 0x23425D)
+
+        keys("e c h o spc f9 n i h a o s h i j i e")
+        expect("first word with unread suffix", lambda f:
+               word(f, "你好", full=False) and first_item(f, "你"))
+        keys("6")
+        expect("remaining word and uncommitted prefix", lambda f:
+               word(f, "世界") and word(f, "师姐", 1) and
+               han_at(f, 246, 592, "你好", 0x7FE5C4, 0x112F43) and pixel(f, 172, 237) == mint)
+        try:
+            send("screendump desktop-phrases.png -f png")
+        except ValueError as error:
+            print(f"Optional preview unavailable: {error}")
+        keys("backspace")
+        expect("undo a whole word", lambda f: word(f, "你好", full=False) and first_item(f, "你"))
+        move(353, 628)
+        click()
+        expect("pointer selection advances by two syllables", lambda f: word(f, "世界"))
+        keys("6 f9")
+        expect("one complete phrase committed", lambda f:
+               han_at(f, 172, 221, "你好世界", mint) and pixel(f, 268, 237) == mint)
+        move(830, 557)
+        keys("spc shift-dot spc slash d a t a slash f9 c a o z u o x i t o n g")
+        expect("four-character word ranked ahead of prefix", lambda f:
+               word(f, "操作系统") and word(f, "操作", 1, False))
+        keys("6 f9 ret")
+        expect("shell redirected to phrase filename", lambda f: prompt(f, 4))
+        keys("f9 s h i s h i")
+        expect("homophones ranked by frequency", lambda f:
+               word(f, "实施") and word(f, "事实", 1) and word(f, "试试", 2))
+        keys("pgdn")
+        expect("independent word page", lambda f: word(f, "实时") and first_item(f, "是"))
+        move(711, 628)
+        click()
+        expect("previous word page by mouse", lambda f: word(f, "实施"))
+        keys("7")
+        expect("second homophone", lambda f: han_at(f, 112, 241, "事实", mint))
+        keys("esc x i apostrophe a n")
+        expect("explicit syllable boundary", lambda f: word(f, "西安") and first_item(f, "西"))
+        keys("esc f9 f1 down down down ret")
+        expect("Files opened phrase path", lambda f: han_at(f, 367, 290, "操作系统", ink, selected))
+        keys("ret")
+        expect("phrase payload in Files", lambda f: han_at(f, 224, 273, "你好世界", ink, 0xF8FAFB))
+        keys("esc f2 ctrl-c f9 b e i j i n g")
+        expect("alternates in rename editor", lambda f: word(f, "北京") and word(f, "背景", 1))
+        move(511, 624)
+        click()
+        expect("click second word", lambda f: han_at(f, 260, 385, "背景", ink, 0xFFFFFF))
+        keys("f9 ret")
+        expect("word filename persisted", lambda f: han_at(f, 367, 290, "背景", ink, selected))
+        keys("alt-f4")
+        expect("Files released phrase path", lambda f: prompt(f, 4), "Desktop reaped browse")
 
     def codepoint_checks():
         # Independent records from Unifont 16.0.04, before the SG01 conversion.
@@ -812,6 +873,9 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
             return
         expect("shell prompt, pointer and zero", lambda f: prompt(f, 3)
                and pointer(f, x, y) and digit(f, "0"), "Desktop ready")
+        if phrases:
+            phrase_checks()
+            return
         if codepoints:
             codepoint_checks()
             return

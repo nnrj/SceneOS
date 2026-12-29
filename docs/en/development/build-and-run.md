@@ -172,6 +172,13 @@ entries, seven clusters and both FATs. Default timeout is 75 seconds. The option
 preview is `build/<preset>/desktop-drag.png`. `--programs` also checks a 1023-byte
 path, fragment order, occlusion, peer identity, timeout and queue pressure.
 
+`python tools/scenectl.py smoke --phrases` checks full and partial matches,
+explicit boundaries, independent paging, undo and mouse selection on the
+ordinary desktop. After shell redirection and preview and rename in Files,
+the host checks 你好世界 followed by newline in 背景 and both FATs.
+Optional capture is `desktop-phrases.png`. `--programs` checks all 48,068 entries
+for 38,592 spellings and the maximum candidate count.
+
 `python tools/scenectl.py smoke --codepoints` drives PS/2 input and compares
 four glyphs against the original bitmaps. It checks invalid surrogates, focus
 changes, preview correction, mixed widths, selection and paste. After a shell

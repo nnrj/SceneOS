@@ -124,6 +124,9 @@ Canonically equivalent names may still designate different files.
 F9 or Ctrl+Space toggles [offline Pinyin](input-and-ps2.md). Type `echo `
 then F9, `nihao`, Space twice and Enter. F9 restores the previous layout.
 Wide characters occupy two terminal cells.
+In Terminal or a Files name field type `nihaoshijie`, then 6 twice for 你好世界.
+Use 6–8 or click a word, Page Up and Page Down to browse words, and Backspace
+to undo one selection.
 F8 or the taskbar layout button cycles US, INTL and DE. In INTL type apostrophe
 then E for é. In DE press right Alt with E for €. Terminal edits extended
 grapheme clusters, sends up to 4095 UTF-8 bytes plus newline and recalls the previous

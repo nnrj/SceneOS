@@ -151,6 +151,11 @@ Start、计算器和错误恢复、重复启动的应用各自独立、开满八
 限时 75 秒，宿主核对六项、七簇及两份 FAT。可选截图为 `build/<preset>/desktop-drag.png`。
 `--programs` 还验 1023 字节路径、丢包与乱序保护、遮挡、身份、超时和队列压力。
 
+`python tools/scenectl.py smoke --phrases` 在普通桌面验证拼音整词及前缀、分音、
+两排独立翻页、撤销和点击。经 Shell 重定向和 Files 预览、改名，由宿主核对
+“背景”中的“你好世界”和换行、两份 FAT。可选截图 `desktop-phrases.png`。
+`--programs` 遍历词典 38,592 种拼写对应的全部 48,068 个词条并检查候选上限。
+
 `python tools/scenectl.py smoke --codepoints` 注入 PS/2 按键与点击，逐像素对照
 四个原始字形，检查非法代理码位、切换焦点、预览修正、单双格混排、选区与粘贴。
 另验分解重音、韩文字母合成、连接符序列的移动和一次删除。

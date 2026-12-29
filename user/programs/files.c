@@ -566,7 +566,9 @@ int main(int argc, char **argv) {
         listdir("/share", 0, name) != 1 || strcmp(name, "font.txt") != 0 ||
         listdir("/share", 4, name) != 1 || strcmp(name, "upper.bin") != 0 ||
         listdir("/share", 5, name) != 1 || strcmp(name, "width.bin") != 0 ||
-        listdir("/share", 6, name) != 0) {
+        listdir("/share", 6, name) != 1 || strcmp(name, "words.bin") != 0 ||
+        listdir("/share", 7, name) != 1 || strcmp(name, "words.txt") != 0 ||
+        listdir("/share", 8, name) != 0) {
         return 31;
     }
     const int result = round_trip();

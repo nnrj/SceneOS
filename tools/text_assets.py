@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from collections import defaultdict
+from decimal import Decimal
 import gzip
 import hashlib
 from pathlib import Path
@@ -24,6 +25,8 @@ DEST = ROOT / "third_party" / "text"
 CASE_SOURCE = "6f1f9c588eb4a5c718d9e8f93b782685e5c7fec872cf05e8e6878053599e09bb"
 CASE_OUTPUT = "8c6189776fcf01344bdfbe813d31f98b2e006fd27214cdd2336b557560ee91ba"
 SOURCES = {
+    "PinyinIME-NOTICE": "b5830d96fb5a7e7e7ebcc295f352846b4b998e78fdc8f9aa68e134d2e4b39986",
+    "PinyinIME-rawdict_utf16_65105_freq.txt": "408700f28a56091fa07f3b849a0f134fbfc71e6b2ae9b3f52973a5b076f599ff",
     "UCD-16.0.0.zip": "c86dd81f2b14a43b0cc064aa5f89aa7241386801e35c59c7984e579832634eb2",
     "unifont-16.0.04.hex.gz": "f9c8c7802453f47be02677176aeac2342ee96d354fad7a26cedcce48e68e1d9f",
     "unifont-16.0.04.tar.gz": "2bd4e4679757126f48e1bf2c1be40b09aa92162bfedda4683ce5fbc70a2a5972",
@@ -35,6 +38,8 @@ COMPILED = {
     "conform.bin": "4bf82b33f1b0810a6990b3c54eb8d08896f20eadffaec10e9933172604ff7b2f",
 }
 ASSETS = {
+    "words.bin": "26185b76a76380ce9b119c83c608bc169c1cbdbe2093f0c6ad52e8f9458d3f63",
+    "words.txt": "176bee70e17cf847b16523ca4dc51ac78d3d546bab32a3f79aca2f4dd8e755df",
     "upper.bin": "cf966f4b20685cf734525c119ac6fe85d7a00657f655dec098fc7559b5ca35ed",
     "plane.bin": "cffbb89ce8f854b3aed66a9461cdbc8aa546214efe9d2564046d6f29439274b5",
     "width.bin": "bbffc7d94ffcb1ccb891754691b7874af64c3b9e921dda4f1f6fb80b9950f085",
@@ -176,6 +181,39 @@ def pinyin(available: set[int]) -> bytes:
     return header + index + struct.pack(f"<{len(candidates)}H", *candidates)
 
 
+def phrases(available: set[int]) -> dict[str, bytes]:
+    # AOSP rawdict contains per-syllable readings and decimal frequencies.
+    # Keep Unihan single-character behavior and derive a separate phrase index.
+    source = (CACHE / "PinyinIME-rawdict_utf16_65105_freq.txt").read_text("utf-16")
+    rows = []
+    counts = defaultdict(int)
+    for line in source.splitlines():
+        text, score, _, *parts = line.split()
+        if len(text) == 1:
+            continue
+        parts = [{"lue": "lve", "nue": "nve"}.get(part, part) for part in parts]
+        name = "".join(parts)
+        if not 2 <= len(text) == len(parts) <= 4 or not re.fullmatch("[a-z]{2,20}", name) or \
+                any(not p or len(p) > 7 for p in parts) or \
+                any(not 0x4e00 <= ord(c) <= 0x9fff or ord(c) not in available for c in text):
+            raise ValueError(f"unexpected phrase: {text}")
+        splits = [len("".join(parts[:i])) for i in range(1, len(parts))]
+        counts[name] += 1
+        rows.append((name, -Decimal(score), text, splits))
+    longest = max(sum(counts.get(k[:i], 0) for i in range(1, len(k) + 1)) for k in counts)
+    if len(rows) > 50000 or longest > 32:
+        raise ValueError("phrase index exceeds reader bounds")
+    print(f"{len(rows)} phrases, {len(counts)} spellings, at most {longest} prefix matches")
+    data = bytearray(struct.pack("<4sI", b"PW01", len(rows)))
+    for name, _, text, splits in sorted(rows):
+        data.extend(struct.pack("<21s3s8s", name.encode("ascii"), bytes(splits), text.encode("utf-16le")))
+    changes = ("SceneOS word index, derived from Android PinyinIME rawdict_utf16_65105_freq.txt.\n"
+               "Converted to a binary phrase index with normalized readings and frequency order.\n")
+    notice = (CACHE / "PinyinIME-NOTICE").read_text("ascii")
+    notice = "\n".join(line.rstrip() for line in notice.splitlines()).rstrip() + "\n"
+    return {"words.bin": bytes(data), "words.txt": (changes + notice).encode("ascii")}
+
+
 def rebuild() -> dict[str, bytes]:
     for name, digest in SOURCES.items():
         checked(CACHE / name, digest)
@@ -192,6 +230,7 @@ def rebuild() -> dict[str, bytes]:
     return {
         "plane.bin": plane, "width.bin": width, "upper.bin": upper,
         "pinyin.bin": pinyin(available),
+        **phrases(available),
         "font.txt": font_notice.encode("utf-8"),
         **generate(CACHE / "UCD-16.0.0.zip"),
         "unicode.txt": (CACHE / "Unicode-License.txt").read_bytes(),

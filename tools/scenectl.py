@@ -681,7 +681,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     console = arguments.console or arguments.headless
     desktop_test = (arguments.desktop or arguments.windows or arguments.file_manager
                     or arguments.clipboard or arguments.drag_drop or arguments.settings
-                    or arguments.codepoints)
+                    or arguments.codepoints or arguments.phrases)
     if arguments.slow_disk and not arguments.block:
         raise SceneCtlError("--slow-disk requires --block")
     if arguments.accel != "tcg" and not (arguments.process or arguments.programs):
@@ -751,7 +751,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         desktop_check.verify(command, serial_log, arguments.timeout, windows=arguments.windows,
                              file_manager=arguments.file_manager, clipboard=arguments.clipboard,
                              drag_drop=arguments.drag_drop, settings=arguments.settings,
-                             reboot=getattr(arguments, "reboot", False), codepoints=arguments.codepoints)
+                             reboot=getattr(arguments, "reboot", False), codepoints=arguments.codepoints,
+                             phrases=arguments.phrases)
     elif interactive_input_test:
         process = subprocess.Popen(
             command,
@@ -1034,6 +1035,9 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                 raise SceneCtlError("local scheduler stopped during normal use")
     if arguments.windows:
         expected += ("Desktop reaped calculator",)
+    if arguments.phrases:
+        expected += ("Desktop reaped browse",)
+        data_disk.verify_volume(data_path, {"背景": "你好世界\n".encode()})
     if arguments.codepoints:
         expected += ("Desktop reaped browse",)
         data_disk.verify_volume(data_path, {
@@ -1133,6 +1137,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "ELF64 process trees and orphan reclamation: verified",
             "Desktop checked invalid mode and blit buffers",
             "Desktop pinyin candidates and bounds: verified",
+            "Pinyin lookup and prefix order for 48068 phrases: verified",
             "Desktop registration and event pressure: verified",
             "Desktop clipboard transfers, authorization and pressure: verified",
             "Desktop drag routing, timeout, stale peers and pressure: verified",
@@ -1452,6 +1457,8 @@ def parser() -> argparse.ArgumentParser:
                              help="verify scaled input and preferences across two desktop boots")
     fault_tests.add_argument("--codepoints", action="store_true",
                              help="type and verify supplementary Unicode in Terminal and Files")
+    fault_tests.add_argument("--phrases", action="store_true",
+                             help="verify offline Pinyin phrases and multi-syllable edits")
     fault_tests.add_argument("--windows", action="store_true",
                              help="drive Start, overlapping clients and Calculator through PS/2")
     fault_tests.add_argument(

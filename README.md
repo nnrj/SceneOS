@@ -22,6 +22,10 @@ text and supplementary file names. Terminal and Files edit whole graphemes.
 Type `e`, then Ctrl+Shift+U, `301`, Enter to see `é` while retaining the
 original two code points.
 
+To type 你好世界, press F9 in Terminal, type `nihaoshijie`, then press
+6 twice. Pick words with 6–8 or click them. Page Up and Page Down show
+more words. Use `smoke --phrases` to test input, redirection and renaming.
+
 Open **Settings** with F1, Up, Enter. Choose a theme, scale, keyboard layout,
 Pinyin mode or pointer speed. Apply changes for the session or press S to save
 on the [data disk](docs/en/development/user-programs.md#settings).

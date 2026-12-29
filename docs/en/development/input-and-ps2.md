@@ -87,12 +87,20 @@ Pinyin taskbar button toggle PIN mode. Use US positions, lowercase letters
 without tones and v for ü. Apostrophe forces a syllable boundary as in
 `xi'an`. The limit is 28 letters and separators. Complete segmentations favor
 fewer syllables, then the longest first match. For unfinished text the first
-longest available syllable remains selectable. Entries are ranked by reading
-frequency and source. Selection is per syllable. Word prediction is pending.
+longest available syllable remains selectable. Single characters are ranked by reading
+frequency and source.
 
-Each page has five candidates. Space picks the first. Use 1 to 5 or left-click
+The upper row matches prefixes against 48,068 words of two to four characters.
+Longer spellings come first, then higher frequency for the same spelling.
+Apostrophes must match syllable boundaries. Blue fills the entire spelling,
+dark blue leaves more letters. Pick with 6–8 or left-click. Page Up, Page Down
+and the upper arrows browse words independently. Type `nihaoshijie`, press
+6 for 你好, then 6 for 世界. Mix words with single characters as needed.
+The ranking is fixed and all lookups are offline.
+
+The lower row has five single characters per page. Space picks the first. Use 1 to 5 or left-click
 to select, minus/equal, arrows or the two page controls to navigate. Backspace
-undoes a selection before deleting letters. Enter commits selected characters
+undoes one whole word or single character selection before deleting letters. Enter commits selected characters
 and the remaining literal spelling. Esc cancels. Changing focus, clicking
 outside the panel, changing layouts or seeing a drop cancels composition.
 Terminal edits only after a complete commit. Counter still receives ordinary
