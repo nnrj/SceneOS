@@ -1,3 +1,4 @@
+#include <scene/audio.h>
 #include <scene/console.h>
 #include <scene/image.h>
 #include <scene/heap.h>
@@ -119,6 +120,9 @@ bool scene_program_boot(const struct scene_boot_info *info) {
         return false;
     }
     init = (scene_pid)pid;
+    if (info->audio && !scene_audio_start()) {
+        scene_log_line("HDA output unavailable");
+    }
     if (!info->console && info->usb && !scene_usb_start()) {
         scene_log_line("USB input controller unavailable");
     }
@@ -126,6 +130,7 @@ bool scene_program_boot(const struct scene_boot_info *info) {
 }
 
 void scene_program_collect(void) {
+    scene_audio_collect();
     scene_usb_collect();
     struct scene_exit_status status;
     if (init != 0 && scene_process_try_wait(init, &status)) {
@@ -137,6 +142,9 @@ void scene_program_collect(void) {
             scene_panic("Init failed");
         }
 #if defined(SCENEOS_CHECK_PROGRAM_SLABS)
+#if defined(SCENEOS_AUDIO_SELF_TEST)
+        scene_test_audio_results();
+#endif
 #if defined(SCENEOS_FILES_SELF_TEST)
         scene_test_disk_coverage();
 #endif

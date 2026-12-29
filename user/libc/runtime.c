@@ -9,6 +9,26 @@ int *scene_errno_location(void) {
     return &last_error;
 }
 
+int audio_open(void) {
+    return (int)scene_call(SCENE_SYS_AUDIO, SCENE_AUDIO_OPEN, 0, 0, 0);
+}
+
+int audio_write(const int16_t *stereo, size_t frames) {
+    return (int)scene_call(SCENE_SYS_AUDIO, SCENE_AUDIO_WRITE, (uintptr_t)stereo, frames, 0);
+}
+
+int audio_volume(unsigned percent) {
+    return (int)scene_call(SCENE_SYS_AUDIO, SCENE_AUDIO_VOLUME, percent, 0, 0);
+}
+
+int audio_drain(void) {
+    return (int)scene_call(SCENE_SYS_AUDIO, SCENE_AUDIO_DRAIN, 0, 0, 0);
+}
+
+int audio_close(void) {
+    return (int)scene_call(SCENE_SYS_AUDIO, SCENE_AUDIO_CLOSE, 0, 0, 0);
+}
+
 int pci_info(size_t index, struct scene_pci_info *info) {
     return (int)scene_call(SCENE_SYS_PCI_INFO, index, (uintptr_t)info, sizeof(*info), 0);
 }

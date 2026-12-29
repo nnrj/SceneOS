@@ -1,5 +1,6 @@
 #include <scene/abi.h>
 #include <scene/address_space.h>
+#include <scene/audio.h>
 #include <scene/pci.h>
 #include <scene/clock.h>
 #include <scene/display.h>
@@ -37,6 +38,8 @@ bool scene_syscall_local(uint64_t number, uint64_t first) {
 int64_t scene_syscall(uint64_t number, uint64_t a, uint64_t b, uint64_t c,
     uint64_t d, uint64_t e, uint64_t f) {
     switch (number) {
+        case SCENE_SYS_AUDIO:
+            return (d | e | f) ? -SCENE_EINVAL : scene_audio_call(a, b, c);
         case SCENE_SYS_AFFINITY:
             return !(b | c | d | e | f) && scene_thread_user_set_affinity(a) ? 0 : -SCENE_EINVAL;
         case SCENE_SYS_PCI_INFO: {

@@ -126,6 +126,10 @@ Ctrl+A 再按 X 退出虚拟机。Windows 宿主键盘编码和快速粘贴受
 `.\run.ps1 --usb` 关闭 i8042，改用 xHCI 键盘和绝对坐标板。加 `--usb mouse` 选择相对鼠标。
 `python tools/scenectl.py smoke --desktop --usb` 检查按键、拔插和像素。参见 [USB 验收](usb.md)。
 
+用 `.\run.ps1 --audio --wav .\sample.wav` 带入自己的 16 位 PCM WAV。
+进入终端执行 `play /share/input.wav`。无声回归用 `python tools/scenectl.py smoke --audio`。
+参见[音频验收](audio.md)。
+
 在普通终端或串口执行 `lspci`。运行 `python tools/scenectl.py smoke --pci` 通过 QMP
 核对桥、设备和 BAR。加 `--pci-ports` 覆盖端口回退，详见[固件表和 PCI](pci.md)。
 

@@ -137,6 +137,10 @@ port fallback. See [firmware and PCI](pci.md).
 Use `--usb mouse` for a relative device. `python tools/scenectl.py smoke --desktop --usb`
 checks typing, hotplug and pixels. See [USB checks](usb.md).
 
+Use `.\run.ps1 --audio --wav .\sample.wav` with your own 16-bit PCM WAV.
+Run `play /share/input.wav` in Terminal. For a file-only test, run
+`python tools/scenectl.py smoke --audio`. See [audio checks](audio.md).
+
 The QEMU serial console should report `SceneOS kernel bootstrap`, GDT/TSS/IDT,
 bootloader, memory-map, `Local APIC + IOAPIC`, IRQ registration, PIT GSI,
 hardware ticks, the HPET/TSC clock source, timer-queue verification, first

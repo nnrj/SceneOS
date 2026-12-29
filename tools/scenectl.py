@@ -22,9 +22,9 @@ import urllib.request
 import zipfile
 
 if __package__:
-    from . import console_check, data_disk, desktop_check, pci_check, qemu_monitor, text_assets
+    from . import audio_check, console_check, data_disk, desktop_check, pci_check, qemu_monitor, text_assets
 else:
-    import console_check, data_disk, desktop_check, pci_check, qemu_monitor, text_assets
+    import audio_check, console_check, data_disk, desktop_check, pci_check, qemu_monitor, text_assets
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -350,6 +350,7 @@ def command_configure(arguments: argparse.Namespace) -> None:
     program_test = "ON" if getattr(arguments, "programs", False) else "OFF"
     block_test = "ON" if getattr(arguments, "block", False) else "OFF"
     files_test = "ON" if getattr(arguments, "files", False) else "OFF"
+    audio_test = "ON" if audio_smoke(arguments) else "OFF"
     shell_test = "ON" if getattr(arguments, "shell", False) else "OFF"
     force_tsc_clock = (
         "ON" if getattr(arguments, "tsc_clock", False) else "OFF"
@@ -392,6 +393,7 @@ def command_configure(arguments: argparse.Namespace) -> None:
             f"-DSCENEOS_PROGRAM_SELF_TEST={program_test}",
             f"-DSCENEOS_BLOCK_SELF_TEST={block_test}",
             f"-DSCENEOS_FILES_SELF_TEST={files_test}",
+            f"-DSCENEOS_AUDIO_SELF_TEST={audio_test}",
             f"-DSCENEOS_SHELL_SELF_TEST={shell_test}",
             f"-DSCENEOS_FORCE_TSC_CLOCK={force_tsc_clock}",
             f"-DSCENEOS_CLOCK_SELF_TEST={clock_test}",
@@ -510,6 +512,15 @@ def initramfs_bytes(programs: dict[str, bytes]) -> bytes:
 
 
 def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
+    wav = getattr(arguments, "wav", None)
+    if wav is not None:
+        if not arguments.audio or not wav.is_file():
+            raise SceneCtlError("--wav requires --audio and a regular input file")
+        # Take the read-only copy before rebuilding the disposable boot tree.
+        with wav.open("rb") as source:
+            clip = source.read(16 * 1024 * 1024 + 1)
+        if (len(clip) > 16 * 1024 * 1024 or clip[:4] != b"RIFF" or clip[8:12] != b"WAVE"):
+            raise SceneCtlError("--wav expects RIFF WAVE up to 16 MiB")
     command_build(arguments)
 
     package = limine_package_root()
@@ -529,8 +540,13 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
         f"bin/{name}": (build_directory / "bin" / f"{name}.elf").read_bytes()
         for name in ("init", "echo", "sh", "cat", "ls", "lspci", "cpu", "pwd", "upper", "wc",
                      "desktop", "terminal", "counter", "sleep", "calc", "mkdir", "rmdir", "rm",
-                     "cp", "mv", "calculator", "browse", "settings")
+                     "cp", "mv", "calculator", "browse", "settings", "play")
     }
+    if audio_smoke(arguments):
+        programs["bin/audio_test"] = (build_directory / "bin" / "audio_test.elf").read_bytes()
+        programs.update(audio_check.fixtures())
+    if wav is not None:
+        programs["share/input.wav"] = clip
     if getattr(arguments, "programs", False):
         programs["bin/lifecycle"] = (build_directory / "bin" / "lifecycle.elf").read_bytes()
     if getattr(arguments, "files", False):
@@ -544,7 +560,8 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
     (image_root / "boot" / "initramfs.cpio").write_bytes(initramfs_bytes(programs))
     config = (ROOT / "boot" / "limine.conf").read_bytes()
     options = [word for flag, word in (("console", "console"), ("pci_ports", "pci=ports"),
-                                       ("virtio_disk", "disk=virtio"), ("usb", "input=usb"))
+                                       ("virtio_disk", "disk=virtio"), ("usb", "input=usb"),
+                                       ("audio", "audio=hda"))
                if getattr(arguments, flag, False)]
     if options:
         config += ("\ncmdline: " + " ".join(options) + "\n").encode("ascii")
@@ -609,6 +626,21 @@ def qemu_display(console: bool) -> list[str]:
     return ["-serial", "stdio"]
 
 
+def audio_smoke(arguments: argparse.Namespace) -> bool:
+    return bool(getattr(arguments, "audio", False)) and arguments.handler == command_smoke
+
+
+def audio_options(backend: str | None, capture: Path | None = None) -> list[str]:
+    if not backend:
+        return []
+    sound = backend + ",id=output,timer-period=2000"
+    if capture is not None:
+        sound += ",path=" + capture.as_posix().replace(",", ",,")
+    return ["-audiodev", sound + ",out.frequency=48000,out.channels=2,out.format=s16",
+            "-device", "intel-hda,id=soundcard",
+            "-device", "hda-output,bus=soundcard.0,audiodev=output"]
+
+
 def usb_options(usb: str | None) -> list[str]:
     if not usb:
         return []
@@ -618,11 +650,12 @@ def usb_options(usb: str | None) -> list[str]:
 
 
 def run_qemu_iso(emulator: str, image: Path, cpus: int, console: bool, virtio: bool,
-                 usb: str | None) -> None:
+                 usb: str | None, audio: str | None) -> None:
     run([
         emulator,
         "-machine", "q35,i8042=off" if usb else "q35",
         *usb_options(usb),
+        *audio_options(audio),
         "-smp", str(cpus),
         "-m", "256M",
         *qemu_display(console),
@@ -635,14 +668,15 @@ def run_qemu_iso(emulator: str, image: Path, cpus: int, console: bool, virtio: b
 
 
 def run_qemu_directory(emulator: str, image_root: Path, cpus: int, console: bool, virtio: bool,
-                       usb: str | None) -> None:
+                       usb: str | None, audio: str | None) -> None:
     run([
         emulator,
         "-machine", "q35,i8042=off" if usb else "q35",
         *usb_options(usb),
+        *audio_options(audio),
         "-smp", str(cpus),
         "-m", "256M",
-        *firmware_options(emulator, virtio or bool(usb)),
+        *firmware_options(emulator, virtio or bool(usb or audio)),
         *qemu_display(console),
         "-no-reboot",
         "-no-shutdown",
@@ -652,6 +686,8 @@ def run_qemu_directory(emulator: str, image_root: Path, cpus: int, console: bool
 
 
 def command_run(arguments: argparse.Namespace) -> None:
+    if arguments.audio and arguments.emulator != "qemu":
+        raise SceneCtlError("--audio requires QEMU")
     if arguments.usb and (arguments.console or arguments.emulator != "qemu"):
         raise SceneCtlError("--usb requires a graphical QEMU boot")
     if arguments.emulator == "qemu":
@@ -668,11 +704,11 @@ def command_run(arguments: argparse.Namespace) -> None:
             _, image_root = prepare_boot_tree(arguments)
             print("Using QEMU UEFI virtual FAT media (no ISO tool required).")
             run_qemu_directory(emulator, image_root, arguments.cpus, arguments.console,
-                               arguments.virtio_disk, arguments.usb)
+                               arguments.virtio_disk, arguments.usb, arguments.audio)
         else:
             image = command_image(arguments)
             run_qemu_iso(emulator, image, arguments.cpus, arguments.console,
-                         arguments.virtio_disk, arguments.usb)
+                         arguments.virtio_disk, arguments.usb, arguments.audio)
         return
 
     if arguments.virtio_disk:
@@ -745,7 +781,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     if arguments.smp and (arguments.cpus < 2 or arguments.pic):
         raise SceneCtlError("--smp requires APIC and at least two CPUs")
     if arguments.timeout is None:
-        arguments.timeout = (75 if desktop_test else 45 if arguments.files or arguments.shell else
+        arguments.timeout = (75 if desktop_test else 45 if arguments.files or arguments.shell or arguments.audio else
                              25 if arguments.cpus > 1 or console or arguments.programs or arguments.usb else 10)
     emulator = find_tool("qemu")
     if emulator is None:
@@ -753,16 +789,18 @@ def command_smoke(arguments: argparse.Namespace) -> None:
 
     build_directory, image_root = prepare_boot_tree(arguments)
     serial_log = build_directory / "serial.log"
+    capture = build_directory / "audio-test.wav"
     serial_log.unlink(missing_ok=True)
     command = [
         emulator,
         "-machine", "q35,i8042=off" if arguments.headless or arguments.usb else "q35",
         *usb_options(arguments.usb),
+        *audio_options("wav" if arguments.audio else None, capture),
         "-accel", arguments.accel,
         "-smp", f"cpus={arguments.cpus},maxcpus={slots},sockets={slots},cores=1,threads=1"
         if arguments.cpu_slots else str(arguments.cpus),
         "-m", "256M",
-        *firmware_options(emulator, arguments.virtio_disk or bool(arguments.usb)),
+        *firmware_options(emulator, arguments.virtio_disk or bool(arguments.usb or arguments.audio)),
         "-display", "none",
         "-no-reboot",
         "-no-shutdown",
@@ -811,7 +849,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     )
     if arguments.pci:
         command.extend(pci_check.devices())
-    use_qmp = arguments.mouse_explorer or desktop_test or arguments.keyboard or arguments.pci
+    use_qmp = arguments.mouse_explorer or desktop_test or arguments.keyboard or arguments.pci or arguments.audio
     if use_qmp:
         command.extend(["-qmp", "stdio"])
     elif interactive_input_test:
@@ -819,6 +857,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     print("+", " ".join(command))
     if console:
         console_check.verify(command, serial_log, arguments.timeout)
+    elif arguments.audio:
+        audio_check.verify(command, serial_log, arguments.timeout, capture, arguments.pic)
     elif arguments.pci:
         pci_check.verify(command, serial_log, arguments.timeout)
     elif desktop_test:
@@ -1133,7 +1173,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                     raise SceneCtlError("unexpected desktop, input device or shell lifecycle in console")
             else:
                 expected += ("BSP idle interrupt wakeup: verified",)
-                if arguments.shell or arguments.files:
+                if arguments.shell or arguments.files or arguments.audio:
                     expected += ("Init process reaped",)
                 else:
                     expected += ("Desktop ready", "Desktop bitmap font ready", "Desktop pinyin index ready")
@@ -1184,7 +1224,15 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         expected += ("Desktop reaped counter", "Terminal reaped shell", "Desktop reaped terminal")
     if desktop_test and arguments.cpus > 1 and not arguments.pic:
         expected += (f"Display copy CPUs: {arguments.cpus}", "Display worker threads joined")
-    if arguments.files or arguments.shell:
+    if arguments.audio:
+        if "HDA playback stopped" in output or "HDA retained" in output:
+            raise SceneCtlError("HDA stopped unexpectedly")
+        expected += ("HDA reset, DMA and interrupt release verified",
+                     "HDA output: polling ready" if arguments.pic else "HDA output: MSI ready",
+                     "Audio ownership, capacity and fault cleanup verified",
+                     "Audio blocking producers and partial drain verified",
+                     "Audio WAV file, pipe and idle restart verified", "All audio queues reclaimed")
+    if arguments.files or arguments.shell or arguments.audio:
         expected += ("Process and file slab reclamation: verified",)
     if arguments.shell:
         stream_cpus = 1 if arguments.pic else (1 << arguments.cpus) - 1
@@ -1574,6 +1622,8 @@ def parser() -> argparse.ArgumentParser:
         if name != "clean":
             command.add_argument("--lapic-scheduler", action="store_true")
         if name == "image":
+            command.add_argument("--audio", action="store_true", help="enable HDA output")
+            command.add_argument("--wav", type=Path, help="include WAV as /share/input.wav with --audio")
             command.add_argument("--usb", action="store_true", help="use xHCI HID input")
             command.add_argument("--virtio-disk", action="store_true", help="select modern virtio-blk")
             command.add_argument("--console", action="store_true", help="boot to COM1")
@@ -1585,6 +1635,9 @@ def parser() -> argparse.ArgumentParser:
         command.set_defaults(handler=handler)
 
     run_command = subcommands.add_parser("run")
+    run_command.add_argument("--wav", type=Path, help="include WAV as /share/input.wav with --audio")
+    run_command.add_argument("--audio", nargs="?", choices=("dsound", "sdl", "pa", "alsa", "coreaudio"),
+                             const="dsound" if os.name == "nt" else "sdl", help="enable HDA output")
     run_command.add_argument("--usb", nargs="?", choices=("tablet", "mouse"), const="tablet",
                              help="use an xHCI keyboard and tablet or relative mouse without PS/2")
     run_command.add_argument("--virtio-disk", action="store_true", help="attach /data via modern virtio-blk")
@@ -1650,6 +1703,11 @@ def parser() -> argparse.ArgumentParser:
         "--desktop",
         action="store_true",
         help="drive the ordinary desktop via PS/2 and verify actual QEMU screen pixels",
+    )
+    fault_tests.add_argument(
+        "--audio",
+        action="store_true",
+        help="verify HDA playback via a private QEMU WAV capture",
     )
     fault_tests.add_argument(
         "--shell",

@@ -17,6 +17,9 @@ bool scene_pci_release(scene_pci_handle handle);
 /* One MSI-X vector (table entry zero). Attach and detach with bus mastering off. */
 bool scene_pci_msix_attach(scene_pci_handle handle, scene_message_handler handler, void *context);
 bool scene_pci_msix_detach(scene_pci_handle handle);
+/* Conventional MSI, one vector. Mutually exclusive with MSI-X. */
+bool scene_pci_msi_attach(scene_pci_handle handle, scene_message_handler handler, void *context);
+bool scene_pci_msi_detach(scene_pci_handle handle);
 
 struct scene_dma_buffer {
     void *cpu;

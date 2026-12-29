@@ -36,6 +36,14 @@ int main(int argc, char **argv) {
         }
         return strcmp(argv[1], "idle") == 0 ? 0 : 1;
     }
+#if defined(SCENEOS_AUDIO_SELF_TEST)
+    const char *test[] = {"/bin/audio_test"};
+    const int64_t audio = spawn(1, test);
+    if (audio <= 0 || waitpid((uint64_t)audio, &status) != audio || status.fault != 0) {
+        return 102;
+    }
+    return status.code;
+#endif
 #if defined(SCENEOS_SHELL_SELF_TEST)
     const char *commands[] = {"/bin/commands"};
     const int64_t shell = spawn(1, commands);

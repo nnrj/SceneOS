@@ -74,6 +74,7 @@ Other calls enable interrupts during execution and mask them again for return. T
 | 42 | PCI_INFO | [Read a 16-byte PCI boot record by index](pci.md) |
 | 43 | CPU | Selector 0 returns the executing CPU index, 1 the available mask and 2 the caller's affinity |
 | 44 | AFFINITY | Replace the caller's user execution mask with a nonempty subset of available CPUs, returning zero |
+| 45 | AUDIO | [Open, write, set gain, drain and close the process PCM stream](audio.md) |
 
 Pass zero for unused arguments. Each process can hold up to 32 regions of
 1 byte through 16 MiB each. Total rounded to 4096 bytes per region cannot

@@ -48,6 +48,7 @@ struct scene_boot_info {
     bool pci_ports;
     bool virtio_disk;
     bool usb;
+    bool audio;
     const uint8_t *initramfs;
     size_t initramfs_size;
     uint64_t memory_map_entries;

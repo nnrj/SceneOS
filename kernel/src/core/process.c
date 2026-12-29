@@ -1,4 +1,5 @@
 #include <scene/arch.h>
+#include <scene/audio.h>
 #include <scene/cpu.h>
 #include <scene/interrupts.h>
 #include <scene/log.h>
@@ -246,6 +247,7 @@ static _Noreturn void finish(struct scene_exit_status status) {
     }
     /* Pipe peers need EOF even when this zombie has no waiter. Drop files
      * before locking the process list. No user copies or allocation inside. */
+    scene_audio_release(p->pid);
     scene_files_release(&p->files);
     const uint64_t state = scene_condition_lock();
     for (struct process *child = processes; child != 0; child = child->next) {

@@ -52,6 +52,9 @@ class Monitor:
                 raise ValueError(f"QMP {name} failed: {reply}")
             return reply["return"]
 
+    def quit(self):
+        self._request("quit", {})
+
     def query_pci(self):
         return self._request("query-pci", {})
 

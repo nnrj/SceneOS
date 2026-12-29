@@ -130,6 +130,10 @@ drop copies independently. A dedicated [USB xHCI](../api/usb.md) worker handles
 control transfers, hotplug and HID reports. Keyboards share modifier and lock
 logic. Pointers support relative motion and normalized absolute positions.
 
+Optional [HDA output](../api/audio.md) keeps process queues and a shared DMA
+ring on the BSP. User space decodes WAV and converts rates. A worker mixes
+and refills the ring using MSI notifications or timed polling.
+
 The first M3 stage supplies cooperative BSP threads sharing the kernel address
 space. One permanent boot context starts with eight available worker slots.
 The heap supplies groups of eight up to 32 workers. Consecutive empty trailing

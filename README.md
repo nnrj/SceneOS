@@ -22,6 +22,10 @@ Use `.\run.ps1 --usb` for an xHCI keyboard and absolute tablet, or
 `.\run.ps1 --usb mouse` for relative motion. The ordinary boot keeps PS/2.
 [USB checks](docs/en/development/usb.md) include live removal and reconnection.
 
+For [HDA playback](docs/en/development/audio.md), start
+`.\run.ps1 --audio --wav .\sample.wav` with your own 16-bit PCM file.
+Run `play /share/input.wav` in Terminal. Sound is opt-in.
+
 In Terminal or a Files name field, press Ctrl+Shift+U, type `1f680` and
 click the preview to insert 🚀. Use `smoke --codepoints` to test mixed-width
 text and supplementary file names. Terminal and Files edit whole graphemes.

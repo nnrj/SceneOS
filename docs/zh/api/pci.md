@@ -35,6 +35,8 @@ AP 启动前一次性发布结果。块设备可在枚举后单独申请资源�
 | `scene_pci_master(h, enable)` | 打开总线主控前须已取得 DMA 页。驱动先填好描述符与队列，再启用设备 |
 | `scene_pci_msix_attach(h, fn, context)` | 主控关闭，MSI-X 表全部屏蔽时可绑定表项 0 到 BSP。失败时驱动自行决定是否轮询 |
 | `scene_pci_msix_detach(h)` | 关闭主控后屏蔽并还原原始表项，释放向量。成功后才能释放处理函数上下文 |
+| `scene_pci_msi_attach(h, fn, context)` | 主控关闭时可将单个 MSI 路由到 BSP，支持 32 和 64 位地址及独立屏蔽位，与 MSI-X 互斥 |
+| `scene_pci_msi_detach(h)` | 关闭主控后禁用 MSI，恢复地址、数据、控制及可选屏蔽位，核对后释放向量 |
 | `scene_pci_dma_free(h, buffer)` | 复位并关闭主控后归还原记录，清零缓冲和记录，拒绝旧代号、重复或跨设备释放 |
 | `scene_pci_release(h)` | 已停止访问、释放中断和全部 DMA 且关闭主控时，撤销所有 MMIO 映射、归还空间、还原命令寄存器，句柄失效 |
 

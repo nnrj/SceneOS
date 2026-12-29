@@ -36,6 +36,8 @@ set(SCENEOS_KERNEL_SOURCES
     src/graphics/display.c
     src/drivers/input/key_state.c
     src/drivers/input/usb_hid.c
+    src/core/audio.c
+    src/drivers/hda.c
     src/drivers/usb.c
     src/drivers/xhci.c
     src/drivers/input/ps2_keyboard.c
@@ -205,7 +207,10 @@ if(SCENEOS_PROCESS_SELF_TEST)
     target_sources(scene-kernel PRIVATE src/tests/process.c src/arch/x86_64/process_test.asm)
 endif()
 
-if(SCENEOS_FILES_SELF_TEST OR SCENEOS_SHELL_SELF_TEST)
+if(SCENEOS_AUDIO_SELF_TEST)
+    target_compile_definitions(scene-kernel PRIVATE SCENEOS_AUDIO_SELF_TEST=1)
+endif()
+if(SCENEOS_FILES_SELF_TEST OR SCENEOS_SHELL_SELF_TEST OR SCENEOS_AUDIO_SELF_TEST)
     target_compile_definitions(scene-kernel PRIVATE SCENEOS_CHECK_PROGRAM_SLABS=1)
 endif()
 if(SCENEOS_FILES_SELF_TEST)

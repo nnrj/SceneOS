@@ -298,6 +298,12 @@ jobs:
       - name: Check absolute USB coordinates across scaling and reboot
         run: python3 tools/scenectl.py smoke --settings --usb --timeout 75
 
+      - name: Check HDA MSI, concurrent streams, process exit and captured PCM
+        run: python3 tools/scenectl.py smoke --audio --cpus 4 --virtio-disk --lapic-scheduler --timeout 45
+
+      - name: Check HDA polling, pipe conversion and DMA restart in Release
+        run: python3 tools/scenectl.py smoke --preset release --audio --pic --pci-ports --tsc-clock --timeout 45
+
       - name: Validate delayed ATA completion and on-disk contents
         run: python3 tools/scenectl.py smoke --block --slow-disk --cpus 4 --timeout 30
 

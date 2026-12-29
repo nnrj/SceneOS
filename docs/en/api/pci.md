@@ -41,6 +41,8 @@ One owner per function. Serialize driver access and teardown.
 | `scene_pci_master(h, enable)` | Requires allocated DMA pages to enable bus mastering. Initialize queues and descriptors before starting the device |
 | `scene_pci_msix_attach(h, fn, context)` | With mastering off and the whole table masked, route entry zero to the BSP. Drivers can select polling on failure |
 | `scene_pci_msix_detach(h)` | With mastering off, mask and restore the entry and free the vector. Keep the handler context alive until success |
+| `scene_pci_msi_attach(h, fn, context)` | With mastering off, route a single MSI to the BSP. Supports 32/64-bit addresses and optional masking. Exclusive with MSI-X |
+| `scene_pci_msi_detach(h)` | With mastering off, disable MSI, restore and verify address, data, control and optional mask, then release the vector |
 | `scene_pci_dma_free(h, buffer)` | After reset and master disable, submit the original record. Clears both data and record and rejects stale cookies, double and cross-device release |
 | `scene_pci_release(h)` | Stop access, detach interrupts, free all DMA and disable mastering first. Unmaps all MMIO, reclaims storage, restores command and invalidates the handle |
 

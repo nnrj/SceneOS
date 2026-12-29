@@ -49,6 +49,16 @@
 #define SCENE_SYS_PCI_INFO 42
 #define SCENE_SYS_CPU 43
 #define SCENE_SYS_AFFINITY 44
+#define SCENE_SYS_AUDIO 45
+
+/* One stream per process. WRITE counts pairs of signed little-endian samples. */
+#define SCENE_AUDIO_RATE 48000U
+#define SCENE_AUDIO_MAX_FRAMES 1024U
+#define SCENE_AUDIO_OPEN 0U
+#define SCENE_AUDIO_WRITE 1U
+#define SCENE_AUDIO_VOLUME 2U
+#define SCENE_AUDIO_DRAIN 3U
+#define SCENE_AUDIO_CLOSE 4U
 
 /* CPU returns one nonnegative scalar. AFFINITY changes only the caller. */
 #define SCENE_CPU_CURRENT 0U
@@ -201,6 +211,7 @@ struct scene_message {
 #define SCENE_EFAULT 14
 #define SCENE_EBUSY 16
 #define SCENE_EEXIST 17
+#define SCENE_ENODEV 19
 #define SCENE_ENOTDIR 20
 #define SCENE_EISDIR 21
 #define SCENE_EINVAL 22

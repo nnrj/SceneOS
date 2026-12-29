@@ -1141,6 +1141,18 @@ python tools/scenectl.py smoke --mouse --timeout 10
   未完成端点清理、键鼠拔插、缩放、用户态接口和原始 PS/2 桌面。
   依据及限制见[USB 驱动](docs/zh/api/usb.md)和[验收](docs/zh/development/usb.md)。
 
+### M6 PCI MSI、HDA 与 PCM 播放
+
+- `.\run.ps1 --audio --wav .\sample.wav` 在启动归档内带入自己的 16 位 PCM WAV，
+  终端执行 `play /share/input.wav`。普通启动不开音频。设备采集、复杂路由和实机待验。
+- 45 号调用提供 8 个独立进程队列、背压、音量、排空和退出回收。BSP 工作线程混音，
+  HDA 使用 16 页环和 MSI 或轮询。文件与管道经用户态线性插值。见[接口](docs/zh/api/audio.md)。
+- 首轮发现 QEMU 退出时可能留下空长度，按固定输出格式验证后补写头部长度。
+  加入有限预缓冲，避免刚启动的管道在首批数据后断流。aud1 两组通过，
+  aud2 最终 12 组通过，包括四组 WAV 捕获、PCI、程序、Shell、两种键鼠和默认启动。
+  另用普通双核 Dev、USB 和 `--wav`，实际键入播放命令，读回 4800 帧双声道。
+  全部捕获均用文件后端。主机声卡未经听音。见[验收](docs/zh/development/audio.md)。
+
 ## 建议下一步
 
 交互目标已达到。M1 初版完成，保留 M2 及以后未完项，并发审计随新模块持续更新。
@@ -1149,7 +1161,7 @@ python tools/scenectl.py smoke --mouse --timeout 10
    保留 M2 真机电源状态与变频验收。
 2. M4 初版完成。Files 已接入现有 VFS。后续按路线图推进现代存储。
 3. M5 定宽桌面初版完成。M6 已接入 PCI、MSI-X、DMA、virtio-blk 和跨核块请求。
-   USB HID 初版已接入。接续音频、AHCI 和网络，持续完善共享服务并发与 ACPI，保留路线图远期工作。
+   USB HID 和 HDA 输出初版已接入。接续 AHCI 和网络，持续完善共享服务并发与 ACPI，保留路线图远期工作。
 
 每个阶段都应同步：实现、自动化 QEMU 验收、CI、中英文项目/开发/API 文档。
 用户已授权在适当阶段执行 `git add .` 与 `git commit`，完成必要验收后可直接

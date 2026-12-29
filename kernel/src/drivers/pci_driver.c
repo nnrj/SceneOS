@@ -387,7 +387,7 @@ bool scene_pci_msix_detach(scene_pci_handle handle) {
     struct owner *o = lookup(handle);
     struct pci_view view;
     bool ok = false;
-    if (o && o->handler && !(o->command & MASTER) && pci_edit(&view, o->function->address)) {
+    if (o && o->handler && o->entries && !(o->command & MASTER) && pci_edit(&view, o->function->address)) {
         const unsigned cap = o->function->msix;
         o->entries[3] = o->original[3];
         (void)o->entries[3];
@@ -400,6 +400,114 @@ bool scene_pci_msix_detach(scene_pci_handle handle) {
             o->handler = 0;
             o->entries = 0;
             ok = true;
+        }
+        pci_close(&view);
+    }
+    scene_memory_guard_leave(locked);
+    return ok;
+}
+
+/* Conventional MSI, one message. The device remains quiescent through
+ * programming. The 32-bit destination fits both address formats. */
+static void msi_word(struct pci_view *view, unsigned reg, uint32_t word) {
+    pci_set16(view, reg, (uint16_t)word);
+    pci_set16(view, reg + 2U, (uint16_t)(word >> 16));
+}
+
+static void restore_msi(struct owner *o, struct pci_view *view) {
+    const unsigned cap = o->function->msi;
+    const bool wide = (o->control & 128U) != 0;
+    const unsigned data = cap + (wide ? 12U : 8U);
+    pci_set16(view, cap + 2U, o->control);
+    if (pci_get(view, cap) >> 16 != o->control) {
+        scene_panic("Cannot disable MSI");
+    }
+    msi_word(view, cap + 4U, o->original[0]);
+    if (wide) {
+        msi_word(view, cap + 8U, o->original[1]);
+    }
+    pci_set16(view, data, (uint16_t)o->original[2]);
+    if (o->control & 256U) {
+        msi_word(view, data + 4U, o->original[3]);
+    }
+    if (pci_get(view, cap + 4U) != o->original[0] ||
+        (wide && pci_get(view, cap + 8U) != o->original[1]) ||
+        pci_get(view, data) != o->original[2] ||
+        ((o->control & 256U) && pci_get(view, data + 4U) != o->original[3])) {
+        scene_panic("Cannot restore MSI registers");
+    }
+}
+
+static bool configure_msi(struct owner *o, struct pci_view *view,
+        scene_message_handler handler, void *context) {
+    const unsigned cap = o->function->msi;
+    const uint32_t header = pci_get(view, cap);
+    const uint16_t flags = (uint16_t)(header >> 16);
+    const bool wide = (flags & 128U) != 0;
+    const unsigned data = cap + (wide ? 12U : 8U);
+    if ((header & 255U) != 5 || (flags & 1U) || data + ((flags & 256U) ? 12U : 4U) > 256U ||
+        !scene_arch_message_attach(handler, context, &o->message)) {
+        return false;
+    }
+    o->control = flags;
+    o->original[0] = pci_get(view, cap + 4U);
+    o->original[1] = wide ? pci_get(view, cap + 8U) : 0;
+    o->original[2] = pci_get(view, data);
+    o->original[3] = (flags & 256U) ? pci_get(view, data + 4U) : 0;
+    msi_word(view, cap + 4U, (uint32_t)o->message.address);
+    if (wide) {
+        msi_word(view, cap + 8U, 0);
+    }
+    pci_set16(view, data, (uint16_t)o->message.data);
+    if (flags & 256U) {
+        msi_word(view, data + 4U, o->original[3] & ~1U);
+    }
+    const uint16_t enabled = (uint16_t)((flags & ~0x70U) | 1U);
+    pci_set16(view, cap + 2U, enabled);
+    if (pci_get(view, cap) >> 16 != enabled || pci_get(view, cap + 4U) != o->message.address ||
+        (wide && pci_get(view, cap + 8U)) || (uint16_t)pci_get(view, data) != o->message.data ||
+        ((flags & 256U) && (pci_get(view, data + 4U) & 1U))) {
+        restore_msi(o, view);
+        (void)scene_arch_message_detach(handler, context, &o->message);
+        return false;
+    }
+    o->handler = handler;
+    o->context = context;
+    return true;
+}
+
+bool scene_pci_msi_attach(scene_pci_handle handle, scene_message_handler handler, void *context) {
+    if (!available() || !handler) {
+        return false;
+    }
+    const bool locked = scene_memory_guard_enter();
+    struct owner *o = lookup(handle);
+    struct pci_view view;
+    bool attached = false;
+    if (o && !o->handler && o->function->msi && !(o->command & MASTER) &&
+        pci_edit(&view, o->function->address)) {
+        attached = current(&view, o->function) && configure_msi(o, &view, handler, context);
+        pci_close(&view);
+    }
+    scene_memory_guard_leave(locked);
+    return attached;
+}
+
+bool scene_pci_msi_detach(scene_pci_handle handle) {
+    if (!available()) {
+        return false;
+    }
+    const bool locked = scene_memory_guard_enter();
+    struct owner *o = lookup(handle);
+    struct pci_view view;
+    bool ok = false;
+    if (o && o->handler && !o->entries && !(o->command & MASTER) &&
+        pci_edit(&view, o->function->address)) {
+        restore_msi(o, &view);
+        ok = scene_arch_message_detach(o->handler, o->context, &o->message);
+        if (ok) {
+            o->handler = 0;
+            o->context = 0;
         }
         pci_close(&view);
     }

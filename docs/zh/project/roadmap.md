@@ -122,7 +122,8 @@
 - [跨核块请求与 FAT32 共享文件](../api/storage.md)。（初版完成，`--block --slow-disk`、`--files --cpus 8`）
 - 持续审计共享服务并发。进程生命周期、路径管理和控制器命令仍归 BSP。
 - [USB xHCI、HID 键鼠、绝对坐标与根端口热插拔](../development/usb.md)。（初版完成，QEMU）
-- 按需扩展 USB 设备与集线器。音频和现代存储，继续推进 AHCI。
+- [PCI MSI、HDA 输出、进程混音、文件与管道播放](../development/audio.md)。（初版完成，QEMU）
+- 按需扩展 USB 设备、集线器和音频路由。继续推进 AHCI 与现代存储。
 - 网络栈及 virtio-net/e1000。
 - AI 服务、结构化操作协议、权限和审计。
 - 动态链接、应用包、并列运行库。
