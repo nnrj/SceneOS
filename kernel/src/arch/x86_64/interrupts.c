@@ -287,8 +287,13 @@ void scene_arch_interrupt_dispatch(
         scene_arch_poll_invalidation();
         scene_arch_apic_eoi();
     } else if (frame->vector == SCENE_WORK_VECTOR) {
-        /* Only wake the target. Jobs run in normal kernel context. */
+        const size_t cpu = scene_cpu_current();
         scene_arch_apic_eoi();
+        if (cpu == 0) {
+            scene_parallel_collect();
+        } else {
+            scene_parallel_tick(cpu, scene_arch_job_pending(cpu), false);
+        }
     } else if (frame->vector - MESSAGE_BASE < MESSAGE_COUNT) {
         const struct message_slot *slot = &messages[frame->vector - MESSAGE_BASE];
         if (slot->handler) {
@@ -296,6 +301,12 @@ void scene_arch_interrupt_dispatch(
         }
         scene_arch_apic_eoi();
     } else if (frame->vector == SCENE_LOCAL_TIMER_VECTOR) {
+        const size_t cpu = scene_cpu_current();
+        if (cpu) {
+            scene_arch_apic_eoi();
+            scene_parallel_tick(cpu, false, true);
+            return;
+        }
         const bool tick = scene_local_timer_on_interrupt();
         scene_arch_apic_eoi();
         scene_local_timer_after_eoi();
@@ -316,6 +327,9 @@ void scene_arch_interrupt_dispatch(
             scene_ring3_test_tick(frame);
         }
 #endif
+        if (handled && irq == 0) {
+            scene_parallel_watchdog();
+        }
         /* EOI before suspending either kind of frame on the worker stack. */
         if (handled && irq == 0 && (frame->flags & (UINT64_C(1) << 9U)) != 0 &&
             scene_local_timer_accept_pit()) {

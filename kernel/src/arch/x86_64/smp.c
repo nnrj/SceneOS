@@ -1,6 +1,7 @@
 #include "apic.h"
 #include "smp.h"
 #include "../../core/clock_internal.h"
+#include "../../core/thread_internal.h"
 
 #include <scene/address_space.h>
 #include <scene/arch.h>
@@ -35,6 +36,20 @@ void scene_arch_cpu_relax(void) {
     __asm__ volatile ("pause" : : : "memory");
 }
 
+void scene_arch_store_fence(void) {
+    __asm__ volatile ("sfence" : : : "memory");
+}
+
+void scene_arch_kick_cpu(size_t cpu) {
+    if (cpu < online && cpu != scene_cpu_current()) {
+        scene_arch_apic_send(cpus[cpu].apic_id, SCENE_WORK_VECTOR);
+    }
+}
+
+bool scene_arch_job_pending(size_t cpu) {
+    return __atomic_load_n(&cpus[cpu].pending, __ATOMIC_ACQUIRE);
+}
+
 size_t scene_cpu_count(void) {
     return online;
 }
@@ -62,20 +77,22 @@ _Noreturn void scene_secondary_main(size_t index) {
     struct cpu_state *cpu = &cpus[index];
     scene_secondary_descriptors(index);
     scene_arch_idt_load();
-    if (!scene_arch_apic_secondary(cpu->apic_id)) {
+    if (!scene_arch_apic_secondary(cpu->apic_id) || !scene_arch_context_init()) {
         scene_arch_halt_forever();
     }
     __atomic_store_n(&cpu->online, true, __ATOMIC_RELEASE);
     for (;;) {
         scene_arch_interrupts_disable();
-        if (!__atomic_load_n(&cpu->pending, __ATOMIC_ACQUIRE)) {
-            scene_arch_enable_and_wait();
+        if (!scene_arch_job_pending(index)) {
+            if (!scene_parallel_dispatch(index)) {
+                scene_arch_enable_and_wait();
+            }
             continue;
         }
         scene_arch_interrupts_enable();
         current_job(index, current_context);
         /* Include write-combining framebuffer stores before the join. */
-        __asm__ volatile ("sfence" : : : "memory");
+        scene_arch_store_fence();
         __atomic_store_n(&cpu->pending, false, __ATOMIC_RELEASE);
     }
 }
@@ -126,7 +143,11 @@ bool scene_cpu_init(const struct scene_boot_info *info) {
             scene_arch_cpu_relax();
         }
     }
-    return scene_clock_join_cpus();
+    if (!scene_clock_join_cpus()) {
+        return false;
+    }
+    scene_parallel_init();
+    return true;
 }
 
 /* The sender holds the memory lock until all outstanding requests complete.

@@ -709,8 +709,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                     or arguments.codepoints or arguments.phrases or arguments.bidi)
     if arguments.slow_disk and not arguments.block:
         raise SceneCtlError("--slow-disk requires --block")
-    if arguments.accel != "tcg" and not (arguments.process or arguments.programs):
-        raise SceneCtlError("hardware acceleration requires --process or --programs")
+    if arguments.accel != "tcg" and not (arguments.process or arguments.programs or arguments.smp):
+        raise SceneCtlError("hardware acceleration requires --process, --programs or --smp")
     if arguments.cpus is None:
         arguments.cpus = 4 if arguments.smp else 1
     if arguments.cpu_slots is not None and arguments.cpu_slots < arguments.cpus:
@@ -1047,6 +1047,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "Cooperative BSP threads: ready", "Thread live records: 1",
             "BSP FXSAVE64 context: x87 MMX SSE2",
             f"Online CPUs: {1 if arguments.pic else arguments.cpus}",
+            f"Parallel worker CPU mask: {0 if arguments.pic else (1 << arguments.cpus) - 2}",
             "Scheduler timer: Local APIC" if arguments.lapic_scheduler and not arguments.pic
             else "Scheduler timer: PIT",
         )
@@ -1122,7 +1123,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     if arguments.desktop or arguments.windows:
         expected += ("Desktop reaped counter", "Terminal reaped shell", "Desktop reaped terminal")
     if desktop_test and arguments.cpus > 1 and not arguments.pic:
-        expected += (f"Display copy CPUs: {arguments.cpus}",)
+        expected += (f"Display copy CPUs: {arguments.cpus}", "Display worker threads joined")
     if arguments.files or arguments.shell:
         expected += ("Process and file slab reclamation: verified",)
     if arguments.shell:
@@ -1257,7 +1258,15 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "Concurrent heap, slab and physical allocations: verified",
             "Remote TLB invalidation and frame reuse: verified",
             "SMP memory test: verified",
+            "AP timer preemption, nested deferral and jobs: verified",
+            "PIT watchdog recovered stopped AP timer: verified",
+            f"Unpinned CPU coverage: {(1 << arguments.cpus) - 2}",
+            "AP load distribution, affinity, registers and heap: verified",
+            "AP exit, BSP join and stack reclamation: verified",
+            "Full, partial and exhausted worker slots: verified",
         )
+        if arguments.cpus > 2:
+            expected += ("AP migration through every secondary CPU: verified",)
     if arguments.heap:
         expected += (
             "Partial heap growth rollback across page tables: verified",
@@ -1522,7 +1531,7 @@ def parser() -> argparse.ArgumentParser:
     smoke.add_argument("--slow-disk", action="store_true",
                        help="limit disposable --block media to two write requests per second")
     smoke.add_argument("--accel", choices=("tcg", "whpx", "kvm"), default="tcg",
-                       help="use hardware for --process (all SIMD traps required) or --programs")
+                       help="use hardware for --process (all SIMD traps required), --programs or --smp")
     fault_tests = smoke.add_mutually_exclusive_group()
     fault_tests.add_argument("--console", action="store_true",
                              help="exercise COM1 and the shell with a usable framebuffer")
@@ -1587,7 +1596,7 @@ def parser() -> argparse.ArgumentParser:
     fault_tests.add_argument(
         "--smp",
         action="store_true",
-        help="exercise cross-CPU allocation, release and TLB shootdown",
+        help="exercise CPU topology, clocks, TLB shootdowns, allocation, preemption and migration",
     )
     fault_tests.add_argument(
         "--heap",

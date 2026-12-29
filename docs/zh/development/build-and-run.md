@@ -263,7 +263,9 @@ IRQ 唤醒并消费七个事件（含一个预先缓冲的合成事件）。随�
 多核桌面额外检查参与刷新的 CPU 数。普通多核 smoke 默认每次启动限时 25 秒，
 桌面仍为 75 秒。
 
-`python tools/scenectl.py smoke --smp` 单独验证[并发分配和跨核失效](early-exceptions-and-memory.md)。
+`python tools/scenectl.py smoke --smp` 单独验证[并发分配和跨核失效](early-exceptions-and-memory.md)、
+跨核计时以及[线程调度、迁移、负载分配、定时器恢复和回收](kernel-threads.md)。
+硬件虚拟化可用时加 `--accel whpx` 或 `--accel kvm`。
 默认四核，至少双核，要求 APIC。支持 TSC 和 Release，与其他专项互斥。
 `SCENEOS_SMP_SELF_TEST` 默认关闭。
 

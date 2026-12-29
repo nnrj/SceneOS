@@ -1,5 +1,6 @@
 #include <scene/arch.h>
 #include <scene/clock.h>
+#include <scene/cpu.h>
 #include <scene/heap.h>
 #include <scene/log.h>
 #include <scene/paging.h>
@@ -9,6 +10,7 @@
 #include <scene/timer_queue.h>
 
 #include "thread_internal.h"
+#include "thread_private.h"
 #include "local_timer_internal.h"
 #include "../memory/space_internal.h"
 
@@ -16,32 +18,6 @@
 #define SCENE_THREAD_STACK_REGION UINT64_C(0xffffc10000000000)
 #define SCENE_THREAD_STACK_PAGES (SCENE_THREAD_STACK_SIZE / SCENE_PAGE_SIZE)
 #define SCENE_THREAD_STACK_STRIDE (SCENE_THREAD_STACK_SIZE + 2U * SCENE_PAGE_SIZE)
-
-enum wake_reason {
-    WAKE_RECHECK,
-    WAKE_TIMEOUT,
-    WAKE_CANCEL
-};
-
-struct thread {
-    struct scene_arch_context continuation;
-    struct scene_space *space;
-    struct scene_thread_info info;
-    scene_thread_entry entry;
-    void *context;
-    uint64_t initial_interrupt_state;
-    uint32_t preempt_depth;
-    uint32_t ticks_left;
-    struct scene_wait_queue *wait_queue;
-    size_t wait_previous;
-    size_t wait_next;
-    uint64_t deadline_ns;
-    enum wake_reason wake_reason;
-    struct scene_wait_queue join_waiters;
-    size_t joining;
-    bool claimed;
-    bool process_owned;
-};
 
 /* Keep continuations and embedded wait links at stable addresses even if a
  * different worker grows or shrinks the table while this thread is asleep. */
@@ -277,7 +253,7 @@ static bool valid_priority(enum scene_thread_priority priority) {
 
 static bool create_worker(
     struct scene_space *space, scene_thread_entry entry, void *context,
-    enum scene_thread_priority priority, scene_thread_id *id, uint64_t state, bool process_owned
+    enum scene_thread_priority priority, scene_thread_id *id, uint64_t state, bool process_owned, uint32_t affinity
 ) {
     size_t slot = 1;
     while (slot <= worker_capacity && thread_at(slot)->info.id != 0) {
@@ -300,7 +276,7 @@ static bool create_worker(
     }
     struct scene_arch_context continuation;
     if (!scene_arch_context_prepare(&continuation, bottom, SCENE_THREAD_STACK_SIZE,
-            thread_start) || (slot > worker_capacity && !grow_workers())) {
+            affinity ? scene_parallel_start : thread_start) || (slot > worker_capacity && !grow_workers())) {
         release_stack(bottom, SCENE_THREAD_STACK_PAGES);
         return false;
     }
@@ -309,7 +285,7 @@ static bool create_worker(
     created->space = space;
     created->info = (struct scene_thread_info){
         .id = next_id,
-        .state = SCENE_THREAD_READY,
+        .state = affinity ? SCENE_THREAD_RUNNING : SCENE_THREAD_READY,
         .priority = priority,
         .stack_bottom = bottom,
         .stack_top = bottom + SCENE_THREAD_STACK_SIZE
@@ -325,8 +301,12 @@ static bool create_worker(
     created->joining = 0;
     created->claimed = false;
     created->process_owned = process_owned;
+    created->parallel = affinity != 0;
     *id = next_id++;
     ++thread_count;
+    if (affinity) {
+        scene_parallel_publish(slot, created, affinity, preemption.quantum_ticks);
+    }
     return true;
 }
 
@@ -334,14 +314,14 @@ static bool create_in_space(
     scene_space_id space, scene_thread_entry entry, void *context,
     enum scene_thread_priority priority, scene_thread_id *id, bool process_owned
 ) {
-    if (!initialized || entry == 0 || id == 0 || !valid_priority(priority) ||
+    if (!initialized || scene_cpu_current() != 0 || entry == 0 || id == 0 || !valid_priority(priority) ||
         !scene_arch_interrupts_enabled()) {
         return false;
     }
     const uint64_t state = scene_arch_interrupts_save();
     struct scene_space *pinned = space == SCENE_KERNEL_SPACE ? 0 : scene_space_pin(space);
     const bool created = (space == SCENE_KERNEL_SPACE || pinned != 0) &&
-        create_worker(pinned, entry, context, priority, id, state, process_owned);
+        create_worker(pinned, entry, context, priority, id, state, process_owned, 0);
     if (!created) {
         scene_space_unpin(pinned);
     }
@@ -369,15 +349,53 @@ bool scene_thread_create_with_priority(
     return scene_thread_create_in_space(SCENE_KERNEL_SPACE, entry, context, priority, id);
 }
 
-bool scene_thread_set_priority(scene_thread_id id, enum scene_thread_priority priority) {
-    if (!initialized || !valid_priority(priority) || !scene_arch_interrupts_enabled()) {
+bool scene_thread_create_parallel(scene_thread_entry entry, void *context,
+        enum scene_thread_priority priority, uint32_t affinity, scene_thread_id *id) {
+    if (!initialized || scene_cpu_current() != 0 || !entry || !id ||
+        !valid_priority(priority) || !affinity || (affinity & ~scene_thread_parallel_cpus()) ||
+        !preemption.quantum_ticks || !scene_arch_interrupts_enabled()) {
+        return false;
+    }
+    const uint64_t state = scene_arch_interrupts_save();
+    const bool created = create_worker(0, entry, context, priority, id, state, false, affinity);
+    scene_arch_interrupts_restore(state);
+    return created;
+}
+
+bool scene_thread_get_parallel_info(scene_thread_id id, struct scene_parallel_info *info) {
+    if (!initialized || !info || scene_cpu_current() != 0) {
         return false;
     }
     const uint64_t state = scene_arch_interrupts_save();
     const size_t slot = find_slot(id);
-    const bool valid = slot != 0 && slot != SCENE_THREAD_SLOTS &&
+    const bool ok = slot && slot != SCENE_THREAD_SLOTS && thread_at(slot)->parallel &&
+        scene_parallel_info(slot, info);
+    scene_arch_interrupts_restore(state);
+    return ok;
+}
+
+void scene_parallel_complete(size_t slot) {
+    struct thread *target = thread_at(slot);
+    if (!target->parallel || target->info.state != SCENE_THREAD_RUNNING) {
+        scene_panic("Invalid parallel completion");
+    }
+    target->info.state = SCENE_THREAD_EXITED;
+    if (target->claimed) {
+        (void)scene_wait_queue_wake_one(&target->join_waiters);
+    }
+}
+
+bool scene_thread_set_priority(scene_thread_id id, enum scene_thread_priority priority) {
+    if (!initialized || scene_cpu_current() != 0 || !valid_priority(priority) || !scene_arch_interrupts_enabled()) {
+        return false;
+    }
+    const uint64_t state = scene_arch_interrupts_save();
+    const size_t slot = find_slot(id);
+    bool valid = slot != 0 && slot != SCENE_THREAD_SLOTS &&
         thread_at(slot)->info.state != SCENE_THREAD_EXITED;
-    if (valid) {
+    if (valid && thread_at(slot)->parallel) {
+        valid = scene_parallel_priority(slot, priority);
+    } else if (valid) {
         thread_at(slot)->info.priority = priority;
     }
     scene_arch_interrupts_restore(state);
@@ -385,7 +403,7 @@ bool scene_thread_set_priority(scene_thread_id id, enum scene_thread_priority pr
 }
 
 static bool can_schedule(void) {
-    return initialized && scene_arch_interrupts_enabled() &&
+    return initialized && scene_cpu_current() == 0 && scene_arch_interrupts_enabled() &&
         thread_at(current_slot)->preempt_depth == 0;
 }
 
@@ -429,7 +447,7 @@ bool scene_thread_preemption_stop(void) {
 }
 
 bool scene_thread_preemption_get_info(struct scene_preemption_info *info) {
-    if (!initialized || info == 0) {
+    if (!initialized || scene_cpu_current() != 0 || info == 0) {
         return false;
     }
     const uint64_t state = scene_arch_interrupts_save();
@@ -468,13 +486,19 @@ void scene_thread_on_timer_return(void) {
     }
 }
 
+/* IF clear. The AP dispatcher and synchronous AP callbacks have no worker. */
+static struct thread *local_thread(void) {
+    const size_t cpu = scene_cpu_current();
+    return cpu ? scene_parallel_current(cpu) : thread_at(current_slot);
+}
+
 bool scene_thread_preempt_disable(void) {
     if (!initialized || !scene_arch_interrupts_enabled()) {
         return false;
     }
     const uint64_t state = scene_arch_interrupts_save();
-    struct thread *thread = thread_at(current_slot);
-    const bool valid = thread->preempt_depth != UINT32_MAX;
+    struct thread *thread = local_thread();
+    const bool valid = thread && thread->preempt_depth != UINT32_MAX;
     if (valid) {
         ++thread->preempt_depth;
     }
@@ -487,11 +511,13 @@ bool scene_thread_preempt_enable(void) {
         return false;
     }
     const uint64_t state = scene_arch_interrupts_save();
-    struct thread *thread = thread_at(current_slot);
-    const bool valid = thread->preempt_depth != 0;
+    struct thread *thread = local_thread();
+    const bool valid = thread && thread->preempt_depth != 0;
     if (valid) {
         --thread->preempt_depth;
-        if (thread->preempt_depth == 0 && preemption.quantum_ticks != 0 &&
+        if (thread->parallel) {
+            scene_parallel_defer_end();
+        } else if (thread->preempt_depth == 0 && preemption.quantum_ticks != 0 &&
             current_slot != 0 && thread->ticks_left == 0) {
             rotate_worker(true);
         }
@@ -501,10 +527,30 @@ bool scene_thread_preempt_enable(void) {
 }
 
 uint32_t scene_thread_preempt_depth(void) {
-    return initialized ? thread_at(current_slot)->preempt_depth : 0;
+    if (!initialized) {
+        return 0;
+    }
+    const uint64_t state = scene_arch_interrupts_save();
+    const struct thread *thread = local_thread();
+    const uint32_t depth = thread ? thread->preempt_depth : 0;
+    scene_arch_interrupts_restore(state);
+    return depth;
 }
 
 bool scene_thread_yield(void) {
+    if (scene_cpu_current() != 0) {
+        if (!scene_arch_interrupts_enabled()) {
+            return false;
+        }
+        const uint64_t state = scene_arch_interrupts_save();
+        struct thread *t = local_thread();
+        const bool valid = t && !t->preempt_depth;
+        if (valid) {
+            scene_parallel_suspend(false);
+        }
+        scene_arch_interrupts_restore(state);
+        return valid;
+    }
     if (!can_schedule()) {
         return false;
     }
@@ -561,6 +607,14 @@ enum scene_idle_result scene_thread_idle_once(void) {
 }
 
 _Noreturn void scene_thread_exit(void) {
+    if (scene_cpu_current() != 0) {
+        if (!scene_arch_interrupts_enabled()) {
+            scene_panic("Exit with interrupts disabled");
+        }
+        (void)scene_arch_interrupts_save();
+        scene_parallel_suspend(true);
+        scene_panic("Exited AP worker resumed");
+    }
     if (!can_schedule() || current_slot == 0) {
         scene_panic("Invalid thread exit context");
     }
@@ -586,6 +640,9 @@ _Noreturn void scene_thread_exit_locked(void) {
 }
 
 static void reap_locked(size_t slot) {
+    if (thread_at(slot)->parallel) {
+        scene_parallel_remove(slot);
+    }
     release_stack(thread_at(slot)->info.stack_bottom, SCENE_THREAD_STACK_PAGES);
     scene_space_unpin(thread_at(slot)->space);
     thread_at(slot)->space = 0;
@@ -602,11 +659,12 @@ static void reap_locked(size_t slot) {
 }
 
 static bool reap_owned(scene_thread_id id, bool process_owned) {
-    if (!initialized || !scene_arch_interrupts_enabled()) {
+    if (!initialized || scene_cpu_current() != 0 || !scene_arch_interrupts_enabled()) {
         return false;
     }
     const uint64_t state = scene_arch_interrupts_save();
     const size_t slot = find_slot(id);
+    scene_parallel_collect();
     const bool ok = slot != 0 && slot != SCENE_THREAD_SLOTS && slot != current_slot &&
         thread_at(slot)->info.state == SCENE_THREAD_EXITED && !thread_at(slot)->claimed &&
         thread_at(slot)->process_owned == process_owned;
@@ -626,28 +684,44 @@ bool scene_thread_reap_process(scene_thread_id id) {
 }
 
 bool scene_thread_get_info(scene_thread_id id, struct scene_thread_info *info) {
-    if (!initialized || info == 0) {
+    if (!initialized || scene_cpu_current() != 0 || info == 0) {
         return false;
     }
     const uint64_t state = scene_arch_interrupts_save();
     const size_t slot = find_slot(id);
+    scene_parallel_collect();
     if (slot != SCENE_THREAD_SLOTS) {
         *info = thread_at(slot)->info;
+        if (thread_at(slot)->parallel) {
+            /* Expose EXITED only once the BSP has accepted the completion
+             * bit and the slot can be reaped. */
+            const enum scene_thread_state observed = scene_parallel_state(slot);
+            if (observed != SCENE_THREAD_EXITED) {
+                info->state = observed;
+            }
+        }
     }
     scene_arch_interrupts_restore(state);
     return slot != SCENE_THREAD_SLOTS;
 }
 
 scene_thread_id scene_thread_current(void) {
-    return initialized ? thread_at(current_slot)->info.id : 0;
+    if (!initialized) {
+        return 0;
+    }
+    const uint64_t state = scene_arch_interrupts_save();
+    const struct thread *thread = local_thread();
+    const scene_thread_id id = thread ? thread->info.id : 0;
+    scene_arch_interrupts_restore(state);
+    return id;
 }
 
 size_t scene_thread_count(void) {
-    return thread_count;
+    return scene_cpu_current() == 0 ? thread_count : 0;
 }
 
 size_t scene_thread_worker_capacity(void) {
-    return worker_capacity;
+    return scene_cpu_current() == 0 ? worker_capacity : 0;
 }
 
 static bool queue_valid(const struct scene_wait_queue *queue, size_t *count) {
@@ -714,6 +788,7 @@ static enum scene_wait_result join_locked(size_t slot, uint64_t deadline_ns) {
     if (slot == 0 || slot == SCENE_THREAD_SLOTS || slot == current_slot) {
         return SCENE_WAIT_INVALID;
     }
+    scene_parallel_collect();
     expire_waits();
     struct thread *target = thread_at(slot);
     if (target->process_owned || target->claimed) {
@@ -800,7 +875,7 @@ enum scene_wait_result scene_thread_wait_until(
 }
 
 bool scene_thread_cancel_wait(scene_thread_id id) {
-    if (!initialized) {
+    if (!initialized || scene_cpu_current() != 0) {
         return false;
     }
     const uint64_t state = scene_arch_interrupts_save();
@@ -819,7 +894,7 @@ bool scene_thread_cancel_wait(scene_thread_id id) {
 }
 
 static size_t notify_waiters(struct scene_wait_queue *queue, bool all) {
-    if (!initialized) {
+    if (!initialized || scene_cpu_current() != 0) {
         return 0;
     }
     const uint64_t state = scene_arch_interrupts_save();
@@ -848,7 +923,7 @@ size_t scene_wait_queue_wake_all(struct scene_wait_queue *queue) {
 }
 
 size_t scene_wait_queue_pending(const struct scene_wait_queue *queue) {
-    if (!initialized) {
+    if (!initialized || scene_cpu_current() != 0) {
         return 0;
     }
     const uint64_t state = scene_arch_interrupts_save();

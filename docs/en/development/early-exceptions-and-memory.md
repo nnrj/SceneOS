@@ -139,10 +139,10 @@ can delay worker scheduling while PIT ticks continue.
 ## Concurrent allocation and TLB shootdowns
 
 After [CPU startup](../api/cpu.md), one ticket lock serializes memory operations.
-Only outermost entry takes a ticket. Each CPU tracks nesting separately. The
-BSP excludes preemption before taking the lock and restores it after unlock.
-AP jobs never inspect BSP worker state. Vector 50 wakes an AP. Jobs execute
-after interrupt return.
+Only outermost entry takes a ticket. Each CPU tracks nesting separately. BSP and AP
+workers exclude preemption before taking their CPU index and restore it after
+unlock. Synchronous jobs cannot migrate. Vector 50 also supports
+[dispatch and joins](kernel-threads.md).
 
 When removing a kernel mapping, the lock owner invalidates locally and uses
 the xAPIC ICR to send vector 49 to each peer. Each CPU has at most one pending

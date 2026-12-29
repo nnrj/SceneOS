@@ -1,9 +1,9 @@
 # Processors and parallel jobs
 
-Header `<scene/cpu.h>`. The bootstrap processor (BSP) runs the scheduler,
-user processes and device interrupts. Application processors (APs) can run
-bounded synchronous kernel jobs. Migration, load balancing and hotplug
-remain future work.
+Header `<scene/cpu.h>`. The bootstrap processor (BSP) handles user processes
+and device interrupts. Application processors (APs) run bounded synchronous
+jobs and [preemptible kernel threads](kernel-threads.md) with load distribution,
+migration and affinity. Hotplug remains future work.
 
 - The BSP calls `scene_cpu_init(info)` once with interrupts enabled after
   thread, clock and paging setup. APs have separate execution stacks, GDTs,
@@ -31,4 +31,5 @@ A checked `scene_space_read` from an explicit space is allowed if the caller
 keeps it alive. Never dereference user pointers, switch or mutate private
 spaces, block, schedule, call BSP-only services or submit work while holding
 the memory lock. Preserve IF and restore it after any brief critical section.
-Cancellation is unavailable. See [desktop presentation](desktop.md) for a user.
+Cancellation is unavailable. Startup calibrates clocks and timers through this
+interface. [Desktop presentation](desktop.md) uses preemptible workers and joins.

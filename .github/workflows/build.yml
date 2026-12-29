@@ -194,7 +194,7 @@ jobs:
       - name: Verify PCI configuration mechanism 1 on the Release fallback path
         run: python3 tools/scenectl.py smoke --preset release --pci --pci-ports --pic --tsc-clock --timeout 35
 
-      - name: Validate parallel memory operations and TLB invalidation on four CPUs
+      - name: Validate parallel memory, AP preemption, migration and exit on four CPUs
         run: python3 tools/scenectl.py smoke --smp --timeout 35
 
       - name: Validate MADT processor identities with six additional offline slots
@@ -202,6 +202,9 @@ jobs:
 
       - name: Validate eight-way ordered TSC handoff with scheduler and memory tests
         run: python3 tools/scenectl.py smoke --smp --cpus 8 --tsc-clock --lapic-scheduler --timeout 45
+
+      - name: Validate AP scheduling, watchdog and migration on eight CPUs in Release
+        run: python3 tools/scenectl.py smoke --preset release --smp --cpus 8 --timeout 45
 
       - name: Validate two CPUs with TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --smp --cpus 2 --tsc-clock --timeout 35

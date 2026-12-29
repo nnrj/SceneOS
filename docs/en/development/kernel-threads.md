@@ -1,10 +1,44 @@
-# BSP kernel threads
+# Kernel threads and SMP scheduling
 
 The first M3 stage provides cooperative BSP threads. The boot context becomes
 a permanent thread alongside eight initial worker slots. All share higher-half
 kernel mappings. Initial switches occur on yield, blocking waits or exit.
 Normal boot enables preemption before creating the first user process.
 PIT is the default.
+
+## Parallel dispatch and migration
+
+After [CPU discovery](../api/cpu.md) and [clock alignment](interrupts-and-time.md),
+each AP measures its local timer over 15 ms of monotonic time to derive a
+periodic reload near 100 Hz. APs without calibration can still run synchronous
+jobs. The shared AP ready set accepts explicitly parallel kernel workers.
+Ordinary creation, private roots and processes stay on the BSP. See the
+[API restrictions](../api/kernel-threads.md).
+
+The BSP publishes the slot after mapping its stack and setting its ID and
+priority. Each AP pulls eligible threads from the shared set with an independent
+cursor and four passes admitting LOW, HIGH, NORMAL and HIGH respectively.
+The dispatch ticket lock protects selection, state and statistics. Release
+it before allocation, switching, callbacks or IPIs. IF-clear contenders poll
+TLB shootdowns. Disable preemption before indexing per-CPU memory lock depth.
+
+Vector 48 charges a slice after local EOI. Idle APs stop periodic counting.
+Each BSP PIT tick checks running APs. After 40 ms without progress, vector 50
+asks the AP to check again, charge a tick and rearm the timer. The same vector
+wakes dispatchers for synchronous jobs. The outermost preemption leave handles
+deferred switches. Save registers, floating-point and segment state and return to
+the dispatcher stack before republishing READY or setting a completion bit.
+The BSP consumes completion bits on work IPIs or explicit checks, then notifies
+joiners. Migration and reclamation require an inactive stack.
+
+`python tools/scenectl.py smoke --smp --cpus 8` runs two workers on one AP to
+test busy-loop preemption, nested deferral and synchronous job insertion. It
+then stops an AP timer and requires recovery. Twelve independent workers with
+unrestricted AP affinity must run on every AP collectively. First dispatch is
+reported separately. Each then moves to every AP. Checks include GPRs, XMM,
+stack top, heap data, timeout, join and reclamation. Slice tests cover full
+capacity, one slot left and ample room. `--desktop --cpus 4` requires successful
+worker joins during actual desktop interaction.
 
 ## BSP shared resource audit
 
@@ -110,7 +144,7 @@ Preemptible code must protect shared mutable objects. Local interrupt exclusion
 covers scheduler mutations and software timer heap operations. Individual
 [memory operations](early-exceptions-and-memory.md) exclude BSP preemption.
 Workers coordinate multi-step transactions and object lifetimes. Preemption
-uses two-tick slices on ordinary boot and runs on one BSP.
+uses two-tick slices on ordinary boot.
 
 ## Stacks and lifetime
 

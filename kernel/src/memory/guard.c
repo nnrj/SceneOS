@@ -7,20 +7,20 @@
 #include <scene/thread.h>
 
 /* A ticket covers the whole heap -> paging -> physical chain. Exclude
- * preemption before indexing local state. APs execute non-scheduling jobs
- * and must never inspect the BSP's current thread. */
+ * preemption before indexing local state. AP dispatcher jobs run without
+ * a worker and cannot migrate. */
 static unsigned next_ticket;
 static unsigned serving;
 static unsigned depth[SCENE_BOOT_MAX_CPUS];
 
 bool scene_memory_guard_enter(void) {
-    const size_t cpu = scene_cpu_current();
     const bool interrupts = scene_arch_interrupts_enabled();
-    const bool acquired = cpu == 0 && interrupts &&
+    const bool acquired = interrupts &&
         scene_thread_current() != 0 && scene_thread_preempt_depth() == 0;
     if (acquired && !scene_thread_preempt_disable()) {
         scene_panic("Memory scheduling exclusion failed");
     }
+    const size_t cpu = scene_cpu_current();
     if (depth[cpu]++ == 0 && scene_cpu_count() > 1U) {
         const unsigned ticket = __atomic_fetch_add(&next_ticket, 1U, __ATOMIC_RELAXED);
         while (__atomic_load_n(&serving, __ATOMIC_ACQUIRE) != ticket) {

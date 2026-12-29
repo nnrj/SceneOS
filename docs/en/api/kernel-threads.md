@@ -1,6 +1,6 @@
 # Kernel thread interfaces
 
-`scene/thread.h` provides pre-stable kernel-internal APIs for BSP
+`scene/thread.h` provides pre-stable kernel-internal APIs for BSP and AP
 threads sharing higher-half kernel mappings. Initialization, create, yield, wait, exit,
 and reap require ordinary context with IF set. Invalid calls return false or
 `SCENE_WAIT_INVALID`. Invalid exit calls panic. NMI/exception handlers must not
@@ -10,6 +10,39 @@ BSP initialization requires x87, MMX, FXSR, SSE and SSE2. Each thread owns its
 floating-point state. Kernel C, IRQ handlers and synchronous AP jobs use only
 GPRs so they preserve interrupted user state. Switches also preserve the FS
 and GS selectors and bases. Kernel code must not depend on user TLS.
+
+## Parallel kernel threads
+
+- `scene_thread_parallel_cpus()` returns the schedulable AP mask indexed by
+  [online CPU](cpu.md). Bit 0 is reserved. The mask is zero before setup,
+  on one CPU and on the PIC path.
+- The BSP may call `scene_thread_create_parallel(entry, context, priority, affinity, id)`
+  after enabling preemption. Use a nonempty subset of the AP mask. Workers
+  share the 32-slot limit and have guarded stacks and separate floating-point
+  contexts. Publication follows the ID write. Execution may precede return.
+  Entries use the kernel root. They can perform protected memory operations,
+  read time and their own ID, nest preemption exclusion, yield, change their
+  own affinity and exit. Synchronize all mutable shared data.
+- `scene_thread_set_affinity(mask)` is for a schedulable AP worker. Excluding
+  its current CPU switches to the dispatcher and resumes on an allowed CPU
+  before returning. An invalid mask or preemption exclusion leaves it unchanged.
+- The BSP reads `scene_thread_get_parallel_info(id, out)` for affinity, last CPU
+  (initially zero), dispatches, migrations, timer and deferred switches and
+  watchdog activity. Switch counts update on return to the dispatcher.
+  Ordinary snapshots, priority updates and reaping remain available to the
+  BSP. An ordinary BSP worker can join an AP worker.
+- `scene_thread_parallel_for(work, context)` requires a schedulable BSP worker.
+  It runs slice zero locally and pins each other slice to the corresponding AP.
+  The caller covers any failed submissions. It returns the number of participating
+  CPUs after completing every slice and reaping all workers. Invalid context or
+  callback returns zero before starting. Slices must keep the supplied context live.
+
+Processes, VFS, device control, general wait queues and worker creation and
+collection remain on the BSP. Synchronous AP jobs have no current thread and
+`scene_thread_current()` returns zero there. AP threads must refresh CPU indices
+after potential preemption.
+
+## BSP interfaces and common operations
 
 | Interface | Contract |
 | --- | --- |
@@ -106,7 +139,7 @@ provide internal exclusion. Multi-step operations and object lifetimes still
 require caller coordination. Yield provides no SMP memory
 barrier.
 
-Sleep and join require a schedulable worker with IF set. Join holds exclusive
+Sleep and join require a schedulable BSP worker with IF set. Join holds exclusive
 collection rights. Invalid IDs, bootstrap, self, process threads, already claimed
 targets and join cycles return INVALID. Timeout or cancellation releases the
 claim immediately. The target may already have been reaped by another worker

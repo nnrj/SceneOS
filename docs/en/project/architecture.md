@@ -226,6 +226,11 @@ and display grants. COM1 wakes readers through IRQ4. Init launches, reaps
 and restarts the same `/bin/sh` with standard streams, files and pipes.
 If serial input is unavailable too, init exits and the kernel keeps scheduling.
 
+[SMP kernel dispatch](../development/kernel-threads.md) in M6 shares worker IDs,
+guarded stacks and reclamation. APs use a common ready set and local timer
+preemption. The [desktop](../api/desktop.md) uses these workers for large blits.
+Private user spaces and device control remain on the BSP.
+
 M6 matches the [MADT and boot CPU list](../api/boot-contract.md) and selects
 an IOAPIC and local pin by GSI interval. Device interrupts still target the BSP.
 

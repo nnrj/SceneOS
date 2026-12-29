@@ -317,7 +317,9 @@ processors copied pixels. The default timeout for multiple CPUs is 25 seconds
 per boot or 75 seconds for the desktop.
 
 `python tools/scenectl.py smoke --smp` checks [concurrent allocation and TLB
-shootdowns](early-exceptions-and-memory.md). It defaults to four CPUs, requires
+shootdowns](early-exceptions-and-memory.md), cross-CPU time, [scheduling, migration,
+load distribution, timer recovery and reclamation](kernel-threads.md). Add
+`--accel whpx` or `--accel kvm` where supported. It defaults to four CPUs, requires
 at least two and needs APIC. TSC and Release are supported. Other focused
 tests are excluded. `SCENEOS_SMP_SELF_TEST` defaults off.
 

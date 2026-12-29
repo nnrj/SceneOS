@@ -10,6 +10,9 @@ struct scene_boot_info;
 _Noreturn void scene_arch_secondary_entry(size_t index);
 void scene_arch_cpu_relax(void);
 void scene_arch_poll_invalidation(void);
+void scene_arch_kick_cpu(size_t cpu);
+bool scene_arch_job_pending(size_t cpu);
+void scene_arch_store_fence(void);
 
 /* Architecture-owned continuation; core code must not inspect its contents. */
 struct scene_arch_context {

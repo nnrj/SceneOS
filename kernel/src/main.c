@@ -578,6 +578,7 @@ void kmain(void) {
         scene_panic("CPU initialization failed");
     }
     scene_log_u64("Online CPUs: ", scene_cpu_count());
+    scene_log_u64("Parallel worker CPU mask: ", scene_thread_parallel_cpus());
 #if defined(SCENEOS_LOCAL_TIMER_SELF_TEST)
     if (!scene_local_dispatch_self_test()) {
         scene_panic("Local timer dispatch self-test failed");
@@ -606,6 +607,9 @@ void kmain(void) {
         scene_panic("SMP allocation self-test failed");
     }
     scene_log_line("SMP memory test: verified");
+    if (!scene_test_parallel()) {
+        scene_panic("Parallel thread test failed");
+    }
 #endif
 #if defined(SCENEOS_HEAP_SELF_TEST)
     if (!scene_test_heap()) {

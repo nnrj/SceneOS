@@ -161,7 +161,8 @@ observable completion criteria.
 - MADT CPU matching, offline slots and multi-IOAPIC routing. ([initial tests](../development/interrupts-and-time.md), dual-controller delivery pending)
 - Further ACPI support, hotplug, IOMMU and additional drivers.
 - [Cross-CPU monotonic time](../development/interrupts-and-time.md) and TSC startup correction. (initial version complete, long-term drift pending)
-- SMP scheduling, migration and load balancing. M1 brings up APs for synchronous jobs.
+- SMP [kernel dispatch, preemption, migration and load balancing](../development/kernel-threads.md). (initial AP version complete)
+- Cross-CPU blocking and wakeups, user process migration and shared subsystem concurrency.
 - USB, audio, and modern storage including AHCI.
 - Network stack with virtio-net or e1000.
 - AI service, structured operations, permissions, and auditing.

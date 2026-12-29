@@ -1,12 +1,36 @@
 # 内核线程接口
 
-`scene/thread.h` 提供尚未稳定的内核内部 API，仅用于单 BSP、共享高半内核映射
-的内核线程。创建、yield、wait、exit、reap 和初始化必须在普通上下文且 IF 开启时
+`scene/thread.h` 提供尚未稳定的内核内部 API，供共享高半内核映射的 BSP 与 AP 线程使用。
+创建、yield、wait、exit、reap 和初始化必须在普通上下文且 IF 开启时
 调用。无效调用返回 false 或 `SCENE_WAIT_INVALID`，无效 exit 则 panic。禁止在 NMI/异常中调用。
 
 BSP 初始化要求 x87、MMX、FXSR、SSE 和 SSE2。每条线程有独立的浮点现场。
 内核 C、IRQ 和同步 AP 任务只使用通用寄存器，避免改写被中断的用户现场。
 切换还保留 FS、GS 选择子和基址。内核代码不可依赖用户 TLS。
+
+## 跨核内核线程
+
+- `scene_thread_parallel_cpus()` 返回可调度的 AP 位图。位号是[在线 CPU 索引](cpu.md)，
+  位 0 保留。未初始化、单核及 PIC 启动时为零。
+- `scene_thread_create_parallel(entry, context, priority, affinity, id)` 由 BSP
+  在开启抢占后提交。掩码须为可调度位图的非空子集。沿用 32 个工作槽位总上限、
+  保护栈和独立浮点上下文。ID 在进入就绪队列前写回，线程可能在创建函数返回前运行。
+  入口使用内核地址空间，允许执行受保护的内存操作、读取时间、查询自身 ID、
+  嵌套禁止抢占、yield、调整自身亲和性及退出。调用方为共享数据提供同步。
+- `scene_thread_set_affinity(mask)` 由可调度的 AP 线程调用。排除本核时立即切回调度栈，
+  在允许的核上恢复后返回。禁止抢占期间或掩码无效时失败且保持原设置。
+- `scene_thread_get_parallel_info(id, out)` 由 BSP 读取亲和性、最近一次执行核（初始为 0）、
+  调度、迁移、定时抢占、延后抢占和看门狗记录。计数在切回调度栈后更新。
+  BSP 仍可查常规线程快照、改优先级和回收。普通 BSP 工作线程可等待 AP 退出。
+- `scene_thread_parallel_for(work, context)` 从可调度的普通 BSP 工作线程发起。
+  每个在线索引对应一个分块。调用线程执行分块 0，其他分块各自绑定同号 AP。
+  无法创建的分块在 BSP 补做。完成所有分块并回收后返回实际参与核数。
+  调用环境或函数无效时返回 0。分块不得释放传入的上下文。
+
+进程、VFS、设备控制、通用等待队列和创建及回收接口仍归 BSP。AP 同步任务无当前线程，
+执行期间 `scene_thread_current()` 返回 0。AP 线程不要跨可抢占点缓存当前核索引。
+
+## BSP 接口与通用操作
 
 | 接口 | 契约 |
 | --- | --- |
@@ -89,7 +113,7 @@ BSP 初始化要求 x87、MMX、FXSR、SSE 和 SSE2。每条线程有独立的�
 内部已保护，多步事务和对象生命周期仍由调用方协调。不要依赖
 yield 提供 SMP 内存屏障。
 
-休眠与 join 都要求工作线程、IF 开启和可调度上下文。join 独占目标直到回收。
+休眠与 join 都要求 BSP 工作线程、IF 开启和可调度上下文。join 独占目标直到回收。
 无效 ID、启动线程、自身、进程线程、其他等待者已持有的目标和 join 环返回 INVALID。
 超时或取消立即归还回收权，调用返回时旧目标可能已经被其他线程回收。进程线程
 只由进程层回收。详见[实现与验收](../development/kernel-threads.md)。

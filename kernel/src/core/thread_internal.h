@@ -9,6 +9,14 @@ bool scene_thread_create_process(scene_space_id space, scene_thread_entry entry,
     void *context, scene_thread_id *id);
 bool scene_thread_reap_process(scene_thread_id id);
 
+/* Clock survey complete, IF enabled on the BSP. */
+void scene_parallel_init(void);
+/* Architecture idle and interrupt paths, always IF clear. */
+bool scene_parallel_dispatch(size_t cpu);
+void scene_parallel_tick(size_t cpu, bool job, bool local_timer);
+void scene_parallel_collect(void);
+void scene_parallel_watchdog(void);
+
 /* Architecture return path only. The tick handler has returned and EOI has
  * completed. Keep interrupts masked until the saved frame is restored. */
 void scene_thread_on_timer_return(void);

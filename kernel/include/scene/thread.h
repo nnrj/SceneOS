@@ -2,6 +2,7 @@
 #define SCENE_THREAD_H
 
 #include <scene/address_space.h>
+#include <scene/cpu.h>
 #include <scene/wait.h>
 
 #include <stdbool.h>
@@ -53,7 +54,32 @@ struct scene_thread_info {
     uintptr_t stack_top; /* Exclusive; both bounds are zero for bootstrap. */
 };
 
-/* BSP-only threads sharing kernel mappings. Init, create, yield,
+/* Submit from the BSP with preemption active. A set bit names an online
+ * AP by its dense CPU index. The entry must be safe for parallel execution. */
+struct scene_parallel_info {
+    uint32_t affinity;
+    uint32_t last_cpu; /* zero before first dispatch */
+    uint64_t dispatches;
+    uint64_t migrations;
+    uint64_t timer_switches;
+    uint64_t deferred_switches;
+    uint64_t watchdog_ticks;
+};
+
+uint32_t scene_thread_parallel_cpus(void);
+bool scene_thread_create_parallel(scene_thread_entry entry, void *context,
+    enum scene_thread_priority priority, uint32_t affinity, scene_thread_id *id);
+/* A parallel worker may narrow or expand its own mask. A change excluding
+ * this CPU switches immediately. Invalid masks leave affinity unchanged. */
+bool scene_thread_set_affinity(uint32_t affinity);
+bool scene_thread_get_parallel_info(scene_thread_id id, struct scene_parallel_info *info);
+
+/* BSP worker only. Run one slice per online CPU and join before return.
+ * An unavailable AP's slice runs on the caller. Return actual participants
+ * including the caller, or zero before starting if the call is invalid. */
+size_t scene_thread_parallel_for(scene_cpu_job work, void *context);
+
+/* BSP-only creation and waits. Init, create, yield,
  * wait, exit and reap require ordinary context with IF set. */
 bool scene_thread_init(void);
 /* The short form uses NORMAL. Publish the initial priority with the ID. */
@@ -70,7 +96,7 @@ bool scene_thread_create_in_space(
 );
 /* Live workers only. No implicit switch, wakeup or queue reordering. */
 bool scene_thread_set_priority(scene_thread_id id, enum scene_thread_priority priority);
-/* Nestable BSP scheduling exclusion. Interrupts remain enabled in the region.
+/* Nestable scheduling exclusion on the calling CPU. Interrupts remain enabled in the region.
  * Balance on the same thread before yielding, blocking, returning or exiting. */
 bool scene_thread_preempt_disable(void);
 bool scene_thread_preempt_enable(void);

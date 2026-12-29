@@ -3,6 +3,7 @@
 #include <scene/input.h>
 #include <scene/log.h>
 #include <scene/text_input.h>
+#include <scene/thread.h>
 
 static const struct scene_framebuffer *screen;
 static scene_pid owner;
@@ -88,7 +89,8 @@ static int64_t present(uintptr_t address) {
     for (size_t i = 0; i < task.participants; ++i) {
         task.complete[i] = false;
     }
-    if (task.participants == 1U || !scene_cpu_run_all(present_rows, &task)) {
+    const size_t used = task.participants > 1U ? scene_thread_parallel_for(present_rows, &task) : 0;
+    if (!used) {
         task.participants = 1U;
         present_rows(0, &task);
     }
@@ -97,9 +99,10 @@ static int64_t present(uintptr_t address) {
             return -SCENE_EFAULT;
         }
     }
-    if (task.participants > 1U && !parallel_reported) {
+    if (used > 1U && !parallel_reported) {
         parallel_reported = true;
-        scene_log_u64("Display copy CPUs: ", task.participants);
+        scene_log_u64("Display copy CPUs: ", used);
+        scene_log_line("Display worker threads joined");
     }
     return 0;
 }

@@ -82,10 +82,11 @@ paths with built-in payloads. Threads preserve x87, MMX and SSE2 state. Add
 `--ipc` exercises bounded process mailboxes,
 explicit sender permissions, deadlines and peer shutdown.
 [Physical allocation](docs/en/api/physical.md), paging and [heap and slab
-operations](docs/en/api/heap.md) share a cross-CPU lock and exclude BSP
+operations](docs/en/api/heap.md) share a cross-CPU lock and exclude local
 preemption. Callers manage object lifetimes. Use `python tools/scenectl.py
-run --cpus 4` for a four-CPU QEMU desktop. [APs](docs/en/api/cpu.md) copy
-large rectangles alongside the BSP. User scheduling stays on the BSP.
+run --cpus 4` for a four-CPU QEMU desktop. [AP workers](docs/en/api/kernel-threads.md) copy
+large rectangles alongside the BSP. They support local timer preemption, shared
+queue scheduling and migration. User scheduling stays on the BSP.
 `smoke --smp` checks CPU identity, interrupt routing, cross-CPU release and TLB invalidation.
 Add `--cpus 2 --cpu-slots 8` to exercise six offline MADT slots.
 Normal boot enables two-tick preemption and loads [static ELF64 programs](docs/en/development/user-programs.md)
