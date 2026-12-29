@@ -115,7 +115,8 @@ in Terminal to exercise both `scene-c@1` and `scene-arithmetic@1`. User programs
 `_Thread_local` and `<errno.h>` alongside the existing negative error returns.
 Build an application inside SceneOS with the [native C subset compiler](docs/en/development/native-compiler.md).
 In Terminal use `cc /share/primes.c /data/p.spk primes 1`, `pkg install /data/p.spk`
-and `pkg run primes 24`. Use `--source FILE` to supply your own source or
+and `pkg run primes 24`. The compiler can also rebuild six commands from
+their original sources in `/share/sdk/src`. Use `--source FILE` to supply your own source or
 `smoke --toolchain` to rebuild the compiler twice and compare the results.
 
 Try the [package manager](docs/en/development/packages.md) with

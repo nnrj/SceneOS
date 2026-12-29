@@ -63,8 +63,11 @@ come from `/data`. Regular FAT files have no direct execution permission.
 
 Records form a contiguous hexadecimal sequence beginning at
 `/data/Packages/NAME/00000001.SPK`. Stable [filesystem](../api/storage.md)
-reads exclude writers. Revision checks reject concurrent changes while
-resolving dependencies. Only the private staging file receives writes before
+reads exclude writers. Run and dependency queries observe the store directory
+and each consulted history before reading, then validate them after loading.
+The store observation covers missing optional dependencies. Redirects elsewhere
+do not invalidate the snapshot. Installation, switching and rollback keep their
+volume-wide revision checks. Only the private staging file receives writes before
 a single PUBLISH activates a complete package or a selection of an old one.
 Failure discards the stage by descriptor. An interruption can leave an
 unpublished `/data/????????.PKG` or an empty directory. Neither activates a
@@ -73,7 +76,10 @@ History retains up to 1024 records per identity. Manually damaging or
 removing records can prevent loading.
 
 `python tools/scenectl.py smoke --packages --cpus 4 --ahci-disk --timeout 75`
-uses real commands on isolated `packages-test.raw`. Check installation,
+uses real commands on isolated `packages-test.raw`. Filling a pipe pauses
+`pkg deps` just after reading a user library. Creating and deleting a file
+outside the store allows the query to finish. Rewriting the same first byte
+in that library must reject the query with exit 126. Check installation,
 validation, switches, rollback, damaged or incomplete upgrades, conflicts
 and coexistence. The host checks both FATs, the directory tree and exact
 contents of each package and selection. It simulates interruption after the

@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "../compiler/lexer.c"
+#include "../compiler/preprocess.c"
 #include "../compiler/amd64.c"
 #include "../compiler/expression.c"
 #include "../compiler/declaration.c"

@@ -190,7 +190,9 @@ lays out PIE and library TLS in that process. It resolves symbols and seals
 code and RELRO before running constructors or calling the entry.
 
 The [native compiler](../development/native-compiler.md) produces PIEs and packages
-in a user process with ordinary VFS publication and `pkg` startup.
+in a user process with SDK headers, ordinary VFS publication and `pkg` startup.
+The loader validates [directory revisions](../api/storage.md) of the consulted
+package directories while allowing redirected output elsewhere.
 The kernel reports call numbers via [ABI discovery](../api/process.md). Libraries
 version their SONAMEs. [Compatibility checks](compatibility-policy.md) cover
 target declarations, dynamic exports and runtime behavior.

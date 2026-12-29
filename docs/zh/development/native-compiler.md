@@ -34,21 +34,37 @@ pkg run hello
 编译器按卷修订号打开稳定读描述符，编译和链接完成后才写独占临时文件并发布。
 失败时不替换已有目标。包运行时具有普通用户程序权限，请只执行可信源码生成的程序。
 
+## 在机内重建系统命令
+
+`/share/sdk/src` 包含原始的 `cat`、`echo`、`ls`、`pwd`、`upper` 和 `wc` 源码。
+可以用独立包名安装重建版，自带的 `/bin` 命令继续保留。下例输出 `HELLO`。
+
+```text
+cc /share/sdk/src/upper.c /data/up.spk up 1
+pkg install /data/up.spk
+echo hello | pkg run up
+```
+
 ## 语言和链接边界
 
 - 单一翻译单元，入口 `int main(void)` 或 `int main(int argc, char **argv)`。
   支持带名字的函数声明和定义、递归、最多六个整数或指针参数、局部作用域、
   零初始化全局对象、单维定长数组和标量局部初始化。
-- 类型有有符号的 `char`、`int`、`long`、`void` 和指针。当前 `size_t` 作为非负长度使用，
-  与 `long` 共用运算规则。支持十进制和十六进制、字符与字符串、类型转换、
-  `sizeof(类型)`、索引、取址、解引用、整数运算、比较、短路和简单赋值。
-  支持 `if/else`、`while`、`for`、`break`、`continue` 和 `return`。
-- [内建函数](../../../user/compiler/amd64.c)按名称和参数数量绑定系统 `scene-c@1`，
-  包括 `puts`、`read`、`write_all`、`open`、`close`、`strlen`、`memcpy` 和 `scene_call`。
-  使用者须遵守实际[运行库声明](../../../user/include/scene.h)。只检查部分类型错误。
+- [预处理器](../../../user/compiler/preprocess.c)自动读取 `/share/sdk/include` 中实际的
+  `scene.h` 和 `string.h`，按需包含 `errno.h`。尖括号只搜索该目录。
+  支持对象宏、`#undef`、`#ifdef`、`#ifndef`、`#else` 和 `#endif`。
+  固定宽度整数、`uintptr_t` 与 `size_t` 由编译器提供。诊断行号来自当前输入文件。
+  含头文件的原始输入总计小于 256 KiB，展开后至多 256 KiB。
+- 整数有 8、16、32 和 64 位，支持有符号和无符号运算、十进制与十六进制、
+  字符与字符串、指针、类型转换、`sizeof(类型或对象名)`、前后缀增减、复合赋值、
+  短路和条件表达式。支持 `if/else`、`while`、`do/while`、`for`、`break`、
+  `continue` 和 `return`。支持具名结构、嵌套成员、匿名联合和 SDK 所用的
+  `_Static_assert(sizeof(类型) == 常量, "说明")`。
+- 从 SDK 原型导入系统 `scene-c@1`，例如 `puts`、`write_all`、`memcpy` 和 `scene_call`。
+  遵守实际[运行库声明](../../../user/include/scene.h)。仅部分类型检查，`const` 不强制只读。
   栈为 64 KiB，不检查运行期递归深度、指针或数组下标。
-- 解析深度限 56，单个函数局部存储限 32 KiB，全局存储限 12 MiB，机器码限 1 MiB。
-  暂缺完整预处理、结构、浮点、跨文件链接和汇编器。尚不能独立构建内核或启动介质。
+- 解析深度限 56，函数局部存储限 32 KiB，全局存储限 12 MiB，机器码限 1 MiB。
+  暂缺完整预处理、结构按值传递、浮点、跨文件链接和汇编器。尚不能独立构建内核或启动介质。
 
 ## 自举验收
 
@@ -57,8 +73,9 @@ pkg run hello
 机内直接生成 AMD64 指令、PC 相对引用、[ELF64 PIE 和应用包](../api/runtime-linking.md)。
 没有运行期编译服务或可写可执行映射。应用经[包管理器](packages.md)启动。
 
-`python tools/scenectl.py smoke --toolchain --virtio-disk --timeout 120` 在独立测试盘上
+`python tools/scenectl.py smoke --toolchain --virtio-disk --timeout 180` 在独立测试盘上
 逐字节比较两代自编译包和两份素数程序，安装并执行，检查参数、退出码、递归、管道、
-机内新增源码、错误诊断与发布冲突。宿主重读日志区、目录树和双 FAT，按包格式重新封装
+机内新增源码、18 组错误输入与发布冲突。用自举编译器重建六个命令，
+检查重复管道重定向、errno、真实 ABI 布局和目录标记。宿主重读日志区、目录树和双 FAT，按包格式重新封装
 生成的 ELF，与临时产物和安装副本逐字节核对，打印 SHA-256。普通 `--console`
 也执行编译、安装和管道，无需测试专用 init。

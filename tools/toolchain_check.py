@@ -12,6 +12,7 @@ else:
     import package
 
 ROOT = Path(__file__).resolve().parents[1] / "user"
+COMMANDS = ("cat", "echo", "ls", "pwd", "upper", "wc")
 
 
 def sources() -> dict[str, bytes]:
@@ -25,7 +26,7 @@ def sources() -> dict[str, bytes]:
         result["share/sdk/include/" + name] = (ROOT / "include" / name).read_bytes()
     for name in ("scene/abi.h", "scene/memory.h"):
         result["share/sdk/include/" + name] = (ROOT.parent / "include" / name).read_bytes()
-    for name in ("echo", "upper", "wc", "cat", "pwd", "ls"):
+    for name in COMMANDS:
         result[f"share/sdk/src/{name}.c"] = (ROOT / f"programs/{name}.c").read_bytes()
     return result
 
@@ -38,16 +39,27 @@ def rejected() -> dict[str, bytes]:
         b"long f(void); int main(void){return f();}", b"/* unfinished",
         b"int main(void){return " + b"(" * 500 + b"1" + b")" * 500 + b";}",
         b"int main(void){}\0trailing", b" " * 131073,
+        b"#include <../cc.c>\nint main(void){}",
+        b"#define LOOP LOOP\nint main(void){return LOOP;}",
+        b'_Static_assert(sizeof(struct scene_stat) == 24, "wrong"); int main(void){}',
+        b"struct wrong { int x; int x; }; int main(void){}",
+        b"#ifndef UNUSED\nint main(void){}",
+        b"int main(void){struct scene_stat x; return x.missing;}",
+        b"int read(int fd); int main(void){}",
+        b"int main(void){return (0 ? 1 : );}",
     ]
-    return {f"share/bad{i}.c": text for i, text in enumerate(cases)}
+    bad = {f"share/bad{i:02d}.c": text for i, text in enumerate(cases)}
+    return {**bad, "share/layout.c": (ROOT / "compiler/tests/layout.c").read_bytes()}
 
 
 def verify(path: Path) -> None:
     files = data_disk.read_volume(path)
     expected = {"OUT": b"guest\n", "NEW.C": b'int main(void){puts("guest");return 7;}\n',
-                "PACKAGES": b""}
-    for name, release, outputs in (("self", 1, ["ONE", "TWO"]),
-                                   ("primes", 1, ["SEED", "PRIME"]), ("hello", 2, ["NEW"])):
+                "PACKAGES": b"", "STATS": b"1 3 16\n"}
+    products = [("self", 1, ["ONE", "TWO"]), ("primes", 1, ["SEED", "PRIME"]),
+                ("hello", 2, ["NEW"]), ("layout", 1, ["LAYOUT"])]
+    products.extend((name, 1, [name.upper()]) for name in COMMANDS)
+    for name, release, outputs in products:
         saved = f"PACKAGES/{name.upper()}"
         image = files.get(outputs[0] + ".SPK", b"")[224:]
         data = package.pack(name, release, image, bindings={"scene-c@1": "system"})

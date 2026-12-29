@@ -152,6 +152,18 @@ correction remain unavailable.
 | 39 | FS_REVISION() | Current mount revision, zero with the archive alone |
 | 40 | FS_GUARDED(revision, operation, path, argument) | Compare the revision and perform one path operation in the same VFS critical section |
 | 41 | DIR_INDEX(path, revision) | Return the LIST_EX index within the parent if the revision matches |
+| 52 | DIR_REVISION(path) | Observe one directory for read validation |
+
+`dir_revision(path)` takes the path and five zeros. Root and archive return zero.
+A FAT32 directory returns a mount-local positive value shared by long names and
+aliases. Compare on the same path and watch its parent to detect replacement.
+Creating, removing, moving, publishing, truncating or rewriting a direct child,
+including same-size writes, invalidates the value. Ordinary writes deeper down
+affect only their immediate parent. Moving a directory invalidates all observations.
+The cache holds 128 directories and eviction produces a fresh value.
+For writes keep using volume-wide FS_GUARDED. Non-directories return -20,
+missing paths -2, bad arguments -22, bad addresses -14, failed volumes or
+exhausted counters -5.
 
 Read-only archive reads and seeks run on any scheduling CPU. An open file
 reserves its offset for one read or seek across inherited and duplicated

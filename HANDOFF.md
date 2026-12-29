@@ -1,6 +1,6 @@
 # SceneOS 会话交接
 
-> 更新时间：2026-12-29
+> 更新时间：2026-12-30
 > 新工作区：`E:\WORKSPACE\AgentWork\OSWork`  
 > SceneOS 仓库：`E:\WORKSPACE\AgentWork\OSWork\SceneOS`
 
@@ -1281,6 +1281,20 @@ python tools/scenectl.py smoke --mouse --timeout 10
   `--programs` 验乱序和双向冲突，`--files` 验只读保护与相对路径，
   `--file-manager` 在 USB 和双核下逐层打开头文件目录。
   `scene.h` 按归档路径次序先于 `scene/`。接续机内预处理、类型和系统命令编译。
+
+### 2026-12-30 M6 公共头、机内重建和并发加载
+
+- 机内编译器读取 SDK 原始公共头，展开对象宏并解析条件包含、函数原型、定宽整数、
+  结构与匿名联合，检查大小断言。自编译出的程序使用同一套声明，从原文重建并运行
+  `cat echo ls pwd upper wc`。增加真实 ABI、18 个错误输入、重复重定向检查。
+- 重编命令并发时发现 `pkg run` 因无关重定向误判整卷发生冲突。新增 ABI 1.1 调用 52
+  [目录修订号](docs/zh/api/storage.md)。加载与依赖查询复核实际读取的目录，
+  安装和切换仍用整卷条件发布。目录移动和缓存淘汰可导致保守拒绝。
+- `--toolchain` 在 Dev、Release、双核本地定时器和 PIC/TSC 验过。Dev/Release
+  自编译结果同为 78048 字节。两代逐字节相等，宿主验证全部 10 个包和安装副本。
+  `--files` 检查别名、同长度改写和目录重建。四核 AHCI 和 virtio-blk 两次启动
+  `--packages` 以管道控制并发时序，重写实际依赖会拒绝加载。另测历史程序、串口、
+  无屏和 USB 桌面。保留完整 C、汇编、独立链接、系统构建与后续图形路线。
 
 ## 建议下一步
 

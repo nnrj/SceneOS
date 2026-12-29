@@ -52,7 +52,9 @@ python tools/package.py distance 1 build/dev/bin/units1.elf build/dev/distance.s
 ## 事务及验收
 
 版本记录位于 `/data/Packages/NAME/00000001.SPK` 起的连续十六进制序列。
-[文件系统](../api/storage.md)的 STABLE 读取排斥写入，挂载版本检查防止把并发变更混入依赖图。
+[文件系统](../api/storage.md)的 STABLE 读取排斥写入，运行和依赖查询在读取前记录仓库目录及
+每个访问的版本目录，完成装载后复核。缺失的可选依赖也受仓库目录保护。
+重定向到其他目录不会使包快照失效。安装、切换和回滚仍执行整卷版本检查。
 激活前只写独占临时文件，最后一次 PUBLISH 发布完整包或指向旧包的选择记录。
 失败时按描述符清理。中断可能留下未发布的 `/data/????????.PKG` 或空目录，
 不会被选择。最终刷新结果不明时重新挂载并检查 `pkg list`。
@@ -60,7 +62,9 @@ python tools/package.py distance 1 build/dev/bin/units1.elf build/dev/distance.s
 
 `python tools/scenectl.py smoke --packages --cpus 4 --ahci-disk --timeout 75`
 在专用 `packages-test.raw` 上执行真实命令。首次安装、检查、切换、回滚、
-已损坏或缺库升级、绑定冲突和多版本共存都要符合预期。主机逐字节检查两份 FAT、
+已损坏或缺库升级、绑定冲突和多版本共存都要符合预期。用写满的管道让 `pkg deps`
+在读取用户级库后暂停。并发创建和删除无关文件应成功，原样写回已查库的首字节
+必须拒绝本次依赖查询并返回 126。主机逐字节检查两份 FAT、
 目录树、包和选择记录，在模拟发布第二版的目标目录写入后保留两扇区撤销日志。
 重启必须先恢复原先选择、执行新旧程序，再回滚至用户库版本。最后核对簇可达性、日志清理、
 所有进程及文件对象回收。另用 `--console` 或 `--headless` 验证普通启动命令。

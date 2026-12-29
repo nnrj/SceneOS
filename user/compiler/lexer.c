@@ -1,8 +1,11 @@
 /* SceneOS native C compiler. This and the following fragments are also
  * installed, in order, as one translation unit for native recompilation.
- * No preprocessing, generated assembler, host libraries or host callbacks. */
+ * No generated assembler, host libraries or host callbacks. */
 
-char source[131074];
+char source[262146];
+int source_line[262146];
+char system_source[262146];
+long integer_type;
 long cursor;
 long line_no;
 long tok;
@@ -125,6 +128,8 @@ void advance(void) {
             cursor = cursor + 2;
         } else break;
     }
+    if (c) line_no = source_line[cursor];
+    else if (cursor) line_no = source_line[cursor - 1];
     tok = c;
     token_start = cursor;
     if (!c) return;
@@ -149,11 +154,21 @@ void advance(void) {
             number_value = number_value * radix + x;
             cursor = cursor + 1;
         }
+        integer_type = 2;
+        if (number_value > 2147483647) integer_type = 3;
+        if (source[cursor] == 'U' || source[cursor] == 'u') {
+            cursor = cursor + 1;
+            integer_type = 6;
+            if (number_value > 4294967295) integer_type = 7;
+        } else if (radix == 16 && number_value > 2147483647 && number_value <= 4294967295) {
+            integer_type = 6;
+        }
         if (letter(source[cursor])) diagnostic("invalid integer suffix");
         tok = 256;
     } else if (c == '\'') {
         if (d == '\'') diagnostic("empty character");
         number_value = (char)escaped();
+        integer_type = 2;
         if (source[cursor] != '\'') diagnostic("expected closing quote");
         cursor = cursor + 1;
         tok = 256;
@@ -163,7 +178,9 @@ void advance(void) {
         literal_byte(0);
         cursor = cursor + 1;
         tok = 257;
-    } else if ((d == '=' && (c == '=' || c == '!' || c == '<' || c == '>')) ||
+    } else if ((d == '=' && (c == '=' || c == '!' || c == '<' || c == '>' ||
+        c == '+' || c == '-' || c == '/' || c == '*' || c == '%' || c == '&' || c == '|' || c == '^')) ||
+        (c == '-' && d == '>') ||
                (d == c && (c == '&' || c == '|' || c == '<' || c == '>' || c == '+' || c == '-'))) {
         tok = c + d * 256;
         cursor = cursor + 1;
@@ -191,7 +208,11 @@ void need(long token) {
 }
 
 long type_start(void) {
-    return is_word("long") || is_word("int") || is_word("char") || is_word("void") || is_word("size_t");
+    return is_word("long") || is_word("int") || is_word("char") || is_word("void") ||
+        is_word("const") || is_word("size_t") || is_word("unsigned") || is_word("struct") ||
+        is_word("int64_t") || is_word("int32_t") || is_word("int16_t") || is_word("int8_t") ||
+        is_word("uint64_t") || is_word("uint32_t") || is_word("uint16_t") || is_word("uint8_t") ||
+        is_word("short") || is_word("uintptr_t");
 }
 
 long name_token(void) {

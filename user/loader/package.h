@@ -45,6 +45,8 @@ struct history history(const char *name, uint32_t version);
 struct package *selected(const char *name, uint32_t record);
 void publish_record(const char *name, uint32_t number, const void *data, size_t size,
     int64_t revision);
+void store_begin(void);
+void store_validate(void);
 void make_store(const char *name);
 void list_store(void);
 void list_versions(const char *name);

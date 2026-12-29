@@ -383,6 +383,38 @@ static int browser_text(void) {
     return 0;
 }
 
+static int directory_versions(void) {
+    const unsigned fresh = SCENE_O_CREAT | SCENE_O_EXCL | SCENE_O_RDWR;
+    const char *left = "Directory observer";
+    if (dir_revision("/share/sdk") || dir_revision("/") ||
+        dir_revision("/share/cc.c") != -SCENE_ENOTDIR || dir_revision("absent") != -SCENE_ENOENT ||
+        dir_revision((const char *)UINTPTR_MAX) != -SCENE_EFAULT ||
+        scene_call(SCENE_SYS_DIR_REVISION, (uintptr_t)".", 1, 0, 0) != -SCENE_EINVAL ||
+        mkdir(left) || mkdir("right")) return 120;
+    int64_t a = dir_revision(left);
+    int64_t b = dir_revision("right");
+    if (a <= 0 || b <= 0 || a == b || dir_revision("DIRECT~1") != a ||
+        open("DIRECT~1/one", fresh) != 3 || write(3, "1", 1) != 1 ||
+        dir_revision(left) == a || dir_revision("right") != b) return 121;
+    a = dir_revision(left);
+    if (lseek(3, 0, SCENE_SEEK_SET) || write(3, "2", 1) != 1 || close(3) ||
+        dir_revision(left) == a || dir_revision("right") != b) return 122;
+    a = dir_revision(left);
+    if (rename("DIRECT~1/one", "right/two") || dir_revision("right") == b ||
+        dir_revision(left) == a) return 123;
+    a = dir_revision(left);
+    b = dir_revision("right");
+    if (open("stage", fresh | SCENE_O_PRIVATE) != 3 || write(3, "X", 1) != 1 ||
+        dir_revision(left) != a || dir_revision("right") != b ||
+        publish(3, "DIRECT~1/from") || dir_revision(left) == a || dir_revision("right") != b ||
+        unlink("DIRECT~1/from")) return 124;
+    a = dir_revision(left);
+    if (rmdir(left) || mkdir(left) || dir_revision(left) == a || rmdir(left) ||
+        unlink("right/two") || rmdir("right")) return 125;
+    puts("Directory revisions across aliases, rewrites, moves and publication verified");
+    return 0;
+}
+
 static int guarded_actions(void) {
     const char *path = "old.txt";
     const unsigned create = SCENE_O_CREAT | SCENE_O_EXCL | SCENE_O_WRONLY;
@@ -746,6 +778,10 @@ int main(int argc, char **argv) {
     const int checked = browser_text();
     if (checked) {
         return checked;
+    }
+    const int versions = directory_versions();
+    if (versions) {
+        return versions;
     }
     const int tracked = tracked_copy();
     if (tracked) {

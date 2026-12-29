@@ -1,0 +1,43 @@
+#include <scene.h>
+#include <scene.h>
+#include <errno.h>
+#ifndef SCENE_SYS_ABI
+bad header
+#else
+#define BOTH 33
+#define MIX (BOTH + 9)
+#endif
+
+struct record {
+    char c;
+    uint16_t n;
+    uint64_t values[2];
+    struct scene_event event;
+};
+_Static_assert(sizeof(struct record) == 56, "host and guest layout");
+
+long combine(int a, int b, long c, long d, long e, long f) {
+    return a + 2*b + 3*c + 4*d + 5*e + 6*f;
+}
+
+int main(void) {
+    struct record data[2];
+    struct record *p = &data[1];
+    struct scene_abi_info info;
+    if (scene_abi_query(&info) != 32 || info.machine != 62 || info.page_size != 4096 ||
+        !(info.calls[0] & ((uint64_t)1 << SCENE_SYS_ABI))) return 1;
+    p->event.horizontal = -2;
+    p->values[1] = (uint64_t)-1;
+    p->n = 65535;
+    if (p->n++ != 65535 || p->n || data[1].event.key != 0xfffffffe ||
+        p->values[1] / 3 != 6148914691236517205 || p->values[1] % 7 != 1 ||
+        (p->values[1] >> 63) != 1 || sizeof(data) != 112) return 2;
+    unsigned i = 0;
+    unsigned sum = 0;
+    do {
+        if (++i == 2) continue;
+        sum += i;
+    } while (i < 5);
+    if (sum != 13 || 1 + combine(1, 2, 3, 4, 5, 6) != 92 || MIX != 42) return 3;
+    return puts("Guest header guards, unsigned math and nested ABI layout verified");
+}

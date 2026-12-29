@@ -24,6 +24,8 @@ void declaration(void) {
 
 long breaks[4096];
 long exit_count;
+long loop_continue[4096];
+long continue_count;
 long loops;
 long loop_top;
 
@@ -42,12 +44,25 @@ void block(void) {
 
 void loop_body(long head, long done) {
     long old_top = loop_top;
+    long resume = continue_count;
     long mark = exit_count;
     loop_top = head;
     loops = loops + 1;
     statement();
-    bind(jump(), head);
-    if (done) bind(done, pc);
+    if (head >= 0) bind(jump(), head);
+    if (head < 0) {
+        if (!keyword("while")) diagnostic("expected while");
+        need('(');
+        long condition_at = pc;
+        operand(expression(1));
+        need(')');
+        need(';');
+        bind(branch(1), done);
+        while (continue_count > resume) {
+            continue_count = continue_count - 1;
+            bind(loop_continue[continue_count], condition_at);
+        }
+    } else if (done) bind(done, pc);
     while (exit_count > mark) {
         exit_count = exit_count - 1;
         bind(breaks[exit_count], pc);
@@ -77,6 +92,8 @@ void parse_statement(void) {
             statement();
             bind(next, pc);
         } else bind(fail, pc);
+    } else if (keyword("do")) {
+        loop_body(-1, pc);
     } else if (keyword("while")) {
         need('(');
         long test = pc;
@@ -117,7 +134,11 @@ void parse_statement(void) {
         need(';');
     } else if (keyword("continue")) {
         if (!loops) diagnostic("continue outside loop");
-        bind(jump(), loop_top);
+        if (loop_top < 0) {
+            if (continue_count >= 4096) diagnostic("too many continue statements");
+            loop_continue[continue_count] = jump();
+            continue_count = continue_count + 1;
+        } else bind(jump(), loop_top);
         need(';');
     } else if (!take(';')) {
         value(expression(1));
@@ -132,10 +153,11 @@ void statement(void) {
     depth = depth - 1;
 }
 
-void function(long id, long ret) {
-    if (imported[id] || (global_type[id] && global_type[id] != -ret)) {
+void function(long id, long ret, long sdk) {
+    if (global_type[id] && global_type[id] != -ret) {
         diagnostic("conflicting function type");
     }
+    if (aggregate(ret)) diagnostic("struct result unsupported");
     long i = 0;
     locals = 0;
     scope = 0;
@@ -146,6 +168,11 @@ void function(long id, long ret) {
             if (t == 4 && !i && take(')')) break;
             if (i == 6) diagnostic("at most six parameters");
             long parameter = name_token();
+            if (tok == '[') {
+                array_bound();
+                t = t + 256;
+            }
+            if (aggregate(t)) diagnostic("struct parameter unsupported");
             if (global_type[id] && signature[id * 6 + i] != t) diagnostic("parameter mismatch");
             signature[id * 6 + i] = t;
             local(parameter, t, 0);
@@ -157,7 +184,14 @@ void function(long id, long ret) {
     if (global_type[id] && arity[id] != i) diagnostic("parameter count mismatch");
     global_type[id] = -ret;
     arity[id] = i;
-    if (take(';')) return;
+    if (take(';')) {
+        if (sdk) {
+            if (defined[id] && !imported[id]) diagnostic("conflicting SDK declaration");
+            if (!imported[id]) imported[id] = -1;
+            defined[id] = 1;
+        }
+        return;
+    }
     if (defined[id]) diagnostic("function defined twice");
     defined[id] = 1;
     address[id] = pc;
@@ -182,12 +216,30 @@ void function(long id, long ret) {
 }
 
 long compile(void) {
-    builtins();
     advance();
     while (tok) {
+        if (keyword("_Static_assert")) {
+            need('(');
+            if (!keyword("sizeof")) diagnostic("expected sizeof assertion");
+            need('(');
+            long actual = width(parse_type());
+            need(')');
+            need('=' * 257);
+            if (tok != 256 || number_value != actual) diagnostic("size assertion failed");
+            advance();
+            need(',');
+            need(257);
+            need(')');
+            need(';');
+            continue;
+        }
+        long sdk = system_source[token_start];
+        keyword("_Noreturn");
+        keyword("static");
         long t = parse_type();
+        if (aggregate(t) && take(';')) continue;
         long id = name_token();
-        if (take('(')) function(id, t);
+        if (take('(')) function(id, t, sdk);
         else {
             if (global_type[id]) diagnostic("duplicate global");
             global_type[id] = t;
@@ -203,6 +255,6 @@ long compile(void) {
     long entry = intern("main", 4);
     if (!defined[entry] || global_type[entry] != -2 ||
         (arity[entry] && (arity[entry] != 2 || signature[entry * 6] != 2 ||
-         signature[entry * 6 + 1] != 17))) diagnostic("expected int main(void) or int main(int argc, char **argv)");
+         signature[entry * 6 + 1] != 513))) diagnostic("expected int main(void) or int main(int argc, char **argv)");
     return address[entry];
 }

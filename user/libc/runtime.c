@@ -15,6 +15,10 @@ int *scene_errno_location(void) {
     return &last_error;
 }
 
+int64_t dir_revision(const char *path) {
+    return scene_call(SCENE_SYS_DIR_REVISION, (uintptr_t)path, 0, 0, 0);
+}
+
 int scene_abi_query(struct scene_abi_info *info) {
     return (int)scene_call(SCENE_SYS_ABI, (uintptr_t)info, info ? sizeof(*info) : 0, 0, 0);
 }

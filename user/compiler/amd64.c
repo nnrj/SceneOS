@@ -94,27 +94,170 @@ void compare_result(long condition) {
     emit(0xc0);
 }
 
-/* char=1, int=2, long=3, void=4. Add 8 per pointer level.
- * Negative types are addresses of modifiable objects. */
+/* Signed char, int and long have codes 1, 2 and 3. Codes 5, 6 and 7
+ * are their unsigned counterparts, 8 and 9 are short, 4 is void.
+ * Structs start at 16. Each pointer adds 256. Lvalues have negative types. */
+long tag_type[4096];
+long record_count;
+long record_bytes[256];
+long record_align[256];
+long field_count;
+long field_owner[4096];
+long field_name[4096];
+long field_offset[4096];
+long field_type[4096];
+long field_array[4096];
+
+long aggregate(long t) {
+    return t >= 16 && t < 256;
+}
+
 long width(long t) {
     if (t == 4) diagnostic("object of void type");
-    if (t == 1) return 1;
-    if (t == 2) return 4;
+    if (t == 1 || t == 5) return 1;
+    if (t == 2 || t == 6) return 4;
+    if (t == 8 || t == 9) return 2;
+    if (aggregate(t)) {
+        if (!record_bytes[t]) diagnostic("incomplete type");
+        return record_bytes[t];
+    }
     return 8;
 }
 
+long integer_rank(long t) {
+    if (t == 1 || t == 5 || t == 8 || t == 9) return 2;
+    return t;
+}
+
+long common_type(long a, long b) {
+    a = integer_rank(a);
+    b = integer_rank(b);
+    if (a >= 256) return a;
+    if (b >= 256) return b;
+    if (a == 7 || b == 7) return 7;
+    if (a == 3 || b == 3) return 3;
+    if (a == 6 || b == 6) return 6;
+    return 2;
+}
+
+long array_bound(void);
+void layout_struct(long t);
+
 long parse_type(void) {
     long t = 0;
-    if (keyword("char")) t = 1;
-    else if (keyword("int")) t = 2;
-    else if (keyword("long") || keyword("size_t")) t = 3;
+    keyword("const");
+    if (keyword("char") || keyword("int8_t")) t = 1;
+    else if (keyword("int") || keyword("int32_t")) t = 2;
+    else if (keyword("long") || keyword("int64_t")) t = 3;
     else if (keyword("void")) t = 4;
-    else diagnostic("type expected");
+    else if (keyword("uint8_t")) t = 5;
+    else if (keyword("uint32_t")) t = 6;
+    else if (keyword("size_t") || keyword("uint64_t") || keyword("uintptr_t")) t = 7;
+    else if (keyword("int16_t") || keyword("short")) t = 8;
+    else if (keyword("uint16_t")) t = 9;
+    else if (keyword("unsigned")) {
+        if (keyword("char")) t = 5;
+        else if (keyword("short")) t = 9;
+        else if (keyword("long")) t = 7;
+        else {
+            keyword("int");
+            t = 6;
+        }
+    } else if (keyword("struct")) {
+        long id = name_token();
+        if (!tag_type[id]) {
+            if (record_count >= 240) diagnostic("too many struct types");
+            tag_type[id] = 16 + record_count;
+            record_count = record_count + 1;
+        }
+        t = tag_type[id];
+        if (tok == '{') layout_struct(t);
+    } else diagnostic("type expected");
     while (take('*')) {
-        if (t >= 64) diagnostic("pointer too deep");
-        t = t + 8;
+        if (t >= 2048) diagnostic("pointer too deep");
+        t = t + 256;
+        keyword("const");
     }
     return t;
+}
+
+long aligned(long size, long alignment) {
+    return (size + alignment - 1) & -alignment;
+}
+
+long member(long t, long id) {
+    long i = field_count;
+    while (i) {
+        if (field_owner[i] == t && field_name[i] == id) return i;
+        i = i - 1;
+    }
+    return 0;
+}
+
+/* Anonymous unions share a base address, aligned for the largest member. */
+long layout_depth;
+void layout_struct(long t) {
+    layout_depth = layout_depth + 1;
+    if (layout_depth > 16) diagnostic("layout nesting limit");
+    if (record_align[t]) diagnostic("struct already defined");
+    record_align[t] = 1;
+    long bytes = 0;
+    long group = 0;
+    long max_size = 0;
+    long group_align = 1;
+    need('{');
+    while (1) {
+        if (take('}')) {
+            if (!group) break;
+            if (!max_size) diagnostic("empty union");
+            need(';');
+            bytes = aligned(bytes, group_align);
+            while (group <= field_count) {
+                if (field_owner[group] == t) field_offset[group] = bytes;
+                group = group + 1;
+            }
+            bytes = bytes + aligned(max_size, group_align);
+            group = 0;
+            continue;
+        }
+        if (keyword("union")) {
+            if (group) diagnostic("nested union");
+            need('{');
+            group = field_count + 1;
+            group_align = 1;
+            max_size = 0;
+            continue;
+        }
+        long base = parse_type();
+        while (1) {
+            long id = name_token();
+            if (field_count >= 4095 || member(t, id)) diagnostic("duplicate or excessive member");
+            long i = field_count + 1;
+            field_count = i;
+            field_owner[i] = t;
+            field_name[i] = id;
+            field_type[i] = base;
+            field_array[i] = array_bound();
+            long size = width(base);
+            long alignment = size;
+            if (aggregate(base)) alignment = record_align[base];
+            if (field_array[i]) size = size * field_array[i];
+            if (size > 12582912) diagnostic("field too large");
+            if (alignment > record_align[t]) record_align[t] = alignment;
+            if (group) {
+                if (alignment > group_align) group_align = alignment;
+                if (size > max_size) max_size = size;
+            } else {
+                field_offset[i] = aligned(bytes, alignment);
+                bytes = field_offset[i] + size;
+            }
+            if (!take(',')) break;
+        }
+        need(';');
+    }
+    if (!bytes || bytes > 12582912 || group) diagnostic("invalid struct size");
+    record_bytes[t] = aligned(bytes, record_align[t]);
+    layout_depth = layout_depth - 1;
 }
 
 void narrow(long t) {
@@ -123,6 +266,14 @@ void narrow(long t) {
         emit(0xc0);
     }
     if (t == 2) wide(0x63, 0xc0);
+    if (t == 6) pair(0x89, 0xc0);
+    if (t == 5 || t == 8 || t == 9) {
+        if (t == 5) wide(0x0f, 0xb6);
+        if (t == 8) wide(0x0f, 0xbf);
+        if (t == 9) wide(0x0f, 0xb7);
+        emit(0xc0);
+    }
+    if (aggregate(t)) diagnostic("struct value unsupported");
 }
 
 long value(long t) {
@@ -131,7 +282,14 @@ long value(long t) {
     if (t == 1) {
         wide(0x0f, 0xbe);
         emit(0);
-    } else if (t == 2) wide(0x63, 0);
+    } else if (t == 5 || t == 8 || t == 9) {
+        if (t == 5) wide(0x0f, 0xb6);
+        if (t == 8) wide(0x0f, 0xbf);
+        if (t == 9) wide(0x0f, 0xb7);
+        emit(0);
+    } else if (aggregate(t)) diagnostic("struct load unsupported");
+    else if (t == 6) pair(0x8b, 0);
+    else if (t == 2) wide(0x63, 0);
     else wide(0x8b, 0);
     return t;
 }
@@ -145,8 +303,12 @@ void store_at(long t) {
     narrow(t);
     emit(0x59); /* pop rcx */
     stacked = stacked - 1;
-    if (t == 1) pair(0x88, 1);
-    else if (t == 2) pair(0x89, 1);
+    if (t == 1 || t == 5) pair(0x88, 1);
+    else if (t == 2 || t == 6) pair(0x89, 1);
+    else if (t == 8 || t == 9) {
+        emit(0x66);
+        pair(0x89, 1);
+    }
     else wide(0x89, 1);
 }
 
@@ -178,8 +340,8 @@ void save_parameter(long i, long offset) {
 
 void scale_index(long size) {
     if (size != 1) {
-        wide(0x6b, 0xc0);
-        emit(size);
+        wide(0x69, 0xc0);
+        displacement(size);
     }
 }
 
@@ -224,43 +386,6 @@ void local(long id, long t, long count) {
     local_slot[locals] = frame;
 }
 
-/* These declarations use the signatures in scene-c@1. No host headers
- * are needed to build the compiler inside SceneOS. */
-void runtime(char *name, long result, long args) {
-    long id = intern(name, (long)strlen(name));
-    global_type[id] = -result;
-    arity[id] = args;
-    defined[id] = 1;
-    imported[id] = -1;
-}
-
-void builtins(void) {
-    runtime("puts", 2, 1);
-    runtime("_Exit", 4, 1);
-    runtime("open", 2, 2);
-    runtime("close", 2, 1);
-    runtime("write", 3, 3);
-    runtime("write_all", 2, 3);
-    runtime("read", 3, 3);
-    runtime("strlen", 3, 1);
-    runtime("strcmp", 2, 2);
-    runtime("memcmp", 2, 3);
-    runtime("memcpy", 12, 3);
-    runtime("memset", 12, 3);
-    runtime("scene_call", 3, 5);
-    runtime("scene_map", 12, 1);
-    runtime("scene_unmap", 2, 1);
-    runtime("getpid", 3, 0);
-    runtime("getppid", 3, 0);
-    runtime("publish", 2, 2);
-    runtime("unlink", 2, 1);
-    runtime("lseek", 3, 3);
-    runtime("spawn", 3, 2);
-    runtime("waitpid", 3, 2);
-    runtime("fs_revision", 3, 0);
-    runtime("fs_guarded", 2, 4);
-}
-
 long expression(long priority);
 
 long function_call(long id) {
@@ -270,7 +395,7 @@ long function_call(long id) {
         while (1) {
             if (i >= arity[id]) diagnostic("extra argument");
             operand(expression(1));
-            if (!imported[id]) narrow(signature[id * 6 + i]);
+            narrow(signature[id * 6 + i]);
             push_value();
             i = i + 1;
             if (take(')')) break;
@@ -288,6 +413,7 @@ long function_call(long id) {
     }
     if (imported[id]) {
         if (imported[id] < 0) {
+            if (imports == 63) diagnostic("too many imports");
             imports = imports + 1;
             import_id[imports] = id;
             imported[id] = imports;

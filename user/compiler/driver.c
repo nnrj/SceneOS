@@ -1,23 +1,6 @@
 /* Source and output descriptors participate in ordinary VFS exclusion.
  * An existing destination is never overwritten. The volume revision is
  * sampled before opening the source, and tracked through publication. */
-void input(char *path, long revision) {
-    int fd = fs_guarded(revision, 12, path, 128);
-    if (fd < 0) diagnostic("cannot open source");
-    long size = 0;
-    while (1) {
-        long n = read(fd, source + size, (size_t)(131073 - size));
-        if (n < 0) diagnostic("source read failed");
-        if (!n) break;
-        size = size + n;
-        if (size > 131072) diagnostic("source exceeds 128 KiB");
-    }
-    if (close(fd)) diagnostic("source close failed");
-    for (long i = 0; i < size; i = i + 1) {
-        if (!source[i]) diagnostic("zero byte in source");
-    }
-}
-
 void save(char *target, long revision, long bytes) {
     char path[32];
     memcpy(path, "/data/00000000.CCT", 19);

@@ -61,11 +61,51 @@ void print_record(const struct package *p) {
     show(p->name, p->version);
 }
 
+/* pkg run/deps use optimistic directory reads. Remember the parent before
+ * looking up any names, so an absent optional runtime cannot appear during
+ * resolution unnoticed. Check all inputs again after the last package read. */
+static struct {
+    size_t count;
+    struct {
+        char path[128];
+        int64_t stamp;
+    } observed[MODULE_LIMIT + 1U];
+} inputs;
+
+static void observe(const char *path, bool optional) {
+    const int64_t stamp = dir_revision(path);
+    if (optional && stamp == -SCENE_ENOENT) {
+        return;
+    }
+    if (stamp <= 0 || inputs.count == MODULE_LIMIT + 1U) {
+        fail("store directory", path);
+    }
+    const size_t i = inputs.count++;
+    memcpy(inputs.observed[i].path, path, strlen(path) + 1U);
+    inputs.observed[i].stamp = stamp;
+}
+
+void store_begin(void) {
+    observe(STORE, false);
+}
+
+void store_validate(void) {
+    for (size_t i = 0; i < inputs.count; ++i) {
+        const char *path = inputs.observed[i].path;
+        if (dir_revision(path) != inputs.observed[i].stamp) {
+            fail("store changed", path);
+        }
+    }
+}
+
 /* Only complete packages and short references are published here. The
  * latter always point straight to a package, never to another reference. */
 static struct history scan(const char *name, uint32_t version, bool list) {
     char path[128];
     location(path, name);
+    if (inputs.count) {
+        observe(path, true);
+    }
     struct history h = {0};
     char leaf[SCENE_FILENAME_CAP];
     for (;;) {

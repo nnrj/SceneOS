@@ -10,10 +10,10 @@
 
 ## x86-64 development baseline
 
-Version 1.0 in [ABI discovery](../api/process.md) identifies an interface family.
+Version 1.1 in [ABI discovery](../api/process.md) identifies an interface family.
 SceneOS is still in development. [abi-v1.json](../../../compat/x86_64/abi-v1.json)
-pins 332 constants, size, alignment, field offsets and widths for 20 structures,
-61 library exports and additional public declarations. Append new calls, keep
+pins 333 constants, size, alignment, field offsets and widths for 20 structures,
+62 library exports and additional public declarations. Append new calls, keep
 assigned numbers and test additions. Document migrations and legacy results
 for breaking changes.
 

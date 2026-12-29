@@ -40,6 +40,7 @@ int stat(const char *path, struct scene_stat *info);
 int rename(const char *source, const char *target);
 int publish(int fd, const char *target);
 int64_t fs_revision(void);
+int64_t dir_revision(const char *path);
 int dir_index(const char *path, int64_t revision);
 int pci_info(size_t index, struct scene_pci_info *info);
 int audio_open(void);

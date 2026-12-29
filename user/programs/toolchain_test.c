@@ -41,6 +41,39 @@ static bool output(const char *s) {
     return n == (int64_t)strlen(s) && !memcmp(s, bytes, (size_t)n);
 }
 
+static bool commands(void) {
+    static const char *const builds[] = {
+        "pkg run self /share/sdk/src/cat.c /data/cat.spk cat 1", "pkg install /data/cat.spk",
+        "pkg run self /share/sdk/src/echo.c /data/echo.spk echo 1", "pkg install /data/echo.spk",
+        "pkg run self /share/sdk/src/ls.c /data/ls.spk ls 1", "pkg install /data/ls.spk",
+        "pkg run self /share/sdk/src/pwd.c /data/pwd.spk pwd 1", "pkg install /data/pwd.spk",
+        "pkg run self /share/sdk/src/upper.c /data/upper.spk upper 1", "pkg install /data/upper.spk",
+        "pkg run self /share/sdk/src/wc.c /data/wc.spk wc 1", "pkg install /data/wc.spk",
+    };
+    for (size_t i = 0; i < sizeof(builds) / sizeof(builds[0]); ++i) {
+        if (run(builds[i])) {
+            puts(builds[i]);
+            return false;
+        }
+    }
+    /* Shell opens redirects after starting the left process. A whole-volume
+     * guard here used to race both creation and truncation of the output. */
+    for (unsigned i = 0; i < 4; ++i) {
+        if (run("pkg run echo hello | pkg run upper > /data/out") || !output("HELLO\n")) {
+            return false;
+        }
+    }
+    return !run("pkg run echo one 'hello world' | pkg run upper > /data/out") &&
+        output("ONE HELLO WORLD\n") &&
+        !run("pkg run cat /data/out | pkg run wc > /data/stats") &&
+        !run("pkg run cat /data/stats > /data/out") && output("1 3 16\n") &&
+        !run("pkg run pwd > /data/out") && output("/\n") &&
+        !run("pkg run ls -p /share/sdk/include > /data/out") &&
+        output("errno.h\nscene.h\nscene/\nstring.h\n") &&
+        run("pkg run cat /data/missing /data/stats > /data/out") == 1 && output("1 3 16\n") &&
+        run("pkg run wc -x") == 1 && run("pkg run ls /data/missing") == 1;
+}
+
 int main(void) {
     puts("Starting native compiler");
     if (run("cc /share/cc.c /data/one.spk self 1") ||
@@ -50,6 +83,10 @@ int main(void) {
         !identical("/data/one.spk", "/data/two.spk") ||
         run("pkg check /data/two.spk")) return 2;
     puts("Native compiler rebuilt itself byte for byte");
+    if (run("pkg run self /share/layout.c /data/layout.spk layout 1") ||
+        run("pkg install /data/layout.spk") || run("pkg run layout")) return 8;
+    if (!commands()) return 7;
+    puts("Six system commands built from original sources and executed");
     if (run("cc /share/primes.c /data/seed.spk primes 1") ||
         run("pkg run self /share/primes.c /data/prime.spk primes 1") ||
         !identical("/data/seed.spk", "/data/prime.spk") ||
@@ -64,9 +101,10 @@ int main(void) {
         run("pkg run hello > /data/out") != 7 || !output("guest\n")) return 4;
     if (run("cc /data/new.c /data/out hello 3") != 2 || !output("guest\n") ||
         run("pkg run self /data/new.c /data/out bad 4294967296") != 2) return 5;
-    for (unsigned i = 0; i < 10; ++i) {
-        char line[] = "pkg run self /share/bad0.c /data/bad.spk bad 1";
-        line[23] = (char)('0' + i);
+    for (unsigned i = 0; i < 18; ++i) {
+        char line[] = "pkg run self /share/bad00.c /data/bad.spk bad 1";
+        line[23] = (char)('0' + i / 10);
+        line[24] = (char)('0' + i % 10);
         struct scene_stat st;
         if (run(line) != 2 || stat("/data/bad.spk", &st) != -SCENE_ENOENT) {
             puts(line);

@@ -891,7 +891,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     if arguments.smp and (arguments.cpus < 2 or arguments.pic):
         raise SceneCtlError("--smp requires APIC and at least two CPUs")
     if arguments.timeout is None:
-        arguments.timeout = (75 if desktop_test or arguments.toolchain else 45 if arguments.packages or arguments.files or arguments.shell or arguments.audio or arguments.network else
+        arguments.timeout = (120 if arguments.toolchain else 75 if desktop_test else 45 if arguments.packages or arguments.files or arguments.shell or arguments.audio or arguments.network else
                              25 if arguments.cpus > 1 or console or arguments.programs or arguments.usb or arguments.net else 10)
     emulator = find_tool("qemu")
     if emulator is None:
@@ -1393,6 +1393,11 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         expected += ("Process and file slab reclamation: verified",)
     if arguments.toolchain:
         expected += ("Native compiler rebuilt itself byte for byte",
+                     "Guest header guards, unsigned math and nested ABI layout verified",
+                     "invalid include path", "recursive macro", "size assertion failed",
+                     "duplicate or excessive member", "unterminated conditional", "unknown member",
+                     "conflicting function type", "Six system commands built from original sources and executed",
+                     "cat: no such file /data/missing", "usage: wc [-c] < file",
                      "Generated PIE recursion, arguments, arrays and pipes verified",
                      "Compiler diagnostics and exclusive output publication verified",
                      "nesting limit", "zero byte in source", "source exceeds 128 KiB",
@@ -1402,6 +1407,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             expected += ("FAT32 recovered sectors: 2", "Recovered package history, rollback and incompatible ABI majors verified",)
         else:
             expected += ("Package transactions, rejected upgrades and private runtimes verified",
+                         "Concurrent unrelated changes accepted and consulted runtime rewrites rejected",
+                         "store changed  /data/Packages/scene-units@2",
                          "Manifest binding and lib, store, user and system search order verified",
                          "package format or checksum", "release already installed", "SONAME mismatch")
     if arguments.shell:
@@ -1447,6 +1454,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "Nested directories, deletion, slot reuse, inherited handles and stat verified",
             "FAT32 rename, reparent, ancestor guards and exclusive publication verified",
             "FAT32 UTF-16 boundaries, Unicode folds, aliases and long moves verified",
+            "Directory revisions across aliases, rewrites, moves and publication verified",
             "Guarded file actions rejected stale selections after replacement and rewrite",
             "Stable readers, inherited handles, aliases and directory indices verified",
             "Tracked copy rejected destination replacement and discarded staging",
@@ -1877,7 +1885,7 @@ def parser() -> argparse.ArgumentParser:
     smoke.add_argument("--cpus", type=int, choices=range(1, 9), help="QEMU CPUs (1, or 4 for --smp)")
     smoke.add_argument("--lapic-scheduler", action="store_true",
                        help="prefer local APIC slices and one-shot idle wakeups, with PIT fallback")
-    smoke.add_argument("--timeout", type=int, help="seconds per boot (10, 25 for USB, net, multiple CPUs, programs or serial console, 45 for packages, files, shell, audio or network, 75 for toolchain or graphical tests)")
+    smoke.add_argument("--timeout", type=int, help="seconds per boot (10, 25 for USB, net, multiple CPUs, programs or serial console, 45 for packages, files, shell, audio or network, 75 for graphical tests, 120 for toolchain)")
     smoke.add_argument("--slow-disk", action="store_true",
                        help="limit disposable --block media to two write requests per second")
     smoke.add_argument("--accel", choices=("tcg", "whpx", "kvm"), default="tcg",

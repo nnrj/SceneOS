@@ -106,6 +106,7 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
         check("ai net\r", prefix + 'false,"error":"unavailable"}')
     check("echo serial | upper\r\n", "SERIAL")
     check("abi 51\r", "implemented")
+    check("abi 52\r", "implemented")
     check("cc /share/primes.c /data/primes.spk primes 1\r", "Compiled native package")
     check("pkg install /data/primes.spk\r", "primes 1")
     check("pkg run primes 10 | wc\r", "4 4 8")

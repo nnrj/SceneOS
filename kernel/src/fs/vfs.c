@@ -657,6 +657,68 @@ static bool conflicting_open(const struct scene_fat_info *info, uint64_t flags) 
     return conflict;
 }
 
+/* Validators share the volume critical section with mutations, including
+ * local AP writes. A cookie denotes one observed directory and is never
+ * reused during a mount. Eviction can cause a conservative retry only. */
+struct directory_stamp {
+    uint32_t cluster;
+    int64_t cookie;
+};
+
+static struct directory_stamp stamps[128];
+static int64_t last_cookie;
+static size_t next_stamp;
+
+static void invalidate_directory(uint32_t cluster) {
+    for (size_t i = 0; i < sizeof(stamps) / sizeof(stamps[0]); ++i) {
+        if (stamps[i].cluster == cluster) {
+            stamps[i].cluster = 0;
+        }
+    }
+}
+
+static void changed_since(uint64_t previous, uint32_t parent) {
+    if (previous != volume.revision) {
+        invalidate_directory(parent);
+    }
+}
+
+static int64_t directory_revision(struct scene_files *files, uintptr_t address) {
+    if (volume.failed || volume.revision > INT64_MAX) {
+        return -SCENE_EIO;
+    }
+    struct resolved node;
+    const int error = user_path(files, address, EXISTING, &node);
+    if (error) {
+        return error;
+    }
+    if (node.status.type != SCENE_FILE_DIRECTORY) {
+        return -SCENE_ENOTDIR;
+    }
+    const uint32_t cluster = node.fat.cluster;
+    if (!cluster) {
+        return 0;
+    }
+    size_t free_slot = SIZE_MAX;
+    for (size_t i = 0; i < sizeof(stamps) / sizeof(stamps[0]); ++i) {
+        if (stamps[i].cluster == cluster) {
+            return stamps[i].cookie;
+        }
+        if (!stamps[i].cluster) {
+            free_slot = i;
+        }
+    }
+    if (last_cookie == INT64_MAX) {
+        return -SCENE_EIO;
+    }
+    if (free_slot == SIZE_MAX) {
+        free_slot = next_stamp;
+        next_stamp = (next_stamp + 1) % (sizeof(stamps) / sizeof(stamps[0]));
+    }
+    stamps[free_slot] = (struct directory_stamp){cluster, ++last_cookie};
+    return last_cookie;
+}
+
 static int64_t open_file(struct scene_files *files, uintptr_t address, uint64_t flags) {
     const bool writable = (flags & 3U) != SCENE_O_RDONLY;
     const bool tracked = (flags & SCENE_O_TRACK_REVISION) != 0;
@@ -705,8 +767,10 @@ static int64_t open_file(struct scene_files *files, uintptr_t address, uint64_t 
     file->position = 0;
     if (node.parent != 0) {
         file->kind = DISK;
+        const uint64_t previous = volume.revision;
         error = scene_fat_open(&volume, node.parent, node.leaf, writable, node.missing,
             (flags & SCENE_O_TRUNC) != 0, &file->file);
+        changed_since(previous, node.parent);
     } else {
         file->kind = ARCHIVE;
         file->image = scene_initramfs_open(archive, node.path, false);
@@ -784,7 +848,9 @@ static int64_t transfer(struct scene_open_file *file, bool write, uintptr_t addr
             }
             file->position = (uint64_t)pos;
         }
+        const uint64_t previous = volume.revision;
         result = scene_fat_write(&volume, &file->file, file->position, bytes, count);
+        changed_since(previous, file->parent);
         /* Still in the same VFS critical section. Only the staging
          * descriptor's own commits may advance its accepted revision. */
         if (tracked && result > 0) {
@@ -947,7 +1013,16 @@ static int rename_to(struct scene_files *files, uint32_t parent,
     if (referenced(source, except)) {
         return -SCENE_EBUSY;
     }
-    return scene_fat_rename(&volume, parent, source, dest.parent, dest.leaf);
+    const uint64_t previous = volume.revision;
+    error = scene_fat_rename(&volume, parent, source, dest.parent, dest.leaf);
+    if (previous != volume.revision && source->directory) {
+        /* Descendant paths and open children can cross arbitrary parents. */
+        memset(stamps, 0, sizeof(stamps));
+    } else {
+        changed_since(previous, parent);
+        changed_since(previous, dest.parent);
+    }
+    return error;
 }
 
 /* Publish or discard a private O_EXCL creation in one operation. A failed
@@ -975,8 +1050,10 @@ static int publish(struct scene_files *files, size_t slot, uintptr_t target) {
     if (target != 0) {
         error = rename_to(files, file->parent, &info, target, file);
     } else {
+        const uint64_t previous = volume.revision;
         error = referenced(&info, file) ? -SCENE_EBUSY :
             scene_fat_remove(&volume, file->parent, &info);
+        changed_since(previous, file->parent);
     }
     if (error == 0) {
         files->entries[slot] = 0;
@@ -1017,6 +1094,7 @@ static int path_operation(struct scene_files *files, uint64_t number, uintptr_t 
     if (number == SCENE_SYS_RENAME) {
         return rename_to(files, node.parent, &node.fat, output, 0);
     }
+    const uint64_t previous = volume.revision;
     if (make) {
         error = scene_fat_mkdir(&volume, node.parent, node.leaf);
     } else {
@@ -1027,7 +1105,11 @@ static int path_operation(struct scene_files *files, uint64_t number, uintptr_t 
             return -SCENE_EBUSY;
         }
         error = scene_fat_remove(&volume, node.parent, &node.fat);
+        if (node.fat.directory) {
+            changed_since(previous, node.fat.cluster);
+        }
     }
+    changed_since(previous, node.parent);
     return error;
 }
 
@@ -1053,6 +1135,9 @@ static int64_t dispatch(struct scene_files *files, uint64_t number, uint64_t a,
             return path_operation(files, b, c, d);
         }
         return -SCENE_EINVAL;
+    }
+    if (number == SCENE_SYS_DIR_REVISION) {
+        return (b | c | d) ? -SCENE_EINVAL : directory_revision(files, a);
     }
     if (number == SCENE_SYS_DIR_INDEX) {
         return c || d ? -SCENE_EINVAL : directory_index(files, a, b);

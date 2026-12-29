@@ -78,14 +78,14 @@ static int run(int argc, char **argv, bool trace) {
             break;
         }
     }
-    const int64_t revision = snapshot();
+    store_begin();
     const struct history h = history(name, version);
     struct package *p = selected(name, version ? h.requested : h.selected);
     if (p->library && !trace) {
         fail("cannot run a library", name);
     }
     link_image(name, p, trace);
-    unchanged(revision);
+    store_validate();
     if (trace) {
         print_record(p);
         return 0;

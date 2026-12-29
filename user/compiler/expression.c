@@ -1,22 +1,59 @@
+long object_size(void) {
+    need('(');
+    long size = 0;
+    if (type_start()) size = width(parse_type());
+    else {
+        long id = name_token();
+        long i = lookup(id);
+        long count = array_value[id];
+        long t = global_type[id];
+        if (i) {
+            count = local_array[i];
+            t = local_type[i];
+        }
+        if (t <= 0) diagnostic("sizeof requires object");
+        size = width(t);
+        if (count) size = size * count;
+    }
+    need(')');
+    return size;
+}
+
+long update_value(long type, long op, long postfix) {
+    if (type >= 0) diagnostic("update requires lvalue");
+    push_value();
+    long t = operand(type);
+    long delta = 1;
+    if (t >= 256) delta = width(t - 256);
+    if (op == '-' * 257) delta = -delta;
+    if (postfix) wide(0x89, 0xc2);
+    pair(0x48, 5);
+    displacement(delta);
+    store_at(t);
+    if (postfix) wide(0x89, 0xd0);
+    return t;
+}
+
 long primary(void) {
     if (tok == 256) {
         long n = number_value;
+        long number_type = integer_type;
         advance();
         constant(n);
-        if (n <= 2147483647) return 2;
-        return 3;
+        return number_type;
     }
     if (tok == 257) {
         wide(0x8d, 5);
         reference(1, number_value);
         advance();
-        return 9;
+        return 257;
     }
     if (take('(')) {
         if (type_start()) {
             long cast_to = parse_type();
             need(')');
-            operand(expression(12));
+            long cast_from = expression(12);
+            if (cast_to != 4) operand(cast_from);
             narrow(cast_to);
             return cast_to;
         }
@@ -25,70 +62,91 @@ long primary(void) {
         return grouped;
     }
     if (keyword("sizeof")) {
-        need('(');
-        long size = width(parse_type());
-        need(')');
-        constant(size);
-        return 3;
+        constant(object_size());
+        return 7;
     }
     long id = name_token();
     if (take('(')) return function_call(id);
     long i = lookup(id);
     if (i) {
         local_address(local_slot[i]);
-        if (local_array[i]) return local_type[i] + 8;
+        if (local_array[i]) return local_type[i] + 256;
         return -local_type[i];
     }
     if (global_type[id] <= 0) diagnostic("unknown variable");
     wide(0x8d, 5);
     reference(2, address[id]);
-    if (array_value[id]) return global_type[id] + 8;
+    if (array_value[id]) return global_type[id] + 256;
     return -global_type[id];
 }
 
 long unary(void) {
     long op = tok;
+    if (op == '+' * 257 || op == '-' * 257) {
+        advance();
+        return update_value(expression(12), op, 0);
+    }
     if (op == '&' || op == '*' || op == '-' || op == '!' || op == '~' || op == '+') {
         advance();
         long t = expression(12);
         if (op == '&') {
             if (t >= 0) diagnostic("address requires an object");
-            return 8 - t;
+            return 256 - t;
         }
         t = operand(t);
         if (op == '*') {
-            if (t < 8 || t == 12) diagnostic("invalid dereference");
-            return 8 - t;
+            if (t < 256 || t == 260) diagnostic("invalid dereference");
+            return 256 - t;
         }
         if (op == '!') {
             wide(0x85, 0xc0);
             compare_result(0x94);
             return 2;
         }
-        if (t >= 8) diagnostic("invalid pointer operation");
+        if (t >= 256) diagnostic("invalid pointer operation");
         if (op == '-') wide(0xf7, 0xd8);
         if (op == '~') wide(0xf7, 0xd0);
-        if (t == 1) t = 2;
+        t = integer_rank(t);
         narrow(t);
         return t;
     }
     long result = primary();
-    while (take('[')) {
+    while (1) {
+        if (tok == '+' * 257 || tok == '-' * 257) {
+            long operation = tok;
+            advance();
+            return update_value(result, operation, 1);
+        }
+        if (tok == '.' || tok == '-' + '>' * 256) {
+            long owner = -result;
+            if (tok != '.') owner = operand(result) - 256;
+            if (!aggregate(owner)) diagnostic("struct expected");
+            advance();
+            long item = member(owner, name_token());
+            if (!item) diagnostic("unknown member");
+            pair(0x48, 5);
+            displacement(field_offset[item]);
+            result = -field_type[item];
+            if (field_array[item]) result = field_type[item] + 256;
+            continue;
+        }
+        if (!take('[')) break;
         long pointer = operand(result);
-        if (pointer < 8) diagnostic("index requires pointer");
+        if (pointer < 256) diagnostic("index requires pointer");
         push_value();
-        if (operand(expression(1)) >= 8) diagnostic("integer index expected");
+        if (operand(expression(1)) >= 256) diagnostic("integer index expected");
         need(']');
-        scale_index(width(pointer - 8));
+        scale_index(width(pointer - 256));
         pop_left();
         wide(1, 0xc8);
-        result = 8 - pointer;
+        result = 256 - pointer;
     }
     return result;
 }
 
 long precedence(long op) {
-    if (op == '=') return 1;
+    if (op == '=' || (op / 256 == '=' && op % 256 != '=' && op % 256 != '!' &&
+        op % 256 != '<' && op % 256 != '>')) return 1;
     if (op == '|' * 257) return 2;
     if (op == '&' * 257) return 3;
     if (op == '|') return 4;
@@ -103,41 +161,50 @@ long precedence(long op) {
 }
 
 long binary(long op, long lhs, long rhs) {
-    long result = 2;
-    if (lhs == 3 || rhs == 3) result = 3;
+    long result = common_type(lhs, rhs);
+    if (precedence(op) == 9) result = integer_rank(lhs);
+    long uns = result == 6 || result == 7 || result >= 256;
+    if (result == 6 && precedence(op) != 9) narrow(6);
     if (precedence(op) == 7 || precedence(op) == 8) {
         pop_left();
+        if (result == 6) narrow(6);
         wide(0x39, 0xc8);
         if (op == '=' * 257) compare_result(0x94);
         if (op == '!' + '=' * 256) compare_result(0x95);
-        if (op == '<') compare_result(0x9c);
-        if (op == '>') compare_result(0x9f);
-        if (op == '<' + '=' * 256) compare_result(0x9e);
-        if (op == '>' + '=' * 256) compare_result(0x9d);
+        /* Unsigned comparisons use B/A/BE/AE, signed ones L/G/LE/GE. */
+        if (op == '<') compare_result(uns ? 0x92 : 0x9c);
+        if (op == '>') compare_result(uns ? 0x97 : 0x9f);
+        if (op == '<' + '=' * 256) compare_result(uns ? 0x96 : 0x9e);
+        if (op == '>' + '=' * 256) compare_result(uns ? 0x93 : 0x9d);
         return 2;
     }
-    if (lhs >= 8 || rhs >= 8) {
-        if (lhs < 8 || rhs >= 8 || (op != '+' && op != '-')) diagnostic("invalid pointer arithmetic");
-        scale_index(width(lhs - 8));
+    if (lhs >= 256 || rhs >= 256) {
+        if (lhs < 256 || rhs >= 256 || (op != '+' && op != '-')) diagnostic("invalid pointer arithmetic");
+        scale_index(width(lhs - 256));
         result = lhs;
     }
     pop_left();
+    if (result == 6) narrow(6);
     if (op == '+') wide(1, 0xc8);
     else if (op == '-') wide(0x29, 0xc8);
     else if (op == '*') {
         wide(0x0f, 0xaf);
         emit(0xc1);
     } else if (op == '/' || op == '%') {
-        pair(0x48, 0x99);
-        wide(0xf7, 0xf9);
+        if (uns) {
+            pair(0x31, 0xd2);
+            wide(0xf7, 0xf1);
+        } else {
+            pair(0x48, 0x99);
+            wide(0xf7, 0xf9);
+        }
         if (op == '%') wide(0x89, 0xd0);
     } else if (op == '|') wide(9, 0xc8);
     else if (op == '&') wide(0x21, 0xc8);
     else if (op == '^') wide(0x31, 0xc8);
     else if (op == '<' * 257) wide(0xd3, 0xe0);
-    else if (op == '>' * 257) wide(0xd3, 0xf8);
+    else if (op == '>' * 257) wide(0xd3, uns ? 0xe8 : 0xf8);
     else diagnostic("unknown operation");
-    if (precedence(op) == 9 && lhs != 3) result = 2;
     narrow(result);
     return result;
 }
@@ -153,14 +220,33 @@ void descend(void) {
 long expression(long priority) {
     descend();
     long t = unary();
-    while (precedence(tok) >= priority) {
+    while (precedence(tok) >= priority || (tok == '?' && priority <= 2)) {
+        if (take('?')) {
+            operand(t);
+            long alternate = branch(0);
+            long yes = operand(expression(1));
+            need(':');
+            long finish = jump();
+            bind(alternate, pc);
+            long no = operand(expression(2));
+            bind(finish, pc);
+            t = common_type(yes, no);
+            narrow(t);
+            continue;
+        }
         long op = tok;
         long level = precedence(op);
         advance();
         if (level == 1) {
             if (t >= 0) diagnostic("assignment requires an object");
             push_value();
-            operand(expression(level));
+            if (op == '=') operand(expression(level));
+            else {
+                long lhs = operand(t);
+                push_value();
+                long right = operand(expression(level));
+                binary(op % 256, lhs, right);
+            }
             t = -t;
             store_at(t);
         } else if (level == 2 || level == 3) {

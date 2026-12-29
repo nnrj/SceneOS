@@ -31,9 +31,9 @@ static int compatibility(void) {
         scene_call(SCENE_SYS_ABI, pointer, 32, 1, 0) != -SCENE_EINVAL ||
         scene_call(SCENE_SYS_ABI, UINTPTR_MAX, 32, 0, 0) != -SCENE_EFAULT ||
         scene_call(SCENE_SYS_ABI, pointer, sizeof(data), 0, 0) != 32 ||
-        data.info.major != 1 || data.info.machine != 62 || data.info.bytes != 32 ||
+        data.info.major != 1 || data.info.minor < 1 || data.info.machine != 62 || data.info.bytes != 32 ||
         data.info.page_size != 4096 || data.info.reserved || data.canary != 99 ||
-        (data.info.calls[0] & ((UINT64_C(2) << 51) - 1)) != (UINT64_C(2) << 51) - 2 ||
+        (data.info.calls[0] & ((UINT64_C(2) << 52) - 1)) != (UINT64_C(2) << 52) - 2 ||
         scene_call(UINT64_MAX, 0, 0, 0, 0) != -SCENE_ENOSYS) {
         return 1;
     }

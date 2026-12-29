@@ -38,27 +38,47 @@ then writes and publishes an exclusive temporary file after compilation and
 linking. Existing destinations survive failures. Programs have normal user
 privileges. Run only builds of trusted sources.
 
+## Rebuild system commands in the guest
+
+`/share/sdk/src` contains the unmodified sources of `cat`, `echo`, `ls`, `pwd`,
+`upper` and `wc`. Use a separate package identity to keep the original `/bin`
+commands available. This example prints `HELLO`.
+
+```text
+cc /share/sdk/src/upper.c /data/up.spk up 1
+pkg install /data/up.spk
+echo hello | pkg run up
+```
+
 ## Language and linkage limits
 
 - One translation unit with `int main(void)` or `int main(int argc, char **argv)`.
-  Named function declarations and definitions, recursion, up to six integer
-  or pointer parameters, block scope, zero-initialized globals, fixed-size
-  one-dimensional arrays and local scalar initializers are available.
-- Types include signed `char`, `int`, `long`, `void` and pointers. Use `size_t`
-  for nonnegative lengths with the same arithmetic rules as `long`. Expressions
-  include decimal and hex numbers, character and string literals, casts,
-  `sizeof(type)`, indexing, address and indirection, integer operations,
-  comparisons, short-circuit logic and assignment. Control flow includes
-  `if/else`, `while`, `for`, `break`, `continue` and `return`.
-- [Built-ins](../../../user/compiler/amd64.c) bind by name and arity to the
-  system `scene-c@1`, including `puts`, `read`, `write_all`, `open`, `close`,
-  `strlen`, `memcpy` and `scene_call`. Follow the actual [runtime declarations](../../../user/include/scene.h).
-  Type checking is partial. The user stack is 64 KiB. Runtime recursion,
+  Named declarations and definitions, recursion, up to six integer or pointer
+  parameters, block scope, zero-initialized globals, fixed-size one-dimensional
+  arrays and local scalar initializers are available.
+- The [preprocessor](../../../user/compiler/preprocess.c) automatically includes
+  the actual `scene.h` and `string.h` from `/share/sdk/include`. Include `errno.h`
+  when needed. Angle brackets search only this tree. Object macros, `#undef`,
+  `#ifdef`, `#ifndef`, `#else` and `#endif` work. Fixed-width integers, `uintptr_t`
+  and `size_t` are built in. Line numbers refer to the current input file.
+  Combined raw input including headers must be under 256 KiB and expanded
+  source may occupy at most 256 KiB.
+- Signed and unsigned 8, 16, 32 and 64-bit integers, decimal and hex numbers,
+  character and string literals, pointers, casts, `sizeof(type or object name)`,
+  prefix and postfix updates, compound assignments, short-circuit and conditional
+  expressions are supported. Control flow includes `if/else`, `while`, `do/while`,
+  `for`, `break`, `continue` and `return`. Named structures, nested members,
+  anonymous unions and the SDK assertion form
+  `_Static_assert(sizeof(type) == constant, "message")` are available.
+- SDK prototypes supply imports from system `scene-c@1`, including `puts`,
+  `write_all`, `memcpy` and `scene_call`. Follow the actual
+  [runtime declarations](../../../user/include/scene.h). Type checking is partial
+  and `const` is unenforced. The user stack is 64 KiB. Runtime recursion,
   pointers and array bounds are unchecked.
 - Parsing depth is limited to 56, function frames to 32 KiB, global storage
-  to 12 MiB and machine code to 1 MiB. Full preprocessing, structures, floating
-  point, separate linking and an assembler remain open. Rebuilding the kernel
-  or boot media independently is further work.
+  to 12 MiB and machine code to 1 MiB. Full preprocessing, structures by value,
+  floating point, separate linking and an assembler remain open. Rebuilding
+  the kernel or boot media independently is further work.
 
 ## Bootstrap acceptance
 
@@ -69,10 +89,12 @@ archive concatenates the same compiler fragments in include order into
 neither a compiler service nor writable executable mappings. The
 [package manager](packages.md) starts installed programs.
 
-`python tools/scenectl.py smoke --toolchain --virtio-disk --timeout 120` compares
+`python tools/scenectl.py smoke --toolchain --virtio-disk --timeout 180` compares
 two compiler generations and two sieve builds byte for byte on an isolated
 test volume. It checks installation, arguments, exit status, recursion, pipes,
-new guest source, diagnostics and publication conflicts. The host reads the
+new guest source, 18 invalid inputs and publication conflicts. The guest-built
+compiler rebuilds six commands. Checks cover repeated pipe redirection, errno,
+actual ABI layout and directory markers. The host reads the
 journal, directory tree and both FATs, repacks generated ELF files, compares
 every output and installed copy and prints SHA-256 hashes. Ordinary `--console`
 also builds, installs and pipes output without a test-specific init.

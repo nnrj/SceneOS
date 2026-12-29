@@ -1,0 +1,210 @@
+/* Translate directives before tokenization. Files are read under the
+ * same volume revision as the root translation unit. Only declarations
+ * from the read-only SDK may create dynamic imports. */
+char raw[262144];
+long raw_end;
+long output_size;
+long revision_id;
+long definition[4096];
+long replacement_end[4096];
+long expanding[4096];
+long from_header;
+long conditional_stack[32];
+long conditional_depth;
+long enabled;
+long header_depth;
+
+void append_source(char c) {
+    if (output_size >= 262144) diagnostic("expanded source too large");
+    source_line[output_size] = (int)line_no;
+    system_source[output_size] = (char)from_header;
+    source[output_size] = c;
+    output_size = output_size + 1;
+}
+
+long blanks(long p, long end) {
+    while (p < end && (raw[p] == ' ' || raw[p] == '\t' || raw[p] == '\r')) p = p + 1;
+    return p;
+}
+
+long word_end(long p, long end) {
+    if (p >= end || !letter(raw[p])) diagnostic("identifier expected in directive");
+    p = p + 1;
+    while (p < end && (letter(raw[p]) || digit(raw[p]))) p = p + 1;
+    return p;
+}
+
+long comment;
+void expand(long p, long end, long depth_) {
+    if (depth_ > 24) diagnostic("macro expansion limit");
+    while (p < end) {
+        char c = raw[p];
+        if (comment) {
+            if (c == '*' && p + 1 < end && raw[p + 1] == '/') {
+                comment = 0;
+                p = p + 1;
+            }
+            p = p + 1;
+        } else if (c == '/' && p + 1 < end && raw[p + 1] == '/') return;
+        else if (c == '/' && p + 1 < end && raw[p + 1] == '*') {
+            append_source(' ');
+            p = p + 2;
+            comment = 1;
+        } else if (c == '"' || c == '\'') {
+            append_source(c);
+            p = p + 1;
+            while (p < end && raw[p] != c) {
+                if (raw[p] == '\\' && p + 1 < end) {
+                    append_source(raw[p]);
+                    p = p + 1;
+                }
+                append_source(raw[p]);
+                p = p + 1;
+            }
+            if (p == end) diagnostic("unterminated literal");
+            append_source(c);
+            p = p + 1;
+        } else if (letter(c) || digit(c)) {
+            long a = p;
+            p = p + 1;
+            while (p < end && (letter(raw[p]) || digit(raw[p]))) p = p + 1;
+            long id = 0;
+            if (letter(c)) id = intern(raw + a, p - a);
+            if (definition[id]) {
+                if (expanding[id]) diagnostic("recursive macro");
+                expanding[id] = 1;
+                append_source(' ');
+                expand(definition[id] - 1, replacement_end[id], depth_ + 1);
+                append_source(' ');
+                expanding[id] = 0;
+            } else {
+                while (a < p) {
+                    append_source(raw[a]);
+                    a = a + 1;
+                }
+            }
+        } else {
+            append_source(c);
+            p = p + 1;
+        }
+    }
+}
+
+void preprocess(char *path, long header);
+
+void include_file(long p, long end) {
+    if (p >= end || raw[p] != '<') diagnostic("expected SDK include");
+    long a = p + 1;
+    p = a;
+    while (p < end && raw[p] != '>') {
+        char c = raw[p];
+        if (!(letter(c) || digit(c) || c == '.' || c == '/') ||
+            (c == '.' && p + 1 < end && raw[p + 1] == '.')) diagnostic("invalid include path");
+        p = p + 1;
+    }
+    if (p == end || p == a || p - a > 96 || blanks(p + 1, end) != end) diagnostic("invalid include");
+    char path[128];
+    memcpy(path, "/share/sdk/include/", 19);
+    memcpy(path + 19, raw + a, (size_t)(p - a));
+    path[19 + p - a] = 0;
+    /* The target supplies primitive fixed-width types and size_t. */
+    if (!strcmp(path + 19, "stdint.h") || !strcmp(path + 19, "stddef.h")) return;
+    preprocess(path, 1);
+}
+
+void directive(long p, long end, long base) {
+    long a = blanks(p, end);
+    long q = word_end(a, end);
+    char *kind = spelling[intern(raw + a, q - a)];
+    p = blanks(q, end);
+    if (!strcmp(kind, "endif") || !strcmp(kind, "else")) {
+        if (base == conditional_depth || p != end) diagnostic("unmatched conditional");
+        long parent = conditional_stack[conditional_depth - 1];
+        if (!strcmp(kind, "endif")) {
+            conditional_depth = conditional_depth - 1;
+            enabled = parent & 1;
+        } else {
+            if (parent & 2) diagnostic("duplicate else");
+            conditional_stack[conditional_depth - 1] = parent | 2;
+            enabled = parent && !enabled;
+        }
+        return;
+    }
+    if (!strcmp(kind, "ifdef") || !strcmp(kind, "ifndef")) {
+        if (conditional_depth == 32) diagnostic("conditional depth limit");
+        q = word_end(p, end);
+        if (blanks(q, end) != end) diagnostic("extra conditional tokens");
+        conditional_stack[conditional_depth] = enabled;
+        conditional_depth = conditional_depth + 1;
+        long present = definition[intern(raw + p, q - p)] != 0;
+        enabled = enabled && present == !strcmp(kind, "ifdef");
+        return;
+    }
+    if (!enabled) return;
+    if (!strcmp(kind, "include")) {
+        include_file(p, end);
+        return;
+    }
+    if (!strcmp(kind, "define") || !strcmp(kind, "undef")) {
+        q = word_end(p, end);
+        long id = intern(raw + p, q - p);
+        if (!strcmp(kind, "undef")) definition[id] = 0;
+        else {
+            if (q < end && raw[q] == '(') diagnostic("function macro unsupported");
+            if (definition[id]) diagnostic("macro already defined");
+            definition[id] = blanks(q, end) + 1;
+            replacement_end[id] = end;
+        }
+        return;
+    }
+    diagnostic("unsupported directive");
+}
+
+void preprocess(char *path, long header) {
+    if (header_depth >= 12) diagnostic("include depth limit");
+    long base = conditional_depth;
+    long saved = line_no;
+    long old_origin = from_header;
+    from_header = header;
+    line_no = 1;
+    header_depth = header_depth + 1;
+    int fd = fs_guarded(revision_id, 12, path, 128);
+    if (fd < 0) diagnostic("cannot open source or header");
+    long p = raw_end;
+    while (1) {
+        if (raw_end == 262144) diagnostic("input budget exceeded");
+        long n = read(fd, raw + raw_end, (size_t)(262144 - raw_end));
+        if (n < 0) diagnostic("source read failed");
+        if (!n) break;
+        raw_end = raw_end + n;
+        if (raw_end - p > 131072) diagnostic("source exceeds 128 KiB");
+    }
+    if (close(fd)) diagnostic("source close failed");
+    long end = raw_end;
+    while (p < end) {
+        long q = p;
+        while (q < end && raw[q] != '\n') {
+            if (!raw[q]) diagnostic("zero byte in source");
+            q = q + 1;
+        }
+        long start = blanks(p, q);
+        if (!comment && start < q && raw[start] == '#') directive(start + 1, q, base);
+        else if (enabled) expand(p, q, 0);
+        append_source('\n');
+        p = q + 1;
+        line_no = line_no + 1;
+    }
+    if (conditional_depth != base) diagnostic("unterminated conditional");
+    if (comment) diagnostic("unterminated comment");
+    from_header = old_origin;
+    header_depth = header_depth - 1;
+    line_no = saved;
+}
+
+void input(char *path, long revision) {
+    revision_id = revision;
+    enabled = 1;
+    preprocess("/share/sdk/include/scene.h", 1);
+    preprocess("/share/sdk/include/string.h", 1);
+    preprocess(path, 0);
+}
