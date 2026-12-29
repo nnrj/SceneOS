@@ -3,6 +3,8 @@
 from pathlib import Path
 import re
 import struct
+import subprocess
+import tempfile
 from hashlib import sha256
 
 if __package__:
@@ -26,12 +28,14 @@ def sources() -> dict[str, bytes]:
         result["share/sdk/include/" + name] = (ROOT / "include" / name).read_bytes()
     for name in ("scene/abi.h", "scene/memory.h"):
         result["share/sdk/include/" + name] = (ROOT.parent / "include" / name).read_bytes()
+    result["share/sdk/src/string.c"] = (ROOT / "libc/string.c").read_bytes()
+    result["share/sdk/src/memory.c"] = (ROOT.parent / "common/memory.c").read_bytes()
     for name in COMMANDS:
         result[f"share/sdk/src/{name}.c"] = (ROOT / f"programs/{name}.c").read_bytes()
     return result
 
 
-def rejected() -> dict[str, bytes]:
+def rejected(binary_dir: Path) -> dict[str, bytes]:
     cases = [
         b"int main(void) { return 0 }", b"int main(void) { return x; }",
         b"int main(void) { return 9223372036854775808; }",
@@ -55,15 +59,108 @@ def rejected() -> dict[str, bytes]:
         b"int a[2147483647 * 2147483647]; int main(void){}",
     ]
     bad = {f"share/bad{i:02d}.c": text for i, text in enumerate(cases)}
+    bad["share/first.c"] = (
+        b"extern long n; long update(long value); static long local; "
+        b"static long step(void){return ++local;}"
+        b"int main(void){n=37; if(step()!=1 || update(4)!=42 || n!=42 || step()!=2) return 1;"
+        b'return puts("two files");}')
+    bad["share/second.c"] = (
+        b"long n; static long local; static long step(void){return ++local;}"
+        b"long update(long value){n+=step()+value; return n;}")
+    bad["share/arch.o"] = (binary_dir / "memory.o").read_bytes()
     return {**bad, "share/layout.c": (ROOT / "compiler/tests/layout.c").read_bytes()}
 
 
-def verify(path: Path) -> None:
+def object_parts(raw: bytes) -> tuple[bytes, bytes, int, list, list]:
+    """Independently decode the compiler's ET_REL layout from the data disk."""
+    h = struct.unpack_from("<16sHHIQQQIHHHHHH", raw)
+    if (h[0][:7] != b"\x7fELF\x02\x01\x01" or
+            h[1:] != (1, 62, 1, 0, 0, 64, 0, 64, 0, 0, 64, 9, 7)):
+        raise ValueError("bad compiler object header")
+    sh = [struct.unpack_from("<II4QIIQQ", raw, 64 + i * 64) for i in range(9)]
+
+    def data(section: int) -> bytes:
+        start, size = sh[section][4:6]
+        chunk = raw[start:start + size]
+        if len(chunk) != size:
+            raise ValueError("short compiler object section")
+        return chunk
+
+    names = data(7)
+    if ([names[s[0]:].split(b"\0", 1)[0] for s in sh] != [
+            b"", b".text", b".rodata", b".bss", b".rela.text", b".symtab",
+            b".strtab", b".shstrtab", b".note.GNU-stack"] or
+            [s[1] for s in sh] != [0, 1, 1, 8, 4, 2, 3, 3, 1] or
+            [s[2] for s in sh] != [0, 6, 2, 3, 0, 0, 0, 0, 0] or
+            sh[4][6:] != (5, 1, 8, 24) or sh[5][6] != 6 or sh[5][8:] != (8, 24)):
+        raise ValueError("bad compiler object sections")
+    strings = data(6)
+    symbols = []
+    for i, (off, info, other, sec, val, size) in enumerate(struct.iter_unpack("<IBBHQQ", data(5))):
+        if (off >= len(strings) or other or sec > 3 or info >> 4 != int(i >= sh[5][7])
+                or val + size > sh[sec][5]):
+            raise ValueError("invalid symbol in guest object")
+        symbols.append((strings[off:].split(b"\0", 1)[0], info, sec, val))
+    rels = list(struct.iter_unpack("<QIIq", data(4)))
+    for off, kind, index, add in rels:
+        if (kind not in (2, 4) or not 0 < index < len(symbols) or off + 4 > sh[1][5]
+                or (index != 1 and add != -4)):
+            raise ValueError("invalid fixup in guest object")
+    return data(1), data(2), sh[3][5], symbols, rels
+
+
+def verify_objects(files: dict[str, bytes], expected: dict[str, bytes]) -> None:
+    for name in ("CC", "SH", "STR", "MEM", "FIRST", "SECOND"):
+        key = name + ".O"
+        blob = files[key]
+        text, literals, bss, symbols, rels = object_parts(blob)
+        if name == "CC" and (not bss or not literals or {r[1] for r in rels} != {2, 4}):
+            raise ValueError("compiler missing relocation coverage")
+        if name in ("FIRST", "SECOND"):
+            if ((b"local", 1, 3, 0 if name == "FIRST" else 8) not in symbols or
+                    not any(s[:3] == (b"step", 2, 1) for s in symbols) or
+                    not any(s[:3] == (b"n", 17, 0 if name == "FIRST" else 3) for s in symbols)):
+                raise ValueError("incorrect C object linkage")
+        if name == "SH":
+            if not any(s[:3] == (b"strlen", 18, 0) for s in symbols):
+                raise ValueError("shell should need an external strlen")
+            image = files["SH.SPK"][224:]
+            # A bound local function must not be looked up in the dynamic SDK.
+            imports = set(image[4096:8192].rstrip(b"\0").split(b"\0"))
+            if b"spawn_io" not in imports or {b"strlen", b"strcmp", b"memcpy", b"memset"} & imports:
+                raise ValueError("guest-linked shell has wrong imports")
+        expected[key] = blob
+        print(f"Guest object {name} {len(text)} code bytes {len(rels)} relocations SHA-256 {sha256(blob).hexdigest()}")
+    expected["SEED.O"] = expected["SH.O"]
+
+
+def verify_lld(files: dict[str, bytes], binary_dir: Path, linker: str) -> None:
+    """Check the public object format using the project's independent ELF linker."""
+    with tempfile.TemporaryDirectory(dir=binary_dir.parent) as temp:
+        work = Path(temp)
+        for key, data in files.items():
+            if key in ("CC.O", "SH.O", "STR.O", "MEM.O", "FIRST.O", "SECOND.O"):
+                (work / key).write_bytes(data)
+        for name, inputs in (("compiler", ["CC.O"]), ("multi", ["FIRST.O", "SECOND.O"]),
+                             ("shell", ["SH.O", "STR.O", "MEM.O", str(binary_dir / "memory.o")])):
+            output = work / (name + ".elf")
+            subprocess.run([linker, "-pie", "-e", "main", "--no-undefined", "--fatal-warnings",
+                            "--dynamic-linker=/bin/ld-scene", "-o", str(output),
+                            *inputs, str(binary_dir / "scene-c@1.elf")],
+                           cwd=work, check=True, timeout=30)
+            image = output.read_bytes()
+            if image[:7] != b"\x7fELF\x02\x01\x01" or struct.unpack_from("<HH", image, 16) != (3, 62):
+                raise ValueError(f"independent link failed: {name}")
+        print("LLD linked guest compiler, shell and cross-file objects")
+
+
+def verify(path: Path, linker: str) -> None:
     files = data_disk.read_volume(path)
     expected = {"OUT": b"guest\n", "NEW.C": b'int main(void){puts("guest");return 7;}\n',
                 "PACKAGES": b"", "STATS": b"1 3 16\n", "COUNT": b"2 3 10\n",
                 "CHECK.SH": b"cd /data\npwd\necho test | upper\nexit\necho unreachable\n"}
-    products = [("self", 1, ["ONE", "TWO"]), ("primes", 1, ["SEED", "PRIME"]),
+    verify_objects(files, expected)
+    products = [("multi", 1, ["MULTI"]), ("self", 1, ["ONE", "TWO", "LINKED"]), ("primes", 1, ["SEED", "PRIME"]),
                 ("hello", 2, ["NEW"]), ("layout", 1, ["LAYOUT"])]
     products.extend((name, 1, [name.upper()]) for name in COMMANDS)
     for name, release, outputs in products:
@@ -85,3 +182,4 @@ def verify(path: Path) -> None:
         print(f"Guest package {name} {len(data)} bytes SHA-256 {sha256(data).hexdigest()}")
     if files != expected:
         raise ValueError("native build contents or package copies differ")
+    verify_lld(files, path.resolve().parent / "bin", linker)

@@ -9,7 +9,6 @@ long object_size(void) {
     else {
         long saved_pc = pc;
         long saved_fixes = fixes;
-        long saved_imports = imports;
         long saved_literals = literal_size;
         long t = expression(1);
         if (array_bytes) size = array_bytes;
@@ -17,10 +16,6 @@ long object_size(void) {
         pc = saved_pc;
         fixes = saved_fixes;
         literal_size = saved_literals;
-        while (imports > saved_imports) {
-            imported[import_id[imports]] = -1;
-            imports = imports - 1;
-        }
     }
     need(')');
     return size;
@@ -93,7 +88,7 @@ long primary(void) {
     }
     if (global_type[id] <= 0) diagnostic("unknown variable");
     wide(0x8d, 5);
-    reference(2, address[id]);
+    reference(5, id);
     if (array_value[id]) {
         array_bytes = width(global_type[id]) * array_value[id];
         return global_type[id] + 256;

@@ -45,7 +45,8 @@ long displacement(long value) {
 }
 
 /* Pending PC-relative displacements are local to the output image.
- * 1 = literal, 2 = BSS, 3 = function, 4 = imported GOT slot. */
+ * 1 = literal, 2 = BSS, 3 = named function, 4 = imported GOT slot,
+ * 5 = named variable, 6 = local code offset. */
 void reference(long kind, long target) {
     if (fixes == 32768) diagnostic("too many references");
     fix_kind[fixes] = kind;
@@ -353,6 +354,8 @@ long address[4096];
 long arity[4096];
 long signature[24576];
 long imported[4096];
+long internal[4096];
+long symbol_size[4096];
 long imports;
 long import_id[64];
 long defined[4096];
@@ -411,19 +414,8 @@ long function_call(long id) {
         wide(0x83, 0xec);
         emit(8);
     }
-    if (imported[id]) {
-        if (imported[id] < 0) {
-            if (imports == 63) diagnostic("too many imports");
-            imports = imports + 1;
-            import_id[imports] = id;
-            imported[id] = imports;
-        }
-        pair(0xff, 0x15);
-        reference(4, imported[id]);
-    } else {
-        emit(0xe8);
-        reference(3, id);
-    }
+    emit(0xe8);
+    reference(3, id);
     if (stacked & 1) {
         wide(0x83, 0xc4);
         emit(8);

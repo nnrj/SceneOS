@@ -1,7 +1,7 @@
 /* Source and output descriptors participate in ordinary VFS exclusion.
  * An existing destination is never overwritten. The volume revision is
  * sampled before opening the source, and tracked through publication. */
-void save(char *target, long revision, long bytes) {
+void save(char *target, long revision, char *data, long bytes) {
     char path[32];
     memcpy(path, "/data/00000000.CCT", 19);
     int fd = -17;
@@ -14,7 +14,7 @@ void save(char *target, long revision, long bytes) {
         fd = fs_guarded(revision, 12, path, 1 | 4 | 32 | 64 | 256);
     }
     if (fd < 0) diagnostic("cannot create output or volume changed");
-    if (write_all(fd, package_bytes, (size_t)bytes) || publish(fd, target)) {
+    if (write_all(fd, data, (size_t)bytes) || publish(fd, target)) {
         if (publish(fd, 0)) diagnostic("cannot discard staging file");
         diagnostic("output exists or cannot be published");
     }
@@ -38,19 +38,34 @@ long version_number(char *name, char *s) {
 }
 
 int main(int argc, char **argv) {
-    if (argc != 5) {
+    long emit_object = argc > 1 && !strcmp(argv[1], "-c");
+    long link = argc > 1 && !strcmp(argv[1], "-o");
+    if (emit_object ? argc != 4 : link ? argc < 6 : argc != 5) {
         puts("cc SOURCE OUTPUT.spk NAME RELEASE");
+        puts("cc -c SOURCE OUTPUT.o");
+        puts("cc -o OUTPUT.spk NAME RELEASE INPUT.o ...");
         return 2;
     }
     line_no = 1;
-    long version = version_number(argv[3], argv[4]);
     long revision = fs_revision();
     if (revision < 0) diagnostic("data volume unavailable");
-    input(argv[1], revision);
-    long start = compile();
-    long bytes = native_image(start);
+    if (emit_object) {
+        input(argv[2], revision);
+        compile();
+        write_object();
+        save(argv[3], revision, object, object_bytes);
+        puts("Compiled relocatable ELF");
+        return 0;
+    }
+    long version = version_number(argv[3], argv[4]);
+    if (link) link_objects(argc - 5, argv + 5, revision);
+    else {
+        input(argv[1], revision);
+        compile();
+    }
+    long bytes = native_image(resolve());
     long size = package_image(argv[3], version, bytes);
-    save(argv[2], revision, size);
+    save(argv[2], revision, package_bytes, size);
     puts("Compiled native package");
     return 0;
 }

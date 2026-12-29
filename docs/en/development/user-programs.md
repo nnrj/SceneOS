@@ -15,7 +15,7 @@ loads it via `module_path`. The archive omits host timestamps. The kernel
 borrows module bytes and indexes up to 128 regular files and 128 implicit directories.
 It rejects truncation, missing trailers, duplicates, file/directory collisions,
 dot components, links and out-of-range records. Read the actual public header at
-`/share/sdk/include/scene/abi.h` and sources for the shell and six commands in `/share/sdk/src`.
+`/share/sdk/include/scene/abi.h` and sources for the shell, six commands, string and memory libraries in `/share/sdk/src`.
 `--programs` checks unordered and conflicting entries. `--files` checks relative
 paths, enumeration and read-only enforcement.
 
@@ -74,7 +74,7 @@ pages. The runtime uses C17 `_Thread_local` for `errno`.
 
 ## Dynamic programs
 
-The [native compiler](native-compiler.md) produces dynamic programs and packages in Terminal.
+The [native compiler](native-compiler.md) compiles object files, links dynamic programs and creates packages in Terminal.
 
 Run `calc '(1.5+2)*3' | cat` in an ordinary Terminal for `10.5`. The static
 desktop calculator and `scene-arithmetic@1` build the same arithmetic source.

@@ -241,11 +241,7 @@ void function(long id, long ret, long sdk) {
     global_type[id] = -ret;
     arity[id] = i;
     if (take(';')) {
-        if (sdk) {
-            if (defined[id] && !imported[id]) diagnostic("conflicting SDK declaration");
-            if (!imported[id]) imported[id] = -1;
-            defined[id] = 1;
-        }
+        if (sdk) imported[id] = -1;
         return;
     }
     if (defined[id]) diagnostic("function defined twice");
@@ -269,9 +265,10 @@ void function(long id, long ret, long sdk) {
     pair(0x31, 0xc0);
     pair(0xc9, 0xc3);
     little(code + prologue, 4, (frame + 15) & -16);
+    symbol_size[id] = pc - address[id];
 }
 
-long compile(void) {
+void compile(void) {
     advance();
     while (tok) {
         if (keyword("_Static_assert")) {
@@ -291,26 +288,35 @@ long compile(void) {
         }
         long sdk = system_source[token_start];
         keyword("_Noreturn");
-        keyword("static");
+        long private_name = keyword("static");
+        long external = keyword("extern");
         long t = parse_type();
         if (aggregate(t) && take(';')) continue;
         long id = name_token();
+        if (private_name && (external || (global_type[id] && !internal[id]))) diagnostic("conflicting linkage");
+        if (private_name) internal[id] = 1;
         if (take('(')) function(id, t, sdk);
         else {
-            if (global_type[id]) diagnostic("duplicate global");
-            global_type[id] = t;
             long count = array_bound();
+            if (global_type[id] && (global_type[id] != t || array_value[id] != count))
+                diagnostic("conflicting global type");
+            global_type[id] = t;
             array_value[id] = count;
             if (!count) count = 1;
-            address[id] = zero_size;
-            zero_size = (zero_size + width(t) * count + 7) & -8;
-            if (zero_size > 12582912) diagnostic("global storage too large");
+            symbol_size[id] = width(t) * count;
+            if (!external) {
+                if (defined[id]) diagnostic("duplicate global");
+                defined[id] = 1;
+                address[id] = zero_size;
+                zero_size = aligned(zero_size + symbol_size[id], 8);
+                if (zero_size > 12582912) diagnostic("global storage too large");
+            }
             need(';');
         }
     }
     long entry = intern("main", 4);
-    if (!defined[entry] || global_type[entry] != -2 ||
+    if (!defined[entry]) return;
+    if (internal[entry] || global_type[entry] != -2 ||
         (arity[entry] && (arity[entry] != 2 || signature[entry * 6] != 2 ||
          signature[entry * 6 + 1] != 513))) diagnostic("expected int main(void) or int main(int argc, char **argv)");
-    return address[entry];
 }

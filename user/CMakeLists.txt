@@ -104,6 +104,13 @@ if(SCENEOS_AUDIO_SELF_TEST)
 endif()
 if(SCENEOS_TOOLCHAIN_SELF_TEST)
     scene_user_program(toolchain_test)
+    add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/bin/memory.o"
+        COMMAND "${CMAKE_ASM_NASM_COMPILER}" -f elf64 -o "${CMAKE_BINARY_DIR}/bin/memory.o"
+            common/arch/x86_64/memory.asm
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+        DEPENDS ../common/arch/x86_64/memory.asm VERBATIM)
+    add_custom_target(scene-abi-object DEPENDS "${CMAKE_BINARY_DIR}/bin/memory.o")
+    add_dependencies(scene-user-toolchain_test scene-abi-object)
     target_compile_definitions(scene-user-init PRIVATE SCENEOS_TOOLCHAIN_SELF_TEST=1)
 endif()
 if(SCENEOS_PACKAGE_SELF_TEST)

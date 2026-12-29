@@ -14,7 +14,7 @@ Get-Content build/dev/serial.log -Tail 10
 通过 `module_path` 装入该模块。归档不含主机时间戳。内核只借用模块字节，
 索引最多 128 个普通文件和 128 个隐式目录，拒绝截断、无尾标、重复名、
 文件与目录冲突、点路径、链接和越界项。访问 `/share/sdk/include/scene/abi.h`
-可读取实际公共头，`/share/sdk/src` 提供 Shell 和六个命令的原始源码。
+可读取实际公共头，`/share/sdk/src` 提供 Shell、六个命令以及字符串与内存库的原始源码。
 `--programs` 检查乱序和冲突归档，`--files` 检查相对路径、目录枚举与保护。
 
 启动线程开启两个 PIT tick 的时间片，从只读根加载 `/bin/init` 和[自动化服务](automation.md) `/bin/aid`。
@@ -64,7 +64,7 @@ x86-64 静态 ET_EXEC。最多 64 个程序头和 4096 个映像页。PT_LOAD �
 
 ## 动态程序
 
-[机内 C 编译器](native-compiler.md)可在普通终端中直接生成动态程序和应用包。
+[机内 C 编译器](native-compiler.md)可在普通终端中编译目标文件，链接动态程序并生成应用包。
 
 普通终端可执行 `calc '(1.5+2)*3' | cat`，输出 `10.5`。同一套算术实现由静态
 桌面计算器使用，也构建为 `scene-arithmetic@1`。后者和命令行计算器都使用

@@ -9,4 +9,5 @@
 #include "../compiler/expression.c"
 #include "../compiler/declaration.c"
 #include "../compiler/elf.c"
+#include "../compiler/object.c"
 #include "../compiler/driver.c"

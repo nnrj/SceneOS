@@ -78,6 +78,25 @@ after binding. Zero-filled pages follow for globals. The package pins the system
 `scene-c@1` and resolves functions with GLOB_DAT. Calls used only inside
 `sizeof` emit no code, relocations or new imports.
 
+### Guest object files
+
+`cc -c` produces little-endian ELF64 AMD64 ET_REL. The [linker](../../../user/compiler/object.c)
+checks section headers, file spans, symbol names and binding groups, relocation
+sites and targets. Each file is limited to 2560 KiB, 64 sections and 4097 symbols
+including null entries. It combines executable `.text`, read-only `.rodata` and
+zero-filled `.bss` with alignments up to 4096. It accepts section and file-local
+symbols, global functions and objects and untyped NASM code definitions.
+RELA records must target code with increasing, non-overlapping PC32 or function
+PLT32 fields. Named global references have addend -4. Local references may include
+an in-section offset. Each image allows 32768 fixups including jump stubs and 63
+runtime imports. Weak symbols, archive search and cross-file C prototype checks
+are outside this subset. Keep declarations consistent across files. Link objects
+before running a program. The runtime loader consumes only the linked image.
+
+See the ELF generic ABI for [sections](https://gabi.xinuos.com/elf/03-sheader.html),
+[symbols](https://gabi.xinuos.com/elf/05-symtab.html) and [relocations](https://gabi.xinuos.com/elf/06-reloc.html)
+and the [AMD64 relocation formulas](https://docs.oracle.com/cd/E19253-01/817-1984/chapter7-2/index.html).
+
 ## SCNPKG01 package format
 
 The [user package manager](../development/packages.md) loads directly from

@@ -61,9 +61,32 @@ pkg run sh -c 'echo hello world | upper'
 pkg run sh
 ```
 
+## Separate compilation and linking
+
+Build the original shell with separate `string.c` and `memory.c` objects.
+This example prints `GUEST`.
+
+```text
+cc -c /share/sdk/src/sh.c /data/sh.o
+cc -c /share/sdk/src/string.c /data/str.o
+cc -c /share/sdk/src/memory.c /data/mem.o
+cc -o /data/local.spk local 1 /data/sh.o /data/str.o /data/mem.o
+pkg install /data/local.spk
+pkg run local -c 'echo guest | upper'
+```
+
+`cc -c SOURCE OUTPUT.o` allows files without `main`. Use
+`cc -o OUTPUT.spk NAME RELEASE INPUT.o ...` with one or more
+[object files](../api/runtime-linking.md). The argument limit allows 11 objects
+when calling `cc` directly and 9 through `pkg run`. Define the entry point
+exactly once. File-local `static` names are independent. Use function declarations
+and `extern` object declarations across files. Input definitions take precedence.
+Only unresolved SDK functions need runtime jump stubs. One volume revision
+covers the link inputs. Existing outputs are preserved.
+
 ## Language and linkage limits
 
-- One translation unit with `int main(void)` or `int main(int argc, char **argv)`.
+- Compile each file independently. The program entry is `int main(void)` or `int main(int argc, char **argv)`.
   Named declarations and definitions, recursion, up to six integer or pointer
   parameters, block scope, zero-initialized globals, fixed-size one-dimensional
   arrays and local scalar initializers are available. Local arrays of scalars
@@ -92,7 +115,7 @@ pkg run sh
   pointers and array bounds are unchecked.
 - Parsing depth is limited to 56, function frames to 32 KiB, global storage
   to 12 MiB and machine code to 1 MiB. Full preprocessing, structures by value,
-  floating point, separate linking and an assembler remain open. Rebuilding
+  floating point and a native assembler remain open. Rebuilding
   the kernel or boot media independently is further work.
 
 ## Bootstrap acceptance
@@ -114,4 +137,12 @@ quoting, pipelines, appends, working directory inheritance, exit codes and
 actual ABI layout and directory markers. The host reads the
 journal, directory tree and both FATs, repacks generated ELF files, compares
 every output and installed copy and prints SHA-256 hashes. Ordinary `--console`
-also builds, installs and pipes output without a test-specific init.
+also compiles separate files, links, installs and pipes output without a test-specific init.
+
+The compiler's own object must relink to the exact directly emitted package.
+The shell links two guest-built C library objects with `memcpy` and `memset`
+from the [system memory routines](../../../common/arch/x86_64/memory.asm)
+assembled by host NASM. Tests check duplicate file-local names, shared globals,
+missing and duplicate definitions, malformed objects and publication conflicts.
+The host independently checks the objects and final imports, then links the guest
+compiler, shell and cross-file program with LLVM LLD.

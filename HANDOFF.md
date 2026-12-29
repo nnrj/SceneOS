@@ -12,8 +12,7 @@
 开发与 API 文档并本地提交，不推送。完成一个阶段后主动接续下一项，确需重大调整
 时与用户讨论。尚未完成或验证的部分继续留在路线图内。
 
-2026-12-30 用户要求在适当阶段暂停以保留额度。暂停点为下文的机内 Shell 重建。
-待用户恢复后再继续，持续目标范围不变。
+2026-12-30 用户在机内 Shell 重建后恢复了持续目标，范围不变。
 
 上次普通启动交互目标已通过 QEMU 端到端验收。运行 `.\run.ps1`，待启动画面
 切换为山景桌面。终端输入 `echo hello | upper`，点击 Counter 的 `+ 1`。
@@ -1318,6 +1317,22 @@ python tools/scenectl.py smoke --mouse --timeout 10
   与 [QEMU 图形后端](https://www.qemu.org/docs/master/system/devices/virtio/virtio-gpu.html)。
   2D 显示、3D 加速与 VR Shell 需分别验收。尚未实现 GPU 驱动。
 
+### 2026-12-30 M6 目标文件与机内链接
+
+- 在 `fe3a97b` 上接入 [AMD64 ELF64 ET_REL](docs/zh/api/runtime-linking.md)。
+  `cc -c SOURCE OUTPUT.o` 单独编译，`cc -o OUTPUT.spk NAME RELEASE INPUT.o ...`
+  链接，按文件区分私有符号，支持跨文件全局变量。普通终端用法见
+  [机内工具链](docs/zh/development/native-compiler.md)。尚无跨文件 C 原型检查。
+- 自举编译器重建自身的目标文件并链接，结果与直接生成的 110816 字节包逐字节相同。
+  Shell 使用自行编译的 C 字符串和内存库以及 NASM 生成的汇编目标。宿主从测试盘
+  读取结果，核实实际导入项，再独立用 LLD 链接编译器、Shell 和两文件程序。
+- obj1 两轮自举遇到测试定位错误。首条重定位引用局部符号，已改为根据符号表分开
+  变更两种加数。obj2 的 Dev virtio-blk 与双核 Release 本地抢占 AHCI 均拒绝
+  10 种目标记录变更、缺失入口、未定义或重复符号及输出冲突。
+  6 个目标文件与 12 个包的哈希逐一相同。两盘各核验 52 项、2219 簇和双 FAT。
+  普通串口和无屏模式均从两个目标文件链接并运行 `echo`。
+  保留机内汇编、运行库和系统自主构建，继续图形硬件等后续工作。
+
 ## 建议下一步
 
 交互目标已达到。M1 初版完成，保留 M2 及以后未完项，并发审计随新模块持续更新。
@@ -1332,7 +1347,7 @@ python tools/scenectl.py smoke --mouse --timeout 10
 
 每个阶段都应同步：实现、自动化 QEMU 验收、CI、中英文项目/开发/API 文档。
 用户已授权在适当阶段执行 `git add .` 与 `git commit`，完成必要验收后可直接
-提交阶段成果；不执行 push。恢复持续目标后，按上述要求主动接续下一阶段。
+提交阶段成果；不执行 push。按上述要求主动接续下一阶段。
 
 ## 安全与仓库注意事项
 

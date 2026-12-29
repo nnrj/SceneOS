@@ -206,5 +206,6 @@ void input(char *path, long revision) {
     enabled = 1;
     preprocess("/share/sdk/include/scene.h", 1);
     preprocess("/share/sdk/include/string.h", 1);
-    preprocess(path, 0);
+    if (path) preprocess(path, 0);
+    else preprocess("/share/sdk/include/errno.h", 1);
 }

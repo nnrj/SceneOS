@@ -349,10 +349,10 @@ jobs:
       - name: Verify Release package transactions and bindings on virtio-blk
         run: python3 tools/scenectl.py smoke --preset release --packages --virtio-disk --timeout 75
 
-      - name: Bootstrap the compiler and rebuild six commands and the shell from SDK sources on virtio-blk
+      - name: Verify guest compilation, ELF objects, cross-linking and the rebuilt shell on virtio-blk
         run: python3 tools/scenectl.py smoke --toolchain --virtio-disk --timeout 360
 
-      - name: Check native Release compiler and generated programs under local preemption
+      - name: Verify guest and LLD links, object diagnostics and Release programs under local preemption
         run: python3 tools/scenectl.py smoke --preset release --toolchain --cpus 2 --lapic-scheduler --ahci-disk --timeout 360
 
       - name: Verify the ABI, historical binaries, TLS, RELRO, dynamic dependencies and pipelines

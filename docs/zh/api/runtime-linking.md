@@ -59,6 +59,23 @@ SceneOS 同时支持自包含应用和共享运行库。动态依赖是优化手
 后续零填充页面保存全局变量。包固定绑定系统 `scene-c@1`，函数经 GLOB_DAT 解析。
 仅出现在 `sizeof` 操作数中的调用不生成代码、重定位或新增导入项。
 
+### 机内目标文件
+
+`cc -c` 写出小端 ELF64 AMD64 ET_REL。[链接器](../../../user/compiler/object.c)
+检查节表、文件区间、符号名、局部和全局边界、重定位的写入范围与目标。
+文件最多 2560 KiB，节数含空节最多 64，符号数含空符号最多 4097。
+只合并可执行 `.text`、只读 `.rodata` 和零填充 `.bss`，节对齐上限 4096。
+支持局部节符号、文件内名称、全局函数与对象，以及 NASM 的无类型代码定义。
+只接受针对代码、按位置递增且不重叠的 RELA，类型为 PC32 或函数 PLT32。
+具名全局引用的加数为 -4，局部引用允许节内偏移。每个最终映像至多
+32768 个修补位置（含跳转桩），最多 63 个运行库导入。没有弱符号、
+归档库搜索或跨文件 C 原型核对。调用者负责保持声明一致。
+可重定位文件需先链接再运行，运行时加载器只处理链接后的映像。
+
+格式依据为 ELF 通用 ABI 的[节表](https://gabi.xinuos.com/elf/03-sheader.html)、
+[符号表](https://gabi.xinuos.com/elf/05-symtab.html)和[重定位](https://gabi.xinuos.com/elf/06-reloc.html)，
+以及 [AMD64 重定位计算](https://docs.oracle.com/cd/E19253-01/817-1984/chapter7-2/index.html)。
+
 ## SCNPKG01 包格式
 
 [用户态包管理器](../development/packages.md)直接从验证过的包字节加载。

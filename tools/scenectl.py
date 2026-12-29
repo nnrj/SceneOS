@@ -583,7 +583,7 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
     programs.update(toolchain_check.sources())
     if getattr(arguments, "toolchain", False):
         programs["bin/toolchain_test"] = (build_directory / "bin" / "toolchain_test.elf").read_bytes()
-        programs.update(toolchain_check.rejected())
+        programs.update(toolchain_check.rejected(build_directory / "bin"))
     if source_file is not None:
         programs["share/input.c"] = user_code
     for name in ("scene-c@1", "scene-arithmetic@1"):
@@ -1398,6 +1398,13 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                      "duplicate or excessive member", "unterminated conditional", "unknown member",
                      "conflicting function type", "Six system commands built from original sources and executed",
                      "cat: no such file /data/missing", "usage: wc [-c] < file",
+                     "Relinked compiler identical, cross-file globals and private names verified",
+                     "Missing, duplicate, malformed and conflicting link inputs rejected",
+                     "missing main", "duplicate symbol", "undefined variable",
+                     "expected x86-64 relocatable ELF", "invalid section table", "invalid object section",
+                     "invalid object relocations", "invalid object symbol", "unterminated object strings",
+                     "invalid relocation range", "unsupported object relocation", "invalid named addend",
+                     "invalid local addend",
                      "Guest-built shell ran commands, pipelines, redirection, cd and exit",
                      "sh: syntax error", "sh: cannot run command", "cat: no such file /data/notthere",
                      "too many array initializers", "zero divisor in array bound", "array bound out of range",
@@ -1768,7 +1775,10 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "serial smoke test missed: " + ", ".join(missing)
         )
     if arguments.toolchain:
-        toolchain_check.verify(data_path)
+        linker = find_tool("lld")
+        if not linker:
+            raise SceneCtlError("LLVM linker required to verify guest objects")
+        toolchain_check.verify(data_path, linker)
     if arguments.packages or arguments.files or arguments.settings:
         if arguments.packages:
             data_disk.verify_volume(data_path, package_check.expected(
@@ -1935,7 +1945,7 @@ def parser() -> argparse.ArgumentParser:
     fault_tests.add_argument(
         "--toolchain",
         action="store_true",
-        help="rebuild the native compiler, compare packages and execute newly compiled code",
+        help="bootstrap the compiler, link ELF objects in the guest and with LLD, and run packages",
     )
     fault_tests.add_argument(
         "--packages",

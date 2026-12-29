@@ -56,9 +56,28 @@ pkg run sh -c 'echo hello world | upper'
 pkg run sh
 ```
 
+## 分别编译和链接
+
+原版 Shell 可以和单独编译的 `string.c`、`memory.c` 一起重建。以下命令应输出 `GUEST`。
+
+```text
+cc -c /share/sdk/src/sh.c /data/sh.o
+cc -c /share/sdk/src/string.c /data/str.o
+cc -c /share/sdk/src/memory.c /data/mem.o
+cc -o /data/local.spk local 1 /data/sh.o /data/str.o /data/mem.o
+pkg install /data/local.spk
+pkg run local -c 'echo guest | upper'
+```
+
+`cc -c SOURCE OUTPUT.o` 允许省略 `main`。用 `cc -o OUTPUT.spk NAME RELEASE INPUT.o ...`
+链接一个或多个[目标文件](../api/runtime-linking.md)。直接运行 `cc` 最多可传 11 个目标文件，
+通过 `pkg run` 最多 9 个。入口只能定义一次。各文件的 `static` 名称互不干扰，
+可以用函数声明和 `extern` 变量声明引用其他文件。链接器优先使用输入文件中的定义，
+仅为缺少定义的 SDK 函数生成运行库跳转桩。所有输入共用卷修订号，已有输出保持不变。
+
 ## 语言和链接边界
 
-- 单一翻译单元，入口 `int main(void)` 或 `int main(int argc, char **argv)`。
+- 每个源文件独立编译，程序入口 `int main(void)` 或 `int main(int argc, char **argv)`。
   支持带名字的函数声明和定义、递归、最多六个整数或指针参数、局部作用域、
   零初始化全局对象、单维定长数组和标量局部初始化。局部标量数组支持花括号初始化和尾部补零。
   数组长度支持整数、括号、`sizeof` 及 `+ - * / %`，中间值限 0 到 2147483647。
@@ -77,7 +96,7 @@ pkg run sh
   遵守实际[运行库声明](../../../user/include/scene.h)。仅部分类型检查，`const` 不强制只读。
   栈为 64 KiB，不检查运行期递归深度、指针或数组下标。
 - 解析深度限 56，函数局部存储限 32 KiB，全局存储限 12 MiB，机器码限 1 MiB。
-  暂缺完整预处理、结构按值传递、浮点、跨文件链接和汇编器。尚不能独立构建内核或启动介质。
+  暂缺完整预处理、结构按值传递、浮点和机内汇编器。尚不能独立构建内核或启动介质。
 
 ## 自举验收
 
@@ -92,4 +111,10 @@ pkg run sh
 以 `-c` 和标准输入检查引号、管道、追加、目录继承、错误码及 `exit`，
 检查重复管道重定向、errno、真实 ABI 布局和目录标记。宿主重读日志区、目录树和双 FAT，按包格式重新封装
 生成的 ELF，与临时产物和安装副本逐字节核对，打印 SHA-256。普通 `--console`
-也执行编译、安装和管道，无需测试专用 init。
+也执行分文件编译、链接、安装和管道，无需测试专用 init。
+
+自举回归还将编译器自身编译成目标文件再链接，逐字节比对直出的包。
+Shell 的两个 C 库文件由机内编译器构建，`memcpy` 和 `memset` 由宿主 NASM 编译
+[系统内存例程](../../../common/arch/x86_64/memory.asm)提供。验证文件内同名符号、
+共享全局变量、缺失与重复定义、损坏目标及发布冲突。宿主独立解析目标文件与
+最终导入符号，再用 LLVM LLD 分别链接机内生成的编译器、Shell 和跨文件程序。

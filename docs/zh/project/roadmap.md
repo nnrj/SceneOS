@@ -136,5 +136,5 @@
 - [应用包、并列运行库、安装、切换和回滚](../development/packages.md)。（单用户初版，`--packages` 验证中断恢复和两个不兼容 ABI，保留发布者验证与管理界面）
 - [稳定 ABI 与旧程序持续兼容](compatibility-policy.md)。已有 x86-64 查询和固定样本，保留稳定发布与旧应用、数据扩展验证。
 - 启动归档的只读子目录和公共头、命令源码目录。（初版完成，`--programs`、`--files`、`--file-manager`）
-- [自举工具链](../development/native-compiler.md)。C 子集编译器在机内自编译，并从 SDK 原始源码重建六个系统命令及 Shell（`--toolchain`）。保留其他系统程序、内核和介质自主重建。
+- [自举工具链](../development/native-compiler.md)。C 子集编译器在机内自编译，并从 SDK 原始源码重建六个系统命令及 Shell。已接入 ELF 目标文件、跨文件链接和 LLD 互操作验收（`--toolchain`）。保留其他系统程序、内核和介质自主重建。
 - GPU 加速、3D 合成与 VR Shell。

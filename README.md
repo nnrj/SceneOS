@@ -116,8 +116,9 @@ in Terminal to exercise both `scene-c@1` and `scene-arithmetic@1`. User programs
 Build an application inside SceneOS with the [native C subset compiler](docs/en/development/native-compiler.md).
 In Terminal use `cc /share/primes.c /data/p.spk primes 1`, `pkg install /data/p.spk`
 and `pkg run primes 24`. The compiler can also rebuild the shell and six commands from
-their original sources in `/share/sdk/src`. Use `--source FILE` to supply your own source or
-`smoke --toolchain` to rebuild the compiler twice and compare the results.
+their original sources in `/share/sdk/src`. Compile individual files with `cc -c`
+and link the resulting ELF objects with `cc -o`. Use `--source FILE` to supply your own source or
+`smoke --toolchain` to compare compiler generations and verify guest and LLVM links.
 
 Try the [package manager](docs/en/development/packages.md) with
 `pkg install /share/units2.spk` and `pkg run units 68 f c` for 20.

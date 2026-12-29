@@ -41,6 +41,89 @@ static bool output(const char *s) {
     return n == (int64_t)strlen(s) && !memcmp(s, bytes, (size_t)n);
 }
 
+static bool cannot_link(const char *line) {
+    struct scene_stat st;
+    if (run(line) == 2 && stat("/data/bad.spk", &st) == -SCENE_ENOENT) return true;
+    puts(line);
+    return false;
+}
+
+static bool invalid_objects(void) {
+    if (!cannot_link("pkg run self -o /data/bad.spk bad 1 /data/first.o") ||
+        !cannot_link("pkg run self -o /data/bad.spk bad 1 /data/second.o") ||
+        !cannot_link("pkg run self -o /data/bad.spk bad 1 /data/first.o /data/first.o") ||
+        !cannot_link("pkg run self -o /data/bad.spk bad 1 /data/sh.spk") ||
+        run("pkg run self -o /data/out bad 1 /data/sh.o") != 2 || !output("two files\n")) return false;
+    /* Mutate single fields in a guest-produced object. Every other input
+     * remains valid, including the module defining its unresolved symbols. */
+    uint8_t buf[4096];
+    int fd = open("/data/first.o", SCENE_O_STABLE);
+    if (fd < 0) return false;
+    const int64_t n = read(fd, buf, sizeof(buf));
+    if (close(fd) || n < 640 || n >= (int64_t)sizeof(buf)) return false;
+    uint64_t rel, sym, names;
+    memcpy(&rel, buf + 64 * 5 + 24, 8);
+    memcpy(&sym, buf + 64 * 6 + 24, 8);
+    memcpy(&names, buf + 64 * 8 + 24, 8);
+    if (rel >= (uint64_t)n - 48 || sym >= (uint64_t)n - 48 || !names || names >= (uint64_t)n)
+        return false;
+    uint64_t span;
+    uint32_t first_global;
+    memcpy(&span, buf + 64 * 5 + 32, 8);
+    memcpy(&first_global, buf + 64 * 6 + 44, 4);
+    if (span > (uint64_t)n - rel || span % 24) return false;
+    size_t local_addend = 0, named_addend = 0;
+    for (size_t at = rel; at < rel + span; at += 24) {
+        uint32_t symbol;
+        memcpy(&symbol, buf + at + 12, 4);
+        if (symbol < first_global) local_addend = at + 23;
+        else named_addend = at + 23;
+    }
+    if (!local_addend || !named_addend) return false;
+    const size_t offsets[] = {
+        47, 64 * 2 + 31, 64 * 5 + 40, sym + 30, names - 1,
+        rel + 7, rel + 8, rel + 15, local_addend, named_addend
+    };
+    for (size_t i = 0; i < sizeof(offsets) / sizeof(offsets[0]); ++i) {
+        buf[offsets[i]] ^= 0x80;
+        fd = open("/data/bad.o", SCENE_O_WRONLY | SCENE_O_CREAT | SCENE_O_EXCL);
+        if (fd < 0 || write_all(fd, buf, (size_t)n) || close(fd) ||
+            !cannot_link("pkg run self -o /data/bad.spk bad 1 /data/bad.o /data/second.o") ||
+            unlink("/data/bad.o")) return false;
+        buf[offsets[i]] ^= 0x80;
+    }
+    puts("Missing, duplicate, malformed and conflicting link inputs rejected");
+    return true;
+}
+
+static bool objects(void) {
+    static const char *const lines[] = {
+        "pkg run self -c /share/cc.c /data/cc.o",
+        "pkg run self -o /data/linked.spk self 1 /data/cc.o",
+        "pkg run self -c /share/sdk/src/sh.c /data/sh.o",
+        "cc -c /share/sdk/src/sh.c /data/seed.o",
+        "pkg run self -c /share/sdk/src/string.c /data/str.o",
+        "pkg run self -c /share/sdk/src/memory.c /data/mem.o",
+        "pkg run self -o /data/sh.spk sh 1 /data/sh.o /data/str.o /data/mem.o /share/arch.o",
+        "pkg install /data/sh.spk",
+        "pkg run self -c /share/first.c /data/first.o",
+        "pkg run self -c /share/second.c /data/second.o",
+        "pkg run self -o /data/multi.spk multi 1 /data/second.o /data/first.o",
+        "pkg install /data/multi.spk",
+        "pkg run multi > /data/out",
+    };
+    for (size_t i = 0; i < sizeof(lines) / sizeof(lines[0]); ++i) {
+        if (run(lines[i])) {
+            puts(lines[i]);
+            return false;
+        }
+    }
+    if (!identical("/data/linked.spk", "/data/one.spk") ||
+        !identical("/data/sh.o", "/data/seed.o") || !output("two files\n")) return false;
+    puts("Relinked compiler identical, cross-file globals and private names verified");
+    return true;
+}
+
 static bool shell(void) {
     if (run("pkg run sh -c \"pkg run echo 'a b|c' | pkg run upper > /data/out\"") ||
         !output("A B|C\n") ||
@@ -65,7 +148,6 @@ static bool commands(void) {
         "pkg run self /share/sdk/src/echo.c /data/echo.spk echo 1", "pkg install /data/echo.spk",
         "pkg run self /share/sdk/src/ls.c /data/ls.spk ls 1", "pkg install /data/ls.spk",
         "pkg run self /share/sdk/src/pwd.c /data/pwd.spk pwd 1", "pkg install /data/pwd.spk",
-        "pkg run self /share/sdk/src/sh.c /data/sh.spk sh 1", "pkg install /data/sh.spk",
         "pkg run self /share/sdk/src/upper.c /data/upper.spk upper 1", "pkg install /data/upper.spk",
         "pkg run self /share/sdk/src/wc.c /data/wc.spk wc 1", "pkg install /data/wc.spk",
     };
@@ -104,6 +186,7 @@ int main(void) {
     puts("Native compiler rebuilt itself byte for byte");
     if (run("pkg run self /share/layout.c /data/layout.spk layout 1") ||
         run("pkg install /data/layout.spk") || run("pkg run layout")) return 8;
+    if (!objects() || !invalid_objects()) return 10;
     if (!commands()) return 7;
     puts("Six system commands built from original sources and executed");
     if (!shell()) return 9;

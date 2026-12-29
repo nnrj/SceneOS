@@ -65,6 +65,31 @@ void dynamic_tables(long rw) {
     tag(0, 0);
 }
 
+/* Bind definitions across the full input set before importing from the
+ * SDK. Calls to an external runtime function share one RIP-relative
+ * jump stub. This also handles PLT32 calls from other object producers. */
+long resolve(void) {
+    long entry = intern("main", 4);
+    if (!defined[entry] || global_type[entry] >= 0) diagnostic("missing main");
+    for (long i = 0; i < fixes; ++i) {
+        long id = fix_target[i];
+        if (fix_kind[i] == 5) {
+            if (!defined[id] || global_type[id] <= 0) diagnostic("undefined variable");
+            fix_kind[i] = 2;
+            fix_target[i] = address[id];
+        } else if (fix_kind[i] == 3 && !defined[id]) {
+            if (imported[id] != -1 || internal[id]) diagnostic("undefined function");
+            if (imports == 63) diagnostic("too many imports");
+            import_id[++imports] = id;
+            defined[id] = 1;
+            address[id] = pc;
+            pair(0xff, 0x25);
+            reference(4, imports);
+        }
+    }
+    return address[entry];
+}
+
 long native_image(long entry) {
     elf = package_bytes + 224;
     long text = (8192 + literal_size + 4095) & -4096;
@@ -97,6 +122,7 @@ long native_image(long entry) {
         long target = fix_target[i];
         if (fix_kind[i] == 1) target = target + 8192;
         else if (fix_kind[i] == 2) target = target + rw + 4096;
+        else if (fix_kind[i] == 6) target = target + text;
         else if (fix_kind[i] == 3) {
             if (!defined[target]) diagnostic("undefined function");
             target = text + address[target];
