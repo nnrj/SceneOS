@@ -17,6 +17,7 @@ set(SCENEOS_KERNEL_SOURCES
     src/core/log.c
     src/core/process.c
     src/core/program.c
+    src/core/request.c
     src/core/syscall.c
     src/core/local_timer.c
     ../common/arch/x86_64/memory.asm

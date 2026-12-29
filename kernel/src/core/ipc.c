@@ -1,4 +1,5 @@
 #include "ipc_internal.h"
+#include "request_internal.h"
 #include "thread_internal.h"
 
 #if defined(SCENEOS_IPC_SELF_TEST)
@@ -53,6 +54,7 @@ void scene_mailbox_forget(struct scene_mailbox *box, scene_pid sender) {
 }
 
 void scene_ipc_notify_exit(void) {
+    scene_request_recheck();
     (void)scene_wait_queue_wake_all(&writable);
 }
 
@@ -69,6 +71,7 @@ int64_t scene_ipc_allow(scene_pid sender, uint64_t enable) {
         result = -SCENE_ESRCH;
     } else if (enable == 0) {
         scene_mailbox_forget(box, sender);
+        scene_request_recheck();
         (void)scene_wait_queue_wake_all(&writable);
     } else if (grant(box, sender) == 0) {
         scene_pid *slot = grant(box, 0);
@@ -90,17 +93,28 @@ struct pending_send {
     int64_t result;
 };
 
+static int64_t allowed(scene_pid sender, scene_pid target, struct scene_mailbox **box) {
+    scene_pid parent, peer_parent;
+    *box = scene_process_mailbox(target, &peer_parent);
+    if (!*box || !scene_process_mailbox(sender, &parent)) {
+        return -SCENE_ESRCH;
+    }
+    return peer_parent == sender || parent == target || grant(*box, sender) ? 0 : -SCENE_EACCES;
+}
+
+int64_t scene_ipc_permitted(scene_pid sender, scene_pid receiver) {
+    struct scene_mailbox *box;
+    return allowed(sender, receiver, &box);
+}
+
 static bool enqueue(void *context) {
     struct pending_send *send = context;
-    scene_pid parent;
-    scene_pid peer_parent;
-    struct scene_mailbox *box = scene_process_mailbox(send->target, &peer_parent);
-    if (box == 0 || scene_process_mailbox(send->sender, &parent) == 0) {
-        send->result = -SCENE_ESRCH;
-    } else if (peer_parent != send->sender && parent != send->target &&
-        grant(box, send->sender) == 0) {
-        send->result = -SCENE_EACCES;
-    } else if (box->count == SCENE_MAILBOX_DEPTH) {
+    struct scene_mailbox *box;
+    send->result = allowed(send->sender, send->target, &box);
+    if (send->result) {
+        return true;
+    }
+    if (box->count == SCENE_MAILBOX_DEPTH) {
         return false;
     } else {
         struct scene_message *message =

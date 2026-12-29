@@ -21,6 +21,8 @@ struct scene_mailbox {
 struct scene_mailbox *scene_process_mailbox(scene_pid pid, scene_pid *parent);
 void scene_mailbox_init(struct scene_mailbox *box);
 void scene_mailbox_forget(struct scene_mailbox *box, scene_pid sender);
+/* Hold the condition lock. Check liveness and existing sender permissions. */
+int64_t scene_ipc_permitted(scene_pid sender, scene_pid receiver);
 void scene_ipc_notify_exit(void);
 int64_t scene_ipc_send(scene_pid target, uintptr_t address, size_t size, uint64_t deadline);
 int64_t scene_ipc_receive(uintptr_t address, uint64_t deadline);

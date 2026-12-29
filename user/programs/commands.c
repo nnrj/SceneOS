@@ -56,11 +56,21 @@ static int interactive(void) {
 
 extern int stream_test(void);
 extern int stream_peer(int argc, char **argv);
+extern int request_test(void);
+extern int request_peer_test(char mode);
 
 int main(int argc, char **argv) {
+    if (argc == 3 && !strcmp(argv[1], "request")) {
+        return request_peer_test(argv[2][0]);
+    }
     if (argc > 1) {
         return stream_peer(argc, argv);
     }
+    const int requests = request_test();
+    if (requests) {
+        return 70 + requests;
+    }
+    puts("Service FIFO, sender identity, cycles, expiry, faults and revocation verified");
     const int streams = stream_test();
     if (streams) {
         return 30 + streams;

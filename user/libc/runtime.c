@@ -204,3 +204,19 @@ int64_t send_message(uint64_t pid, const void *bytes, size_t size, uint64_t dead
 int64_t receive_message(struct scene_message *message, uint64_t deadline) {
     return scene_call(SCENE_SYS_RECEIVE, (uintptr_t)message, deadline, 0, 0);
 }
+
+int request_call(uint64_t pid, struct scene_request *request, uint64_t deadline) {
+    return (int)scene_call(SCENE_SYS_REQUEST, SCENE_REQUEST_CALL, pid, (uintptr_t)request, deadline);
+}
+
+int request_next(struct scene_request *request, uint64_t deadline) {
+    return (int)scene_call(SCENE_SYS_REQUEST, SCENE_REQUEST_NEXT, 0, (uintptr_t)request, deadline);
+}
+
+int request_reply(uint64_t token, const void *bytes, size_t size) {
+    return (int)scene_call(SCENE_SYS_REQUEST, SCENE_REQUEST_REPLY, token, (uintptr_t)bytes, size);
+}
+
+int64_t request_peer(uint64_t token) {
+    return scene_call(SCENE_SYS_REQUEST, SCENE_REQUEST_PEER, token, 0, 0);
+}

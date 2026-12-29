@@ -166,6 +166,7 @@ observable completion criteria.
 - [Preempted user migration, inherited affinity and remote fault collection](../development/kernel-threads.md).
   (Initial version complete, `--process --cpus 4` and `--shell --cpus 2`)
 - Cross-CPU mailboxes, grant revocation, eight competing senders and exit cleanup. (Initial version complete, `--ipc --cpus 8`)
+- [Cross-CPU service requests, authorization, deadlines and cleanup](../api/process.md). (Initial version complete, `--shell --cpus 8`)
 - Cross-CPU pipes and shared archive offsets. (Initial version complete, `--shell --cpus 8`)
 - [Cross-CPU block requests and shared FAT32 files](../api/storage.md). (Initial version complete, `--block --slow-disk`, `--files --cpus 8`)
 - Continue shared service concurrency audits. Process lifecycle, paths and controller commands remain on the BSP.

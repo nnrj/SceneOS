@@ -331,7 +331,7 @@ jobs:
       - name: Validate cp, mv, shell pipelines, double arithmetic and redirection
         run: python3 tools/scenectl.py smoke --shell --timeout 45
 
-      - name: Contend for shared archive offsets and pipe reservations across eight CPUs
+      - name: Check service request isolation, shared archive offsets and pipes across eight CPUs
         run: python3 tools/scenectl.py smoke --shell --cpus 8 --timeout 45
 
       - name: Check inherited CPU masks and pinned shell pipelines on virtio-blk
@@ -340,7 +340,7 @@ jobs:
       - name: Check user sleep and shell pipelines under local APIC scheduling
         run: python3 tools/scenectl.py smoke --shell --lapic-scheduler --timeout 45
 
-      - name: Validate shell with PIC and TSC in Release
+      - name: Validate shell, service revocation and request deadlines with PIC and TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --shell --pic --tsc-clock --timeout 45
 
       - name: Exercise the serial shell with a framebuffer and a local scheduler

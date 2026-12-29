@@ -1271,6 +1271,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             f"Pipe write CPU mask: {stream_cpus}",
             f"Archive read CPU mask: {stream_cpus}",
             "All shell pipes reclaimed",
+            "Service FIFO, sender identity, cycles, expiry, faults and revocation verified",
             "Shared archive offsets and concurrent pipe readers and writers verified",
             "Shell multi-stage pipeline and FAT32 redirection verified",
             "Shell mkdir, ls -p, rm and rmdir verified",

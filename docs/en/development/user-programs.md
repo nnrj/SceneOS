@@ -215,6 +215,12 @@ on a bad destination. The parent checks all 16 records for size, contents and
 per-writer order before unlinking. Require read and write CPU masks and
 reclamation on both boots. The host checks the resulting directory tree.
 
+`--shell` also tests [service requests](../api/process.md). Eight clients each
+send sixteen 2048-byte requests. Check FIFO order, kernel-supplied identity,
+zero reply tails, retry after bad buffers, cycle rejection, grants and revocation,
+foreign and late reply rejection, fault exit and cross-CPU cleanup. The mailbox
+remains independent during calls.
+
 `python tools/scenectl.py smoke --shell --cpus 8 --timeout 45` starts eight
 writers and eight readers. Each writer reads 64 records at a shared archive
 offset and sends them down one pipe. Readers report through IPC. The parent

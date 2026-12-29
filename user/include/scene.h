@@ -50,5 +50,9 @@ int fs_guarded(int64_t revision, uint64_t operation, const char *path, uintptr_t
 int puts(const char *text);
 int64_t send_message(uint64_t pid, const void *bytes, size_t size, uint64_t deadline);
 int64_t receive_message(struct scene_message *message, uint64_t deadline);
+int request_call(uint64_t pid, struct scene_request *request, uint64_t deadline);
+int request_next(struct scene_request *request, uint64_t deadline);
+int request_reply(uint64_t token, const void *bytes, size_t size);
+int64_t request_peer(uint64_t token);
 
 #endif

@@ -50,6 +50,20 @@
 #define SCENE_SYS_CPU 43
 #define SCENE_SYS_AFFINITY 44
 #define SCENE_SYS_AUDIO 45
+#define SCENE_SYS_REQUEST 46
+
+#define SCENE_REQUEST_CALL 0U
+#define SCENE_REQUEST_NEXT 1U
+#define SCENE_REQUEST_REPLY 2U
+#define SCENE_REQUEST_PEER 3U
+#define SCENE_REQUEST_MAX 2048U
+
+struct scene_request {
+    uint64_t token, sender, deadline;
+    uint32_t size, reserved;
+    uint8_t bytes[SCENE_REQUEST_MAX];
+};
+_Static_assert(sizeof(struct scene_request) == 2080, "Service request ABI changed");
 
 /* One stream per process. WRITE counts pairs of signed little-endian samples. */
 #define SCENE_AUDIO_RATE 48000U
@@ -221,6 +235,7 @@ struct scene_message {
 #define SCENE_ESPIPE 29
 #define SCENE_EROFS 30
 #define SCENE_EPIPE 32
+#define SCENE_EDEADLK 35
 #define SCENE_ENAMETOOLONG 36
 #define SCENE_ENOSYS 38
 #define SCENE_ENOTEMPTY 39

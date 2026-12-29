@@ -75,6 +75,7 @@ Other calls enable interrupts during execution and mask them again for return. T
 | 43 | CPU | Selector 0 returns the executing CPU index, 1 the available mask and 2 the caller's affinity |
 | 44 | AFFINITY | Replace the caller's user execution mask with a nonempty subset of available CPUs, returning zero |
 | 45 | AUDIO | [Open, write, set gain, drain and close the process PCM stream](audio.md) |
+| 46 | REQUEST | Call a user service, receive a request, reply or check an active caller |
 
 Pass zero for unused arguments. Each process can hold up to 32 regions of
 1 byte through 16 MiB each. Total rounded to 4096 bytes per region cannot
@@ -106,6 +107,30 @@ independently. Affinity offers no privilege separation. Calls 43 and 44 require
 unused arguments to be zero. Invalid selectors, reserved arguments, empty masks
 and unavailable bits return `-SCENE_EINVAL` and leave the mask unchanged.
 Only bit zero is available on a single CPU or in PIC mode.
+
+## Synchronous service requests
+
+Requests share mailbox permissions and parent relationships but use a separate
+queue. Call 46 takes operation, peer or token, user buffer, value and two zeros.
+The 2080-byte `scene_request` contains three 64-bit fields token, sender and
+deadline, a 32-bit size, a zero reserved word and 2048 payload bytes. The
+kernel supplies identity, token and deadline and clears unused bytes. Each
+single-threaded process has at most one outstanding call. Receive in publication
+order. Deadlines are absolute monotonic nanoseconds, with `UINT64_MAX` for no limit.
+
+| Operation | Runtime | Success |
+| --- | --- | --- |
+| 0 | `request_call(pid, &r, deadline)` | Send r.size bytes (1–2048), wait, replace the record and return reply length |
+| 1 | `request_next(&r, deadline)` | Peer zero. Take the next request and return length. Bad copy-out permits retry. Deadline zero polls once |
+| 2 | `request_reply(token, bytes, size)` | Only the receiver can reply, once. Return reply length (1–2048). Bad input address permits retry |
+| 3 | `request_peer(token)` | Other arguments zero. Only the original receiver can query the active caller PID |
+
+Zero-deadline calls return -11 without publication. Errors include -110 timeout,
+-35 call cycle, -22 invalid argument, -14 bad buffer, -13 denied or revoked,
+and -3 service exit or a stale, duplicate or foreign reply. Expiry during receive
+copy-out returns -125. Revocation and expiry invalidate tokens. External effects
+can remain. Check the caller before side effects and reconcile uncertain outcomes
+before retrying.
 
 ## Interprocess messages
 

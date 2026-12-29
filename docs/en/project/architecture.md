@@ -167,11 +167,14 @@ private root and worker. Timer preemption covers both user execution and system
 calls. The parent waits for and reaps normal and fault exits. Each process
 owns a bounded mailbox. Parent and child can send directly. Other senders
 need the receiver's grant. Workers and user programs share monotonic sleep.
+Synchronous services use a separate queue with the same permissions and
+cross-CPU wait lock. The caller owns the request copy. The receiver replies
+using a single-use token. Expiry, revocation and exit terminate waits.
 Kernel join claims ordinary workers exclusively. The process layer collects
 process threads. Each CPU preserves x87, MMX and SSE2 on every switch.
 The switch also preserves FS and GS. Static ELF64 loads initialize PT_TLS for
-the single user thread in each process. Dynamic TLS and scheduling across CPUs
-remain part of dynamic linking and SMP.
+the single migratable user thread in each process. Dynamic TLS remains part of
+dynamic linking.
 
 Limine supplies a [boot filesystem](../development/user-programs.md) as a
 separate module. The kernel indexes read-only files, maps static ELF64 segments
