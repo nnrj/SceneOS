@@ -1380,6 +1380,27 @@ python tools/scenectl.py smoke --mouse --timeout 10
   PCI、virtio-blk、网络、用户程序、普通桌面、显式串口、无屏和两个普通启动。
   早期 `gpu3/` 也验证了双核 AHCI 多窗口。已加 CI，未推送。
 
+### 2026-12-30 暂停点与 VirGL 实验
+
+- 已验收的实现停在 `3b61c00`。普通启动保持固件帧缓冲，显式
+  `.\run.ps1 --virtio-gpu` 走二维驱动。后续图形实验未合入，路线图仍保留 GPU
+  加速、三维合成与 VR Shell。自举部分接续 `6926e4a`。
+- Windows QEMU 11.0.50 本机实验使用 `virtio-gpu-gl-pci` 和
+  `-display egl-headless,gl=es`。来宾读到了两个能力集，VirGL v1 长度 308 字节。
+  给 RGBA8 纹理增加 SCANOUT 绑定后，设备接受了显示输出。最后一次跟踪中
+  第二次 TRANSFER_TO_HOST_3D 的栅栏未在两秒内完成，驱动复位后收到后续
+  完成通知，串口出现 Desktop ready，但 QMP 截图返回 `no surface`。
+  尚未验证稳定画面或渲染加速。继续时先对照宿主显示面与栅栏完成顺序，
+  保留 DMA 同步和超时保护，按像素与交互验收。参见
+  [QEMU VirGL 后端](https://github.com/qemu/qemu/blob/master/hw/display/virtio-gpu-virgl.c)
+  和 [VirGL 渲染器对显示纹理的处理](https://chromium.googlesource.com/chromiumos/third_party/virglrenderer/%2B/refs/heads/master/src/vrend_renderer.c)。
+- 本机 `build/verify/memory-20261229/virgl-3b61c00/` 暂存可重放的 `guest.patch`、
+  驱动副本、`egl_dev.py`、串口与设备跟踪。已核对补丁能应用于该版本。
+  目录由 Git 忽略，清理 build 会丢失实验材料。实验在独立启动树使用 Dev
+  内核，不应以旧截图或临时镜像作为验收依据。
+- 隔离原型后，`gpu-pause/` 的 Dev 二维驱动、Dev 普通启动、Release 普通启动
+  三组通过。两种预设的最后一次构建均为普通配置。
+
 ## 建议下一步
 
 交互目标已达到。M1 初版完成，保留 M2 及以后未完项，并发审计随新模块持续更新。
