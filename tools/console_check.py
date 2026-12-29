@@ -15,20 +15,28 @@ def verify(command: list[str], serial_log: Path, timeout: int, net: str | None =
         endpoint.listen(1)
         endpoint.settimeout(min(10, timeout))
         command = [*command, "-serial", f"tcp:127.0.0.1:{endpoint.getsockname()[1]}"]
+        forward = 0
+        if net:
+            # Expose only this disposable VM's one-shot test listener to
+            # the loopback interface. The user backend remains restricted.
+            with socket.socket() as reservation:
+                reservation.bind(("127.0.0.1", 0))
+                forward = reservation.getsockname()[1]
+            command[command.index("-netdev") + 1] += f",hostfwd=tcp:127.0.0.1:{forward}-:8033"
         deadline = time.monotonic() + timeout
         with subprocess.Popen(command, stdin=subprocess.DEVNULL) as guest:
             try:
                 channel, _ = endpoint.accept()
                 endpoint.close()
                 with channel, serial_log.open("wb", buffering=0) as log:
-                    exercise(channel, log, deadline, net)
+                    exercise(channel, log, deadline, net, forward)
             finally:
                 guest.kill()
                 guest.wait(timeout=5)
     print("COM1 shell editing, pipelines, EOF, respawn and UTF-8 disk paths verified")
 
 
-def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | None) -> None:
+def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | None, forward: int) -> None:
     pending = bytearray()
 
     def until(marker: bytes) -> bytes:
@@ -67,6 +75,25 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
         card = "virtio-net" if net == "virtio" else "e1000"
         check("net info\r", card + " up  52:54:00:12:34:56")
         check("net info | upper\r", "IPV4 10.0.2.15  MASK 255.255.255.0")
+        send(b"echo SceneOS-response | net serve 8033 | upper > /data/stream.txt\r")
+        until(b"Waiting for one TCP connection")
+        with socket.create_connection(("127.0.0.1", forward), timeout=5) as client:
+            client.sendall(b"request from loopback\n")
+            client.shutdown(socket.SHUT_WR)
+            response = bytearray()
+            while True:
+                data = client.recv(256)
+                if not data:
+                    break
+                response.extend(data)
+                if len(response) > 256 or time.monotonic() >= deadline:
+                    raise ValueError("TCP response overrun")
+            if response != b"SceneOS-response\n":
+                raise ValueError(f"TCP response mismatch: {response!r}")
+        until(b"/ $ ")
+        check("cat /data/stream.txt\r", "REQUEST FROM LOOPBACK")
+        check("rm /data/stream.txt\r", "")
+        print("COM1 loopback TCP request, response and half-close verified")
     else:
         check("net info\r", "Network unavailable")
     check("echo serial | upper\r\n", "SERIAL")

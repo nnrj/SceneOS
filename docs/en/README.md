@@ -34,7 +34,7 @@
 - [Input event interfaces](api/input-events.md)
 - [USB xHCI and HID](api/usb.md)
 - [PCM audio output](api/audio.md)
-- [IPv4 service and UDP](api/network.md)
+- [IPv4 service, UDP and TCP](api/network.md)
 - [Kernel thread interfaces](api/kernel-threads.md)
 - [Physical pages and reservations](api/physical.md)
 - [Kernel heap and slab caches](api/heap.md)

@@ -26,4 +26,12 @@ int udp_receive(int socket, struct net_peer *peer, void *data, size_t capacity, 
 int net_parse_ipv4(const char *text, uint32_t *ip);
 int net_resolve(const char *name, uint64_t deadline, uint32_t *ip);
 
+int tcp_connect(const struct net_peer *peer, uint64_t deadline);
+int tcp_listen(uint16_t port);
+int tcp_accept(int listener, struct net_peer *peer, uint64_t deadline);
+int tcp_write(int socket, const void *data, size_t size, uint64_t deadline);
+int tcp_read(int socket, void *data, size_t capacity, uint64_t deadline);
+int tcp_shutdown(int socket);
+int tcp_close(int socket);
+
 #endif

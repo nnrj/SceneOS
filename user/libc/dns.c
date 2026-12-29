@@ -207,6 +207,49 @@ static int open_query(uint64_t until, uint16_t *id) {
     return -SCENE_EADDRINUSE;
 }
 
+enum { TCP_DNS_LIMIT = 4096 };
+
+static int exact(int sock, uint8_t *buffer, unsigned size, uint64_t until, bool writing) {
+    unsigned offset = 0;
+    while (offset < size) {
+        const unsigned left = size - offset;
+        const int n = writing ? tcp_write(sock, buffer + offset, left, until) :
+                                tcp_read(sock, buffer + offset, left, until);
+        if (n <= 0) {
+            return n ? n : -SCENE_EIO;
+        }
+        offset += (unsigned)n;
+    }
+    return 0;
+}
+
+static int fallback(struct lookup *q, const struct net_peer *ns, const uint8_t *question,
+                    unsigned length, uint64_t until) {
+    const int sock = tcp_connect(ns, until);
+    if (sock < 0) {
+        return sock;
+    }
+    uint8_t bytes[TCP_DNS_LIMIT + 2];
+    put16(bytes, (uint16_t)length);
+    memcpy(bytes + 2, question, length);
+    int r = exact(sock, bytes, length + 2, until, true);
+    if (!r) {
+        r = exact(sock, bytes, 2, until, false);
+    }
+    if (!r) {
+        const unsigned n = get16(bytes);
+        r = n > TCP_DNS_LIMIT ? -SCENE_EMSGSIZE : exact(sock, bytes, n, until, false);
+        if (!r) {
+            r = parse(q, bytes, n, get16(question));
+            if (r == IGNORE || r == TRUNCATED) {
+                r = -SCENE_EIO;
+            }
+        }
+    }
+    (void)tcp_close(sock);
+    return r;
+}
+
 static int exchange(struct lookup *q, const struct net_peer *ns, int sock, uint16_t id, uint64_t until) {
     const struct name *name = q->names + q->depth;
     uint8_t question[12 + 255 + 4] = {0};
@@ -236,7 +279,7 @@ static int exchange(struct lookup *q, const struct net_peer *ns, int sock, uint1
             }
             const int answer = parse(q, data, (unsigned)n, id);
             if (answer != IGNORE) {
-                return answer == TRUNCATED ? -SCENE_EMSGSIZE : answer;
+                return answer == TRUNCATED ? fallback(q, ns, question, name->size + 16, until) : answer;
             }
         }
     }

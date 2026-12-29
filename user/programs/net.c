@@ -80,15 +80,102 @@ static uint16_t port_number(const char *s) {
 }
 
 static int report(int code) {
-    text("net  error ");
-    number((uint32_t)-code);
-    text("\n");
+    char error[32] = "net  error ";
+    char digits[10];
+    unsigned n = (unsigned)-code;
+    unsigned count = 0;
+    do {
+        digits[count++] = (char)('0' + n % 10U);
+        n /= 10;
+    } while (n);
+    size_t pos = strlen(error);
+    while (count) {
+        error[pos++] = digits[--count];
+    }
+    error[pos++] = '\n';
+    (void)write_all(2, error, pos);
     return 1;
+}
+
+static uint64_t io_limit(void) {
+    return now() + UINT64_C(30000000000);
+}
+
+static int copy_to_stream(int sock) {
+    uint8_t data[2048];
+    for (;;) {
+        const int64_t count = read(0, data, sizeof(data));
+        if (count < 0) {
+            return (int)count;
+        }
+        if (!count) {
+            return tcp_shutdown(sock);
+        }
+        unsigned at = 0;
+        while (at < (unsigned)count) {
+            const int n = tcp_write(sock, data + at, (unsigned)count - at, io_limit());
+            if (n <= 0) {
+                return n ? n : -SCENE_EIO;
+            }
+            at += (unsigned)n;
+        }
+    }
+}
+
+static int copy_from_stream(int sock) {
+    uint8_t data[2048];
+    for (;;) {
+        const int n = tcp_read(sock, data, sizeof(data), io_limit());
+        if (n <= 0) {
+            return n;
+        }
+        if (write_all(1, data, (size_t)n)) {
+            return -SCENE_EIO;
+        }
+    }
+}
+
+/* A request/response filter. The client sends stdin and half closes.
+ * The server drains the request before sending its own stdin in reply. */
+static int stream(const char *host, uint16_t port) {
+    int sock;
+    if (host) {
+        struct net_peer peer = {.port = port};
+        const int r = net_resolve(host, io_limit(), &peer.address);
+        if (r < 0) {
+            return report(r);
+        }
+        sock = tcp_connect(&peer, io_limit());
+    } else {
+        const int listener = tcp_listen(port);
+        if (listener < 0) {
+            return report(listener);
+        }
+        static const char listening[] = "Waiting for one TCP connection\n";
+        (void)write_all(2, listening, sizeof(listening) - 1);
+        sock = tcp_accept(listener, 0, io_limit());
+        (void)tcp_close(listener);
+    }
+    if (sock < 0) {
+        return report(sock);
+    }
+    int r = host ? copy_to_stream(sock) : copy_from_stream(sock);
+    if (!r) {
+        r = host ? copy_from_stream(sock) : copy_to_stream(sock);
+    }
+    const int closed = tcp_close(sock);
+    return r < 0 || closed < 0 ? report(r < 0 ? r : closed) : 0;
 }
 
 int main(int argc, char **argv) {
     if (argc == 1 || (argc == 2 && !strcmp(argv[1], "info"))) {
         return status();
+    }
+    if (argc == 4 && !strcmp(argv[1], "connect") && port_number(argv[3])) {
+        return stream(argv[2], port_number(argv[3]));
+    }
+    if (argc == 3 && !strcmp(argv[1], "serve") && port_number(argv[2])) {
+        return stream(0, port_number(argv[2]));
     }
     uint32_t address;
     const uint64_t until = now() + UINT64_C(5000000000);
@@ -141,5 +228,6 @@ int main(int argc, char **argv) {
         return n < 0 ? report(n) : 0;
     }
     puts("usage  net [info] | net resolve host | net ping host | net send host port text | net listen port");
+    puts("       net connect host port | net serve port   use pipes or stdin redirection");
     return 2;
 }

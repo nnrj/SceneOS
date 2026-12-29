@@ -16,6 +16,21 @@
 extern struct net_info network;
 extern uint64_t tick;
 
+struct task {
+    uint64_t pid, token, started;
+    struct net_message request;
+};
+
+int respond(struct task *t, int result, unsigned bytes);
+int new_handle(void);
+void tcp_progress(struct task *t);
+void tcp_cancel(uint64_t token);
+bool tcp_input(uint32_t src, const uint8_t *p, unsigned n);
+int tcp_local(const uint8_t *p, unsigned n);
+void tcp_step(void);
+void tcp_reset(void);
+void tcp_reclaim(void);
+
 static inline bool unicast(uint32_t ip) {
     return (ip >> 24) && (ip >> 24) != 127 && (ip >> 24) < 224;
 }

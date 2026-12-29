@@ -9,7 +9,7 @@ API 文档面向驱动、系统服务和应用开发者。现有契约包含启�
 - [输入事件接口](input-events.md)
 - [USB xHCI 与 HID](usb.md)
 - [PCM 音频输出](audio.md)
-- [IPv4 服务与 UDP](network.md)
+- [IPv4 服务、UDP 与 TCP](network.md)
 - [内核线程接口](kernel-threads.md)
 - [物理页分配与保留](physical.md)
 - [内核堆与 slab 对象缓存](heap.md)

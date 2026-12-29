@@ -1252,9 +1252,14 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                      "e1000: polling ready" if arguments.net == "e1000" else
                      "virtio-net: polling ready" if arguments.pic else "virtio-net: MSI-X ready")
         if arguments.network:
+            data_disk.verify_volume(data_path, {"REQUEST.TXT": b"MY REQUEST\n", "REPLY.TXT": b"response\n"})
             if arguments.net == "virtio" and not arguments.pic:
                 expected += ("Network MSI-X delivery verified",)
             expected += ("Entropy bounds and replenishment verified",
+                         "TCP local connect, listen, isolation, backpressure and half close verified",
+                         "TCP wire client, retransmission, persist, wrapped sequence and FIN verified",
+                         "TCP wire listener and peer close verified",
+                         "TCP shell pipes and FAT32 request and reply verified",
                          "Entropy short reads verified", "DNS source, question, compression, retry and aliases verified",
                          "Network service permissions and socket reclamation verified",
                          "Network datagrams, routing and bounds verified",
@@ -1803,7 +1808,7 @@ def parser() -> argparse.ArgumentParser:
     fault_tests.add_argument(
         "--network",
         action="store_true",
-        help="verify DHCP, ARP, ICMP, UDP and DNS over a private Ethernet link",
+        help="verify DHCP, ARP, ICMP, UDP, TCP and DNS over a private Ethernet link",
     )
     fault_tests.add_argument(
         "--audio",

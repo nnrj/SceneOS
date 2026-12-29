@@ -25,7 +25,8 @@ Use `.\run.ps1 --usb` for an xHCI keyboard and absolute tablet, or
 For [IPv4 networking](docs/en/development/network.md), boot with
 `.\run.ps1 --net` or `.\run.ps1 --net e1000`. In Terminal, use `net info` to
 check the lease, gateway and counters. `net resolve example.org` looks up
-an IPv4 address. Ordinary boots leave networking off.
+an IPv4 address. `net connect` and `net serve` exchange TCP streams using
+shell pipes or redirection. Ordinary boots leave networking off.
 
 For [HDA playback](docs/en/development/audio.md), start
 `.\run.ps1 --audio --wav .\sample.wav` with your own 16-bit PCM file.

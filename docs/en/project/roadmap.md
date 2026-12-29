@@ -176,7 +176,7 @@ observable completion criteria.
 - Extend USB devices, hubs, audio routing and storage controllers as needed.
 - [virtio-net, e1000, DHCPv4, ARP, ICMP and UDP](../development/network.md). (Initial QEMU version complete, `--network`)
 - [virtio-rng, DNS A records and alias following](../api/network.md). (Initial UDP version complete, `--network`)
-- Continue TCP, DNS truncation fallback and applications. Hardware validation remains open.
+- [TCP, DNS truncation fallback and shell streams](../development/network.md). (Initial version complete, `--network`, `--headless --net`, hardware and long-run checks pending)
 - AI service, structured operations, permissions, and auditing.
 - Dynamic linking, application bundles, and side-by-side runtimes.
 - Stable ABI, self-hosting toolchain, and continuous legacy compatibility.

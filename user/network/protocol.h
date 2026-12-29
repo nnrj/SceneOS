@@ -3,7 +3,10 @@
 
 #include <net.h>
 
-enum net_method { NET_INFO = 1, NET_PING, UDP_OPEN, UDP_CLOSE, UDP_SEND, UDP_RECEIVE };
+enum net_method {
+    NET_INFO = 1, NET_PING, UDP_OPEN, UDP_CLOSE, UDP_SEND, UDP_RECEIVE,
+    TCP_CONNECT, TCP_LISTEN, TCP_ACCEPT, TCP_WRITE, TCP_READ, TCP_SHUTDOWN, TCP_CLOSE
+};
 
 struct net_message {
     uint32_t version, method;

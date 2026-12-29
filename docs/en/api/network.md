@@ -1,4 +1,4 @@
-# IPv4 service and UDP
+# IPv4 service, UDP and TCP
 
 [Startup and checks](../development/network.md) · [Requests](process.md) · [Boot options](boot-contract.md)
 
@@ -55,8 +55,34 @@ and 255 bytes on the wire. Use the first DHCP DNS server, follow at most eight
 aliases under a single absolute deadline and send at most three UDP questions per
 name. The [random source](process.md) supplies ports and transaction IDs.
 No address or DNS returns -100, absent entropy -19, missing name or record -2,
-alias loops and server errors -5, truncation -90. Errors leave the output untouched.
+alias loops and server errors -5. A UDP response with TC triggers TCP retry to
+the same server. Read a two-byte length prefix and return -90 above 4096 bytes.
+Errors leave the output untouched.
 There is no cache, suffix search or DNSSEC validation.
+
+## TCP streams
+
+Use the same `<net.h>` and synchronous requests. Only the owning PID can use a
+handle. Address and port representations match UDP. Port spaces are independent.
+Deadlines use absolute monotonic nanoseconds. Listen, shutdown and close use two seconds.
+
+| Call | Result |
+| --- | --- |
+| `tcp_connect(&peer, deadline)` | Positive handle after handshake. Refusal returns -111. Timeout cancels the handshake |
+| `tcp_listen(port)` | Listener handle on a local port from 1024 to 65535. Rebinding returns -98 |
+| `tcp_accept(listener, &peer, deadline)` | Separate connected handle and optional peer. Closing the listener preserves accepted connections |
+| `tcp_write(handle, data, size, deadline)` | Bytes queued, possibly short. Waits for space. Returns -32 after write shutdown |
+| `tcp_read(handle, data, capacity, deadline)` | Ordered bytes, possibly short. With nonzero capacity, zero signals EOF after all data has been read |
+| `tcp_shutdown(handle)` | Stop writes, send FIN after draining. Reads remain available |
+| `tcp_close(handle)` | Release the handle. Unread data causes reset. Otherwise the service drains and closes in the background |
+
+Each read or write moves at most 1472 bytes. Loop over longer streams. A successful
+write means the service accepted data. Wait for an application response to confirm
+processing. A reset returns -104, a wrong handle type -107 and a stale or foreign
+handle -9. A timed out read consumes no data. Unaccepted connections and half-open
+connections share a four-entry backlog. There are 24 TCP slots including listeners,
+handshakes and closing connections. Each connection has separate 8192-byte send and
+receive rings. Exit reclamation and lease invalidation follow the UDP rules.
 
 ## Protocol
 

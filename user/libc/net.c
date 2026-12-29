@@ -113,6 +113,68 @@ int udp_receive(int socket, struct net_peer *peer, void *data, size_t capacity, 
     return r;
 }
 
+int tcp_connect(const struct net_peer *peer, uint64_t deadline) {
+    if (!peer) {
+        return failure(SCENE_EINVAL);
+    }
+    struct net_message m = {.method = TCP_CONNECT, .peer = *peer};
+    return invoke(&m, deadline);
+}
+
+int tcp_listen(uint16_t port) {
+    struct net_message m = {.method = TCP_LISTEN, .peer.port = port};
+    return invoke(&m, short_deadline());
+}
+
+int tcp_accept(int listener, struct net_peer *peer, uint64_t deadline) {
+    struct net_message m = {.method = TCP_ACCEPT, .socket = listener};
+    const int n = invoke(&m, deadline);
+    if (n > 0 && peer) {
+        *peer = m.peer;
+    }
+    return n;
+}
+
+int tcp_write(int socket, const void *data, size_t size, uint64_t deadline) {
+    if (!data && size) {
+        return failure(SCENE_EINVAL);
+    }
+    struct net_message m = {.method = TCP_WRITE, .socket = socket,
+        .length = size > sizeof(m.payload.bytes) ? sizeof(m.payload.bytes) : (uint32_t)size};
+    if (m.length) {
+        memcpy(m.payload.bytes, data, m.length);
+    }
+    const int n = invoke(&m, deadline);
+    return n > 0 && (size_t)n > size ? failure(SCENE_EIO) : n;
+}
+
+int tcp_read(int socket, void *data, size_t capacity, uint64_t deadline) {
+    if (!data && capacity) {
+        return failure(SCENE_EINVAL);
+    }
+    struct net_message m = {.method = TCP_READ, .socket = socket,
+        .capacity = capacity > sizeof(m.payload.bytes) ? sizeof(m.payload.bytes) : (uint32_t)capacity};
+    const int n = invoke(&m, deadline);
+    if (n <= 0) {
+        return n;
+    }
+    if (m.length != (unsigned)n || (size_t)n > capacity) {
+        return failure(SCENE_EIO);
+    }
+    memcpy(data, m.payload.bytes, m.length);
+    return n;
+}
+
+int tcp_shutdown(int socket) {
+    struct net_message m = {.method = TCP_SHUTDOWN, .socket = socket};
+    return invoke(&m, short_deadline());
+}
+
+int tcp_close(int socket) {
+    struct net_message m = {.method = TCP_CLOSE, .socket = socket};
+    return invoke(&m, short_deadline());
+}
+
 int net_parse_ipv4(const char *text, uint32_t *ip) {
     uint32_t result = 0;
     if (!text || !ip) {

@@ -4,6 +4,9 @@
 #define LOCAL UINT32_C(0xc000020f)
 #define REMOTE UINT32_C(0xc633640a)
 
+int tcp_test(void);
+int tcp_test_child(void);
+
 static uint64_t deadline(void) {
     return clock_ns() + 3 * SECOND;
 }
@@ -134,9 +137,9 @@ static int dns(void) {
     CHECK(net_resolve("missing.test", deadline(), &address) == -SCENE_ENOENT);
     CHECK(net_resolve("empty.test", deadline(), &address) == -SCENE_ENOENT);
     CHECK(net_resolve("cycle.test", deadline(), &address) == -SCENE_EIO);
-    CHECK(net_resolve("large.test", deadline(), &address) == -SCENE_EMSGSIZE);
+    CHECK(net_resolve("huge.test", deadline(), &address) == -SCENE_EMSGSIZE);
     CHECK(address == REMOTE);
-    const char *names[] = {"AlIaS.test.", "step.test", "source.test", "invalid.test"};
+    const char *names[] = {"AlIaS.test.", "step.test", "source.test", "invalid.test", "large.test"};
     for (unsigned i = 0; i < sizeof(names) / sizeof(names[0]); ++i) {
         address = 0;
         CHECK(net_resolve(names[i], deadline(), &address) == 0 && address == REMOTE);
@@ -162,6 +165,9 @@ static int commands(void) {
 }
 
 int main(int argc, char **argv) {
+    if (argc == 2 && !strcmp(argv[1], "tcp")) {
+        return tcp_test_child();
+    }
     if (argc == 2 && !strcmp(argv[1], "owner")) {
         struct scene_message m;
         int foreign;
@@ -203,6 +209,7 @@ int main(int argc, char **argv) {
     CHECK(!net_ping(REMOTE, deadline(), 0));
     puts("Network lease expiry, reacquisition and handle invalidation verified");
     CHECK(!dns());
+    CHECK(!tcp_test());
     CHECK(info.invalid >= 5 && info.overflows == 1 && info.nic.received > 72 && info.nic.transmitted > 72);
     if (info.nic.interrupts) {
         puts("Network MSI-X delivery verified");

@@ -167,6 +167,9 @@ int ip_send(uint32_t dst, uint8_t type, const uint8_t *payload, unsigned n) {
     put16(packet + 10, checksum(packet, IP_HEADER, 0));
     memcpy(packet + IP_HEADER, payload, n);
     if (dst == network.address && dst) {
+        if (type == 6) {
+            return tcp_local(payload, n);
+        }
         return ip_input(packet, IP_HEADER + n) ? 0 : -SCENE_EIO;
     }
     return send_frame(mac, 0x0800, packet, n + IP_HEADER);
@@ -242,6 +245,8 @@ static bool ip_input(const uint8_t *p, unsigned n) {
         } else if (mine && host_address(src)) {
             udp_input(src, port, dest, p + 8, n - 8);
         }
+    } else if (mine && type == 6 && host_address(src)) {
+        return tcp_input(src, p, n);
     } else if (mine && type == 1 && host_address(src)) {
         if (n < 8 || checksum(p, n, 0)) {
             return false;

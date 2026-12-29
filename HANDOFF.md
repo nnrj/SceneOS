@@ -1192,6 +1192,16 @@ python tools/scenectl.py smoke --mouse --timeout 10
 - rng1 两组，dns1 两组，dns2 最终十一组均通过。含限速短读、两种网卡、
   MSI-X 与轮询、PCI、八核、USB、串口、桌面、Shell 无随机源与双配置普通启动。
 
+### M6 TCP 与终端双向传输
+
+- `net connect` 与 `net serve` 支持半关闭、管道和重定向，示例见[网络验收](docs/zh/development/network.md)。
+  DNS 支持截断后通过 TCP 重试。连接归属、短读短写和资源上限见[接口](docs/zh/api/network.md)。
+- tcp1 既有协议、tcp2 双进程本机测试通过。tcp3 发现部分确认后继续发新数据，
+  修复为优先恢复缺口。tcp4 暴露测试早于服务发完 FIN 停机，补对端确认。
+  tcp5 四组通过。tcp6 磁盘核验按大写短名修正，tcp7 四组含主机回环互通通过。
+  tcp8 最终十一组含四组独立以太网、两组普通 COM1 主机 TCP 互通、桌面、Shell
+  和双配置普通启动。尚未验证实机、完整 RFC 一致性、长时拥塞和公网。
+
 ## 建议下一步
 
 交互目标已达到。M1 初版完成，保留 M2 及以后未完项，并发审计随新模块持续更新。
@@ -1200,7 +1210,7 @@ python tools/scenectl.py smoke --mouse --timeout 10
    保留 M2 真机电源状态与变频验收。
 2. M4 初版完成。Files 已接入现有 VFS，三种磁盘路径共用块队列与日志。
 3. M5 定宽桌面初版完成。M6 已接入 PCI、MSI-X、DMA、virtio-blk 和跨核块请求。
-   USB HID、HDA 输出、AHCI、两种网卡、IPv4 数据报与 DNS 初版已接入。接续 TCP、DNS 截断回退和应用，
+   USB HID、HDA 输出、AHCI、两种网卡、IPv4、DNS 和 TCP 初版已接入。接续用户态 aid、JSON 协议、授权与审计，
    持续完善共享服务并发与 ACPI，保留路线图远期工作。
 
 每个阶段都应同步：实现、自动化 QEMU 验收、CI、中英文项目/开发/API 文档。

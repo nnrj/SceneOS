@@ -34,7 +34,7 @@
 - [输入事件接口](api/input-events.md)
 - [USB xHCI 与 HID](api/usb.md)
 - [PCM 音频输出](api/audio.md)
-- [IPv4 服务与 UDP](api/network.md)
+- [IPv4 服务、UDP 与 TCP](api/network.md)
 - [内核线程接口](api/kernel-threads.md)
 - [物理页分配与保留](api/physical.md)
 - [内核堆与 slab 对象缓存](api/heap.md)

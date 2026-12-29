@@ -48,12 +48,166 @@ def options(data):
     raise ValueError("DHCP options did not terminate")
 
 
+class TcpPeer:
+    """Independent endpoint for controlled segment loss, reordering and DNS framing."""
+
+    def __init__(self, peer, local, remote, address):
+        self.peer = peer
+        self.port = local
+        self.to = remote
+        self.address = address
+        self.seq = 0xfffffc00
+        self.ack = 0
+        self.content = bytearray()
+        self.opened = False
+        self.reset_challenge = False
+        self.closed = False
+        self.response = False
+        self.window = 0 if local == 8010 else 4096
+        self.lost = None
+
+    def send(self, flags, data=b"", offset=0, bad=False):
+        options = pack("!BBH", 2, 4, 512) if flags & 2 else b""
+        header = pack("!HHIIHHHH", self.port, self.to, (self.seq + offset) & 0xffffffff,
+                      self.ack if flags & 16 else 0, (20 + len(options)) * 1024 + flags,
+                      self.window, 0, 0)
+        packet = header + options + data
+        crc = checksum(pseudo(self.address, GUEST, 6, len(packet)) + packet)
+        self.peer.ip(6, packet[:16] + pack("!H", crc ^ int(bad)) + packet[18:], self.address)
+
+    def start(self, seq):
+        self.ack = (seq + 1) & 0xffffffff
+        if self.port == 8012:
+            self.send(20)
+            self.peer.sent.add("refused")
+        elif self.port == 8013:
+            self.peer.sent.add("cancel")
+        else:
+            self.send(18)
+            self.seq += 1
+
+    def dns(self):
+        if len(self.content) < 2 or len(self.content) < 2 + unpack_from("!H", self.content)[0]:
+            return
+        data = bytes(self.content)
+        check(len(data) == 2 + unpack_from("!H", data)[0], "wrong DNS TCP prefix")
+        question = data[14:]
+        check(question in (b"\5large\4test\0\0\1\0\1", b"\4huge\4test\0\0\1\0\1"),
+              "unexpected DNS over TCP")
+        if question[0] == 4:
+            reply = pack("!H", 4097)
+            self.peer.sent.add("limit")
+        else:
+            answer = data[2:4] + pack("!5H", 0x8180, 1, 1, 0, 1) + question
+            answer += b"\xc0\x0c" + pack("!HHIH", 1, 1, 60, 4) + REMOTE
+            answer += b"\xc0\x0c" + pack("!HHIH", 16, 1, 60, 602) + (b"\xc8" + b"x"*200)*2 + b"\xc7" + b"z"*199
+            reply = pack("!H", len(answer)) + answer
+            self.peer.sent.add("tcp-dns")
+        self.send(16, reply[:1])
+        self.send(17, reply[1:], 1)
+        self.seq = (self.seq + len(reply) + 1) & 0xffffffff
+        self.response = True
+
+    def inbound(self, seq, ack, flags, data):
+        if flags & 2:
+            check(flags & 16 and ack == self.seq, "listener did not acknowledge SYN")
+            self.ack = (seq + 1) & 0xffffffff
+            self.opened = True
+            self.send(16)
+            self.send(17, b"request!")
+            self.seq += 9
+            return
+        check(self.opened and flags & 16 and ack == self.seq, "wrong server ACK")
+        check(seq == self.ack, "wrong server sequence")
+        if data:
+            self.content.extend(data)
+            self.ack = (self.ack + len(data)) & 0xffffffff
+            self.send(16)
+        if flags & 1:
+            check(self.content == b"response!", "wrong listener payload")
+            self.ack = (self.ack + 1) & 0xffffffff
+            self.send(16)
+            self.peer.sent.add("accepted")
+
+    def client(self, seq, ack, flags, data):
+        if flags & 2:
+            check(not flags & 16, "invalid active open")
+            self.start(seq)
+            return
+        check(flags & 16 and not flags & 4, "missing ACK or unexpected reset")
+        if not self.opened:
+            check(seq == self.ack and ack == self.seq, "wrong handshake ACK")
+            self.opened = True
+        if self.port == 8014:
+            if data:
+                check(data == b"abort", "reset request mismatch")
+                self.ack = (self.ack + len(data)) & 0xffffffff
+                self.reset_challenge = True
+                self.send(20, offset=1)
+            elif self.ack == seq and self.reset_challenge:
+                self.send(20)
+                self.peer.sent.add("reset")
+            return
+        if self.response:
+            if flags & 1:
+                check(self.port == 53 and seq == self.ack, "bad DNS close")
+                self.ack = (self.ack + 1) & 0xffffffff
+                self.send(16)
+            if self.port == 8010 and ack == self.seq:
+                if not self.closed:
+                    self.send(17, offset=-1)  # Duplicate FIN in TIME_WAIT.
+                    self.closed = True
+                else:
+                    self.peer.sent.add("time-wait")
+            return
+        if not self.window and data:
+            check(len(data) == 1 and seq == self.ack, "missing zero-window probe")
+            self.window = 4096
+            self.send(16)
+            self.peer.sent.add("probe")
+            return
+        if data:
+            check(len(data) <= 512, "peer MSS exceeded")
+            if self.port == 8010 and len(self.content) >= 1 and self.lost is None:
+                self.lost = seq
+                return
+            if seq != self.ack:
+                self.send(16)
+                return
+            if self.lost == seq:
+                self.peer.sent.add("retransmit")
+            self.ack = (self.ack + len(data)) & 0xffffffff
+            self.content.extend(data)
+            if self.port == 53:
+                self.dns()
+                if self.response:
+                    return
+            self.send(16)
+        if flags & 1:
+            check(self.port == 8010 and seq == self.ack and not data and
+                  self.content == bytes((17 * i + 8) & 255 for i in range(12033)),
+                  "wrong stream length, data or FIN")
+            self.ack = (self.ack + 1) & 0xffffffff
+            self.send(16)
+            reply = bytes((23 * i + 9) & 255 for i in range(2933))
+            self.send(16, b"wrong bytes", bad=True)
+            self.send(16, reply[1050:2150], 1050)
+            self.send(17, reply[2150:], 2150)
+            self.send(16, reply[1050:2150], 1050)
+            self.send(16, reply[:1200])
+            self.seq = (self.seq + len(reply) + 1) & 0xffffffff
+            self.response = True
+            self.peer.sent.add("shuffled")
+
+
 class Peer:
     def __init__(self, wire):
         self.wire = wire
         self.sent = set()
         self.exchanges = 0
         self.domains = set()
+        self.streams = {}
+        self.barrier = 0
         self.retry = False
         self.listener = 0
         self.expiring = self.reacquire = False
@@ -185,7 +339,7 @@ class Peer:
             result = answer()
         elif label == b"cycle":
             result = answer(record(ptr, 5, ptr))
-        elif label == b"large":
+        elif label in (b"large", b"huge"):
             result = answer(flags=0x8380)
         elif label == b"source":
             self.udp(53, port, wrong, GATEWAY)
@@ -205,6 +359,28 @@ class Peer:
             result = valid
         self.udp(53, port, result, DNS)
 
+    def tcp(self, dest, data):
+        check(len(data) >= 20 and not checksum(pseudo(GUEST, dest, 6, len(data)) + data),
+              "bad outbound TCP checksum")
+        port, target, seq, ack, control, window = unpack_from("!HHIIHH", data)
+        flags = control & 255
+        size = (control >> 12) * 4
+        check(target in (53, 8010, 8012, 8013, 8014, 8022) and dest == (DNS if target == 53 else REMOTE),
+              "unknown TCP service")
+        check(20 <= size <= len(data) and window <= 8192, "invalid TCP header")
+        key = port, target
+        if flags & 2:
+            check(data[20:size] == b"\2\4\5\xb4", "wrong MSS")
+            if target != 8022:
+                check(port >= 49152, "unexpected client port")
+                self.streams[key] = TcpPeer(self, target, port, dest)
+        check(key in self.streams, "no matching TCP stream")
+        conn = self.streams[key]
+        if target == 8022:
+            conn.inbound(seq, ack, flags, data[size:])
+        else:
+            conn.client(seq, ack, flags, data[size:])
+
     def input(self, frame):
         check(60 <= len(frame) <= 1514 and frame[6:12] == CLIENT, "bad Ethernet source or length")
         mac = frame[:6]
@@ -218,6 +394,9 @@ class Peer:
               "invalid IPv4 header")
         src, dest, data = p[12:16], p[16:20], p[20:length]
         check(mac == (b"\xff" * 6 if dest == ALL else ROUTER), "wrong next hop")
+        if p[9] == 6 and src == GUEST:
+            self.tcp(dest, data)
+            return
         if p[9] == 1:
             check(src == GUEST and dest == REMOTE and not data[1] and not checksum(data), "bad ICMP")
             if data[0] == 8:
@@ -238,6 +417,17 @@ class Peer:
             self.dns(port, data[8:])
             return
         check(src == GUEST and dest == REMOTE, "wrong UDP route")
+        if target == 9004:
+            check(data[8:] == b"done", "invalid stream barrier")
+            self.barrier = port
+            return
+        if target == 9003:
+            check(data[8:] == b"start", "invalid listener control")
+            conn = TcpPeer(self, 8022, 8021, REMOTE)
+            self.streams[(8021, 8022)] = conn
+            conn.send(2)
+            conn.seq += 1
+            return
         if target == 9002:
             check(port == 7000 and data[8:] == b"expire" and "renew" in self.sent,
                   "unexpected lease test")
@@ -260,16 +450,21 @@ class Peer:
         self.exchanges += 1
 
     def step(self):
+        if self.barrier and "accepted" in self.sent and "time-wait" in self.sent:
+            self.udp(9004, self.barrier, b"confirmed")
+            self.barrier = 0
         if self.listener and time.monotonic() >= self.listener:
             self.udp(9000, 9001, b"Incoming datagram from peer\n")
             self.listener = time.monotonic() + 0.3
             self.sent.add("listen")
 
     def finish(self):
-        check(self.domains == set(b"silent missing empty cycle large alias step host source invalid".split()),
+        check(self.domains == set(b"silent missing empty cycle large huge alias step host source invalid".split()),
               "missing DNS requests")
         required = {"discover", "request", "renew", "arp", "reply", "ping", "echo",
-                    "listen", "send", "timeout", "unanswered", "rebind", "reacquire"}
+                    "listen", "send", "timeout", "unanswered", "rebind", "reacquire", "limit",
+                    "tcp-dns", "refused", "cancel", "probe", "retransmit", "time-wait",
+                    "shuffled", "accepted", "reset"}
         check(self.exchanges == 72 and not required - self.sent,
               f"missing {required - self.sent}, got {self.exchanges} datagrams")
 

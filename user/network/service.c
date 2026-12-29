@@ -16,16 +16,15 @@ struct endpoint {
     struct packet queue[PACKETS];
 };
 
-struct task {
-    uint64_t pid, token, started;
-    struct net_message request;
-};
-
 static struct endpoint endpoints[SOCKETS];
 static struct task pending[PENDING];
 static uint32_t handle;
 static uint16_t ephemeral = 49152;
 static uint64_t reap_at;
+
+int new_handle(void) {
+    return handle < INT32_MAX ? (int)++handle : -SCENE_ENOSPC;
+}
 
 static struct endpoint *find(uint64_t pid, int id) {
     for (unsigned i = 0; i < SOCKETS; ++i) {
@@ -52,10 +51,11 @@ static void reclaim(void) {
             e->pid = 0;
         }
     }
+    tcp_reclaim();
     reap_at = tick + SECOND;
 }
 
-static int respond(struct task *t, int result, unsigned bytes) {
+int respond(struct task *t, int result, unsigned bytes) {
     struct net_message *m = &t->request;
     m->result = result;
     m->length = bytes;
@@ -87,7 +87,7 @@ static void open_socket(struct task *t) {
         if (!e->pid) {
             e->port = port;
             e->pid = t->pid;
-            e->handle = (int)++handle;
+            e->handle = new_handle();
             e->head = e->count = 0;
             if (!respond(t, e->handle, 0)) {
                 e->pid = 0;
@@ -151,6 +151,9 @@ void echo_input(uint32_t src, const uint8_t *p, unsigned n) {
 static void progress(struct task *t) {
     struct net_message *m = &t->request;
     if (request_peer(t->token) != (int64_t)t->pid) {
+        if (m->method == TCP_CONNECT) {
+            tcp_cancel(t->token);
+        }
         t->token = 0;
         return;
     }
@@ -169,6 +172,10 @@ static void progress(struct task *t) {
         } else {
             ping(t);
         }
+        return;
+    }
+    if (m->method >= TCP_CONNECT) {
+        tcp_progress(t);
         return;
     }
     if (m->method == UDP_OPEN) {
@@ -222,9 +229,10 @@ void service_call(const struct scene_request *r) {
         return;
     }
     memcpy(m, r->bytes, r->size);
-    if (m->version != 1 || m->method < NET_INFO || m->method > UDP_RECEIVE ||
+    if (m->version != 1 || m->method < NET_INFO || m->method > TCP_CLOSE ||
         m->length != r->size - NET_HEADER || m->length > NET_UDP_MAX ||
-        (m->method != UDP_SEND && m->length) || m->capacity > NET_UDP_MAX ||
+        (m->method != UDP_SEND && m->method != TCP_WRITE && m->length) ||
+        m->capacity > NET_UDP_MAX ||
         m->peer.reserved || m->result) {
         (void)respond(t, -SCENE_EINVAL, 0);
     } else if (t == &reject) {
@@ -241,12 +249,14 @@ void service_reset(void) {
         }
     }
     memset(endpoints, 0, sizeof(endpoints));
+    tcp_reset();
 }
 
 void service_step(void) {
     if (tick >= reap_at) {
         reclaim();
     }
+    tcp_step();
     for (unsigned i = 0; i < PENDING; ++i) {
         if (pending[i].token) {
             progress(pending + i);
