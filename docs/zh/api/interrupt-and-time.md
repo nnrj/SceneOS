@@ -67,6 +67,9 @@ vector 或 GSI。一个 line 只能注册一个 handler；接口尚未提供共�
   invariant TSC。
 - `scene_clock_source_frequency_hz()`：返回当前来源频率。
 - `scene_clock_monotonic_ns()`：返回从校准原点开始的纳秒数。
+- `scene_clock_get_cpu_sync(index, out)` 在 CPU 初始化完成后提供本核 TSC 有符号
+  校正量 `correction_ticks` 和对应往返窗口 `round_trip_ticks`，单位均为计数器周期。
+  共享 HPET 或 BSP 两项均为零。未就绪、索引无效或空指针返回 false，输出不变。
 - `scene_clock_get_diagnostics(out)`：复制本次初始化的诊断快照；时钟未就绪或
   参数为空时返回 `false`，不写入目标。
 - `scene_clock_tsc_check_name()`：返回当前 TSC 交叉校验状态的诊断字符串。
@@ -83,7 +86,7 @@ vector 或 GSI。一个 line 只能注册一个 handler；接口尚未提供共�
 ppm（5%），以声明频率为基准。该状态只用于诊断，不改变时钟选择。
 
 返回值不代表 wall clock，也不含时区或日期。当前只接受 64 位 HPET 主计数器；
-非 invariant TSC 上只保证当前 BSP 运行期间读数不倒退，不保证长期速率准确。
+读数在本次启动的所有在线核之间非递减。非 invariant TSC 仍可能存在长期速率误差。
 `scene_clock_source_stable()` 的 invariant 判定与频率交叉校验是不同维度，
 不能用一个布尔值替代完整诊断。HPET 可用时，TSC 测量失败不会使初始化失败。
 

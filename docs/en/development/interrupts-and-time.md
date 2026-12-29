@@ -112,6 +112,27 @@ of directly multiplying `elapsed * 1,000,000,000`. The clock origin is source
 initialization, not boot or the Unix epoch. Longer-window clock accuracy
 checks remain future work.
 
+## Monotonic time across processors
+
+A shared HPET needs no per-CPU adjustment. With TSC fallback the BSP starts
+16 rounds of sampling after AP startup and before parallel thread dispatch.
+Following [Intel's RDTSC ordering guidance](https://intel.github.io/SDM/instruction/RDTSC.html),
+LFENCE brackets the counter read. The BSP reads its counter before publishing
+the request and after receiving the AP's sample. Each AP keeps the shortest
+round trip. A sample inside the BSP window retains zero correction. Otherwise
+the adjustment is the midpoint minus the AP sample. Hardware counters stay intact.
+
+Reading the TSC with local interrupts masked pairs the sample with the right
+CPU. Apply its signed adjustment, clamp pre-origin readings to zero and saturate
+nanosecond overflow at UINT64_MAX. Atomic compare-and-exchange maintains one
+nanosecond floor for both sources. The clock may plateau after a backward jump.
+Startup sampling cannot rule out [drift or sleep effects](https://docs.kernel.org/virt/kvm/x86/timekeeping.html).
+
+`smoke --smp --cpus 8 --tsc-clock` checks each CPU snapshot and passes a timestamp
+around the CPUs for 16 rounds, requiring ordered reads and forward progress.
+Omit `--tsc-clock` for shared HPET. `--clock-check` covers both correction signs,
+minimum-window selection, early samples, regressions and saturation.
+
 ## Optional BSP Local APIC timer
 
 `scene/local_timer.h` provides a hardware-interrupt event counter separate from

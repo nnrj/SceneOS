@@ -113,6 +113,7 @@
 - 现代 virtio-blk 数据盘、缓存刷新、错误处理、日志恢复和桌面操作。（初版完成，[验收](../development/pci.md)）
 - MADT 处理器匹配、离线插槽与多 IOAPIC 路由。（[初版验收](../development/interrupts-and-time.md)，双控制器实机投递待验）
 - 继续完善 ACPI、设备热插拔、IOMMU 和更多驱动。
+- [跨核单调时间](../development/interrupts-and-time.md)、启动 TSC 偏差测量和校正。（初版完成，长期漂移待验）
 - SMP 多核线程调度、迁移和负载均衡。M1 已接入 AP 启动和同步任务。
 - USB、音频和现代存储，继续推进 AHCI。
 - 网络栈及 virtio-net/e1000。

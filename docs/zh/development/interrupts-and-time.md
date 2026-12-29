@@ -86,6 +86,23 @@ invariant 标志均不构成跨 CPU 同步、迁移安全或真机长期精度�
 `elapsed * 1,000,000,000` 直接溢出。时钟原点是来源初始化完成时刻，不是开机
 或 Unix epoch。更长窗口的时钟精度仍待验证。
 
+## 跨核单调性
+
+所有核共用 HPET 时无需校正。使用 TSC 回退时，AP 上线后、发布并行线程前，
+BSP 发起 16 轮请求。按 [Intel 的 RDTSC 顺序约束](https://intel.github.io/SDM/instruction/RDTSC.html)
+在指令前后放置 LFENCE。每轮由 BSP 先读时间、发布序号，AP 读本地计数器并回执，
+BSP 收到后再次采样。每核选择往返最短的一轮。AP 样本落在 BSP 两次读数之间时
+保留零偏移，否则取区间中点减去 AP 样本。计算仅校正读数，保持硬件计数器原值。
+
+读 TSC 时短暂关闭本地中断，使 CPU 索引和样本对应。先应用本核有符号校正，
+原点之前按零处理，换算溢出饱和到 UINT64_MAX。两种来源都用原子比较交换
+维护全局纳秒下限。时钟回退时读数可能暂时持平。启动测量不能排除
+[长期漂移与休眠影响](https://docs.kernel.org/virt/kvm/x86/timekeeping.html)。
+
+`smoke --smp --cpus 8 --tsc-clock` 检查各核校正快照，按核交接时间戳 16 轮，
+验证全程非递减且最终有进展。去掉 `--tsc-clock` 验证共享 HPET。
+`--clock-check` 单测双向校正、短窗口选择、原点前读数、回退与饱和。
+
 ## 可选 BSP Local APIC timer
 
 `scene/local_timer.h` 提供硬件中断事件计数器，独立于单调时钟和软件定时器队列。

@@ -1253,6 +1253,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         expected += (
             "MADT processor identities, overrides and GSI ranges: verified",
             "Independent AP stacks and shared kernel root: verified",
+            "Monotonic clock handoff across all CPUs: verified",
             "Concurrent heap, slab and physical allocations: verified",
             "Remote TLB invalidation and frame reuse: verified",
             "SMP memory test: verified",

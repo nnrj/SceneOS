@@ -36,6 +36,24 @@ bool scene_clock_self_test(void) {
         }
     }
 
+    struct scene_clock_cpu_sync sample = {.round_trip_ticks = UINT64_MAX};
+    uint64_t floor = 45;
+    if (!scene_clock_sample(&sample, 100, 160, 120) || sample.correction_ticks != -50 ||
+        scene_clock_sample(&sample, 90, 99, 125) || sample.round_trip_ticks != 20 ||
+        !scene_clock_sample(&sample, 100, 50, 110) || sample.correction_ticks != 55 ||
+        !scene_clock_sample(&sample, 100, 105, 106) || sample.correction_ticks != 0 ||
+        scene_clock_sample(&sample, 6, 5, 4) || scene_clock_sample(&sample, 0, UINT64_MAX, 1) ||
+        !scene_clock_sample(&sample, UINT64_MAX - 4, UINT64_MAX - 5, UINT64_MAX) ||
+        sample.correction_ticks != 3 || scene_clock_elapsed(19, -12, 20) ||
+        scene_clock_elapsed(19, 12, 20) != 11 || scene_clock_elapsed(19, INT64_MIN, 0) ||
+        scene_clock_elapsed(UINT64_MAX, 8, 2) != UINT64_MAX - 2 ||
+        scene_clock_to_ns(1, 10000000U) != 100 ||
+        scene_clock_to_ns(UINT64_C(18446744073709552), 1000000U) != UINT64_MAX ||
+        scene_clock_publish(&floor, 11) != 45 || scene_clock_publish(&floor, 55) != 55 ||
+        scene_clock_publish(&floor, 50) != 55 || floor != 55) {
+        return false;
+    }
+
     static const struct {
         uint64_t reported_hz;
         uint64_t measured_hz;

@@ -200,6 +200,9 @@ jobs:
       - name: Validate MADT processor identities with six additional offline slots
         run: python3 tools/scenectl.py smoke --smp --cpus 2 --cpu-slots 8 --lapic-scheduler --timeout 35
 
+      - name: Validate eight-way ordered TSC handoff with scheduler and memory tests
+        run: python3 tools/scenectl.py smoke --smp --cpus 8 --tsc-clock --lapic-scheduler --timeout 45
+
       - name: Validate two CPUs with TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --smp --cpus 2 --tsc-clock --timeout 35
 

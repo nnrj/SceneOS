@@ -1,14 +1,15 @@
 #include <scene/arch.h>
 #include <scene/boot.h>
 #include <scene/clock.h>
+#include <scene/cpu.h>
+#include <scene/log.h>
 #include <scene/timer.h>
 
 #include <stdbool.h>
 #include <stdint.h>
 
 #include "clock_math.h"
-
-#define SCENE_NANOSECONDS_PER_SECOND UINT64_C(1000000000)
+#include "clock_internal.h"
 
 static uint64_t counter_origin;
 static uint64_t counter_frequency_hz;
@@ -16,10 +17,86 @@ static bool using_hpet;
 static bool clock_ready;
 static struct scene_clock_diagnostics clock_diagnostics;
 
-static uint64_t read_counter(void) {
-    return using_hpet
-        ? scene_arch_hpet_counter()
-        : scene_arch_timestamp_counter();
+static uint64_t published_ns;
+static struct scene_clock_cpu_sync cpu_sync[SCENE_BOOT_MAX_CPUS];
+static size_t synchronized_count;
+
+#define SYNC_ROUNDS 16U
+
+struct clock_exchange {
+    uint64_t sample;
+    unsigned reply;
+};
+
+struct clock_survey {
+    unsigned request;
+    struct clock_exchange cpus[SCENE_BOOT_MAX_CPUS];
+};
+
+/* These are the first jobs run after AP startup. Sample on each local
+ * processor, then publish the corrections after all jobs join. In particular,
+ * no normal AP clock reads are allowed to race calibration. */
+static void sample_counters(size_t index, void *context) {
+    struct clock_survey *survey = context;
+    if (index) {
+        struct clock_exchange *cpu = &survey->cpus[index];
+        for (unsigned n = 1; n <= SYNC_ROUNDS; ++n) {
+            while (__atomic_load_n(&survey->request, __ATOMIC_ACQUIRE) != n) {
+                scene_arch_cpu_relax();
+            }
+            cpu->sample = scene_arch_timestamp_counter();
+            __atomic_store_n(&cpu->reply, n, __ATOMIC_RELEASE);
+        }
+        return;
+    }
+    const size_t count = scene_cpu_count();
+    const uint64_t deadline = scene_clock_monotonic_ns() + UINT64_C(2000000000);
+    for (unsigned n = 1; n <= SYNC_ROUNDS; ++n) {
+        const uint64_t start = scene_arch_timestamp_counter();
+        __atomic_store_n(&survey->request, n, __ATOMIC_RELEASE);
+        for (size_t i = 1; i < count; ++i) {
+            struct clock_exchange *cpu = &survey->cpus[i];
+            while (__atomic_load_n(&cpu->reply, __ATOMIC_ACQUIRE) != n) {
+                if (scene_clock_monotonic_ns() >= deadline) {
+                    scene_panic("CPU clock survey timeout");
+                }
+                scene_arch_cpu_relax();
+            }
+            const uint64_t end = scene_arch_timestamp_counter();
+            (void)scene_clock_sample(&cpu_sync[i], start, cpu->sample, end);
+        }
+    }
+}
+
+bool scene_clock_join_cpus(void) {
+    const size_t count = scene_cpu_count();
+    if (!clock_ready || synchronized_count || scene_cpu_current() != 0) {
+        return false;
+    }
+    if (!using_hpet && count > 1) {
+        for (size_t i = 1; i < count; ++i) {
+            cpu_sync[i].round_trip_ticks = UINT64_MAX;
+        }
+        struct clock_survey survey = {0};
+        if (!scene_cpu_run_all(sample_counters, &survey)) {
+            return false;
+        }
+        for (size_t i = 1; i < count; ++i) {
+            if (cpu_sync[i].round_trip_ticks == UINT64_MAX) {
+                return false;
+            }
+        }
+    }
+    __atomic_store_n(&synchronized_count, count, __ATOMIC_RELEASE);
+    return true;
+}
+
+bool scene_clock_get_cpu_sync(size_t index, struct scene_clock_cpu_sync *info) {
+    if (!info || index >= __atomic_load_n(&synchronized_count, __ATOMIC_ACQUIRE)) {
+        return false;
+    }
+    *info = cpu_sync[index];
+    return true;
 }
 
 static bool calibrate_tsc(
@@ -144,14 +221,17 @@ uint64_t scene_clock_monotonic_ns(void) {
         return 0;
     }
 
-    const uint64_t elapsed =
-        read_counter() - counter_origin;
-    const uint64_t seconds = elapsed / counter_frequency_hz;
-    const uint64_t remainder = elapsed % counter_frequency_hz;
-    if (seconds > UINT64_MAX / SCENE_NANOSECONDS_PER_SECOND) {
-        return UINT64_MAX;
+    uint64_t elapsed;
+    if (using_hpet) {
+        elapsed = scene_clock_elapsed(scene_arch_hpet_counter(), 0, counter_origin);
+    } else {
+        /* A preemption here must not combine one CPU's sample with another
+         * CPU's correction. Keep the conversion outside the IF-clear span. */
+        const uint64_t state = scene_arch_interrupts_save();
+        const int64_t correction = cpu_sync[scene_cpu_current()].correction_ticks;
+        const uint64_t raw = scene_arch_timestamp_counter();
+        scene_arch_interrupts_restore(state);
+        elapsed = scene_clock_elapsed(raw, correction, counter_origin);
     }
-    return seconds * SCENE_NANOSECONDS_PER_SECOND +
-        remainder * SCENE_NANOSECONDS_PER_SECOND /
-            counter_frequency_hz;
+    return scene_clock_publish(&published_ns, scene_clock_to_ns(elapsed, counter_frequency_hz));
 }

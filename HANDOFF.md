@@ -1051,6 +1051,13 @@ python tools/scenectl.py smoke --mouse --timeout 10
 - acpi4 的 18 组 Dev/Release 回归通过，含 PIC、WHPX 程序、virtio、计时、输入与桌面，
   两套构建最后恢复普通启动。x2APIC 工作模式、AML 和运行时热插拔尚待实现。
 
+## M6 跨核单调时钟
+
+- TSC 回退在各 AP 启动后采样 16 轮，按最短往返窗口校正偏差。HPET 共用原点，
+  两种来源均以全局纳秒下限防止回退。保留长期漂移、睡眠与变频的真机验收。
+- `--smp` 按核传递 16 轮时间戳，`--clock-check` 覆盖偏差、饱和和回退。
+  sync1 与 sync2 共 16 组回归通过，含 8 核、PIC、WHPX、四核桌面和两套普通启动。
+
 ## 建议下一步
 
 交互目标已达到。M1 初版完成，保留 M2 及以后未完项，并发审计随新模块持续更新。
@@ -1058,7 +1065,7 @@ python tools/scenectl.py smoke --mouse --timeout 10
 1. 绝对坐标随设备驱动接入，多核线程调度
    随 SMP 推进。保留 M2 真机电源状态与变频验收。
 2. M4 初版完成。Files 已接入现有 VFS。后续按路线图推进现代存储。
-3. M5 定宽桌面初版完成。M6 已接入 PCI、MSI-X、DMA 和 virtio-blk。接续跨核时钟和 SMP 调度，
+3. M5 定宽桌面初版完成。M6 已接入 PCI、MSI-X、DMA 和 virtio-blk。接续 SMP 调度，
    完善 ACPI，继续推进 USB、音频、AHCI 和网络，保留路线图远期工作。
 
 每个阶段都应同步：实现、自动化 QEMU 验收、CI、中英文项目/开发/API 文档。

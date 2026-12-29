@@ -1,5 +1,6 @@
 #include "apic.h"
 #include "smp.h"
+#include "../../core/clock_internal.h"
 
 #include <scene/address_space.h>
 #include <scene/arch.h>
@@ -87,7 +88,7 @@ bool scene_cpu_init(const struct scene_boot_info *info) {
     }
     initialized = true;
     if (!scene_arch_apic_ready()) {
-        return true;
+        return scene_clock_join_cpus();
     }
     const uint32_t bsp = scene_arch_apic_id();
     if (!scene_arch_apic_uid(bsp, &cpus[0].uid) ||
@@ -125,7 +126,7 @@ bool scene_cpu_init(const struct scene_boot_info *info) {
             scene_arch_cpu_relax();
         }
     }
-    return true;
+    return scene_clock_join_cpus();
 }
 
 /* The sender holds the memory lock until all outstanding requests complete.

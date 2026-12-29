@@ -2,6 +2,7 @@
 #define SCENE_CLOCK_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 struct scene_boot_info;
@@ -24,6 +25,14 @@ struct scene_clock_diagnostics {
     enum scene_clock_tsc_check tsc_check;
 };
 
+/* A signed adjustment to the raw TSC, in ticks. Both fields are zero
+ * for the BSP or a shared HPET. The round trip is a sample window. */
+struct scene_clock_cpu_sync {
+    int64_t correction_ticks;
+    uint64_t round_trip_ticks;
+};
+
+bool scene_clock_get_cpu_sync(size_t index, struct scene_clock_cpu_sync *info);
 bool scene_clock_init(
     const struct scene_boot_info *boot_info,
     uint64_t calibration_ticks

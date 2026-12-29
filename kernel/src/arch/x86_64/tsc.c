@@ -6,7 +6,7 @@
 uint64_t scene_arch_timestamp_counter(void) {
     uint32_t low;
     uint32_t high;
-    __asm__ volatile ("rdtsc" : "=a"(low), "=d"(high) : : "memory");
+    __asm__ volatile ("lfence; rdtsc; lfence" : "=a"(low), "=d"(high) : : "memory");
     return ((uint64_t)high << 32U) | low;
 }
 

@@ -3,6 +3,7 @@
 
 #include <scene/arch.h>
 #include <scene/boot.h>
+#include <scene/clock.h>
 #include <scene/cpu.h>
 #include <scene/descriptors.h>
 #include <scene/heap.h>
@@ -83,6 +84,62 @@ static bool check_cpus(void) {
         }
     }
     return true;
+}
+
+struct clock_relay {
+    size_t step;
+    uint64_t previous;
+    uint64_t deadline;
+    bool failed;
+};
+
+static void relay_clock(size_t cpu, void *context) {
+    struct clock_relay *relay = context;
+    const size_t count = scene_cpu_count();
+    for (size_t turn = cpu; turn < 16U * count; turn += count) {
+        while (__atomic_load_n(&relay->step, __ATOMIC_ACQUIRE) != turn) {
+            if (__atomic_load_n(&relay->failed, __ATOMIC_ACQUIRE)) {
+                return;
+            }
+            if (scene_clock_monotonic_ns() >= relay->deadline) {
+                __atomic_store_n(&relay->failed, true, __ATOMIC_RELEASE);
+                return;
+            }
+            scene_arch_cpu_relax();
+        }
+        const uint64_t now = scene_clock_monotonic_ns();
+        if (now < relay->previous || now == UINT64_MAX) {
+            __atomic_store_n(&relay->failed, true, __ATOMIC_RELEASE);
+            return;
+        }
+        relay->previous = now;
+        __atomic_store_n(&relay->step, turn + 1U, __ATOMIC_RELEASE);
+    }
+}
+
+static bool check_clock(void) {
+    struct scene_clock_cpu_sync sample = {.correction_ticks = 42};
+    const size_t count = scene_cpu_count();
+    if (scene_clock_get_cpu_sync(count, &sample) || sample.correction_ticks != 42 ||
+        scene_clock_get_cpu_sync(0, 0)) {
+        return false;
+    }
+    for (size_t i = 0; i < count; ++i) {
+        if (!scene_clock_get_cpu_sync(i, &sample)) {
+            return false;
+        }
+        if (i == 0 || scene_arch_hpet_ready()) {
+            if (sample.correction_ticks != 0 || sample.round_trip_ticks != 0) {
+                return false;
+            }
+        } else if (!sample.round_trip_ticks || sample.round_trip_ticks == UINT64_MAX) {
+            return false;
+        }
+    }
+    const uint64_t start = scene_clock_monotonic_ns();
+    struct clock_relay relay = {.previous = start, .deadline = start + UINT64_C(2000000000)};
+    return scene_cpu_run_all(relay_clock, &relay) && !relay.failed && relay.step == count * 16U &&
+        relay.previous > start && scene_clock_monotonic_ns() >= relay.previous;
 }
 
 static void acquire(size_t cpu, void *context) {
@@ -196,6 +253,10 @@ bool scene_test_smp(void) {
     }
     scene_log_line("MADT processor identities, overrides and GSI ranges: verified");
     scene_log_line("Independent AP stacks and shared kernel root: verified");
+    if (!check_clock()) {
+        return false;
+    }
+    scene_log_line("Monotonic clock handoff across all CPUs: verified");
     if (!exercise() || scene_physical_free_pages() != free ||
         scene_paging_owned_table_count() != tables || scene_heap_committed_pages() != heap ||
         scene_heap_allocated_bytes() != 0 || scene_slab_stats().pages != 0) {

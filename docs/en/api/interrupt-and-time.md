@@ -82,6 +82,10 @@ not call it directly.
   invariant-TSC declaration for the fallback.
 - `scene_clock_source_frequency_hz()` returns the active source frequency.
 - `scene_clock_monotonic_ns()` returns nanoseconds from the calibration origin.
+- `scene_clock_get_cpu_sync(index, out)` returns a signed TSC adjustment
+  `correction_ticks` and sampling window `round_trip_ticks` in counter ticks
+  after CPU setup. Both are zero for the BSP or shared HPET. An unready
+  snapshot, invalid index or null output returns false without writing.
 - `scene_clock_get_diagnostics(out)` copies the initialization diagnostic
   snapshot. An unready clock or null pointer returns `false` without writing.
 - `scene_clock_tsc_check_name()` returns the diagnostic string for the current
@@ -102,9 +106,8 @@ classification compares before rounding. `SCENE_CLOCK_TSC_TOLERANCE_PPM` is
 only and never changes clock selection.
 
 The value is not a wall clock and contains no date or timezone. Only a 64-bit
-HPET main counter is currently accepted. On a non-invariant TSC, the value only
-promises non-decreasing readings during the current BSP run, not long-term
-rate accuracy.
+HPET main counter is currently accepted. Readings are non-decreasing across
+all online CPUs in this boot. Non-invariant TSC rates may still drift.
 The invariant check in `scene_clock_source_stable()` and frequency comparison
 describe different properties; one boolean cannot replace the full snapshot.
 TSC measurement failure does not fail initialization when HPET is available.
