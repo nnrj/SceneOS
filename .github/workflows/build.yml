@@ -188,6 +188,12 @@ jobs:
       - name: Validate local timer dispatch in the Release desktop
         run: python3 tools/scenectl.py smoke --preset release --lapic-scheduler --desktop --timeout 75
 
+      - name: Verify PCIe, ACPI, BARs and parallel ECAM access against QMP
+        run: python3 tools/scenectl.py smoke --pci --cpus 4 --lapic-scheduler --timeout 35
+
+      - name: Verify PCI configuration mechanism 1 on the Release fallback path
+        run: python3 tools/scenectl.py smoke --preset release --pci --pci-ports --pic --tsc-clock --timeout 35
+
       - name: Validate parallel memory operations and TLB invalidation on four CPUs
         run: python3 tools/scenectl.py smoke --smp --timeout 35
 

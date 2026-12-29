@@ -13,6 +13,7 @@
 #include <scene/local_timer.h>
 #include <scene/log.h>
 #include <scene/paging.h>
+#include <scene/pci.h>
 #include <scene/physical.h>
 #include <scene/process.h>
 #include <scene/program.h>
@@ -55,6 +56,9 @@
 #endif
 #if defined(SCENEOS_SMP_SELF_TEST)
 #include "tests/smp.h"
+#endif
+#if defined(SCENEOS_PCI_SELF_TEST)
+#include "tests/pci.h"
 #endif
 #if defined(SCENEOS_HEAP_SELF_TEST)
 #include "tests/heap.h"
@@ -557,6 +561,12 @@ void kmain(void) {
     }
 #endif
 
+    if (!scene_pci_init(&boot_info)) {
+        scene_log_line("PCI configuration unavailable");
+    } else {
+        scene_log_u64("PCI functions: ", scene_pci_count());
+    }
+
     if (!scene_thread_init()) {
         scene_panic("Kernel thread initialization failed");
     }
@@ -584,6 +594,12 @@ void kmain(void) {
         scene_log_line(scene_arch_local_timer_always_running() ?
             "Local timer ARAT: yes" : "Local timer ARAT: unavailable");
     }
+#if defined(SCENEOS_PCI_SELF_TEST)
+    if (!scene_test_pci(&boot_info)) {
+        scene_panic("PCI discovery self-test failed");
+    }
+    scene_log_line("PCI concurrent config and reclamation: verified");
+#endif
 #if defined(SCENEOS_SMP_SELF_TEST)
     if (!scene_test_smp()) {
         scene_panic("SMP allocation self-test failed");

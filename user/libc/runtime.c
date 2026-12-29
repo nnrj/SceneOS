@@ -9,6 +9,10 @@ int *scene_errno_location(void) {
     return &last_error;
 }
 
+int pci_info(size_t index, struct scene_pci_info *info) {
+    return (int)scene_call(SCENE_SYS_PCI_INFO, index, (uintptr_t)info, sizeof(*info), 0);
+}
+
 int64_t scene_call(uint64_t number, uint64_t a, uint64_t b, uint64_t c, uint64_t d) {
     const int64_t result = scene_raw_call(number, a, b, c, d);
     if (result < 0 && result >= -4095) {

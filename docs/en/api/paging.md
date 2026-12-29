@@ -26,6 +26,12 @@ Boot clones stay pinned because they can have aliases.
 including root pages, clones and dynamic tables. It counts shared tables once,
 excludes data pages and returns zero before takeover.
 
+`SCENE_PAGE_DEVICE` requires a higher-half supervisor NX mapping and an aligned
+physical device address within CPU address width. USER, EXECUTABLE and map_new
+are rejected. PWT and PCD in a 4 KiB leaf select Limine PAT[3] UC. Queries
+report the flag. Validate the device span first and avoid cache aliases.
+See [PCI](pci.md).
+
 Combine flags with bitwise OR. Unknown bits reject a mapping. Queries report
 `SCENE_PAGE_WRITABLE` when every level permits writes, `SCENE_PAGE_USER` when
 every level permits user access, and `SCENE_PAGE_EXECUTABLE` when all levels

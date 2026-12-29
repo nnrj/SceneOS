@@ -1,0 +1,41 @@
+# 固件表和 PCI
+
+普通启动在终端输入 `lspci`，串口模式同样可用。示例
+`0000:00:1f.2 8086:2922 010601 SATA AHCI` 的三列数字分别是段及总线设备功能号、
+厂商及设备 ID、类及子类和编程接口。以本次启动的固件分配为准。
+
+## 路径
+
+1. 启动适配层按 [Limine 协议](https://github.com/limine-bootloader/limine-protocol/blob/trunk/PROTOCOL.md)
+   保存 HHDM 范围。共享 ACPI 查询先核对整个读区间，依次验证 RSDP、根表和目标表。
+   限制 RSDP 至 4 KiB、SDT 至 1 MiB。校验和与长度见
+   [ACPI 第 5 章](https://uefi.org/specs/ACPI/6.6/05_ACPI_Software_Programming_Model.html)。
+2. `arch/x86_64/pci.c` 校验 MCFG 版本 1、条目长度、保留位、地址宽度、1 MiB 对齐、
+   总线范围、同段重叠和物理别名。最多 32 个窗口。[MCFG 基址](https://docs.kernel.org/PCI/acpi-info.html)
+   始终对应总线 0。对段内绝对总线号左移 20 位，设备号左移 15 位，功能号左移 12 位，
+   相加得到物理页。临时映射到 `0xffffe00000003000`，内核只读、NX、UC。
+3. 表缺失、不可用或命令行带 `pci=ports` 时探测段 0 的 CF8/CFC 机制 1。
+   两条路径共用[配置空间解码](https://wiki.osdev.org/PCI)和清单构造。遍历每个可用总线的
+   32 个插槽，功能 0 声明多功能时才读 1–7。按窗口遍历能涵盖多个根，且不会在错误的桥链中循环。
+4. 每个物理页容纳 28 条记录，扫描全部成功后发布。读取配置时不改命令位，
+   不写 BAR、不启用 MSI、不重编号。参见[接口](../api/pci.md)。
+
+## 验收
+
+```powershell
+python tools/scenectl.py smoke --pci --cpus 4 --lapic-scheduler --timeout 35
+python tools/scenectl.py smoke --preset release --pci --pci-ports --pic --tsc-clock --timeout 35
+python tools/scenectl.py smoke --shell --timeout 25
+python tools/scenectl.py smoke --console
+```
+
+`--pci` 使用私有 QMP 管道，等待桌面及空闲唤醒。追加两座同槽 PCIe 桥、桥后 xHCI
+与 virtio 设备、64 位 BAR 和三个完整的八功能插槽。逐项对照
+[QEMU query-pci](https://www.qemu.org/docs/master/interop/qemu-qmp-ref.html#command-QMP-query-pci)
+的地址全集、ID、类和子类、桥总线号、已解码的非零 BAR 地址、类型与预取属性。
+必须覆盖第二页和 4 GiB 以上地址。内核同时检查越界表、校验和、缺口、重叠窗口、
+错误能力链、设备页权限、每核并发读回以及未泄漏页框与页表。普通构建不含这些内核测试。
+`--shell` 检查 ABI 和管道，`--console` 在普通镜像检查命令输出。
+
+本步仅验收 Q35 静态发现。设备资源申请、驱动绑定、DMA、中断分配、热插拔、
+PCIe 扩展能力、ACPI AML 和实机兼容性需后续单独验证。识别 xHCI 不代表 USB 设备已可使用。

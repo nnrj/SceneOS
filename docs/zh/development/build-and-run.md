@@ -115,6 +115,9 @@ Ctrl+A 再按 X 退出虚拟机。Windows 宿主键盘编码和快速粘贴受
 
 ## 验收
 
+在普通终端或串口执行 `lspci`。运行 `python tools/scenectl.py smoke --pci` 通过 QMP
+核对桥、设备和 BAR。加 `--pci-ports` 覆盖端口回退，详见[固件表和 PCI](pci.md)。
+
 QEMU 串口应输出 `SceneOS kernel bootstrap`、GDT/TSS/IDT、bootloader、内存
 映射、`Local APIC + IOAPIC`、IRQ 注册、PIT GSI、硬件 tick、HPET/TSC 时钟源、
 定时器队列、首次物理页、PS/2 键盘和 framebuffer 信息。启动画面之后应出现

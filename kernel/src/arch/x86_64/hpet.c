@@ -58,10 +58,11 @@ bool scene_arch_hpet_init(const struct scene_boot_info *boot_info) {
         table->base_address.address_space != 0U ||
         table->base_address.address == 0 ||
         (table->base_address.address & (SCENE_PAGE_SIZE - 1U)) != 0 ||
+        !scene_boot_device_span(boot_info, table->base_address.address, SCENE_PAGE_SIZE) ||
         !scene_paging_map(
             SCENE_HPET_VIRTUAL,
             table->base_address.address,
-            SCENE_PAGE_WRITABLE
+            SCENE_PAGE_WRITABLE | SCENE_PAGE_DEVICE
         )) {
         return false;
     }
@@ -72,13 +73,12 @@ bool scene_arch_hpet_init(const struct scene_boot_info *boot_info) {
     if ((capabilities & SCENE_HPET_COUNTER_64_BIT) == 0 ||
         period_femtoseconds == 0 ||
         period_femtoseconds > SCENE_FEMTOSECONDS_PER_SECOND) {
+        scene_paging_unmap(SCENE_HPET_VIRTUAL, 0);
+        hpet_base = 0;
         return false;
     }
     const uint64_t frequency =
         SCENE_FEMTOSECONDS_PER_SECOND / period_femtoseconds;
-    if (frequency == 0) {
-        return false;
-    }
 
     uint64_t configuration = read_register(SCENE_HPET_CONFIGURATION);
     configuration &= ~(

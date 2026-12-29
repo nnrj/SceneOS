@@ -7,6 +7,7 @@
 
 #include "../../memory/guard.h"
 #include "../../memory/space_internal.h"
+#include "cpuid.h"
 #include "smp.h"
 #if defined(SCENEOS_SPACE_SELF_TEST) || defined(SCENEOS_PROGRAM_SELF_TEST)
 #include "../../tests/address_space.h"
@@ -18,6 +19,8 @@
 #define X86_PAGE_PRESENT (UINT64_C(1) << 0)
 #define X86_PAGE_WRITABLE (UINT64_C(1) << 1)
 #define X86_PAGE_USER (UINT64_C(1) << 2)
+/* 4 KiB leaf PWT + PCD selects PAT[3] (UC in the Limine entry contract). */
+#define X86_PAGE_UC (UINT64_C(3) << 3)
 #define X86_PAGE_HUGE (UINT64_C(1) << 7)
 /* Software bit on non-leaf links only. Imported branches may have aliases. */
 #define X86_TABLE_DYNAMIC (UINT64_C(1) << 9)
@@ -33,6 +36,7 @@ struct clone_record {
 };
 
 static uint64_t direct_map_offset;
+static uint64_t physical_limit;
 static uint64_t root_physical_address;
 static uint64_t root_control_flags;
 static bool paging_ready;
@@ -121,6 +125,11 @@ bool scene_paging_init(uint64_t hhdm_offset) {
     uint64_t control_register;
     __asm__ volatile ("mov %%cr3, %0" : "=r"(control_register));
 
+    const unsigned bits = x86_physical_bits();
+    if (bits < 32U || bits > 52U) {
+        return false;
+    }
+    physical_limit = UINT64_C(1) << bits;
     direct_map_offset = hhdm_offset;
     root_physical_address = control_register & X86_PAGE_ADDRESS_MASK;
     root_control_flags = control_register & UINT64_C(0xfff);
@@ -273,12 +282,14 @@ static bool map_page(
 ) {
     const bool user = (flags & SCENE_PAGE_USER) != 0;
     const uint64_t wx = SCENE_PAGE_WRITABLE | SCENE_PAGE_EXECUTABLE;
-    if (!paging_owned || (flags & ~(wx | SCENE_PAGE_USER)) != 0 ||
+    const bool device = (flags & SCENE_PAGE_DEVICE) != 0;
+    if (!paging_owned || (flags & ~(wx | SCENE_PAGE_USER | SCENE_PAGE_DEVICE)) != 0 ||
+        (device && (user || virtual_address < SCENE_USER_LIMIT || (flags & SCENE_PAGE_EXECUTABLE))) ||
         (user && (virtual_address >= SCENE_USER_LIMIT || (flags & wx) == wx)) ||
         !is_canonical(virtual_address) ||
         (virtual_address & (SCENE_PAGE_SIZE - 1U)) != 0 ||
         (physical_address & (SCENE_PAGE_SIZE - 1U)) != 0 ||
-        (physical_address & ~X86_PAGE_ADDRESS_MASK) != 0) {
+        physical_address >= physical_limit) {
         return false;
     }
 
@@ -326,6 +337,9 @@ static bool map_page(
     }
 
     uint64_t entry = physical_address | X86_PAGE_PRESENT;
+    if (device) {
+        entry |= X86_PAGE_UC;
+    }
     if ((flags & SCENE_PAGE_WRITABLE) != 0) {
         entry |= X86_PAGE_WRITABLE;
     }
@@ -472,6 +486,9 @@ static bool translate_page(
             effective &= ~(uint64_t)SCENE_PAGE_EXECUTABLE;
         }
         if (level == 3U) {
+            if ((entry & (X86_PAGE_UC | X86_PAGE_HUGE)) == X86_PAGE_UC) {
+                effective |= SCENE_PAGE_DEVICE;
+            }
             *physical_address = (entry & X86_PAGE_ADDRESS_MASK) |
                 (virtual_address & (SCENE_PAGE_SIZE - 1U));
             if (flags != 0) {
@@ -499,6 +516,9 @@ bool scene_paging_map(
 }
 
 bool scene_paging_map_new(uint64_t virtual_address, uint64_t flags) {
+    if (flags & SCENE_PAGE_DEVICE) {
+        return false;
+    }
     const bool acquired = scene_memory_guard_enter();
     const bool mapped = (virtual_address >= SCENE_USER_LIMIT ||
         (scene_cpu_current() == 0 && active == 0)) &&

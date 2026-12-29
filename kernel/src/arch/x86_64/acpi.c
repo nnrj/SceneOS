@@ -42,15 +42,19 @@ static bool checksum_valid(const void *address, size_t length) {
     return sum == 0;
 }
 
-static const void *physical_pointer(
-    uint64_t physical_address,
-    uint64_t hhdm_offset
+static const struct scene_acpi_sdt_header *table_at(
+    const struct scene_boot_info *info, uint64_t address
 ) {
-    if (physical_address == 0 ||
-        physical_address > UINT64_MAX - hhdm_offset) {
+    if (!scene_boot_firmware_span(info, address, sizeof(struct scene_acpi_sdt_header))) {
         return 0;
     }
-    return (const void *)(uintptr_t)(physical_address + hhdm_offset);
+    const struct scene_acpi_sdt_header *table =
+        (const void *)(uintptr_t)(address + info->hhdm_offset);
+    if (table->length < sizeof(*table) || table->length > SCENE_ACPI_MAX_TABLE_SIZE ||
+            !scene_boot_firmware_span(info, address, table->length)) {
+        return 0;
+    }
+    return table;
 }
 
 static uint64_t read_unaligned_entry(
@@ -73,13 +77,18 @@ const struct scene_acpi_sdt_header *scene_acpi_find_table(
         return 0;
     }
     const struct acpi_rsdp *rsdp = boot_info->rsdp;
-    if (!bytes_equal(rsdp->signature, "RSD PTR ", 8U) ||
+    const uint64_t physical = (uintptr_t)rsdp - boot_info->hhdm_offset;
+    if ((uintptr_t)rsdp < boot_info->hhdm_offset ||
+        !scene_boot_firmware_span(boot_info, physical, SCENE_ACPI_RSDP_V1_SIZE) ||
+        !bytes_equal(rsdp->signature, "RSD PTR ", 8U) ||
         !checksum_valid(rsdp, SCENE_ACPI_RSDP_V1_SIZE)) {
         return 0;
     }
     if (rsdp->revision >= 2U &&
-        (rsdp->length < sizeof(*rsdp) ||
+        (!scene_boot_firmware_span(boot_info, physical, sizeof(*rsdp)) ||
+            rsdp->length < sizeof(*rsdp) ||
             rsdp->length > SCENE_ACPI_MAX_RSDP_SIZE ||
+            !scene_boot_firmware_span(boot_info, physical, rsdp->length) ||
             !checksum_valid(rsdp, rsdp->length))) {
         return 0;
     }
@@ -91,9 +100,8 @@ const struct scene_acpi_sdt_header *scene_acpi_find_table(
         ? rsdp->xsdt_address
         : rsdp->rsdt_address;
     const struct scene_acpi_sdt_header *root =
-        physical_pointer(root_address, boot_info->hhdm_offset);
-    if (root == 0 || root->length < sizeof(*root) ||
-        root->length > SCENE_ACPI_MAX_TABLE_SIZE ||
+        table_at(boot_info, root_address);
+    if (root == 0 ||
         !bytes_equal(
             root->signature,
             use_xsdt ? "XSDT" : "RSDT",
@@ -106,6 +114,9 @@ const struct scene_acpi_sdt_header *scene_acpi_find_table(
     const size_t entry_size = use_xsdt
         ? sizeof(uint64_t)
         : sizeof(uint32_t);
+    if ((root->length - sizeof(*root)) % entry_size) {
+        return 0;
+    }
     const size_t entry_count =
         (root->length - sizeof(*root)) / entry_size;
     const uint8_t *entries =
@@ -116,9 +127,8 @@ const struct scene_acpi_sdt_header *scene_acpi_find_table(
             entry_size
         );
         const struct scene_acpi_sdt_header *table =
-            physical_pointer(address, boot_info->hhdm_offset);
-        if (table != 0 && table->length >= sizeof(*table) &&
-            table->length <= SCENE_ACPI_MAX_TABLE_SIZE &&
+            table_at(boot_info, address);
+        if (table != 0 &&
             bytes_equal(table->signature, signature, 4U) &&
             checksum_valid(table, table->length)) {
             return table;

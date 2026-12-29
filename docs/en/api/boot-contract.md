@@ -1,5 +1,11 @@
 # Boot contract
 
+Separately from allocatable ranges, retain up to 256 merged, half-open non-RESERVED
+ranges. `scene_boot_firmware_span` requires continuous coverage by ACPI_RECLAIMABLE,
+ACPI_NVS or RESERVED_MAPPED and safe HHDM addition. `scene_boot_device_span`
+rejects overlaps with retained ranges. Both fail on an incomplete map.
+The command-line token `pci=ports` forces [port access](pci.md).
+
 SceneOS currently boots with Limine protocol base revision 6. The kernel
 requests:
 

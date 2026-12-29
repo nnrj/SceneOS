@@ -1,4 +1,6 @@
 #include <scene/abi.h>
+#include <scene/address_space.h>
+#include <scene/pci.h>
 #include <scene/clock.h>
 #include <scene/display.h>
 #include <scene/process.h>
@@ -12,6 +14,27 @@
 int64_t scene_syscall(uint64_t number, uint64_t a, uint64_t b, uint64_t c,
     uint64_t d, uint64_t e, uint64_t f) {
     switch (number) {
+        case SCENE_SYS_PCI_INFO: {
+            if (c != sizeof(struct scene_pci_info) || d || e || f) {
+                return -SCENE_EINVAL;
+            }
+            const struct scene_pci_function *entry = scene_pci_at(a);
+            if (!entry) {
+                return 0;
+            }
+            const struct scene_pci_info info = {
+                .segment = entry->address.segment, .vendor = entry->vendor, .device = entry->device,
+                .bus = entry->address.bus, .slot = entry->address.slot,
+                .function = entry->address.function, .class_code = entry->class_code,
+                .subclass = entry->subclass, .interface = entry->interface, .revision = entry->revision,
+                .header = entry->header, .interrupt_pin = entry->interrupt_pin,
+                .flags = (entry->msi ? SCENE_PCI_HAS_MSI : 0U) |
+                    (entry->msix ? SCENE_PCI_HAS_MSIX : 0U) |
+                    (entry->express ? SCENE_PCI_EXPRESS : 0U) |
+                    (entry->malformed_caps || entry->malformed_bars ? SCENE_PCI_BAD_LAYOUT : 0U)
+            };
+            return scene_space_write(scene_space_current(), b, &info, sizeof(info)) ? 1 : -SCENE_EFAULT;
+        }
         case SCENE_SYS_EXIT:
             scene_process_exit((int32_t)a);
         case SCENE_SYS_GETPID:

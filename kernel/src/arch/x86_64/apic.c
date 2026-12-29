@@ -5,6 +5,7 @@
 #include <scene/boot.h>
 #include <scene/log.h>
 #include <scene/paging.h>
+#include <scene/physical.h>
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -161,7 +162,7 @@ static bool discover_apics(
         }
         cursor += header->length;
     }
-    return discovery->local_apic_address != 0 &&
+    return cursor == end && discovery->local_apic_address != 0 &&
         discovery->io_apic_address != 0;
 }
 
@@ -266,16 +267,23 @@ bool scene_arch_apic_init(const struct scene_boot_info *boot_info) {
     struct apic_discovery discovery;
     if (!processor_has_apic() ||
         !discover_apics(boot_info, &discovery) ||
+        discovery.local_apic_address == discovery.io_apic_address ||
+        (discovery.local_apic_address & ~SCENE_IA32_APIC_ADDRESS_MASK) != 0 ||
+        !scene_boot_device_span(boot_info, discovery.local_apic_address, SCENE_PAGE_SIZE) ||
+        !scene_boot_device_span(boot_info, discovery.io_apic_address, SCENE_PAGE_SIZE) ||
         !scene_paging_map(
             SCENE_LOCAL_APIC_VIRTUAL,
             discovery.local_apic_address,
-            SCENE_PAGE_WRITABLE
-        ) ||
-        !scene_paging_map(
+            SCENE_PAGE_WRITABLE | SCENE_PAGE_DEVICE
+        )) {
+        return false;
+    }
+    if (!scene_paging_map(
             SCENE_IO_APIC_VIRTUAL,
             discovery.io_apic_address,
-            SCENE_PAGE_WRITABLE
+            SCENE_PAGE_WRITABLE | SCENE_PAGE_DEVICE
         )) {
+        (void)scene_paging_unmap(SCENE_LOCAL_APIC_VIRTUAL, 0);
         return false;
     }
 

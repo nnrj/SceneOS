@@ -55,6 +55,16 @@ static int interactive(void) {
 }
 
 int main(void) {
+    struct scene_pci_info info;
+    if (pci_info(0, &info) != 1 || info.class_code != 6 || info.subclass != 0 ||
+            pci_info(UINT64_MAX, &info) != 0 || pci_info(0, 0) != -SCENE_EFAULT ||
+            pci_info(0, (void *)(UINT64_MAX - 7U)) != -SCENE_EFAULT ||
+            scene_call(SCENE_SYS_PCI_INFO, 0, (uintptr_t)&info, 15, 0) != -SCENE_EINVAL ||
+            scene_call(SCENE_SYS_PCI_INFO, 0, (uintptr_t)&info, 16, 1) != -SCENE_EINVAL ||
+            run("lspci | upper") || run("lspci extra") != 2) {
+        return 8;
+    }
+    puts("PCI snapshot ABI and lspci verified");
     const char *args[] = {"/bin/echo"};
     if (spawn_io(1, args, 1, 0) != -SCENE_EBADF ||
         spawn_io(1, args, 0, (int)SCENE_FD_MAX) != -SCENE_EBADF) {

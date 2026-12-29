@@ -21,4 +21,9 @@ static inline struct cpuid_result read_cpuid(uint32_t leaf) {
     return result;
 }
 
+static inline unsigned x86_physical_bits(void) {
+    return read_cpuid(0x80000000U).eax >= 0x80000008U ?
+        read_cpuid(0x80000008U).eax & 255U : 36U;
+}
+
 #endif

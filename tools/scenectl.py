@@ -21,9 +21,9 @@ import urllib.request
 import zipfile
 
 if __package__:
-    from . import console_check, data_disk, desktop_check, qemu_monitor, text_assets
+    from . import console_check, data_disk, desktop_check, pci_check, qemu_monitor, text_assets
 else:
-    import console_check, data_disk, desktop_check, qemu_monitor, text_assets
+    import console_check, data_disk, desktop_check, pci_check, qemu_monitor, text_assets
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -341,6 +341,7 @@ def command_configure(arguments: argparse.Namespace) -> None:
     ring3_test = "ON" if getattr(arguments, "ring3", False) else "OFF"
     physical_test = "ON" if getattr(arguments, "physical", False) else "OFF"
     heap_test = "ON" if getattr(arguments, "heap", False) else "OFF"
+    pci_test = "ON" if getattr(arguments, "pci", False) else "OFF"
     smp_test = "ON" if getattr(arguments, "smp", False) else "OFF"
     space_test = "ON" if getattr(arguments, "address_space", False) else "OFF"
     process_test = "ON" if getattr(arguments, "process", False) else "OFF"
@@ -382,6 +383,7 @@ def command_configure(arguments: argparse.Namespace) -> None:
             f"-DSCENEOS_RING3_SELF_TEST={ring3_test}",
             f"-DSCENEOS_PHYSICAL_SELF_TEST={physical_test}",
             f"-DSCENEOS_HEAP_SELF_TEST={heap_test}",
+            f"-DSCENEOS_PCI_SELF_TEST={pci_test}",
             f"-DSCENEOS_SMP_SELF_TEST={smp_test}",
             f"-DSCENEOS_SPACE_SELF_TEST={space_test}",
             f"-DSCENEOS_PROCESS_SELF_TEST={process_test}",
@@ -524,7 +526,7 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
     shutil.copy2(kernel, image_root / "boot" / kernel.name)
     programs = {
         f"bin/{name}": (build_directory / "bin" / f"{name}.elf").read_bytes()
-        for name in ("init", "echo", "sh", "cat", "ls", "pwd", "upper", "wc",
+        for name in ("init", "echo", "sh", "cat", "ls", "lspci", "pwd", "upper", "wc",
                      "desktop", "terminal", "counter", "sleep", "calc", "mkdir", "rmdir", "rm",
                      "cp", "mv", "calculator", "browse", "settings")
     }
@@ -537,8 +539,10 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
     programs.update(text_assets.resources(test=getattr(arguments, "programs", False)))
     (image_root / "boot" / "initramfs.cpio").write_bytes(initramfs_bytes(programs))
     config = (ROOT / "boot" / "limine.conf").read_bytes()
-    if getattr(arguments, "console", False):
-        config += b"\ncmdline: console\n"
+    options = [word for flag, word in (("console", "console"), ("pci_ports", "pci=ports"))
+               if getattr(arguments, flag, False)]
+    if options:
+        config += ("\ncmdline: " + " ".join(options) + "\n").encode("ascii")
     for directory in ("boot/limine", "EFI/BOOT"):
         (image_root / directory / "limine.conf").write_bytes(config)
 
@@ -740,7 +744,9 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         or arguments.mouse_wheel or arguments.mouse_basic or arguments.mouse_explorer
         or arguments.thread_wait or arguments.thread_preempt
     )
-    use_qmp = arguments.mouse_explorer or desktop_test or arguments.keyboard
+    if arguments.pci:
+        command.extend(pci_check.devices())
+    use_qmp = arguments.mouse_explorer or desktop_test or arguments.keyboard or arguments.pci
     if use_qmp:
         command.extend(["-qmp", "stdio"])
     elif interactive_input_test:
@@ -748,6 +754,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     print("+", " ".join(command))
     if console:
         console_check.verify(command, serial_log, arguments.timeout)
+    elif arguments.pci:
+        pci_check.verify(command, serial_log, arguments.timeout)
     elif desktop_test:
         desktop_check.verify(command, serial_log, arguments.timeout, windows=arguments.windows,
                              file_manager=arguments.file_manager, clipboard=arguments.clipboard,
@@ -883,6 +891,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "SceneOS kernel bootstrap",
             f"Interrupt controller: {interrupt_controller}",
             f"Clock source: {clock_source}",
+            "PCI config: CF8/CFC" if arguments.pci_ports else "PCI ECAM windows: 1",
+            "PCI functions: ",
             "Cooperative BSP threads: ready",
             "Thread guard page expected address: 0xffffc10000000000",
             "Triggering thread stack guard self-test",
@@ -1085,6 +1095,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "Shell sleep deadlines, bounds and pipeline EOF verified",
             "Shell double arithmetic, rounding, errors and pipeline verified",
             "Pipe EOF, broken pipe, backpressure and descriptor cleanup verified",
+            "PCI snapshot ABI and lspci verified",
             "Interactive shell command stream verified",
         )
     if arguments.files:
@@ -1180,6 +1191,9 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "Process stack, root and heap reclamation: verified",
             "User process lifecycle: verified",
         )
+    if arguments.pci:
+        expected += ("ACPI ranges, MCFG, device pages and PCI layouts: verified",
+                     "PCI concurrent config and reclamation: verified")
     if arguments.smp:
         expected += (
             "Independent AP stacks and shared kernel root: verified",
@@ -1440,6 +1454,7 @@ def parser() -> argparse.ArgumentParser:
         help="run a bounded headless QEMU UEFI serial test",
     )
     smoke.add_argument("--preset", choices=("dev", "release"), default="dev")
+    smoke.add_argument("--pci-ports", action="store_true", help="force legacy PCI configuration access")
     smoke.add_argument("--cpus", type=int, choices=range(1, 9), help="QEMU CPUs (1, or 4 for --smp)")
     smoke.add_argument("--lapic-scheduler", action="store_true",
                        help="prefer local APIC slices and one-shot idle wakeups, with PIT fallback")
@@ -1503,6 +1518,11 @@ def parser() -> argparse.ArgumentParser:
         "--process",
         action="store_true",
         help="validate preemptible user processes, system calls, fault isolation and wait",
+    )
+    fault_tests.add_argument(
+        "--pci",
+        action="store_true",
+        help="cross-check PCI functions, bridges and BARs against QEMU",
     )
     fault_tests.add_argument(
         "--smp",

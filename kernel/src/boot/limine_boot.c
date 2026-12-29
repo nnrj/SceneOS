@@ -86,8 +86,7 @@ bool scene_boot_protocol_supported(void) {
     return LIMINE_BASE_REVISION_SUPPORTED(base_revision);
 }
 
-static bool console_requested(const char *command) {
-    const char option[] = "console";
+static bool requested(const char *command, const char *option, size_t length) {
     while (command != 0 && *command != 0) {
         if (*command == ' ' || *command == '\t') {
             ++command;
@@ -97,12 +96,39 @@ static bool console_requested(const char *command) {
         while (command[n] != 0 && command[n] != ' ' && command[n] != '\t') {
             ++n;
         }
-        if (n == sizeof(option) - 1U && memcmp(command, option, n) == 0) {
+        if (n == length && memcmp(command, option, n) == 0) {
             return true;
         }
         command += n;
     }
     return false;
+}
+
+/* Limine base revision 6 only maps selected physical ranges. Retain their
+ * classes independently of the smaller set given to the frame allocator. */
+static void remember_range(struct scene_boot_info *info, const struct limine_memmap_entry *entry) {
+    if (!entry || !entry->length || entry->base > UINT64_MAX - entry->length) {
+        info->incomplete_map = true;
+        return;
+    }
+    if (entry->type == LIMINE_MEMMAP_RESERVED) {
+        return;
+    }
+    const bool firmware = entry->type == LIMINE_MEMMAP_ACPI_RECLAIMABLE ||
+        entry->type == LIMINE_MEMMAP_ACPI_NVS || entry->type == LIMINE_MEMMAP_RESERVED_MAPPED;
+    const uint64_t end = entry->base + entry->length;
+    if (info->range_count) {
+        struct scene_boot_range *last = info->ranges + info->range_count - 1U;
+        if (last->end == entry->base && last->firmware == firmware) {
+            last->end = end;
+            return;
+        }
+    }
+    if (info->range_count >= SCENE_BOOT_MAX_RANGES) {
+        info->incomplete_map = true;
+        return;
+    }
+    info->ranges[info->range_count++] = (struct scene_boot_range){entry->base, end, firmware};
 }
 
 bool scene_boot_collect(struct scene_boot_info *info) {
@@ -115,7 +141,9 @@ bool scene_boot_collect(struct scene_boot_info *info) {
     info->rsdp = 0;
     info->framebuffer = 0;
     info->console = command_request.response != 0 &&
-        console_requested(command_request.response->cmdline);
+        requested(command_request.response->cmdline, "console", 7);
+    info->pci_ports = command_request.response != 0 &&
+        requested(command_request.response->cmdline, "pci=ports", 9);
     info->initramfs = 0;
     info->initramfs_size = 0;
     const struct limine_module_response *modules = module_request.response;
@@ -129,6 +157,8 @@ bool scene_boot_collect(struct scene_boot_info *info) {
     info->hhdm_offset = 0;
     info->usable_region_count = 0;
     info->usable_regions_truncated = false;
+    info->incomplete_map = false;
+    info->range_count = 0;
     info->cpu_count = 1;
     info->cpus[0] = (struct scene_boot_cpu){0};
     const struct limine_mp_response *mp = mp_request.response;
@@ -159,9 +189,13 @@ bool scene_boot_collect(struct scene_boot_info *info) {
 
     if (memory_map_request.response != 0) {
         const struct limine_memmap_response *response = memory_map_request.response;
+        if (!response->entries) {
+            return false;
+        }
         info->memory_map_entries = response->entry_count;
         for (uint64_t index = 0; index < response->entry_count; ++index) {
             const struct limine_memmap_entry *entry = response->entries[index];
+            remember_range(info, entry);
             if (entry != 0 && entry->type == LIMINE_MEMMAP_USABLE) {
                 info->usable_memory_bytes += entry->length;
                 if (info->usable_region_count <

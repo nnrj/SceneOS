@@ -155,8 +155,10 @@ observable completion criteria.
 
 ## M6 and beyond
 
-- PCI, ACPI, SMP, USB, audio, and modern storage. M1 brings up APs for synchronous
-  jobs. SMP scheduling, migration and load balancing remain open.
+- ACPI spans and MCFG validation, PCI boot inventory, ECAM and CF8/CFC, read-only `lspci`. (initial version complete, [acceptance](../development/pci.md))
+- PCI resource claims and release, driver binding, device interrupts and DMA, further ACPI support and hotplug.
+- SMP scheduling, migration and load balancing. M1 brings up APs for synchronous jobs.
+- USB, audio and modern storage.
 - Network stack with virtio-net or e1000.
 - AI service, structured operations, permissions, and auditing.
 - Dynamic linking, application bundles, and side-by-side runtimes.

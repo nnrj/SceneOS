@@ -18,6 +18,7 @@ kernel/include/scene  内核公开的模块间接口
 kernel/src/arch       架构相关实现
 kernel/src/boot       启动协议适配
 kernel/src/core       内核基础设施
+kernel/src/drivers    总线枚举与设备驱动
 kernel/src/graphics   早期启动画面、受权显示与输入接口
 kernel/src/fs         VFS 路径与引用、FAT32 目录、VFAT 长名、数据、扇区日志与恢复、管道和描述符
 kernel/src/tests      按自测构建选项启用的内核边界测试

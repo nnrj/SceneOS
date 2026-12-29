@@ -5,6 +5,7 @@ Current contracts cover boot, the kernel and initial system calls.
 
 - [Boot contract](boot-contract.md)
 - [Processors and parallel jobs](cpu.md)
+- [PCI inventory and configuration reads](pci.md)
 - [Interrupt and time interfaces](interrupt-and-time.md)
 - [Input event interfaces](input-events.md)
 - [Kernel thread interfaces](kernel-threads.md)

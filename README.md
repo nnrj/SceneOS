@@ -16,6 +16,9 @@ and Ctrl+V to insert it in Terminal. Drag a file onto a folder to copy or move i
 Shift+Tab cycles back. Alt+F4 closes the
 focused window. See [Quick start](#quick-start).
 
+Run `lspci` in Terminal or on COM1 to inspect the PCI hardware detected at boot.
+See [PCI discovery and QMP checks](docs/en/development/pci.md).
+
 In Terminal or a Files name field, press Ctrl+Shift+U, type `1f680` and
 click the preview to insert 🚀. Use `smoke --codepoints` to test mixed-width
 text and supplementary file names. Terminal and Files edit whole graphemes.

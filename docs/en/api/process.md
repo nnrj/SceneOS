@@ -71,6 +71,7 @@ return. The focused `int 0x80` gate is absent in ordinary and process builds.
 | 37 | MAP_ANON | Byte length in, page-aligned zeroed private writable non-executable region address out |
 | 38 | UNMAP | Exact base of a live anonymous region, releases the entire region and returns zero |
 | 39–41 | FS_REVISION, FS_GUARDED, DIR_INDEX | See [revision and conditional operations](storage.md) |
+| 42 | PCI_INFO | [Read a 16-byte PCI boot record by index](pci.md) |
 
 Pass zero for unused arguments. Each process can hold up to 32 regions of
 1 byte through 16 MiB each. Total rounded to 4096 bytes per region cannot

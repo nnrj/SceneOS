@@ -18,6 +18,7 @@ kernel/include/scene  kernel module interfaces
 kernel/src/arch       architecture-specific implementation
 kernel/src/boot       boot protocol adapters
 kernel/src/core       kernel foundations
+kernel/src/drivers    bus discovery and device drivers
 kernel/src/graphics   early boot scene, restricted display and input calls
 kernel/src/fs         VFS paths and references, FAT32 directories, VFAT names, data and journal recovery, pipes and descriptors
 kernel/src/tests      kernel edge cases enabled by self-test build options

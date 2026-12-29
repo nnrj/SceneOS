@@ -89,6 +89,10 @@ rounds check resources after normal exits, faults and orphan reaping.
 
 ## User shell
 
+`lspci` lists [PCI functions](pci.md) discovered at boot. Try `lspci | upper`
+or `lspci > /data/pci.txt`. The command reads a boot snapshot with no
+configuration writes or hotplug refresh.
+
 `/bin/sh` accepts a command via `-c` or reads lines from standard input. It
 supports single and double quotes, escaping, up to eight pipeline stages,
 input on the first stage and truncating or appending output on the last.

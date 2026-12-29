@@ -52,6 +52,9 @@ class Monitor:
                 raise ValueError(f"QMP {name} failed: {reply}")
             return reply["return"]
 
+    def query_pci(self):
+        return self._request("query-pci", {})
+
     def hmp(self, line):
         result = self._request("human-monitor-command", {"command-line": line.strip()})
         if result.strip():

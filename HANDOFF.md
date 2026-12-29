@@ -1020,6 +1020,16 @@ python tools/scenectl.py smoke --mouse --timeout 10
   命令、路径与改名，核对原文和两份 FAT。`build/verify/memory-20261229/bidi/`
   中 Dev、Release 及 PIC/TSC、双核、WHPX 等共 24 组回归。普通启动仍走桌面。
 
+## M6 固件表与 PCI 启动枚举
+
+- `84d2e02` 之后，按 [PCI 验收](docs/zh/development/pci.md) 核对 ACPI 范围、MCFG、
+  UC 设备页、只读 ECAM 和 CF8/CFC。内核按页保存设备清单，启动失败不发布残缺结果。
+- 普通桌面和串口可执行 `lspci`，42 号系统调用只返回 16 字节记录。两种配置路径、
+  四核和双核并发读取均已运行。QMP 每组核对 34 个功能和 61 个 BAR，包含同槽桥、
+  高于 4 GiB 的地址和桥后 xHCI。当前没有启用 USB。
+- `build/verify/memory-20261229/pci2/` 记录 Dev 和 Release 共 25 组回归，含硬件加速程序、
+  双次启动文件恢复、内存、时钟、串口、桌面、Files 和最后的普通启动。未运行远端 CI。
+
 ## 建议下一步
 
 交互目标已达到。M1 初版完成，保留 M2 及以后未完项，并发审计随新模块持续更新。
@@ -1027,8 +1037,8 @@ python tools/scenectl.py smoke --mouse --timeout 10
 1. 绝对坐标随设备驱动接入，多核线程调度
    随 SMP 推进。保留 M2 真机电源状态与变频验收。
 2. M4 初版完成。Files 已接入现有 VFS。后续按路线图推进现代存储。
-3. M5 定宽桌面初版完成。接续 M6 硬件总线和 ACPI，先枚举 PCI 功能并核验固件配置，
-   后续接入 SMP 调度、USB、音频、现代存储和网络。继续保留双语路线图中的远期工作。
+3. M5 定宽桌面初版完成。M6 已核验 PCI 启动枚举。接续资源管理、设备中断与 DMA，
+   用实际块设备验收驱动路径。继续推进 ACPI、SMP 调度、USB、音频、现代存储和网络，保留路线图远期工作。
 
 每个阶段都应同步：实现、自动化 QEMU 验收、CI、中英文项目/开发/API 文档。
 用户已授权在适当阶段执行 `git add .` 与 `git commit`，完成必要验收后可直接

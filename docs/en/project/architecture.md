@@ -225,3 +225,8 @@ An explicit console request or an unusable framebuffer skips PS/2 probing
 and display grants. COM1 wakes readers through IRQ4. Init launches, reaps
 and restarts the same `/bin/sh` with standard streams, files and pipes.
 If serial input is unavailable too, init exits and the kernel keeps scheduling.
+
+M6 separates x86 configuration access from generic [PCI discovery](../api/pci.md).
+The BSP publishes the read-only inventory before starting APs. Kernel work
+can serialize fresh configuration reads. Processes receive fixed-size identity
+records. Device memory and I/O ports remain under kernel control.

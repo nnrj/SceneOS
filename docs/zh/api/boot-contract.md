@@ -1,5 +1,10 @@
 # 启动协议契约
 
+适配层另保留至多 256 个合并后的非 RESERVED 半开区间，独立于物理分配器的可用区列表。
+`scene_boot_firmware_span` 要求读区间连续覆盖在 ACPI_RECLAIMABLE、ACPI_NVS 或
+RESERVED_MAPPED 内，且 HHDM 加法不溢出。`scene_boot_device_span` 排除与保留的区间重叠。
+范围表不完整时两者均失败。独立命令行词 `pci=ports` 强制[端口配置访问](pci.md)。
+
 SceneOS 当前通过 Limine protocol base revision 6 启动。内核请求：
 
 - bootloader 名称和版本；

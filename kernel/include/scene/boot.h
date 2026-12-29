@@ -7,6 +7,13 @@
 
 #define SCENE_BOOT_MAX_USABLE_REGIONS 64U
 #define SCENE_BOOT_MAX_CPUS 8U
+#define SCENE_BOOT_MAX_RANGES 256U
+
+/* Half-open non-MMIO regions, including bootloader and firmware memory. */
+struct scene_boot_range {
+    uint64_t first, end;
+    bool firmware;
+};
 
 struct scene_boot_cpu {
     uint32_t id;
@@ -38,11 +45,15 @@ struct scene_boot_info {
     const void *rsdp;
     const struct scene_framebuffer *framebuffer;
     bool console;
+    bool pci_ports;
     const uint8_t *initramfs;
     size_t initramfs_size;
     uint64_t memory_map_entries;
     uint64_t usable_memory_bytes;
     uint64_t hhdm_offset;
+    bool incomplete_map;
+    size_t range_count;
+    struct scene_boot_range ranges[SCENE_BOOT_MAX_RANGES];
     size_t usable_region_count;
     bool usable_regions_truncated;
     size_t cpu_count;
@@ -53,6 +64,8 @@ struct scene_boot_info {
 
 bool scene_boot_protocol_supported(void);
 bool scene_boot_collect(struct scene_boot_info *info);
+bool scene_boot_firmware_span(const struct scene_boot_info *info, uint64_t address, size_t size);
+bool scene_boot_device_span(const struct scene_boot_info *info, uint64_t address, uint64_t size);
 bool scene_boot_start_cpu(const struct scene_boot_cpu *cpu, size_t index);
 
 #endif

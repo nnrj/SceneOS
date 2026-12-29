@@ -22,6 +22,10 @@
 始终保留。`scene_paging_owned_table_count()` 统计当前持有的表页，含全部根、
 克隆表和运行时中间表。共享表仅计一次，不计数据页，接管前为零。
 
+`SCENE_PAGE_DEVICE` 仅用于高半内核 NX 映射，须提供按页对齐且在 CPU 物理地址宽度内的设备地址，
+拒绝 USER、EXECUTABLE 和 map_new。4 KiB 叶项 PWT 与 PCD 选择 Limine 的 PAT[3] UC，
+查询可读回该标志。调用方先核对设备区间并避免缓存别名，见 [PCI](pci.md)。
+
 标志可按位组合，未知位会使映射失败。所有层均允许写才返回
 `SCENE_PAGE_WRITABLE`，均允许用户访问才返回 `SCENE_PAGE_USER`，均未设置 NX
 才返回 `SCENE_PAGE_EXECUTABLE`。默认映射是内核只读数据页。权限查询不判断

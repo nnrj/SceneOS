@@ -119,6 +119,10 @@ covering editing, UTF-8 paths, input overflow, pipes, EOF and shell restart.
 
 ## Acceptance signal
 
+Run `lspci` in Terminal or the serial shell. `python tools/scenectl.py smoke --pci`
+cross-checks bridges, functions and BARs via QMP. Add `--pci-ports` for the
+port fallback. See [firmware and PCI](pci.md).
+
 The QEMU serial console should report `SceneOS kernel bootstrap`, GDT/TSS/IDT,
 bootloader, memory-map, `Local APIC + IOAPIC`, IRQ registration, PIT GSI,
 hardware ticks, the HPET/TSC clock source, timer-queue verification, first

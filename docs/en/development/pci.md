@@ -1,0 +1,56 @@
+# Firmware tables and PCI
+
+Run `lspci` in Terminal or the serial shell. In
+`0000:00:1f.2 8086:2922 010601 SATA AHCI`, the numeric columns show
+segment and bus/device/function, vendor and device IDs, and class, subclass
+and programming interface. Addresses reflect this boot's firmware assignments.
+
+## Discovery
+
+1. The boot adapter retains HHDM ranges under the
+   [Limine protocol](https://github.com/limine-bootloader/limine-protocol/blob/trunk/PROTOCOL.md).
+   ACPI checks the entire readable span before validating each of the RSDP,
+   root and target tables. Limits are 4 KiB for RSDP and 1 MiB per SDT.
+   See [ACPI chapter 5](https://uefi.org/specs/ACPI/6.6/05_ACPI_Software_Programming_Model.html)
+   for lengths and checksums.
+2. `arch/x86_64/pci.c` checks MCFG revision 1, entry lengths, reserved fields,
+   physical address width, 1 MiB alignment, bus ranges, same-segment overlap
+   and physical aliasing. Limit 32 windows. The [MCFG base](https://docs.kernel.org/PCI/acpi-info.html)
+   always refers to bus zero. Add the absolute bus shifted by 20, slot by 15
+   and function by 12 to get the physical page. Temporarily map at
+   `0xffffe00000003000` as supervisor, read-only, NX and UC.
+3. Missing or unusable tables and `pci=ports` select a probe for mechanism 1
+   on segment 0 via CF8/CFC. Both paths share the
+   [configuration decoder](https://wiki.osdev.org/PCI) and inventory builder.
+   Scan 32 slots per bus and functions 1–7 only when function 0 indicates
+   multifunction. Scanning windows covers multiple roots without following
+   malformed bridge cycles.
+4. Each physical page holds 28 records. Publish only after a complete scan.
+   Discovery preserves command bits, BARs, interrupt settings and bus numbers.
+   See [API](../api/pci.md).
+
+## Acceptance
+
+```powershell
+python tools/scenectl.py smoke --pci --cpus 4 --lapic-scheduler --timeout 35
+python tools/scenectl.py smoke --preset release --pci --pci-ports --pic --tsc-clock --timeout 35
+python tools/scenectl.py smoke --shell --timeout 25
+python tools/scenectl.py smoke --console
+```
+
+`--pci` uses private QMP pipes and waits for the desktop and idle wakeup.
+Add two PCIe bridges in one slot, downstream xHCI and virtio functions,
+a 64-bit BAR and three full eight-function slots. Compare the exact address
+set, IDs, class and subclass, bridge bus numbers, decoded nonzero BAR
+addresses, types and prefetch bits to
+[QEMU query-pci](https://www.qemu.org/docs/master/interop/qemu-qmp-ref.html#command-QMP-query-pci).
+Require a second inventory page and an address above 4 GiB. Kernel checks
+cover table bounds, checksums, gaps, overlapping windows, invalid capability
+chains, device page permissions, parallel reads on every CPU and unchanged
+frame and table counts. Ordinary builds omit the kernel tests.
+`--shell` checks the ABI and a pipeline. `--console` checks ordinary command output.
+
+This stage covers static discovery on Q35. Resource claims, driver binding,
+DMA, interrupt allocation, hotplug, PCIe extended capabilities, ACPI AML
+and physical hardware need separate work. Discovering xHCI establishes
+controller presence only.

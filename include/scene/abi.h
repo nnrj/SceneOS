@@ -46,6 +46,20 @@
 #define SCENE_SYS_FS_REVISION 39
 #define SCENE_SYS_FS_GUARDED 40
 #define SCENE_SYS_DIR_INDEX 41
+#define SCENE_SYS_PCI_INFO 42
+
+/* Immutable boot inventory. No configuration-space or BAR addresses. */
+#define SCENE_PCI_HAS_MSI 1U
+#define SCENE_PCI_HAS_MSIX 2U
+#define SCENE_PCI_EXPRESS 4U
+#define SCENE_PCI_BAD_LAYOUT 8U
+struct scene_pci_info {
+    uint16_t segment, vendor, device;
+    uint8_t bus, slot, function;
+    uint8_t class_code, subclass, interface, revision;
+    uint8_t header, flags, interrupt_pin;
+};
+_Static_assert(sizeof(struct scene_pci_info) == 16U, "PCI inventory ABI changed");
 
 /* Zeroed private RW/NX pages. Only the returned base can release a region. */
 #define SCENE_REGION_MAX (16U * 1024U * 1024U)
