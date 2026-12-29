@@ -26,6 +26,30 @@ on the caller's stack. A cancelled wait retries until completion or failure.
 checks record identity. Bootstrap calls `scene_block_stop(&device)` to stop
 and reap the worker. Stop fails while submissions are outstanding.
 
+## SATA AHCI
+
+`disk=ahci` selects a dedicated Q35 data controller. In `scene/ahci.h`,
+`scene_ahci_probe(serial, out)` and `scene_ahci_close(&device)` require BSP
+bootstrap and a stopped queue. Close accepts only the original binding record
+and invalidates it on success. `scene_ahci_interrupts()` reports the MSI count.
+
+Only ICH9 8086:2922 at `0000:00:06.0`, class 01:06:01, is eligible. Require
+a link on port 0, empty remaining ports, no pending commands and no firmware
+handoff requirement. Skip the onboard boot controller. IDENTIFY checks a nonempty
+space-padded 20-byte serial, DMA, LBA48, logical sector size of 512 bytes,
+capacity and FLUSH CACHE EXT. VFS mounts only `SCENEOS-DATA-0001`.
+
+Check BAR5 bounds. The command list, received FIS, command table and a single
+PRD with a bounce buffer fit on one private DMA page. Slot zero serializes
+READ DMA EXT, WRITE DMA EXT and FLUSH CACHE EXT. MSI wakes the worker, with
+periodic rechecks for missed notifications and polling when MSI is unavailable.
+Copy reads out only after CI clears with valid port, link, task file and byte
+count. Commands time out after two seconds. Fail the request, stop command
+and FIS engines, reset and confirm disk identity and capacity before accepting
+later requests. Never replay failed writes automatically. Retain DMA unless
+shutdown is confirmed. NCQ, port multipliers and hotplug remain open. See
+[checks and specifications](../development/pci.md).
+
 ## Modern virtio-blk
 
 `scene/virtio_block.h` supports `disk=virtio`. Bind one `1af4:1042` endpoint

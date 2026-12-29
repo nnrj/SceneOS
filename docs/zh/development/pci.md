@@ -68,3 +68,29 @@ QEMU 自带的 x86-64 配置配对
 图形测试通过 Files 操作同一套 VFS 接口。详细契约见[存储](../api/storage.md)。
 
 仍需覆盖 IOMMU、热插拔、PCIe 扩展能力、ACPI AML 和实机兼容性。
+
+## 独立 SATA 数据盘
+
+```powershell
+.\run.ps1 --ahci-disk
+python tools/scenectl.py smoke --block --ahci-disk --slow-disk --cpus 4 --lapic-scheduler --timeout 30
+python tools/scenectl.py smoke --preset release --block --ahci-disk --pic --pci-ports --tsc-clock --timeout 25
+python tools/scenectl.py smoke --preset release --files --ahci-disk --cpus 8 --lapic-scheduler --timeout 45
+python tools/scenectl.py smoke --file-manager --ahci-disk --usb
+```
+
+选择 `--ahci-disk` 后，通过 `disk=ahci` 接管 Q35 上独立的 ICH9 控制器
+`0000:00:06.0` 的端口 0。启动介质所在的 `00:1f.2` 不参与。与 `--virtio-disk`
+互斥。`run` 三种控制器共用同一项目数据盘，请勿同时挂载。`smoke` 用独立测试盘。
+
+块回归要求错序列号探测后堆、页表和物理页计数恢复，在扇区 71 注入读错误、
+扇区 72 注入一次写错误。两次都须返回错误并重置、重新识别同一盘。
+读错误须保留调用方数据，写错误不能重放。再由工作线程进行读写与刷新，
+核对 MSI 计数、轮询回退、取消等待和解绑。主机逐字节检查整盘。
+文件回归要求重启恢复，Files 使用相同的块队列操作 FAT32。
+
+[AHCI 1.3.1](https://www.intel.com/content/dam/www/public/us/en/documents/technical-specifications/serial-ata-ahci-spec-rev1-3-1.pdf) ·
+[ATA commands](https://github.com/torvalds/linux/blob/master/include/linux/ata.h) ·
+[QEMU ICH9](https://github.com/qemu/qemu/blob/master/hw/ide/ich.c) ·
+[QEMU AHCI](https://github.com/qemu/qemu/blob/master/hw/ide/ahci.c) ·
+[QEMU IDENTIFY](https://github.com/qemu/qemu/blob/master/hw/ide/core.c)

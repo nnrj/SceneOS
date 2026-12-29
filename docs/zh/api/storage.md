@@ -19,6 +19,26 @@
 `scene_block_active()` 查询服务状态，`scene_block_attached(&device)` 核对记录身份。
 启动线程调用 `scene_block_stop(&device)` 停止并回收工作线程，仍有请求未返回时拒绝停止。
 
+## SATA AHCI
+
+`disk=ahci` 选择独立的 Q35 数据控制器。`scene/ahci.h` 提供
+`scene_ahci_probe(serial, out)`、`scene_ahci_interrupts()` 和
+`scene_ahci_close(&device)`。要求 BSP 启动线程在队列停用时探测及关闭。
+关闭仅接受成功绑定时填写的原记录，成功后使该记录失效。
+
+只接管 `0000:00:06.0` 的 ICH9 8086:2922，类别 01:06:01。要求端口 0 链路可用，
+其他端口未接盘，无未完成命令，无固件交接要求。跳过片上启动控制器。
+IDENTIFY 核对 20 字节补空格的非空序列号、DMA、LBA48、512 字节逻辑扇区、
+容量及 FLUSH CACHE EXT。VFS 只挂载 `SCENEOS-DATA-0001`。
+
+BAR5 映射按实际长度核验。命令列表、接收 FIS、命令表和单个 PRD 指向的中转区
+在一页专有 DMA 内。槽 0 串行提交 READ DMA EXT、WRITE DMA EXT 与 FLUSH CACHE EXT。
+MSI 唤醒工作线程，丢失通知时定时复查，无 MSI 时轮询。只有 CI 清零且端口、链路、
+任务文件和传输字节数均正确才提交读取结果。命令限时 2 秒。失败时终止本次请求，
+停止命令引擎和 FIS 接收，复位并重新识别原盘和容量，确认后才继续后续请求。
+失败写入不自动重试。无法确认停止时保留 DMA。当前无 NCQ、端口倍增和热插拔。
+参见[验证及规格](../development/pci.md)。
+
 ## 现代 virtio-blk
 
 `scene/virtio_block.h` 用于 `disk=virtio`。当前支持一个已绑定的 `1af4:1042`

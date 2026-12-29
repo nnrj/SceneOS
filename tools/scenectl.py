@@ -560,9 +560,10 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
     (image_root / "boot" / "initramfs.cpio").write_bytes(initramfs_bytes(programs))
     config = (ROOT / "boot" / "limine.conf").read_bytes()
     options = [word for flag, word in (("console", "console"), ("pci_ports", "pci=ports"),
-                                       ("virtio_disk", "disk=virtio"), ("usb", "input=usb"),
-                                       ("audio", "audio=hda"))
+                                       ("usb", "input=usb"), ("audio", "audio=hda"))
                if getattr(arguments, flag, False)]
+    if arguments.disk != "ata":
+        options.append("disk=" + arguments.disk)
     if options:
         config += ("\ncmdline: " + " ".join(options) + "\n").encode("ascii")
     for directory in ("boot/limine", "EFI/BOOT"):
@@ -614,7 +615,7 @@ def firmware_options(emulator: str, separate_vars: bool) -> list[str]:
         template = firmware.with_name("edk2-i386-vars.fd" if firmware.name.startswith("edk2-")
                                       else firmware.name.replace("_CODE", "_VARS"))
         if not template.is_file() or template == firmware:
-            raise SceneCtlError(f"missing QEMU UEFI variable template for virtio disk: {template}")
+            raise SceneCtlError(f"missing QEMU UEFI variable template: {template}")
         args.extend(["-drive", f"if=pflash,format=raw,snapshot=on,file={template.as_posix()}"])
     return args
 
@@ -649,7 +650,7 @@ def usb_options(usb: str | None) -> list[str]:
             "-device", f"usb-{usb},bus=xhci.0,port=2,id=pointer"]
 
 
-def run_qemu_iso(emulator: str, image: Path, cpus: int, console: bool, virtio: bool,
+def run_qemu_iso(emulator: str, image: Path, cpus: int, console: bool, disk: str,
                  usb: str | None, audio: str | None) -> None:
     run([
         emulator,
@@ -663,11 +664,11 @@ def run_qemu_iso(emulator: str, image: Path, cpus: int, console: bool, virtio: b
         "-no-shutdown",
         "-cdrom", str(image),
         "-boot", "d",
-        *disk_options(data_disk.persistent(image.parent), data_disk.SERIAL, virtio),
+        *disk_options(data_disk.persistent(image.parent), data_disk.SERIAL, disk),
     ])
 
 
-def run_qemu_directory(emulator: str, image_root: Path, cpus: int, console: bool, virtio: bool,
+def run_qemu_directory(emulator: str, image_root: Path, cpus: int, console: bool, disk: str,
                        usb: str | None, audio: str | None) -> None:
     run([
         emulator,
@@ -676,12 +677,12 @@ def run_qemu_directory(emulator: str, image_root: Path, cpus: int, console: bool
         *audio_options(audio),
         "-smp", str(cpus),
         "-m", "256M",
-        *firmware_options(emulator, virtio or bool(usb or audio)),
+        *firmware_options(emulator, disk != "ata" or bool(usb or audio)),
         *qemu_display(console),
         "-no-reboot",
         "-no-shutdown",
         "-drive", f"format=raw,file=fat:rw:{image_root.as_posix()}",
-        *disk_options(data_disk.persistent(image_root.parent), data_disk.SERIAL, virtio),
+        *disk_options(data_disk.persistent(image_root.parent), data_disk.SERIAL, disk),
     ])
 
 
@@ -704,15 +705,15 @@ def command_run(arguments: argparse.Namespace) -> None:
             _, image_root = prepare_boot_tree(arguments)
             print("Using QEMU UEFI virtual FAT media (no ISO tool required).")
             run_qemu_directory(emulator, image_root, arguments.cpus, arguments.console,
-                               arguments.virtio_disk, arguments.usb, arguments.audio)
+                               arguments.disk, arguments.usb, arguments.audio)
         else:
             image = command_image(arguments)
             run_qemu_iso(emulator, image, arguments.cpus, arguments.console,
-                         arguments.virtio_disk, arguments.usb, arguments.audio)
+                         arguments.disk, arguments.usb, arguments.audio)
         return
 
-    if arguments.virtio_disk:
-        raise SceneCtlError("Virtio disk requires QEMU")
+    if arguments.disk != "ata":
+        raise SceneCtlError("PCI disk requires QEMU")
     if arguments.console:
         raise SceneCtlError("Interactive serial console requires QEMU")
     if arguments.cpus != 1:
@@ -743,9 +744,37 @@ def command_run(arguments: argparse.Namespace) -> None:
     run([emulator, "-q", "-f", str(configuration)])
 
 
-def disk_options(image: Path, serial: str, virtio: bool, slow: bool = False) -> list[str]:
+def add_disk_arguments(command: argparse.ArgumentParser) -> None:
+    modes = command.add_mutually_exclusive_group()
+    modes.add_argument("--virtio-disk", dest="disk", action="store_const", const="virtio",
+                       help="attach the data disk via modern virtio-blk")
+    modes.add_argument("--ahci-disk", dest="disk", action="store_const", const="ahci",
+                       help="attach the data disk to a dedicated AHCI controller")
+    command.set_defaults(disk="ata")
+
+
+def disk_options(image: Path, serial: str, kind: str, slow: bool = False, *,
+                 inject: bool = False) -> list[str]:
     throttle = ",iops_wr=2" if slow else ""
-    if virtio:
+    if kind == "ahci":
+        args = ["-device", "ich9-ahci,id=sceneahci,addr=6.0"]
+        if inject:
+            # Only disposable block media see EIO. A write retry after the
+            # one-shot error would change the host's expected sector 72.
+            node = {"driver": "blkdebug", "image": {"driver": "file", "filename": image.as_posix()},
+                    "inject-error": [{"event": "read_aio", "sector": 71, "errno": 5},
+                                     {"event": "write_aio", "sector": 72, "errno": 5, "once": True}]}
+            raw = {"driver": "raw", "file": node}
+            if slow:
+                args.extend(["-object", "throttle-group,id=rate,x-iops-write=2"])
+                raw = {"driver": "throttle", "throttle-group": "rate", "file": raw}
+            raw["node-name"] = "scenedata"
+            args.extend(["-blockdev", json.dumps(raw, separators=(",", ":"))])
+        else:
+            args.extend(["-drive", f"if=none,id=scenedata,format=raw,file={image.as_posix()}{throttle}"])
+        return [*args, "-device", f"ide-hd,bus=sceneahci.0,drive=scenedata,serial={serial},"
+                "rerror=report,werror=report"]
+    if kind == "virtio":
         return [
             "-drive", f"if=none,id=scenedata,format=raw,file={image.as_posix()}{throttle}",
             "-device", f"virtio-blk-pci,disable-legacy=on,drive=scenedata,serial={serial}",
@@ -800,7 +829,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         "-smp", f"cpus={arguments.cpus},maxcpus={slots},sockets={slots},cores=1,threads=1"
         if arguments.cpu_slots else str(arguments.cpus),
         "-m", "256M",
-        *firmware_options(emulator, arguments.virtio_disk or bool(arguments.usb or arguments.audio)),
+        *firmware_options(emulator, arguments.disk != "ata" or bool(arguments.usb or arguments.audio)),
         "-display", "none",
         "-no-reboot",
         "-no-shutdown",
@@ -820,7 +849,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         disk.unlink(missing_ok=True)
         with disk.open("xb") as file:
             file.write(expected_disk)
-        if arguments.virtio_disk:
+        if arguments.disk == "virtio":
             readonly = build_directory / "block-readonly.raw"
             probe = b"SceneOS readonly probe".ljust(256 * 512, b"\0")
             readonly.unlink(missing_ok=True)
@@ -835,13 +864,14 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             command.extend(["-blockdev", json.dumps(raw, separators=(",", ":")),
                             "-device", "virtio-blk-pci,disable-legacy=on,drive=probe,"
                             "serial=SCENEOS-PROBE-0001,rerror=report"])
-        command.extend(disk_options(disk, "SCENEOS-TEST-0001", arguments.virtio_disk, arguments.slow_disk))
+        command.extend(disk_options(disk, "SCENEOS-TEST-0001", arguments.disk, arguments.slow_disk,
+                                    inject=arguments.disk == "ahci"))
     else:
         data_path = build_directory / ("files-test.raw" if arguments.files else "smoke-data.raw")
         if not getattr(arguments, "reboot", False):
             data_path.unlink(missing_ok=True)
             data_disk.create(data_path, legacy=arguments.files and arguments.preset == "dev")
-        command.extend(disk_options(data_path, data_disk.SERIAL, arguments.virtio_disk))
+        command.extend(disk_options(data_path, data_disk.SERIAL, arguments.disk))
     interactive_input_test = (
         arguments.keyboard or arguments.mouse or arguments.text_input
         or arguments.mouse_wheel or arguments.mouse_basic or arguments.mouse_explorer
@@ -1281,7 +1311,21 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         )
     if "[PANIC]" in output:
         raise SceneCtlError("kernel panic during serial smoke test: " + output.split("[PANIC]")[-1][:150])
-    if arguments.virtio_disk and not (arguments.exception or arguments.page_fault or arguments.thread_guard):
+    if arguments.disk == "ahci" and not (arguments.exception or arguments.page_fault or arguments.thread_guard):
+        expected += ("AHCI: polling ready" if arguments.pic else "AHCI: MSI ready",)
+        if arguments.block:
+            expected += ("AHCI identity, injected read and write errors and same-disk recovery: verified",
+                         "Block read failed at LBA: 71", "Block write failed at LBA: 72")
+            if output.count("AHCI reset and disk re-identification complete") != 2:
+                raise SceneCtlError("expected two AHCI recoveries")
+            count = re.search(r"AHCI interrupts: (\d+)", output)
+            if not count or (int(count[1]) == 0) != arguments.pic:
+                raise SceneCtlError("unexpected AHCI interrupt count")
+        elif "AHCI reset and disk" in output or "AHCI offline" in output:
+            raise SceneCtlError("unexpected AHCI recovery")
+        if "AHCI resources retained" in output:
+            raise SceneCtlError("incomplete AHCI shutdown")
+    if arguments.disk == "virtio" and not (arguments.exception or arguments.page_fault or arguments.thread_guard):
         expected += ("Virtio block: polling queue ready" if arguments.pic else
                      "Virtio block: MSI-X queue ready",)
         if arguments.block:
@@ -1292,7 +1336,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             if not count or (int(count[1]) == 0) != arguments.pic:
                 raise SceneCtlError("unexpected virtio completion interrupt count")
     if arguments.block:
-        driver = "Virtio block" if arguments.virtio_disk else "ATA PIO"
+        driver = {"virtio": "Virtio block", "ata": "ATA PIO", "ahci": "AHCI"}[arguments.disk]
         if arguments.slow_disk:
             expected += (f"{driver} delayed writes: observed",
                          "Disk wait yielded CPU and retained cancelled buffer: verified")
@@ -1625,7 +1669,7 @@ def parser() -> argparse.ArgumentParser:
             command.add_argument("--audio", action="store_true", help="enable HDA output")
             command.add_argument("--wav", type=Path, help="include WAV as /share/input.wav with --audio")
             command.add_argument("--usb", action="store_true", help="use xHCI HID input")
-            command.add_argument("--virtio-disk", action="store_true", help="select modern virtio-blk")
+            add_disk_arguments(command)
             command.add_argument("--console", action="store_true", help="boot to COM1")
             command.add_argument(
                 "--image-tool",
@@ -1640,7 +1684,7 @@ def parser() -> argparse.ArgumentParser:
                              const="dsound" if os.name == "nt" else "sdl", help="enable HDA output")
     run_command.add_argument("--usb", nargs="?", choices=("tablet", "mouse"), const="tablet",
                              help="use an xHCI keyboard and tablet or relative mouse without PS/2")
-    run_command.add_argument("--virtio-disk", action="store_true", help="attach /data via modern virtio-blk")
+    add_disk_arguments(run_command)
     run_command.add_argument("--console", action="store_true", help="use the QEMU serial shell")
     run_command.add_argument("--cpus", type=int, choices=range(1, 9), default=1)
     run_command.add_argument("--lapic-scheduler", action="store_true")
@@ -1664,7 +1708,7 @@ def parser() -> argparse.ArgumentParser:
         help="run a bounded headless QEMU UEFI serial test",
     )
     smoke.add_argument("--preset", choices=("dev", "release"), default="dev")
-    smoke.add_argument("--virtio-disk", action="store_true", help="attach the test disk via modern virtio-blk")
+    add_disk_arguments(smoke)
     smoke.add_argument("--usb", nargs="?", choices=("tablet", "mouse"), const="tablet",
                        help="use only xHCI HID keyboard and tablet or relative mouse")
     smoke.add_argument("--pci-ports", action="store_true", help="force legacy PCI configuration access")
@@ -1722,7 +1766,7 @@ def parser() -> argparse.ArgumentParser:
     fault_tests.add_argument(
         "--block",
         action="store_true",
-        help="exercise ATA PIO on an isolated disposable virtual disk",
+        help="exercise the selected driver on an isolated disposable virtual disk",
     )
     fault_tests.add_argument(
         "--programs",

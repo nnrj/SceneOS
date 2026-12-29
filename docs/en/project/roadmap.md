@@ -115,7 +115,7 @@ observable completion criteria.
 ## M4: storage and Unix command line (initial version complete)
 
 - Synchronous block layer and ATA PIO validation driver. (initial version complete,
-  virtio in M6, AHCI pending)
+  virtio and AHCI in M6)
 - VFS, FAT32 read/write, file descriptors and native paths. (initial version complete)
 - FAT32 subdirectories, deletion, metadata, busy references, reboot and
   on-disk verification. (initial short-name version complete)
@@ -171,7 +171,8 @@ observable completion criteria.
 - Continue shared service concurrency audits. Process lifecycle, paths and controller commands remain on the BSP.
 - [USB xHCI, HID, absolute input and root hotplug](../development/usb.md). (Initial QEMU version complete)
 - [PCI MSI, HDA output, process mixing, file and pipe playback](../development/audio.md). (Initial QEMU version complete)
-- Extend USB devices, hubs and audio routing as needed. Continue with AHCI and modern storage.
+- [SATA AHCI data disk, DMA transfers, flush, recovery and FAT32](../development/pci.md). (Initial QEMU version complete)
+- Extend USB devices, hubs, audio routing and storage controllers as needed.
 - Network stack with virtio-net or e1000.
 - AI service, structured operations, permissions, and auditing.
 - Dynamic linking, application bundles, and side-by-side runtimes.

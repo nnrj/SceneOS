@@ -4,7 +4,8 @@
 
 独立词 `audio=hda` 在图形和串口启动时启用 [HDA 输出](audio.md)，失败时仍可启动。
 
-独立词 `disk=virtio` 选择[现代 virtio-blk](storage.md)，缺省仍使用 ATA。目标盘不可用时只挂载启动归档。
+独立词 `disk=virtio` 或 `disk=ahci` 选择[数据控制器](storage.md)，缺省仍使用 ATA。
+两者同时出现或目标盘不可用时只挂载启动归档。
 
 适配层另保留至多 256 个合并后的非 RESERVED 半开区间，独立于物理分配器的可用区列表。
 `scene_boot_firmware_span` 要求读区间连续覆盖在 ACPI_RECLAIMABLE、ACPI_NVS 或

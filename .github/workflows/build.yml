@@ -286,6 +286,18 @@ jobs:
       - name: Exercise the Release desktop file manager over virtio-blk
         run: python3 tools/scenectl.py smoke --preset release --file-manager --virtio-disk
 
+      - name: Check AHCI DMA, delayed I/O and injected read and write errors
+        run: python3 tools/scenectl.py smoke --block --ahci-disk --slow-disk --cpus 4 --lapic-scheduler --timeout 35
+
+      - name: Verify AHCI polling and disk identity after reset
+        run: python3 tools/scenectl.py smoke --preset release --block --ahci-disk --pic --pci-ports --tsc-clock --timeout 25
+
+      - name: Recover the FAT32 journal on SATA with eight CPUs
+        run: python3 tools/scenectl.py smoke --preset release --files --ahci-disk --cpus 8 --lapic-scheduler --timeout 45
+
+      - name: Exercise Files with SATA and USB
+        run: python3 tools/scenectl.py smoke --file-manager --ahci-disk --usb --timeout 90
+
       - name: Validate ATA PIO with PIC and TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --block --pic --tsc-clock --timeout 15
 

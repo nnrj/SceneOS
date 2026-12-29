@@ -1,3 +1,4 @@
+#include <scene/ahci.h>
 #include <scene/ata.h>
 #include <scene/console.h>
 #include <scene/cpu.h>
@@ -138,14 +139,20 @@ static void leave_volume(void) {
     scene_condition_unlock(state);
 }
 
-void scene_vfs_init(const struct scene_initramfs *root, bool virtio) {
+void scene_vfs_init(const struct scene_initramfs *root, enum scene_disk_kind kind) {
     archive = root;
-    const enum scene_block_result result = virtio ?
-        scene_virtio_block_probe("SCENEOS-DATA-0001", &disk) :
-        scene_ata_probe("SCENEOS-DATA-0001", &disk);
+    const char *serial = "SCENEOS-DATA-0001";
+    const enum scene_block_result result =
+        kind == SCENE_DISK_VIRTIO ? scene_virtio_block_probe(serial, &disk) :
+        kind == SCENE_DISK_AHCI ? scene_ahci_probe(serial, &disk) :
+        kind == SCENE_DISK_ATA ? scene_ata_probe(serial, &disk) : SCENE_BLOCK_ABSENT;
     mounted = result == SCENE_BLOCK_OK && disk.write && disk.flush && scene_fat_mount(&volume, &disk);
-    if (virtio && result == SCENE_BLOCK_OK && !mounted) {
-        (void)scene_virtio_block_close(&disk);
+    if (result == SCENE_BLOCK_OK && !mounted) {
+        if (kind == SCENE_DISK_VIRTIO) {
+            (void)scene_virtio_block_close(&disk);
+        } else if (kind == SCENE_DISK_AHCI) {
+            (void)scene_ahci_close(&disk);
+        }
     }
     scene_log_line(mounted ? "VFS: mounted FAT32 at /data" : "VFS: boot archive only");
 }

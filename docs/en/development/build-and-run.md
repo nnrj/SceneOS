@@ -125,8 +125,9 @@ ranges from `--cpus` through 8. Q35 APIC checks include total and enabled
 MADT counts, one IOAPIC and PIT GSI 2. [Routing tests](interrupts-and-time.md)
 also include a synthetic dual-controller table.
 
-Use `.\run.ps1 --virtio-disk` for the existing `/data` disk on a modern PCI
-block device. Ordinary boot keeps ATA. The same option works with `image` and
+Select either `.\run.ps1 --virtio-disk` for modern virtio-blk or
+`.\run.ps1 --ahci-disk` for a separate SATA controller with the same `/data`
+disk. Ordinary boot keeps ATA. Both options work with `image` and
 `smoke`. See [firmware variables and disposable disk checks](pci.md).
 
 Run `lspci` in Terminal or the serial shell. `python tools/scenectl.py smoke --pci`

@@ -1153,15 +1153,26 @@ python tools/scenectl.py smoke --mouse --timeout 10
   另用普通双核 Dev、USB 和 `--wav`，实际键入播放命令，读回 4800 帧双声道。
   全部捕获均用文件后端。主机声卡未经听音。见[验收](docs/zh/development/audio.md)。
 
+### M6 SATA AHCI 与故障恢复
+
+- `.\run.ps1 --ahci-disk` 在独立的 ICH9 控制器 00:06.0 端口 0 上挂载同一份
+  项目数据盘。默认 ATA，也可选 virtio-blk。禁止并发挂载同一盘。
+  仅接管指定控制器，核验完整序列号、扇区和 LBA48。启动介质仍归 00:1f.2。
+  当前为单命令、单盘，未覆盖 NCQ、多盘、热插拔或物理硬件。
+- sata1 验证 MSI、轮询和读错误。sata2 最终四组通过，读错误和一次性写错误
+  各触发一次复位与重新识别，并核对整盘。四核 Dev 和八核 Release 均恢复中断的日志。
+  sata3 八组通过，包括 USB Files、串口、Shell、HDA、原有 ATA 和 virtio 以及普通启动。
+  详见[块接口](docs/zh/api/storage.md)与[验收](docs/zh/development/pci.md)。
+
 ## 建议下一步
 
 交互目标已达到。M1 初版完成，保留 M2 及以后未完项，并发审计随新模块持续更新。
 
 1. USB 坐标板已接入绝对坐标，多核进程调度继续压力验收。
    保留 M2 真机电源状态与变频验收。
-2. M4 初版完成。Files 已接入现有 VFS。后续按路线图推进现代存储。
+2. M4 初版完成。Files 已接入现有 VFS，三种磁盘路径共用块队列与日志。
 3. M5 定宽桌面初版完成。M6 已接入 PCI、MSI-X、DMA、virtio-blk 和跨核块请求。
-   USB HID 和 HDA 输出初版已接入。接续 AHCI 和网络，持续完善共享服务并发与 ACPI，保留路线图远期工作。
+   USB HID、HDA 输出和 AHCI 初版已接入。接续网络栈与网卡驱动，持续完善共享服务并发与 ACPI，保留路线图远期工作。
 
 每个阶段都应同步：实现、自动化 QEMU 验收、CI、中英文项目/开发/API 文档。
 用户已授权在适当阶段执行 `git add .` 与 `git commit`，完成必要验收后可直接

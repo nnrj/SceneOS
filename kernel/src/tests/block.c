@@ -1,11 +1,13 @@
 #include "block.h"
 #include "../drivers/virtio_pci.h"
 
+#include <scene/ahci.h>
 #include <scene/arch.h>
 #include <scene/ata.h>
 #include <scene/boot.h>
 #include <scene/clock.h>
 #include <scene/log.h>
+#include <scene/memory.h>
 #include <scene/thread.h>
 #include <scene/timer.h>
 #include <scene/heap.h>
@@ -257,7 +259,12 @@ static bool probe_readonly(void) {
     return true;
 }
 
-bool scene_block_self_test(bool virtio) {
+bool scene_block_self_test(enum scene_disk_kind kind) {
+    const bool virtio = kind == SCENE_DISK_VIRTIO;
+    const bool ahci = kind == SCENE_DISK_AHCI;
+    if (!virtio && !ahci && kind != SCENE_DISK_ATA) {
+        return false;
+    }
     if (!scene_fat_self_test()) {
         return false;
     }
@@ -277,9 +284,15 @@ bool scene_block_self_test(bool virtio) {
         scene_log_line("Virtio mismatched disk cleanup failed");
         return false;
     }
-    const enum scene_block_result result = virtio ?
-        scene_virtio_block_probe("SCENEOS-TEST-0001", &disk) :
-        scene_ata_probe("SCENEOS-TEST-0001", &disk);
+    if (ahci && (scene_ahci_probe("wrong-device", &disk) != SCENE_BLOCK_ABSENT ||
+            heap != scene_heap_allocated_bytes() || tables != scene_paging_owned_table_count() ||
+            pages != scene_physical_free_pages())) {
+        scene_log_line("AHCI mismatched disk cleanup failed");
+        return false;
+    }
+    const char *serial = "SCENEOS-TEST-0001";
+    const enum scene_block_result result = virtio ? scene_virtio_block_probe(serial, &disk) :
+        ahci ? scene_ahci_probe(serial, &disk) : scene_ata_probe(serial, &disk);
     if (result != SCENE_BLOCK_OK || disk.blocks != TEST_SECTORS) {
         scene_log_u64("Block probe error: ", result);
         return false;
@@ -295,13 +308,34 @@ bool scene_block_self_test(bool virtio) {
         }
     }
     scene_log_line(virtio ? "Virtio block test device and sector signature: verified" :
+        ahci ? "AHCI test device and sector signature: verified" :
         "ATA PIO test device and sector signature: verified");
+    if (ahci) {
+        struct scene_block_device copy = disk;
+        uint8_t original[SCENE_BLOCK_SIZE];
+        memcpy(original, bytes, sizeof(original));
+        if (scene_ahci_close(&copy) || scene_ahci_probe(serial, &copy) != SCENE_BLOCK_INVALID ||
+            scene_block_read(&disk, 71, 1, bytes) != SCENE_BLOCK_IO ||
+            memcmp(bytes, original, sizeof(original)) ||
+            scene_block_read(&disk, 0, 1, bytes) != SCENE_BLOCK_OK ||
+            memcmp(bytes, original, sizeof(original)) ||
+            scene_block_write(&disk, 72, 1, bytes) != SCENE_BLOCK_IO ||
+            scene_block_read(&disk, 72, 1, bytes) != SCENE_BLOCK_OK) {
+            return false;
+        }
+        for (size_t i = 0; i < sizeof(bytes); ++i) {
+            if (bytes[i]) {
+                return false;
+            }
+        }
+        scene_log_line("AHCI identity, injected read and write errors and same-disk recovery: verified");
+    }
     if (scene_block_read(&disk, 0, 0, bytes) != SCENE_BLOCK_INVALID ||
         scene_block_read(&disk, 1, SCENE_BLOCK_BATCH + 1U, bytes) != SCENE_BLOCK_INVALID ||
         scene_block_write(&disk, UINT64_MAX, 2, bytes) != SCENE_BLOCK_RANGE ||
         scene_block_write(&disk, TEST_SECTORS - 1U, 2, bytes) != SCENE_BLOCK_RANGE ||
         scene_block_read(&disk, TEST_SECTORS, 1, bytes) != SCENE_BLOCK_RANGE ||
-        (!virtio && scene_ata_probe("wrong-device", &disk) != SCENE_BLOCK_ABSENT)) {
+        (kind == SCENE_DISK_ATA && scene_ata_probe("wrong-device", &disk) != SCENE_BLOCK_ABSENT)) {
         return false;
     }
     scene_log_line("Block range and device identity rejection: verified");
@@ -316,6 +350,8 @@ bool scene_block_self_test(bool virtio) {
         scene_block_start(&disk) || !scene_block_attached(&disk) ||
         scene_ata_probe("wrong-device", &other) != SCENE_BLOCK_INVALID ||
         scene_virtio_block_probe("wrong-device", &other) != SCENE_BLOCK_INVALID ||
+        scene_ahci_probe("wrong-device", &other) != SCENE_BLOCK_INVALID ||
+        (ahci && scene_ahci_close(&disk)) ||
         (virtio && scene_virtio_block_close(&disk)) ||
         scene_block_read(&disk, 0, 1, bytes) != SCENE_BLOCK_INVALID ||
         !scene_thread_create(transfer, &work[0], &ids[0]) ||
@@ -344,7 +380,8 @@ bool scene_block_self_test(bool virtio) {
         }
     }
     if (scene_clock_monotonic_ns() - began >= UINT64_C(500000000)) {
-        scene_log_line(virtio ? "Virtio block delayed writes: observed" : "ATA PIO delayed writes: observed");
+        scene_log_line(virtio ? "Virtio block delayed writes: observed" :
+            ahci ? "AHCI delayed writes: observed" : "ATA PIO delayed writes: observed");
     }
     if (progressed) {
         scene_log_line("Disk wait yielded CPU and retained cancelled buffer: verified");
@@ -365,6 +402,15 @@ bool scene_block_self_test(bool virtio) {
             return false;
         }
         scene_log_line("Virtio block worker writes, cache flush and readback: verified");
+    } else if (ahci) {
+        scene_log_u64("AHCI interrupts: ", scene_ahci_interrupts());
+        if (!scene_ahci_close(&disk) || scene_ahci_close(&disk) ||
+            heap != scene_heap_allocated_bytes() || tables != scene_paging_owned_table_count() ||
+            pages != scene_physical_free_pages()) {
+            scene_log_line("AHCI teardown failed");
+            return false;
+        }
+        scene_log_line("AHCI worker writes, cache flush and readback: verified");
     } else {
         scene_log_line("ATA PIO worker writes, cache flush and readback: verified");
     }

@@ -6,8 +6,9 @@ graphical boot. Serial mode takes precedence.
 The token `audio=hda` requests [HDA output](audio.md) on graphical and serial
 boots. Startup can continue if the device is unavailable.
 
-The token `disk=virtio` selects [modern virtio-blk](storage.md). ATA is the default.
-If the chosen disk is unavailable, only the boot archive is mounted.
+Use either `disk=virtio` or `disk=ahci` to select a [data controller](storage.md).
+ATA is the default. When both tokens appear or the selected disk is unavailable,
+mount only the boot archive.
 
 Separately from allocatable ranges, retain up to 256 merged, half-open non-RESERVED
 ranges. `scene_boot_firmware_span` requires continuous coverage by ACPI_RECLAIMABLE,

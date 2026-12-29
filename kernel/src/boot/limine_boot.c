@@ -144,8 +144,11 @@ bool scene_boot_collect(struct scene_boot_info *info) {
         requested(command_request.response->cmdline, "console", 7);
     info->pci_ports = command_request.response != 0 &&
         requested(command_request.response->cmdline, "pci=ports", 9);
-    info->virtio_disk = command_request.response != 0 &&
-        requested(command_request.response->cmdline, "disk=virtio", 11);
+    const char *options = command_request.response ? command_request.response->cmdline : 0;
+    const bool virtio = requested(options, "disk=virtio", 11);
+    const bool ahci = requested(options, "disk=ahci", 9);
+    info->disk = virtio && ahci ? SCENE_DISK_NONE : virtio ? SCENE_DISK_VIRTIO :
+        ahci ? SCENE_DISK_AHCI : SCENE_DISK_ATA;
     info->usb = command_request.response != 0 &&
         requested(command_request.response->cmdline, "input=usb", 9);
     info->audio = command_request.response != 0 &&

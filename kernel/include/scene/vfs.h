@@ -2,6 +2,7 @@
 #define SCENE_VFS_H
 
 #include <scene/abi.h>
+#include <scene/boot.h>
 #include <scene/image.h>
 
 struct scene_open_file;
@@ -13,7 +14,7 @@ struct scene_files {
     char cwd[SCENE_PATH_CAP];
 };
 
-void scene_vfs_init(const struct scene_initramfs *root, bool virtio);
+void scene_vfs_init(const struct scene_initramfs *root, enum scene_disk_kind kind);
 bool scene_vfs_start(void);
 void scene_vfs_abort_start(void);
 const struct scene_file_image *scene_vfs_executable(const char *path);

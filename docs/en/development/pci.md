@@ -92,3 +92,34 @@ through the desktop. See [storage](../api/storage.md).
 
 IOMMU support, hotplug, PCIe extended capabilities, ACPI AML and physical
 hardware validation remain open.
+
+## Dedicated SATA data disk
+
+```powershell
+.\run.ps1 --ahci-disk
+python tools/scenectl.py smoke --block --ahci-disk --slow-disk --cpus 4 --lapic-scheduler --timeout 30
+python tools/scenectl.py smoke --preset release --block --ahci-disk --pic --pci-ports --tsc-clock --timeout 25
+python tools/scenectl.py smoke --preset release --files --ahci-disk --cpus 8 --lapic-scheduler --timeout 45
+python tools/scenectl.py smoke --file-manager --ahci-disk --usb
+```
+
+`--ahci-disk` passes `disk=ahci` for port zero of a separate ICH9 controller
+at `0000:00:06.0` on Q35. The boot adapter at `00:1f.2` stays untouched.
+Choose either this flag or `--virtio-disk`. All three controllers share the
+same project data disk for `run`. Avoid concurrent mounts. Smoke uses
+separate disposable media.
+
+Require heap, page table and physical page counts to return to baseline
+after a mismatched serial. Inject a read failure at sector 71 and a one-shot
+write failure at 72. Both must report failure, reset and identify the same
+disk again. Preserve the caller's read buffer and never replay the write.
+Follow with worker transfers and flush. Verify MSI counts, polling fallback,
+cancellation and teardown. Compare every byte of the image on the host.
+Check journal recovery across reboots and use Files through the same FAT32
+and block queue paths.
+
+[AHCI 1.3.1](https://www.intel.com/content/dam/www/public/us/en/documents/technical-specifications/serial-ata-ahci-spec-rev1-3-1.pdf) ·
+[ATA commands](https://github.com/torvalds/linux/blob/master/include/linux/ata.h) ·
+[QEMU ICH9](https://github.com/qemu/qemu/blob/master/hw/ide/ich.c) ·
+[QEMU AHCI](https://github.com/qemu/qemu/blob/master/hw/ide/ahci.c) ·
+[QEMU IDENTIFY](https://github.com/qemu/qemu/blob/master/hw/ide/core.c)

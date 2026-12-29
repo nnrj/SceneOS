@@ -39,6 +39,13 @@ struct scene_framebuffer {
     uint8_t blue_mask_shift;
 };
 
+enum scene_disk_kind {
+    SCENE_DISK_ATA,
+    SCENE_DISK_VIRTIO,
+    SCENE_DISK_AHCI,
+    SCENE_DISK_NONE
+};
+
 struct scene_boot_info {
     const char *bootloader_name;
     const char *bootloader_version;
@@ -46,7 +53,7 @@ struct scene_boot_info {
     const struct scene_framebuffer *framebuffer;
     bool console;
     bool pci_ports;
-    bool virtio_disk;
+    enum scene_disk_kind disk;
     bool usb;
     bool audio;
     const uint8_t *initramfs;

@@ -120,7 +120,8 @@ Ctrl+A 再按 X 退出虚拟机。Windows 宿主键盘编码和快速粘贴受
 默认 Q35 的 APIC 测试核对 MADT 总数、启用数、一个 IOAPIC 和 PIT GSI 2。
 [路由验证](interrupts-and-time.md)另含双控制器表测试。
 
-`.\run.ps1 --virtio-disk` 让现有 `/data` 使用现代 PCI 块设备。普通启动保留 ATA。
+`.\run.ps1 --virtio-disk` 让现有 `/data` 使用现代 virtio-blk。
+也可选择 `.\run.ps1 --ahci-disk` 使用独立 SATA 控制器。二选一，普通启动保留 ATA。
 `image` 和 `smoke` 支持同名选项。参见[固件变量和独立盘回归](pci.md)。
 
 `.\run.ps1 --usb` 关闭 i8042，改用 xHCI 键盘和绝对坐标板。加 `--usb mouse` 选择相对鼠标。
