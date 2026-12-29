@@ -17,6 +17,8 @@ struct scene_files {
 void scene_vfs_init(const struct scene_initramfs *root, enum scene_disk_kind kind);
 bool scene_vfs_start(void);
 void scene_vfs_abort_start(void);
+/* Only the trusted init may switch its input to a new serial session. */
+bool scene_vfs_recover_console(void);
 const struct scene_file_image *scene_vfs_executable(const char *path);
 void scene_files_init(struct scene_files *files, const struct scene_files *parent);
 bool scene_files_redirect(struct scene_files *files, uint64_t input, uint64_t output);

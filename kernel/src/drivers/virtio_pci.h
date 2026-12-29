@@ -58,6 +58,10 @@ struct virtio_pci {
 
 bool virtio_begin(struct virtio_pci *v, const struct scene_pci_function *f,
     uint64_t required, uint64_t optional, size_t config_bytes, size_t dma_pages);
+/* A single client must quiesce all producers and waiters first. Keep the
+ * allocation and vector, renegotiate the same features and rebuild queues
+ * with virtio_queue_init before starting. Stop the device on any failure. */
+bool virtio_restart(struct virtio_pci *v);
 bool virtio_queue_init(struct virtio_pci *v, struct virtio_queue *q, uint16_t index,
     size_t dma_offset);
 bool virtio_start(struct virtio_pci *v);

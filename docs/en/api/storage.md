@@ -119,6 +119,12 @@ queues for exclusive reader access with scheduling enabled.
 Bad destinations return `-EFAULT` and preserve unread data. Cancelled waits
 return `-ECANCELED`. Console endpoints do not support SEEK or pipe POLL.
 
+After [irrecoverable display loss](desktop.md), only the original `init`
+directly spawning the archive `/bin/sh` without redirection can switch to a
+fresh serial input. The shell and its children inherit the new endpoint.
+Old processes and their copies of the old input still get `-EAGAIN`.
+If COM1 is unavailable the system goes idle.
+
 [COM1](https://wiki.osdev.org/Serial_Ports) runs at 115200 8N1. IRQ4 on the
 BSP takes up to 256 bytes at a time and wakes a thread for editing and echo.
 The ring holds 8192 bytes. Lines hold up to 4095 bytes plus LF. CR, LF and

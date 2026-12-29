@@ -189,4 +189,5 @@ observable completion criteria.
 - [Stable ABI and continuous legacy compatibility](compatibility-policy.md). x86-64 discovery and frozen fixtures in place. Stable release and wider app and data coverage remain.
 - Read-only archive subdirectories, public headers and command sources. (Initial version complete, `--programs`, `--files`, `--file-manager`)
 - [Self-hosting toolchain](../development/native-compiler.md). C subset compiler rebuilds itself, the shell and six commands from SDK sources in the guest. ELF objects, cross-file linking and LLD interoperability are covered by `--toolchain`. The guest assembler covers memory routines, startup, syscall entry and three kernel files. Static ELF and zero-initialized TLS allow the rebuilt compiler and shell to run after reboot with the original libc sources. Full assembly, other system tools, kernel and media rebuilds remain.
+- [virtio-gpu 2D display](../development/virtio-gpu.md) supports partial updates, full restoration after reset and serial fallback. The desktop uses software composition and QEMU's 2D backend.
 - GPU acceleration, 3D composition, and a VR shell.

@@ -52,6 +52,7 @@ struct scene_boot_info {
     const void *rsdp;
     const struct scene_framebuffer *framebuffer;
     bool console;
+    bool virtio_gpu;
     bool pci_ports;
     enum scene_disk_kind disk;
     bool usb;

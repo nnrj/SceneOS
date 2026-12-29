@@ -63,6 +63,8 @@ void scene_test_stream_coverage(void) {
 
 static struct scene_slab_cache file_cache = SCENE_SLAB_CACHE(struct scene_open_file);
 static struct scene_open_file console_in = {.kind = CONSOLE, .flags = SCENE_O_RDONLY};
+static struct scene_open_file recovery_in = {.kind = CONSOLE, .flags = SCENE_O_RDONLY};
+static struct scene_open_file *serial_input = &console_in;
 static struct scene_open_file console_out = {.kind = CONSOLE, .flags = SCENE_O_WRONLY};
 static const struct scene_initramfs *archive;
 static struct scene_block_device disk;
@@ -432,6 +434,26 @@ void scene_files_init(struct scene_files *files, const struct scene_files *paren
             files->entries[i] = i == 0 ? &console_in : (i < 3U ? &console_out : 0);
         }
     }
+}
+
+bool scene_vfs_recover_console(void) {
+    struct scene_files *files = scene_process_files();
+    if (!files || files->entries[0] != serial_input) {
+        return false;
+    }
+    if (serial_input == &recovery_in) {
+        return true;
+    }
+    /* Do not activate inherited copies in the GUI or other services. Their
+     * original input keeps returning EAGAIN, including through dup2. */
+    serial_input = &recovery_in;
+    if (!scene_console_start()) {
+        serial_input = &console_in;
+        return false;
+    }
+    files->entries[0] = serial_input;
+    scene_log_line("Recovery console: COM1 input on IRQ 4");
+    return true;
 }
 
 void scene_files_release(struct scene_files *files) {
@@ -1281,7 +1303,7 @@ int64_t scene_vfs_call(uint64_t number, uint64_t a, uint64_t b, uint64_t c, uint
     if (scene_cpu_current()) {
         scene_panic("VFS call on wrong CPU");
     }
-    if (number == SCENE_SYS_READ && file == &console_in) {
+    if (number == SCENE_SYS_READ && file == serial_input) {
         return scene_console_read(b, c);
     }
     /* Descriptor edits never sleep. In particular a console writer or

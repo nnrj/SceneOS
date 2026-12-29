@@ -1,12 +1,20 @@
 #include <scene.h>
 #include <string.h>
+#include "../desktop/exit.h"
 
-static int console(void) {
+static int console(int recovery) {
     const char *args[] = {"/bin/sh"};
+    if (recovery) {
+        puts("Desktop display lost, switching to COM1");
+    }
     puts("SceneOS serial console    help for commands    exit to restart shell");
     for (;;) {
         struct scene_exit_status status;
         const int64_t shell = spawn(1, args);
+        if (recovery && shell == -SCENE_ENODEV) {
+            puts("No console input available");
+            return 0;
+        }
         if (shell <= 0 || waitpid((uint64_t)shell, &status) != shell) {
             return 6;
         }
@@ -32,7 +40,7 @@ static int run(int argc, char **argv) {
     puts("Init waited for /bin/echo");
     if (argc == 2) {
         if (strcmp(argv[1], "console") == 0) {
-            return console();
+            return console(0);
         }
         return strcmp(argv[1], "idle") == 0 ? 0 : 1;
     }
@@ -83,6 +91,9 @@ static int run(int argc, char **argv) {
     const int64_t desktop = spawn(1, gui);
     if (desktop <= 0 || waitpid((uint64_t)desktop, &status) != desktop) {
         return 4;
+    }
+    if (!status.fault && status.code == DESKTOP_DISPLAY_LOST) {
+        return console(1);
     }
     if (status.fault != 0 || status.code != 0) {
         puts("Desktop process failed");

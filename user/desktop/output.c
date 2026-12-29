@@ -1,4 +1,5 @@
 #include "windows.h"
+#include "exit.h"
 #include <preferences.h>
 
 #define MAX_W 1280
@@ -106,8 +107,9 @@ static void submit(const uint32_t *src, int stride, int x, int y, int w, int h) 
         .pixels = (uintptr_t)src, .stride = (uint32_t)stride,
         .x = (uint32_t)x, .y = (uint32_t)y, .width = (uint32_t)w, .height = (uint32_t)h
     };
-    if (scene_call(SCENE_SYS_PRESENT, (uintptr_t)&area, 0, 0, 0) != 0) {
-        _Exit(8);
+    const int64_t result = scene_call(SCENE_SYS_PRESENT, (uintptr_t)&area, 0, 0, 0);
+    if (result != 0) {
+        _Exit(result == -SCENE_EIO ? DESKTOP_DISPLAY_LOST : 8);
     }
 }
 

@@ -1311,11 +1311,11 @@ python tools/scenectl.py smoke --mouse --timeout 10
   两盘各核对 41 项、1395 簇和双 FAT。另验普通串口、USB 桌面、双预设普通启动。
 - 下一步可继续系统工具、汇编与独立链接。内核和启动介质仍依赖宿主工具。
   图形方向只做了接入调查。本机 QEMU 列出 `virtio-gpu-pci` 和 `virtio-vga-gl` 等设备。
-  [PCI 独占](kernel/src/drivers/pci_driver.c)当前拒绝显示类设备。设计接管前需区分
+  当时的 [PCI 独占](kernel/src/drivers/pci_driver.c)拒绝显示类设备。设计接管前需区分
   固件正在用的显示设备，保留原帧缓冲和失败回退。参阅
   [Virtio 1.2 GPU 设备](https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html)
   与 [QEMU 图形后端](https://www.qemu.org/docs/master/system/devices/virtio/virtio-gpu.html)。
-  2D 显示、3D 加速与 VR Shell 需分别验收。尚未实现 GPU 驱动。
+  2D 显示、3D 加速与 VR Shell 需分别验收。后续二维驱动进展见下文。
 
 ### 2026-12-30 M6 目标文件与机内链接
 
@@ -1361,6 +1361,24 @@ python tools/scenectl.py smoke --mouse --timeout 10
   全新测试盘，通过临时归档运行这些机内生成的静态程序，COM1 下重建的 Shell
   与前一轮逐字节一致。另验 ATA、文件及包重启、ABI、USB 与 PS/2 桌面及普通启动。
   宿主仍构建内核、其余用户程序和启动归档。后续保留完整工具链和图形硬件路线。
+
+### 2026-12-30 M6 非 VGA 设备和二维桌面
+
+- `.\run.ps1 --virtio-gpu` 运行[二维桌面](docs/zh/development/virtio-gpu.md)。
+  缺省启动、固件帧缓冲和键鼠均保留。只有显式指定、无固件帧缓冲且非串口
+  启动时才探测 1af4:1050、038000。共享现代 virtio PCI 传输，内核专用 DMA，
+  桌面沿用 PRESENT，行复制完成后按矩形传输和刷新，控制命令逐一核对栅栏。
+- 成功复位后保留像素，重建队列、路由和资源，再传整屏。不可恢复则退出桌面，
+  同一个 init 只给新 Shell 一条新的串口输入路径。原有输入副本仍返回 EAGAIN。
+  无法确认停机时保留 DMA 及 PCI 资源，不再使用这块设备，重启后才可重新分配。
+- QEMU 读回计数器、终端字形、指针位置和中文文件。QTest 运行中复位后，四核
+  USB 配置首帧和恢复各收 8、6 次 MSI-X，PIC 轮询均为 0。双显卡保留固件画面。
+  缺设备、显存限制 1 MiB 和运行中关闭解码与主控时均实际执行 COM1 命令。
+  显存不足返回 0x1201 后堆、页表、空闲页均恢复。保留 GPU 加速、三维合成、
+  VR Shell、自举工具链和各项硬件扩展。当前输出为软件合成，指针由桌面绘制。
+- `build/verify/memory-20261229/gpu6/` 共 16 组 Dev/Release 回归通过。另覆盖
+  PCI、virtio-blk、网络、用户程序、普通桌面、显式串口、无屏和两个普通启动。
+  早期 `gpu3/` 也验证了双核 AHCI 多窗口。已加 CI，未推送。
 
 ## 建议下一步
 

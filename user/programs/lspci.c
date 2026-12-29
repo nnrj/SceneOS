@@ -9,6 +9,7 @@ static const char *description(const struct scene_pci_info *d) {
         case 0x0200: return "Ethernet";
         case 0x0300: return "VGA";
         case 0x0302: return "3D controller";
+        case 0x0380: return d->vendor == 0x1af4 && d->device == 0x1050 ? "virtio-gpu" : "Display";
         case 0x0401: return "Audio controller";
         case 0x0403: return "HD audio";
         case 0x0600: return "Host bridge";

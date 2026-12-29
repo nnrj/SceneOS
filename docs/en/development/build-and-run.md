@@ -134,6 +134,11 @@ Run `lspci` in Terminal or the serial shell. `python tools/scenectl.py smoke --p
 cross-checks bridges, functions and BARs via QMP. Add `--pci-ports` for the
 port fallback. See [firmware and PCI](pci.md).
 
+`.\run.ps1 --virtio-gpu` starts the desktop on a QEMU 2D device without VGA.
+It works with `--usb`. The default remains the firmware framebuffer.
+`python tools/scenectl.py smoke --virtio-gpu --desktop` checks pixels, device
+reset and input. See [virtio-gpu checks and serial fallback](virtio-gpu.md).
+
 `.\run.ps1 --usb` disables i8042 and attaches an xHCI keyboard and tablet.
 Use `--usb mouse` for a relative device. `python tools/scenectl.py smoke --desktop --usb`
 checks typing, hotplug and pixels. See [USB checks](usb.md).

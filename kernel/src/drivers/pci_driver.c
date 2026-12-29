@@ -198,9 +198,16 @@ static bool prepare(struct owner *o) {
     return ok;
 }
 
+/* Display BAR sizing temporarily disables decoding. Never disturb VGA,
+ * a firmware framebuffer, or a display selected by another boot mode. */
+static bool unclaimed_display(const struct scene_pci_function *f) {
+    return pci_boot && pci_boot->virtio_gpu && !pci_boot->console && !pci_boot->framebuffer &&
+        f->vendor == 0x1af4 && f->device == 0x1050 && f->subclass == 0x80 && !f->interface;
+}
+
 scene_pci_handle scene_pci_claim(const struct scene_pci_function *f) {
     if (!available() || !pci_known(f) || (f->header & 0x7fU) || f->malformed_bars ||
-            f->malformed_caps || f->class_code == 3 || f->class_code == 6) {
+            f->malformed_caps || (f->class_code == 3 && !unclaimed_display(f)) || f->class_code == 6) {
         return 0;
     }
     const bool locked = scene_memory_guard_enter();

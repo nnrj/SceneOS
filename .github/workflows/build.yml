@@ -304,6 +304,23 @@ jobs:
       - name: Validate ATA PIO with PIC and TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --block --pic --tsc-clock --timeout 15
 
+      - name: Restore virtio-gpu scanout on four CPUs with MSI-X and USB
+        run: python3 tools/scenectl.py smoke --virtio-gpu --desktop --usb --cpus 4 --lapic-scheduler --virtio-disk --timeout 100
+
+      - name: Restore virtio-gpu scanout with polling and PS/2
+        run: python3 tools/scenectl.py smoke --preset release --virtio-gpu --desktop --pic --pci-ports --tsc-clock --timeout 100
+
+      - name: Check missing GPU and failed allocation cleanup
+        run: |
+          python3 tools/scenectl.py smoke --virtio-gpu --headless --timeout 45
+          python3 tools/scenectl.py smoke --gpu-fallback memory --headless --timeout 45
+
+      - name: Preserve the active firmware framebuffer with two display controllers
+        run: python3 tools/scenectl.py smoke --preset release --gpu-fallback firmware --desktop --timeout 90
+
+      - name: Recover COM1 after losing a live virtio-gpu
+        run: python3 tools/scenectl.py smoke --gpu-fallback loss --desktop --cpus 2 --lapic-scheduler --virtio-disk --timeout 60
+
       - name: Exercise xHCI tablet and keyboard hotplug with shared MSI-X and four CPUs
         run: python3 tools/scenectl.py smoke --desktop --usb --cpus 4 --virtio-disk --lapic-scheduler --timeout 90
 

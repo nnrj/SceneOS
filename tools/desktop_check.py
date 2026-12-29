@@ -1,4 +1,4 @@
-"""Drive the 1024x768 desktop through PS/2 or USB and read back VGA."""
+"""Drive the 1024x768 desktop through PS/2 or USB and read back the scanout."""
 
 from __future__ import annotations
 
@@ -7,8 +7,10 @@ import subprocess
 import time
 
 if __package__:
+    from . import gpu_check
     from .qemu_monitor import Monitor
 else:
+    import gpu_check
     from qemu_monitor import Monitor
 
 
@@ -76,7 +78,8 @@ GLYPHS = {
 TERM = 0x102536
 PAPER = 0xF8F3E9
 FAILURES = ("Desktop unavailable", "Desktop process failed", "Desktop client abnormal exit",
-            "Desktop font load failed", "Desktop pinyin data failed")
+            "Desktop font load failed", "Desktop pinyin data failed",
+            "virtio-gpu: initialization failed", "virtio-gpu: presentation failed")
 
 
 def pixel(frame: bytes, x: int, y: int) -> int:
@@ -114,7 +117,8 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
            file_manager: bool = False, clipboard: bool = False, drag_drop: bool = False,
            settings: bool = False, reboot: bool = False, codepoints: bool = False,
            phrases: bool = False, bidi: bool = False, usb: str | None = None,
-           automation: bool = False) -> None:
+           automation: bool = False, gpu: bool = False, firmware: bool = False,
+           reset_gpu: bool = False) -> None:
     directory = serial.parent
     dump = directory / "desktop-check.ppm"
     preview = directory / "desktop-clicked.png"
@@ -163,8 +167,14 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
     def candidate(char):
         expect(f"pinyin candidate U+{ord(char):04X}", lambda f: first_item(f, char))
     deadline = time.monotonic() + timeout
-    process = subprocess.Popen(command, cwd=directory, stdin=subprocess.PIPE,
-                               stdout=subprocess.PIPE, text=True)
+    endpoint = gpu_check.listen(command) if reset_gpu else None
+    try:
+        process = subprocess.Popen(command, cwd=directory, stdin=subprocess.PIPE,
+                                   stdout=subprocess.PIPE, text=True)
+    except BaseException:
+        if endpoint:
+            endpoint.close()
+        raise
 
     def check(stage):
         log = serial.read_text(encoding="utf-8", errors="replace") if serial.exists() else ""
@@ -1119,6 +1129,8 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
 
     try:
         monitor = Monitor(process, deadline)
+        if gpu:
+            gpu_check.verify_devices(monitor, firmware)
         if usb:
             while "USB input online" not in check("USB input"):
                 time.sleep(0.05)
@@ -1183,6 +1195,17 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         expect("old cursor area restored", lambda f: pixel(f, 513, 386) == TERM)
         click()
         expect("click incremented counter", lambda f: digit(f, "1") and pointer(f, x, y))
+        if endpoint:
+            gpu_check.reset(monitor, endpoint)
+            if usb == "tablet":
+                monitor.absolute(x - 20, y)
+            else:
+                monitor.hmp("mouse_move -20 0")
+            x -= 20
+            expect("preserved shell, counter and pointer after GPU reset", lambda f:
+                   digit(f, "1") and pointer(f, x, y) and not pointer(f, x + 20, y) and
+                   text_at(f, 64, 241, "HELLO", 2, 0xE3EDF0, TERM),
+                   "virtio-gpu: reset recovered, full scanout restored")
         # Optional human-readable copy. Assertions only use the raw PPM.
         try:
             send(f"screendump {preview.name} -f png")
@@ -1317,6 +1340,8 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
                and han_at(f, 232, 441, "你好", 0xE3EDF0)
                and text_at(f, 64, 461, "10", 2, 0xE3EDF0, TERM))
     finally:
+        if endpoint:
+            endpoint.close()
         if process.poll() is None:
             process.kill()
         process.wait()

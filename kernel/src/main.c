@@ -137,6 +137,30 @@ static bool wait_for_mouse_test(void) {
 }
 #endif
 
+static void start_input(bool ps2) {
+    if (ps2) {
+        const uint64_t flags = scene_arch_interrupts_save();
+        if (!scene_ps2_controller_init()) {
+            scene_panic("PS/2 controller initialization failed");
+        }
+        if (!scene_ps2_keyboard_init()) {
+            scene_panic("PS/2 keyboard initialization failed");
+        }
+        scene_log_line("PS/2 keyboard: ready");
+        if (!scene_ps2_mouse_init()) {
+            scene_panic("PS/2 mouse initialization failed");
+        }
+        scene_log_line("PS/2 mouse: ready");
+        scene_log_line(scene_ps2_mouse_has_extra_buttons()
+            ? "PS/2 mouse protocol: Explorer (4 bytes, 5 buttons)"
+            : scene_ps2_mouse_has_wheel()
+            ? "PS/2 mouse protocol: IntelliMouse (4 bytes)"
+            : "PS/2 mouse protocol: standard (3 bytes)");
+        scene_arch_interrupts_restore(flags);
+    }
+    scene_log_u64("Registered IRQ handlers after input: ", scene_irq_registered_count());
+}
+
 void kmain(void) {
     static struct scene_boot_info boot_info;
     uint64_t first_page;
@@ -269,33 +293,20 @@ void kmain(void) {
         scene_irq_registered_count()
     );
     scene_input_init();
+    const bool probe_gpu = !boot_info.console && boot_info.virtio_gpu && !boot_info.framebuffer;
     if (boot_info.console) {
         scene_log_line("Console requested by boot command line");
-    } else if (!scene_display_init(boot_info.framebuffer)) {
-        boot_info.console = true;
-        scene_log_line("No usable display, selecting console");
-    } else if (!boot_info.usb) {
-        if (!scene_ps2_controller_init()) {
-            scene_panic("PS/2 controller initialization failed");
+    } else if (!probe_gpu) {
+        if (!scene_display_init(boot_info.framebuffer)) {
+            boot_info.console = true;
+            scene_log_line("No usable display, selecting console");
+        } else if (boot_info.virtio_gpu) {
+            scene_log_line("virtio-gpu: retaining firmware framebuffer");
         }
-        if (!scene_ps2_keyboard_init()) {
-            scene_panic("PS/2 keyboard initialization failed");
-        }
-        scene_log_line("PS/2 keyboard: ready");
-        if (!scene_ps2_mouse_init()) {
-            scene_panic("PS/2 mouse initialization failed");
-        }
-        scene_log_line("PS/2 mouse: ready");
-        scene_log_line(scene_ps2_mouse_has_extra_buttons()
-            ? "PS/2 mouse protocol: Explorer (4 bytes, 5 buttons)"
-            : scene_ps2_mouse_has_wheel()
-            ? "PS/2 mouse protocol: IntelliMouse (4 bytes)"
-            : "PS/2 mouse protocol: standard (3 bytes)");
     }
-    scene_log_u64(
-        "Registered IRQ handlers after input: ",
-        scene_irq_registered_count()
-    );
+    if (!probe_gpu) {
+        start_input(!boot_info.console && !boot_info.usb);
+    }
     scene_log_u64("PIT timer frequency: ", scene_timer_frequency());
     scene_arch_interrupts_enable();
     if (!scene_timer_wait_ticks(3U)) {
@@ -538,6 +549,8 @@ void kmain(void) {
         if (!boot_info.console) {
             scene_framebuffer_draw_boot_scene(boot_info.framebuffer);
         }
+    } else if (probe_gpu) {
+        scene_log_line("Framebuffer: unavailable, probing virtio-gpu after PCI initialization");
     } else {
         scene_log_line("Framebuffer: unavailable; continuing in headless mode");
     }
@@ -693,6 +706,13 @@ void kmain(void) {
         scene_panic("Block device self-test failed");
     }
 #endif
+    if (probe_gpu) {
+        if (!scene_display_start_gpu()) {
+            boot_info.console = true;
+            scene_log_line("No usable display, selecting console");
+        }
+        start_input(!boot_info.console && !boot_info.usb);
+    }
     if (!scene_program_boot(&boot_info)) {
         scene_panic("Unable to start /bin/init");
     }

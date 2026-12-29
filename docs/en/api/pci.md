@@ -34,7 +34,7 @@ One owner per function. Serialize driver access and teardown.
 
 | Interface | Contract |
 | --- | --- |
-| `scene_pci_claim(f)` | Known ordinary endpoints only. Reject bridges, display devices, invalid layouts, duplicate owners and active MSI or MSI-X. Returns a unique nonzero handle for this boot |
+| `scene_pci_claim(f)` | Known ordinary endpoints only. Reject bridges, invalid layouts, duplicate owners and active MSI or MSI-X. The only display allowed is [1af4:1050, class 038000](../development/virtio-gpu.md) with `video=virtio`, no console request and no firmware framebuffer. Returns a unique nonzero handle for this boot |
 | `scene_pci_bar_size(h, i)` | Verified memory BAR length in bytes. Zero for invalid indices, I/O and the second half of a wide BAR |
 | `scene_pci_region(h, i, offset, length)` | Map a nonempty MMIO span as kernel RW, NX, UC. Reject bounds errors, aliases and overlap with the MSI-X table or pending bits. A fully covering mapping can be reused by its owner. Partial overlap fails |
 | `scene_pci_dma_allocate(h, pages, align, out)` | Supply an all-zero record. Count and power-of-two alignment are in pages. Returns zeroed contiguous storage, HHDM pointer, bus address, length and cookie |

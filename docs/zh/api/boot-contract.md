@@ -27,7 +27,7 @@ SceneOS 当前通过 Limine protocol base revision 6 启动。内核请求：
 
 普通启动需要支持的 Limine base revision 和可用的启动文件系统。模块由启动适配层
 转换为 `initramfs` 和 `initramfs_size`，生命周期覆盖整个内核运行期。framebuffer 和 RSDP 可选。
-framebuffer 缺失时内核记录日志并继续 headless；RSDP 缺失或校验失败时不能
+framebuffer 缺失时缺省进入串口模式。RSDP 缺失或校验失败时不能
 启用 APIC 路径，将保留 8259A 兼容路径。内存映射中的 `USABLE` 区域由物理页
 分配器按区域接管。
 
@@ -36,6 +36,10 @@ framebuffer 缺失时内核记录日志并继续 headless；RSDP 缺失或校验
 需要至少 640×480 的 32 位帧缓冲，三个不重叠的 8 位颜色通道，每边至多
 4096 像素，行距须覆盖整行且不超过 65536 字节。不满足时自动转入串口模式。
 在该模式下 `/bin/init` 的第二个参数为 `console`，COM1 不可用时为 `idle`。
+
+独立词 `video=virtio` 在没有固件帧缓冲且未指定 `console` 时请求
+[virtio-gpu](../development/virtio-gpu.md)。此时延后输入初始化，直到
+PCI 驱动报告显示已就绪。无设备或配置失败则保留串口回退。
 
 启动适配层按 [Limine MP 协议](https://github.com/limine-bootloader/limine-protocol/blob/trunk/PROTOCOL.md#mp-multiprocessor-feature)
 将 BSP 放在槽 0，再收集最多七个 xAPIC 辅助处理器。启动令牌只由适配层解引用。

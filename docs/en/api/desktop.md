@@ -46,6 +46,13 @@ least 65536 pixels it partitions rows among [preemptible workers](kernel-threads
 The BSP covers failed submissions and joins all workers before returning. A source fault may leave other rows visible.
 Presentation has no frame atomicity guarantee.
 
+With [virtio-gpu](../development/virtio-gpu.md), PRESENT waits for rectangle
+transfer and flush after the row workers finish. Device failure triggers one
+reset and a full transfer. Failed recovery returns `-EIO` and revokes output.
+Later display and input calls return `-ENOENT`. After the desktop exits,
+`init` attempts a [serial recovery session](storage.md). Applications get
+no device or DMA access.
+
 A deadline of zero polls INPUT. `UINT64_MAX` waits indefinitely. Keys carry
 a printable US code point, an editing action or Ctrl+C or Ctrl+D, along with
 modifiers. The 32-byte event uses a union for key and pointer `horizontal`.

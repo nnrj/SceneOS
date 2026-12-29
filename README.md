@@ -22,6 +22,10 @@ Use `.\run.ps1 --usb` for an xHCI keyboard and absolute tablet, or
 `.\run.ps1 --usb mouse` for relative motion. The ordinary boot keeps PS/2.
 [USB checks](docs/en/development/usb.md) include live removal and reconnection.
 
+Use `.\run.ps1 --virtio-gpu` to run the desktop on a non-VGA
+[virtio-gpu 2D display](docs/en/development/virtio-gpu.md). Ordinary boot
+keeps the firmware framebuffer. The desktop still renders in software.
+
 Use `ai ask 'please calculate this' '6*7'` or `ai ask calculator` in Terminal.
 [Automation](docs/en/development/automation.md) runs in user space on every boot.
 Confirm a launch with Ctrl+Enter or the green button. F10 opens the session log.

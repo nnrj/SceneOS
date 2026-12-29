@@ -116,19 +116,8 @@ static void interrupt(void *context) {
     (void)scene_wait_queue_wake_all(&v->completion);
 }
 
-bool virtio_begin(struct virtio_pci *v, const struct scene_pci_function *f,
-        uint64_t required, uint64_t optional, size_t config_bytes, size_t dma_pages) {
-    if (!v || !f || v->owner || f->vendor != 0x1af4 || !scene_clock_ready()) {
-        return false;
-    }
-    *v = (struct virtio_pci){.owner = scene_pci_claim(f)};
-    if (!v->owner || !discover(v, f, config_bytes)) {
-        return false;
-    }
+static bool negotiate(struct virtio_pci *v, uint64_t required, uint64_t optional) {
     volatile struct virtio_common *c = v->common;
-    if (!reset(c)) {
-        return false;
-    }
     c->status = ACKNOWLEDGE;
     c->status = ACKNOWLEDGE | DRIVER;
     c->device_select = 0;
@@ -146,18 +135,42 @@ bool virtio_begin(struct virtio_pci *v, const struct scene_pci_function *f,
     c->driver_select = 1;
     c->driver_feature = (uint32_t)(v->features >> 32);
     c->status = ACKNOWLEDGE | DRIVER | FEATURES_OK;
-    if (c->status != (ACKNOWLEDGE | DRIVER | FEATURES_OK) ||
+    return c->status == (ACKNOWLEDGE | DRIVER | FEATURES_OK);
+}
+
+static bool configuration_vector(struct virtio_pci *v) {
+    if (!v->msix) {
+        return true;
+    }
+    v->common->config_vector = 0;
+    return v->common->config_vector == 0;
+}
+
+bool virtio_begin(struct virtio_pci *v, const struct scene_pci_function *f,
+        uint64_t required, uint64_t optional, size_t config_bytes, size_t dma_pages) {
+    if (!v || !f || v->owner || f->vendor != 0x1af4 || !scene_clock_ready()) {
+        return false;
+    }
+    *v = (struct virtio_pci){.owner = scene_pci_claim(f)};
+    if (!v->owner || !discover(v, f, config_bytes) || !reset(v->common) ||
+            !negotiate(v, required, optional) ||
             !scene_pci_dma_allocate(v->owner, dma_pages, 1, &v->dma)) {
         return false;
     }
     v->msix = scene_pci_msix_attach(v->owner, interrupt, v);
-    if (v->msix) {
-        c->config_vector = 0;
-        if (c->config_vector != 0) {
-            return false;
-        }
+    return configuration_vector(v);
+}
+
+bool virtio_restart(struct virtio_pci *v) {
+    if (!v || !v->owner || !v->online || !v->master || !v->common || !v->dma.cpu) {
+        return false;
     }
-    return true;
+    v->online = false;
+    if (!reset(v->common) || !scene_pci_master(v->owner, false)) {
+        return false;
+    }
+    v->master = false;
+    return negotiate(v, v->features, 0) && configuration_vector(v);
 }
 
 static void write_address(volatile uint32_t *pair, uint64_t address) {

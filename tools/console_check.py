@@ -1,17 +1,23 @@
 """Drive the ordinary user shell over COM1, without a guest test build."""
 
+from contextlib import ExitStack
 from pathlib import Path
 import socket
 import subprocess
 import time
 from typing import BinaryIO
 
+if __package__:
+    from . import gpu_check, qemu_monitor
+else:
+    import gpu_check, qemu_monitor
+
 
 def verify(command: list[str], serial_log: Path, timeout: int, net: str | None = None,
-           rebuilt: bool = False) -> None:
+           rebuilt: bool = False, gpu_loss: bool = False) -> None:
     # Redirected QEMU stdio on Windows consumes CR and can drop burst input.
     # A loopback socket preserves octets and supplies UART backpressure.
-    with socket.socket() as endpoint:
+    with ExitStack() as stack, socket.socket() as endpoint:
         endpoint.bind(("127.0.0.1", 0))
         endpoint.listen(1)
         endpoint.settimeout(min(10, timeout))
@@ -25,12 +31,19 @@ def verify(command: list[str], serial_log: Path, timeout: int, net: str | None =
                 forward = reservation.getsockname()[1]
             command[command.index("-netdev") + 1] += f",hostfwd=tcp:127.0.0.1:{forward}-:8033"
         deadline = time.monotonic() + timeout
-        with subprocess.Popen(command, stdin=subprocess.DEVNULL) as guest:
+        fault = stack.enter_context(gpu_check.listen(command)) if gpu_loss else None
+        with subprocess.Popen(command, stdin=subprocess.PIPE if fault else subprocess.DEVNULL,
+                              stdout=subprocess.PIPE if fault else None, text=True) as guest:
             try:
                 channel, _ = endpoint.accept()
                 endpoint.close()
                 with channel, serial_log.open("wb", buffering=0) as log:
-                    exercise(channel, log, deadline, net, forward, rebuilt)
+                    def disconnect():
+                        monitor = qemu_monitor.Monitor(guest, deadline)
+                        gpu_check.reset(monitor, fault, disconnect=True)
+                        monitor.hmp("sendkey a 30")
+
+                    exercise(channel, log, deadline, net, forward, rebuilt, disconnect if fault else None)
             finally:
                 guest.kill()
                 guest.wait(timeout=5)
@@ -38,7 +51,7 @@ def verify(command: list[str], serial_log: Path, timeout: int, net: str | None =
 
 
 def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | None, forward: int,
-             rebuilt: bool = False) -> None:
+             rebuilt: bool = False, disconnect=None) -> None:
     pending = bytearray()
 
     def until(marker: bytes) -> bytes:
@@ -70,7 +83,11 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
         if not result and (b"sh: " in reply or b"cannot " in reply):
             raise ValueError(f"COM1 unexpected error: {reply[-140:]!r}")
 
-    welcome = until(b"SceneOS serial console") + until(b"/ $ ")
+    welcome = b""
+    if disconnect:
+        welcome = until(b"Desktop ready")
+        disconnect()
+    welcome += until(b"SceneOS serial console") + until(b"/ $ ")
     # Account for asynchronous boot notices before draining the first command.
     for notice in (b"aid scene.ai/1 ready", b"netd DHCP lease acquired" if net else b""):
         if notice and notice not in welcome:

@@ -58,6 +58,12 @@ class Monitor:
     def query_pci(self):
         return self._request("query-pci", {})
 
+    def stop(self):
+        self._request("stop", {})
+
+    def resume(self):
+        self._request("cont", {})
+
     def hmp(self, line):
         result = self._request("human-monitor-command", {"command-line": line.strip()})
         if result.strip():

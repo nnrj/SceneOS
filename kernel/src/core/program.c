@@ -27,8 +27,12 @@ static int64_t launch(size_t argc, const char *const *argv, const struct scene_s
     if (image == 0) {
         return -SCENE_ENOENT;
     }
-    const bool desktop = init != 0 && scene_process_current() == init &&
-        image == scene_initramfs_open(&root, "/bin/desktop", true);
+    const bool from_init = init != 0 && scene_process_current() == init;
+    const bool desktop = from_init && image == scene_initramfs_open(&root, "/bin/desktop", true);
+    if (from_init && scene_display_lost() && !streams &&
+            image == scene_initramfs_open(&root, "/bin/sh", true) && !scene_vfs_recover_console()) {
+        return -SCENE_ENODEV;
+    }
     /* Compare resolved immutable images, including launches via relative paths. */
     const bool responder = image == scene_initramfs_open(&root, "/bin/intent", true);
     if (responder && streams) {

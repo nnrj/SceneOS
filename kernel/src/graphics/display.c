@@ -4,8 +4,10 @@
 #include <scene/log.h>
 #include <scene/text_input.h>
 #include <scene/thread.h>
+#include <scene/virtio_gpu.h>
 
 static const struct scene_framebuffer *screen;
+static bool gpu;
 static scene_pid owner;
 static bool pending;
 static bool parallel_reported;
@@ -29,6 +31,22 @@ bool scene_display_init(const struct scene_framebuffer *fb) {
     return false;
 }
 
+bool scene_display_start_gpu(void) {
+    if (screen) {
+        return false;
+    }
+    const struct scene_framebuffer *fb = scene_virtio_gpu_start();
+    if (!fb) {
+        return false;
+    }
+    if (!scene_display_init(fb)) {
+        scene_virtio_gpu_stop();
+        return false;
+    }
+    gpu = true;
+    return true;
+}
+
 void scene_display_grant(scene_pid pid) {
     owner = pid;
     pending = false;
@@ -36,6 +54,10 @@ void scene_display_grant(scene_pid pid) {
         pointer_x = (int32_t)screen->width / 2;
         pointer_y = (int32_t)screen->height / 2;
     }
+}
+
+bool scene_display_lost(void) {
+    return owner && !screen;
 }
 
 struct blit_task {
@@ -108,6 +130,14 @@ static int64_t present(uintptr_t address) {
         parallel_reported = true;
         scene_log_u64("Display copy CPUs: ", used);
         scene_log_line("Display worker threads joined");
+    }
+    if (gpu && !scene_virtio_gpu_present(&area)) {
+        /* Stop new copies before releasing (or quarantining) the DMA pages. */
+        screen = 0;
+        gpu = false;
+        scene_virtio_gpu_stop();
+        scene_log_line("virtio-gpu: presentation failed");
+        return -SCENE_EIO;
     }
     return 0;
 }

@@ -34,8 +34,8 @@ requests:
 Ordinary boot needs a supported Limine base revision and a boot filesystem.
 The adapter exposes the module as `initramfs` and `initramfs_size` for the
 kernel lifetime. The framebuffer and RSDP
-are optional. A missing framebuffer produces a log and a headless boot; a
-missing or invalid RSDP prevents APIC activation and retains the 8259A
+are optional. Without a framebuffer the default is a serial boot.
+A missing or invalid RSDP prevents APIC activation and retains the 8259A
 compatibility path. The physical page allocator claims `USABLE` memory-map
 regions on a per-region basis.
 
@@ -46,6 +46,11 @@ with three disjoint 8-bit color channels, each dimension at most 4096 and
 a pitch covering the row up to 65536 bytes. Otherwise serial mode is automatic.
 In serial mode the second argument to `/bin/init` is `console` or, when COM1
 is unavailable, `idle`.
+
+The token `video=virtio` requests [virtio-gpu](../development/virtio-gpu.md)
+only if both the firmware framebuffer and `console` are absent. Defer input
+setup until the PCI driver has a working display. A missing device or failed
+configuration still selects the serial fallback.
 
 Following the [Limine MP protocol](https://github.com/limine-bootloader/limine-protocol/blob/trunk/PROTOCOL.md#mp-multiprocessor-feature),
 the adapter assigns slot zero to the BSP and collects up to seven additional
