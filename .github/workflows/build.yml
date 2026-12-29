@@ -302,6 +302,15 @@ jobs:
       - name: Verify clipboard in Release through PIC
         run: python3 tools/scenectl.py smoke --preset release --clipboard --pic --tsc-clock
 
+      - name: Verify file drops, clipboard publication and quoted terminal arguments
+        run: python3 tools/scenectl.py smoke --drag-drop
+
+      - name: Verify drag and drop with local preemption
+        run: python3 tools/scenectl.py smoke --drag-drop --cpus 2 --lapic-scheduler
+
+      - name: Verify transfers and collisions in Release through PIC
+        run: python3 tools/scenectl.py smoke --preset release --drag-drop --pic --tsc-clock
+
       - name: Build ordinary bootable image
         run: python3 tools/scenectl.py image
 
@@ -339,3 +348,4 @@ jobs:
             build/dev/desktop-windows.png
             build/dev/desktop-files.png
             build/dev/desktop-clipboard.png
+            build/dev/desktop-drag.png

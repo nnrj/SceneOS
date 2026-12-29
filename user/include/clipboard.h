@@ -17,5 +17,14 @@ int transfer_append(struct transfer *t, const struct window_packet *p);
 uint32_t transfer_chunk(struct window_packet *p, const char *text,
     uint32_t total, uint32_t offset);
 void clipboard_reply(const struct window_packet *request, const char *text);
+void drag_reply(const struct window_packet *request, const char *path, int64_t revision);
+
+struct file_drop {
+    struct transfer path;
+    int64_t revision;
+    uint32_t x, y, token;
+};
+
+int drop_receive(struct file_drop *drop, const struct window_packet *p);
 
 #endif

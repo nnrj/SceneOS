@@ -8,6 +8,8 @@ static struct transfer clip;
 static uint32_t serial;
 static uint64_t source, waiting, deadline;
 static int available;
+static int file;
+static uint64_t revision;
 static const char *hint;
 static uint64_t expires;
 
@@ -25,6 +27,10 @@ static void paste(int id) {
     const int packets = (int)((clip.total + CLIPBOARD_CHUNK - 1U) / CLIPBOARD_CHUNK);
     if (!available) {
         notify("Empty");
+        return;
+    }
+    if (file && windows[id].paste_file) {
+        send_drop(id, &clip, revision, UINT32_MAX, UINT32_MAX);
         return;
     }
     if (windows[id].count + packets > EVENT_LIMIT) {
@@ -46,6 +52,8 @@ static void finish(int success) {
     source = 0;
     if (!success) {
         clip = (struct transfer){0};
+        file = 0;
+        revision = 0;
     }
     notify(success ? "Copied" : "No copy");
     if (waiting && focus >= 0 && windows[focus].pid == waiting) {
@@ -66,9 +74,22 @@ void clipboard_receive(uint64_t sender, const struct window_packet *p) {
         finish(0);
         return;
     }
-    const int result = transfer_append(&clip, p);
+    const int is_file = p->operation == WINDOW_FILE_DATA;
+    const uint64_t version = ((uint64_t)p->y << 32U) | p->color;
+    const int id = window_from_pid(sender);
+    if ((is_file && (id < 0 || !windows[id].drag_source || version > INT64_MAX ||
+            p->width >= SCENE_PATH_CAP)) || (!is_file && version) ||
+            (p->x && (file != is_file || version != revision))) {
+        finish(0);
+        return;
+    }
+    file = is_file;
+    revision = version;
+    struct window_packet data = *p;
+    data.y = data.color = 0;
+    const int result = transfer_append(&clip, &data);
     if (result) {
-        finish(result > 0);
+        finish(result > 0 && (!file || clip.text[0] == '/'));
     }
 }
 
@@ -111,6 +132,8 @@ int clipboard_key(uint32_t code, uint32_t modifiers, int repeat) {
     cancel_composition();
     if (clear || copy) {
         clip = (struct transfer){0};
+        file = 0;
+        revision = 0;
         source = 0;
         available = 0;
         if (clear) {
@@ -190,7 +213,7 @@ int clipboard_test(void) {
         return 0;
     }
     focus = 0;
-    for (int i = 0; i < 8; ++i) {
+    for (int i = 0; i < 9; ++i) {
         copy_key();
         p.key = serial;
         transfer_chunk(&p, "abc", 3, 0);
@@ -205,6 +228,10 @@ int clipboard_test(void) {
             case 7:
                 transfer_chunk(&p, text, 100, 0);
                 clipboard_receive(a->pid, &p);
+                break;
+            case 8:
+                p.operation = WINDOW_FILE_DATA;
+                p.text[0] = '/';
                 break;
         }
         clipboard_receive(a->pid, &p);

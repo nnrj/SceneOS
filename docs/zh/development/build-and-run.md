@@ -146,6 +146,11 @@ Start、计算器和错误恢复、重复启动的应用各自独立、开满八
 虚拟机内 wc 核对绝对路径和换行共 108 字节。可选截图为 `build/<preset>/desktop-clipboard.png`。
 `--programs` 检查最大长度、越界字段、错误来源和令牌、重复包、队列不足和超时。
 
+`python tools/scenectl.py smoke --drag-drop` 通过真实指针、按键和屏幕检查取消、
+不接收的窗口、带空格路径、旧版本和同名冲突、跨实例拖放、文件剪贴板与目录树移动。
+限时 75 秒，宿主核对六项、七簇及两份 FAT。可选截图为 `build/<preset>/desktop-drag.png`。
+`--programs` 还验 1023 字节路径、丢包与乱序保护、遮挡、身份、超时和队列压力。
+
 `python tools/scenectl.py smoke --desktop` 以普通构建执行整体验收，默认限时
 75 秒。该选项仅在宿主侧运行，与其他专项互斥，可追加 `--preset release`、
 `--pic` 和 `--tsc-clock`。脚本通过 QEMU Monitor 注入 PS/2 键鼠，读取

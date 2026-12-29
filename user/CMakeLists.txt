@@ -38,7 +38,7 @@ target_sources(scene-user-cp PRIVATE libc/copy.c)
 scene_user_program(mv)
 scene_user_program(desktop)
 target_sources(scene-user-desktop PRIVATE desktop/windows.c desktop/launcher.c
-    desktop/clipboard.c
+    desktop/clipboard.c desktop/drag.c
     graphics/draw.c graphics/cells.c graphics/pinyin.c
     ../common/text/keymap.c)
 scene_user_program(terminal)

@@ -15,7 +15,8 @@
 
 enum action {
     BROWSE, NEW_FOLDER, NEW_FILE, RENAME, COPY, MOVE, REMOVE, PREVIEW,
-    PARENT, ROOT, DATA, APPS, SHARED, RELOAD, PREVIOUS, NEXT, OPEN, CANCEL, CONFIRM, DETAILS
+    PARENT, ROOT, DATA, APPS, SHARED, RELOAD, PREVIOUS, NEXT, OPEN, CANCEL, CONFIRM, DETAILS,
+    REVIEW, ACCEPT_COPY, ACCEPT_MOVE
 };
 
 struct entry {
@@ -43,6 +44,9 @@ struct browser {
     uint8_t preview[PREVIEW_LIMIT];
     size_t size, offset;
     int binary;
+    char source[SCENE_PATH_CAP];
+    char destination[SCENE_PATH_CAP];
+    struct scene_stat source_info;
 };
 
 void paint_browser(const struct browser *b);

@@ -43,15 +43,50 @@ uint32_t transfer_chunk(struct window_packet *p, const char *text,
     return offset + p->height;
 }
 
-void clipboard_reply(const struct window_packet *request, const char *text) {
+static void reply(const struct window_packet *request, const char *text, uint32_t operation,
+        uint64_t revision) {
     size_t size = text ? strlen(text) : 0;
     if (size > CLIPBOARD_LIMIT) {
         size = 0;
     }
     uint32_t start = 0;
     do {
-        struct window_packet packet = {.operation = WINDOW_CLIPBOARD_DATA, .key = request->key};
+        struct window_packet packet = {.operation = operation, .key = request->key,
+            .y = (uint32_t)(revision >> 32U), .color = (uint32_t)revision};
         start = transfer_chunk(&packet, size ? text : "", (uint32_t)size, start);
         window_send(&packet);
     } while (start < size);
+}
+
+void clipboard_reply(const struct window_packet *request, const char *text) {
+    reply(request, text, WINDOW_CLIPBOARD_DATA, 0);
+}
+
+void drag_reply(const struct window_packet *request, const char *path, int64_t revision) {
+    reply(request, revision < 0 ? 0 : path,
+        request->operation == WINDOW_COPY ? WINDOW_FILE_DATA : WINDOW_DRAG_DATA,
+        (uint64_t)revision);
+}
+
+int drop_receive(struct file_drop *drop, const struct window_packet *p) {
+    if (p->operation == WINDOW_DROP) {
+        drop->token = p->key;
+        drop->x = p->x;
+        drop->y = p->y;
+        drop->revision = (int64_t)(((uint64_t)p->width << 32U) | p->height);
+        drop->path.used = 0;
+        return 0;
+    }
+    int result = -1;
+    if (p->operation == WINDOW_DROP_DATA && drop->token && drop->token == p->key &&
+        drop->revision >= 0 && p->width < SCENE_PATH_CAP && p->x == drop->path.used) {
+        result = transfer_append(&drop->path, p);
+        if (result > 0 && drop->path.text[0] != '/') {
+            result = -1;
+        }
+    }
+    if (result) {
+        drop->token = 0;
+    }
+    return result;
 }

@@ -47,7 +47,7 @@ INPUT 的截止时间为 0 时轮询，`UINT64_MAX` 表示无限等待。按键�
 （10）并在同一 5 秒截止时间内等待 REGISTERED（11）。客户端取得成功回执后才能绘图和
 启动子进程。无权限返回 `-EACCES`，通信错误或超时返回 `-EIO`。
 
-- 请求的 x 为协议版本 1，y 与 color 为零，key 可组合 WINDOW_ACCEPT_TEXT 与 WINDOW_CLIPBOARD。
+- 请求的 x 为协议版本 1，y 与 color 为零，key 允许下述文本、剪贴板与拖放标志。
   width 和 height 为像素数，最小 192×64，最大为桌面宽减 4、高减 102。
 - 应答的 x 为版本，宽高为分配结果。key 为 0 或正错误码，封装函数返回其负值。
   几何、标志或版本无效为 EINVAL，重复申请为 EBUSY，像素分配失败为 ENOMEM。
@@ -99,6 +99,22 @@ KEY 的 x 携带修饰键位图，Ctrl+A 的 key 为 1。通过 WINDOW_CLIPBOARD
 - `transfer_append` 返回 0 表示未完、1 表示可用、−1 表示错误。桌面先为整段粘贴
   检查队列空间，空间不足进入输入丢失处理。若复制未结束，粘贴会延后后续按键并继续
   处理 IPC。接收窗口仍有焦点且 PID 一致才发送，复制失败时取消等待中的编辑。
+
+## 文件拖放
+
+- WINDOW_DRAG_SOURCE（4）允许提供路径，WINDOW_DROP_TARGET（8）允许鼠标投放，
+  WINDOW_PASTE_FILE（16）配合 WINDOW_CLIPBOARD 接收带版本的剪贴板路径。
+- 左键按下仍先发送 CLICK。移动任一轴达到 5 像素后，桌面向有焦点的源窗口发
+  WINDOW_DRAG_REQUEST（16），x、y 是按下时的客户区坐标，key 为令牌。
+  源用 `drag_reply` 回 WINDOW_DRAG_DATA（17）。响应时限 2 秒。
+  使用剪贴板复制文件时回 WINDOW_FILE_DATA（20）。两者沿用文本分片格式，
+  每片 y、color 分别为文件系统版本的高、低 32 位，绝对路径最多 1023 个 UTF-8 字节。
+- 松开时按窗口栈命中最上层可见客户区，核对源和目标 PID，遮挡不会穿透。
+  发 WINDOW_DROP（18），x、y 为落点，width、height 为版本高低位，key 为令牌。
+  接着发连续的 WINDOW_DROP_DATA（19），格式同粘贴文本，令牌相同。文件剪贴板
+  粘贴给订阅者时两个坐标均为 UINT32_MAX，普通文本订阅者收到路径文本。
+- `drop_receive` 返回 1 前不得读取路径。Files 校验版本后显示两条路径，用户确认后
+  再通过[条件操作和暂存版本](storage.md)核验。终端仅插入参数，回车时 Shell 会重新解析路径。
 
 ## 组合文本
 

@@ -202,7 +202,7 @@ int binary_data(const struct browser *b) {
 
 size_t show_page(const struct browser *b, size_t offset, int draw) {
     const char *s = (const char *)b->preview;
-    const unsigned rows = b->mode == REMOVE ? 11U : PREVIEW_ROWS;
+    const unsigned rows = b->mode == REMOVE ? 11U : b->mode == REVIEW ? 9U : PREVIEW_ROWS;
     for (unsigned row = 0; row < rows && offset < b->size; ++row) {
         const unsigned y = b->mode == REMOVE ? 62U + row * 20U : 86U + row * 23U;
         if (b->binary) {

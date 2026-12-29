@@ -14,6 +14,10 @@ else:
 
 # Sample the centres of character cells, including the background between strokes.
 GLYPHS = {
+    "A": (14, 17, 17, 31, 17, 17, 17),
+    "B": (30, 17, 17, 30, 17, 17, 30),
+    '"': (10, 10, 10, 0, 0, 0, 0),
+    " ": (0,) * 7,
     "+": (0, 4, 4, 31, 4, 4, 0),
     "/": (1, 1, 2, 4, 8, 16, 16),
     "t": (8, 8, 30, 8, 8, 8, 6),
@@ -98,12 +102,14 @@ def pointer(frame, x, y):
 
 
 def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = False,
-           file_manager: bool = False, clipboard: bool = False) -> None:
+           file_manager: bool = False, clipboard: bool = False, drag_drop: bool = False) -> None:
     directory = serial.parent
     dump = directory / "desktop-check.ppm"
     preview = directory / "desktop-clicked.png"
     composition = directory / "desktop-pinyin.png"
-    if clipboard:
+    if drag_drop:
+        (directory / "desktop-drag.png").unlink(missing_ok=True)
+    elif clipboard:
         (directory / "desktop-clipboard.png").unlink(missing_ok=True)
     elif file_manager:
         (directory / "desktop-files.png").unlink(missing_ok=True)
@@ -199,6 +205,98 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
     def click():
         send("mouse_button 1")
         send("mouse_button 0")
+
+    def drag_checks():
+        ink, paper, selected = 0x142E40, 0xF8FAFB, 0xD8F2EB
+        warn, teal = 0xAE3C20, 0x136A68
+
+        def path(f, x, y, text):
+            return text_at(f, x, y, text, 2, ink, paper)
+
+        def row(f, index, name, bg=selected):
+            return text_at(f, 367, 290 + index * 37, name, 2, ink, bg)
+
+        def drag(sx, sy, dx, dy, *, valid=True, cancel=False):
+            move(sx, sy)
+            send("mouse_button 1")
+            move(dx, dy)
+            expect("drag target badge", lambda f: pixel(f, dx + 17, dy + 18) ==
+                   (0x007D76 if valid else warn))
+            if cancel:
+                keys("esc")
+            send("mouse_button 0")
+
+        keys("e c h o spc 5 spc shift-dot spc slash d a t a slash "
+             "shift-apostrophe 1 spc 2 shift-apostrophe ret")
+        keys("e c h o spc 3 spc shift-dot spc slash d a t a slash 3 ret")
+        keys("m k d i r spc slash d a t a slash a spc slash d a t a slash b ret")
+        expect("shell created two files and folders", lambda f: prompt(f, 6))
+        keys("c a t f1 down down down ret")
+        expect("source list", lambda f: row(f, 0, "1 2") and row(f, 3, "B", 0xFFFFFF))
+        drag(469, 294, 915, 365, valid=False)
+        # The Files shadow overlaps the first glyph column of Counter.
+        expect("Counter ignored drag", lambda f: row(f, 0, "1 2") and
+               pixel(f, 932, 383) == PAPER and pixel(f, 844, 349) == 0x162F45)
+        drag(469, 294, 112, 407)
+        expect("Terminal inserted one quoted word", lambda f:
+               text_at(f, 160, 281, '"/data/1 2"', 2, 0x79E1C2, TERM)
+               and pixel(f, 292, 296) == 0x79E1C2)
+        keys("ret")
+        expect("explicit Enter read dropped path", lambda f: prompt(f, 8) and digit(f, "0", 2)
+               and text_at(f, 64, 301, "5", 2, 0xE3EDF0, TERM))
+        keys("shift-tab")
+        expect("Files regained focus", lambda f: row(f, 0, "1 2"))
+        drag(469, 294, 494, 370, cancel=True)
+        expect("Esc released capture", lambda f: row(f, 0, "1 2") and pixel(f, 511, 388) != 0x007D76)
+        drag(469, 294, 494, 370)
+        expect("drop requires review", lambda f: path(f, 296, 273, "/data/1 2") and
+               path(f, 296, 296, "/data/A/1 2"))
+        keys("tab e c h o spc 4 spc shift-dot spc slash d a t a slash 3 ret")
+        expect("other process changed volume", lambda f: prompt(f, 9))
+        keys("shift-tab c")
+        expect("stale transfer rejected", lambda f: text_at(f, 332, 517, "Files", 2, warn, paper))
+        drag(469, 294, 494, 370)
+        expect("fresh copy reviewed", lambda f: path(f, 296, 296, "/data/A/1 2"))
+        move(265, 504)
+        click()
+        expect("copied on confirmation", lambda f: text_at(f, 332, 517, "Copy", 2, teal, paper))
+        drag(469, 294, 494, 370)
+        expect("existing destination protected", lambda f:
+               text_at(f, 332, 517, "alre", 2, warn, paper))
+        keys("f1 down down down ret")
+        expect("second Files ready", lambda f: text_at(f, 399, 322, "1 2", 2, ink, selected))
+        keys("end ret")
+        expect("empty B folder", lambda f: text_at(f, 306, 236, "/data/B", 2, ink, 0xEAF0F3))
+        move(455, 200)
+        send("mouse_button 1")
+        move(623, 200)
+        send("mouse_button 0")
+        expect("two Files lists visible", lambda f: text_at(f, 474, 236, "/data/B", 2, ink, 0xEAF0F3))
+        drag(357, 333, 921, 408)
+        expect("cross-process destination review", lambda f: path(f, 496, 305, "/data/3")
+               and path(f, 496, 328, "/data/B/3"))
+        try:
+            send("screendump desktop-drag.png -f png")
+        except ValueError as error:
+            print(f"Optional preview unavailable: {error}")
+        keys("m")
+        expect("cross-window move", lambda f: text_at(f, 567, 322, "3", 2, ink, selected))
+        keys("ctrl-shift-c backspace down ret ctrl-v")
+        expect("clipboard copy to the open directory", lambda f: path(f, 496, 328, "/data/A/3"))
+        keys("c")
+        expect("copied from B into A", lambda f: text_at(f, 532, 549, "Copy", 2, teal, paper))
+        keys("alt-f4 f5")
+        expect("source refreshed after transfer", lambda f: row(f, 1, "A"), "Desktop reaped browse")
+        drag(469, 370, 494, 333)
+        expect("folder move only", lambda f: path(f, 296, 296, "/data/A/B") and
+               pixel(f, 230, 496) == paper)
+        keys("c")
+        expect("copy does not move a folder", lambda f: path(f, 296, 296, "/data/A/B"))
+        keys("m")
+        expect("moved directory tree", lambda f: text_at(f, 332, 517, "M", 2, teal, paper))
+        keys("alt-f4")
+        expect("both Files processes reaped", lambda f: prompt(f, 9)
+               and check("reap").count("Desktop reaped browse") == 2)
 
     def clipboard_checks():
         mint, white, selected = 0x79E1C2, 0xE3EDF0, 0x275573
@@ -477,6 +575,9 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         monitor = Monitor(process, deadline)
         expect("shell prompt, pointer and zero", lambda f: prompt(f, 3)
                and pointer(f, x, y) and digit(f, "0"), "Desktop ready")
+        if drag_drop:
+            drag_checks()
+            return
         if clipboard:
             clipboard_checks()
             return

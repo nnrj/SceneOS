@@ -27,6 +27,7 @@ struct window {
     int x, y;
     uint64_t pid;
     int open, ready, minimized, accepts_text, clipboard, closing;
+    int drag_source, drop_target, paste_file;
     struct window_packet events[QUEUE];
     int head, count;
     unsigned overflow;
@@ -62,9 +63,19 @@ void clipboard_receive(uint64_t sender, const struct window_packet *p);
 int clipboard_waiting(void);
 void clipboard_service(void);
 const char *clipboard_hint(void);
+void drag_arm(int id, int x, int y);
+void drag_cancel(void);
+int drag_pointer(int x, int y, const struct scene_event *event);
+int drag_badge(int x, int y);
+int drag_waiting(void);
+void drag_service(void);
+void drag_receive(uint64_t sender, const struct window_packet *p);
+struct transfer;
+void send_drop(int id, const struct transfer *path, uint64_t revision, uint32_t x, uint32_t y);
 #if defined(SCENEOS_PROGRAM_SELF_TEST)
 int windows_test(void);
 int clipboard_test(void);
+int drag_test(void);
 #endif
 
 #endif

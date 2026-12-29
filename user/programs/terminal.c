@@ -26,6 +26,7 @@ static size_t length;
 static size_t cursor;
 static size_t anchor;
 static struct transfer incoming;
+static struct file_drop dropped;
 
 static size_t first_selected(void) {
     return anchor < cursor ? anchor : cursor;
@@ -300,10 +301,64 @@ static int insert_text(const char *text, size_t capacity) {
     return 1;
 }
 
+/* Insert exactly one shell word at an unquoted argument boundary. Reject
+ * ambiguous quote contexts, including a backslash before the selection. */
+static int drop_path(const char *path) {
+    const size_t pos = first_selected();
+    const size_t end = past_selected();
+    uint32_t quote = 0;
+    int boundary = 1;
+    for (size_t i = 0; i < pos; ++i) {
+        const uint32_t c = edit[i];
+        if (c == '\\' && quote != '\'') {
+            if (++i == pos) {
+                return 0;
+            }
+            boundary = 0;
+        } else if (quote && quote == c) {
+            quote = 0;
+            boundary = 0;
+        } else if (!quote && (c == '\'' || c == '"')) {
+            quote = c;
+        } else {
+            boundary = c == ' ' || c == '|' || c == '<' || c == '>';
+        }
+    }
+    if (quote) {
+        return 0;
+    }
+    char word[SCENE_PATH_CAP * 2U + 4U];
+    size_t n = 0;
+    if (!boundary) {
+        word[n++] = ' ';
+    }
+    word[n++] = '"';
+    for (size_t i = 0; path[i]; ++i) {
+        if (path[i] == '"' || path[i] == '\\') {
+            word[n++] = '\\';
+        }
+        word[n++] = path[i];
+    }
+    word[n++] = '"';
+    if (end < length && edit[end] != ' ') {
+        word[n++] = ' ';
+    }
+    word[n] = 0;
+    return insert_text(word, sizeof(word));
+}
+
 static int edit_event(const struct window_packet *event) {
     if (event->operation == WINDOW_INPUT_LOST) {
         incoming.used = 0;
+        dropped.token = 0;
         edit_key(27, 0);
+    } else if (event->operation == WINDOW_DROP || event->operation == WINDOW_DROP_DATA) {
+        const int result = drop_receive(&dropped, event);
+        if (!result) {
+            return 0;
+        }
+        rejected = rejected || result < 0 || fs_revision() != dropped.revision ||
+            !drop_path(dropped.path.text);
     } else if (event->operation == WINDOW_COPY) {
         copy_edit(event);
         return 0;
@@ -361,7 +416,17 @@ static int edit_test(void) {
     }
     edit_key(1, 0);
     edit_key(SCENE_SPECIAL_DELETE, 0);
-    return !length && !line_bytes && !cursor && !anchor;
+    if (length || line_bytes || cursor || anchor || !drop_path("/a b'c") ||
+        line_bytes != 8 || edit[0] != '"' || edit[7] != '"' || queued) {
+        return 0;
+    }
+    edit_key(27, 0);
+    edit_key('"', 0);
+    if (drop_path("/a") || length != 1) {
+        return 0;
+    }
+    edit_key(27, 0);
+    return 1;
 }
 #endif
 
@@ -385,7 +450,8 @@ static int start_shell(void) {
 }
 
 int main(void) {
-    if (window_register(TERMINAL_W, TERMINAL_H, WINDOW_ACCEPT_TEXT | WINDOW_CLIPBOARD) < 0) {
+    if (window_register(TERMINAL_W, TERMINAL_H,
+            WINDOW_ACCEPT_TEXT | WINDOW_CLIPBOARD | WINDOW_DROP_TARGET) < 0) {
         puts("Open Terminal from the taskbar.");
         return 1;
     }

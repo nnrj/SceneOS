@@ -31,14 +31,30 @@ static const struct button dialog[] = {
 static const struct button preview[] = {
     {CANCEL,"Back",10,9,80}, {PREVIOUS,"<",511,9,44}, {NEXT,">",562,9,44}, {0}
 };
+static const struct button review[] = {
+    {PREVIOUS,"<",511,9,44}, {NEXT,">",562,9,44},
+    {ACCEPT_COPY,"Copy",22,303,92}, {ACCEPT_MOVE,"Move",126,303,92},
+    {CANCEL,"Cancel",332,303,116}, {0}
+};
 
 static const struct button *buttons(const struct browser *b) {
+    if (b->mode == REVIEW) {
+        return review;
+    }
     return b->mode == BROWSE ? main_bar :
         (b->mode == PREVIEW || b->mode == DETAILS) ? preview : dialog;
 }
 
+static int hidden(const struct browser *b, enum action action) {
+    return (action == ACCEPT_COPY && b->source_info.type == SCENE_FILE_DIRECTORY) ||
+        (action == ACCEPT_MOVE && (b->source_info.flags & SCENE_FILE_READ_ONLY));
+}
+
 enum action hit_button(const struct browser *b, unsigned x, unsigned y) {
     for (const struct button *p = buttons(b); p->action; ++p) {
+        if (hidden(b, p->action)) {
+            continue;
+        }
         if (x >= p->x && x - p->x < p->w && y >= p->y && y - p->y < 30U) {
             return p->action;
         }
@@ -58,9 +74,12 @@ static const char *number(uint64_t value, char buf[21]) {
 
 static void controls(const struct browser *b) {
     for (const struct button *p = buttons(b); p->action; ++p) {
+        if (hidden(b, p->action)) {
+            continue;
+        }
         const int side = b->mode == BROWSE && p->x < LIST_X && p->y > 40U;
         const int danger = p->action == REMOVE || (p->action == CONFIRM && b->mode == REMOVE);
-        const int solid = p->action == OPEN || p->action == CONFIRM;
+        const int solid = p->action == OPEN || p->action == CONFIRM || p->action == ACCEPT_COPY;
         const uint32_t bg = danger ? (solid ? WARN : 0xffffe7dfU) :
             solid ? TEAL : side ? 0xff234a60U : 0xffdce8eeU;
         const uint32_t ink = solid || side ? WHITE : danger ? WARN : INK;
@@ -166,6 +185,17 @@ void paint_browser(const struct browser *b) {
     window_fill(0, 0, VIEW_W, VIEW_H, PAPER);
     if (b->mode == BROWSE) {
         listing(b);
+    } else if (b->mode == REVIEW) {
+        window_fill(0, 0, VIEW_W, 48, DARK);
+        window_text(22, 17, "Transfer file or folder", 2, WHITE);
+        window_text(22, 58, "Review both paths before continuing", 2, TEAL);
+        if (show_page(b, b->offset, 1) < b->size) {
+            window_text(509, 310, "More >", 2, SLATE);
+        }
+        const char *actions = b->source_info.type == SCENE_FILE_DIRECTORY ? "M  Move" :
+            (b->source_info.flags & SCENE_FILE_READ_ONLY) ? "C  Copy file" : "C  Copy file    M  Move";
+        window_text(22, 347, actions, 1, SLATE);
+        window_text(202, 347, "Esc  Cancel    Left / Right  Change page", 1, SLATE);
     } else if (b->mode == PREVIEW || b->mode == DETAILS || b->mode == REMOVE) {
         inspect(b);
     } else {
@@ -175,7 +205,7 @@ void paint_browser(const struct browser *b) {
     if (b->mode == BROWSE) {
         show_text(130, 330, b->notice ? b->notice : "Select a file or folder", 40,
             b->error ? WARN : TEAL);
-    } else if (b->notice) {
+    } else if (b->notice && b->mode != REVIEW) {
         show_text(40, 266, b->notice, 44, b->error ? WARN : TEAL);
     }
     window_control(WINDOW_COMMIT);

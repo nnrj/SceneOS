@@ -45,20 +45,25 @@ static void present(struct surface src, int x, int y, int w, int h, int dest_x, 
 }
 
 static void restore_cursor(void) {
-    present(screen, mx, my, clamp(screen.width - mx, 0, 16),
-        clamp(screen.height - my, 0, 24), mx, my);
+    present(screen, mx, my, clamp(screen.width - mx, 0, 32),
+        clamp(screen.height - my, 0, 32), mx, my);
 }
 
 static void paint_cursor(void) {
-    uint32_t cursor[16 * 24];
-    const int w = clamp(screen.width - mx, 0, 16);
-    const int h = clamp(screen.height - my, 0, 24);
+    uint32_t cursor[32 * 32];
+    const int w = clamp(screen.width - mx, 0, 32);
+    const int h = clamp(screen.height - my, 0, 32);
     struct surface overlay = {cursor, w, h};
     for (int j = 0; j < h; ++j) {
         memcpy(cursor + j * w, screen.pixels + (my + j) * screen.width + mx,
             (size_t)w * sizeof(uint32_t));
     }
     pointer(overlay, 0, 0);
+    const int badge = drag_badge(mx, my);
+    if (badge) {
+        round_box(overlay, 14, 14, 18, 18, 4, badge > 0 ? 0xff007d76 : 0xffae3c20);
+        label(overlay, 18, 16, badge > 0 ? "+" : "-", 2, 0xffffffff);
+    }
     present(overlay, 0, 0, w, h, mx, my);
 }
 
@@ -203,8 +208,10 @@ static void receive(void) {
         struct surface stage = {w->staging, w->client.width, w->client.height};
         if (p.operation == WINDOW_OPEN || p.operation == WINDOW_REGISTER) {
             register_window(id, &p);
-        } else if (p.operation == WINDOW_CLIPBOARD_DATA) {
+        } else if (p.operation == WINDOW_CLIPBOARD_DATA || p.operation == WINDOW_FILE_DATA) {
             clipboard_receive(message.sender, &p);
+        } else if (p.operation == WINDOW_DRAG_DATA) {
+            drag_receive(message.sender, &p);
         } else if (w->open && p.operation == WINDOW_COMMIT) {
             commit(w, id);
         } else if (w->open && p.x < (uint32_t)w->client.width && p.y < (uint32_t)w->client.height) {
@@ -306,7 +313,9 @@ static void route_pointer(const struct scene_event *event) {
             activate(id);
         }
         if (y >= TITLE) {
-            enqueue(id, WINDOW_CLICK, 0, x, y - TITLE);
+            if (enqueue(id, WINDOW_CLICK, 0, x, y - TITLE)) {
+                drag_arm(id, x, y - TITLE);
+            }
         } else if (x >= w->client.width - 42) {
             request_close(id);
         } else if (x >= w->client.width - 82) {
@@ -356,6 +365,11 @@ static void keyboard(const struct scene_raw_event *raw) {
     const uint32_t modifiers = raw->event.modifiers;
     const bool repeat = (raw->flags & SCENE_RAW_REPEAT) != 0;
     if (!(raw->flags & SCENE_RAW_PRESSED)) {
+        return;
+    }
+    const int cancel_drag = code == SCENE_KEY_ESCAPE && drag_badge(mx, my);
+    drag_cancel();
+    if (cancel_drag) {
         return;
     }
     if (launcher_key(code, modifiers, repeat)) {
@@ -447,6 +461,7 @@ static void input(const struct scene_raw_event *raw) {
     const struct scene_event *event = &raw->event;
     if (raw->flags & SCENE_RAW_GAP) {
         cancel_composition();
+        drag_cancel();
         drag = -1;
         window_input_lost(focus);
         if (menu) {
@@ -464,6 +479,10 @@ static void input(const struct scene_raw_event *raw) {
     restore_cursor();
     mx = clamp(mx + event->dx, 0, screen.width - 1);
     my = clamp(my + event->dy, 0, screen.height - 1);
+    if (drag_pointer(mx, my, event)) {
+        paint_cursor();
+        return;
+    }
     if (drag >= 0 && (event->buttons & SCENE_BUTTON_LEFT) != 0) {
         struct window *w = &windows[drag];
         w->x = clamp(mx - drag_x, 2, screen.width - w->client.width - 2);
@@ -519,6 +538,10 @@ int main(void) {
         return 11;
     }
     puts("Desktop clipboard transfers, authorization and pressure: verified");
+    if (!drag_test()) {
+        return 12;
+    }
+    puts("Desktop drag routing, timeout, stale peers and pressure: verified");
     struct scene_blit invalid = {.x = mode.width, .width = 1, .height = 1, .stride = 1};
     if (scene_call(SCENE_SYS_DISPLAY, UINTPTR_MAX, 0, 0, 0) != -SCENE_EFAULT ||
         scene_call(SCENE_SYS_PRESENT, UINTPTR_MAX, 0, 0, 0) != -SCENE_EFAULT ||
@@ -565,6 +588,7 @@ int main(void) {
             service(i);
         }
         clipboard_service();
+        drag_service();
         if (!ready && (!windows[terminal].pid || !windows[counter].pid)) {
             return 2;
         }
@@ -580,12 +604,12 @@ int main(void) {
             (void)scene_call(SCENE_SYS_YIELD, 0, 0, 0, 0);
             continue;
         }
-        if (clipboard_waiting()) {
+        if (clipboard_waiting() || drag_waiting()) {
             sleep_until(now_ns() + 1000000U);
             continue;
         }
         struct scene_raw_event event;
-        for (int i = 0; i < 64 && !clipboard_waiting(); ++i) {
+        for (int i = 0; i < 64 && !clipboard_waiting() && !drag_waiting(); ++i) {
             const uint64_t deadline = i == 0 ? now_ns() + 8000000U : 0;
             const int64_t got = scene_call(SCENE_SYS_INPUT_RAW, (uintptr_t)&event, deadline, 0, 0);
             if (got <= 0) {

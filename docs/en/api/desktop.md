@@ -58,8 +58,8 @@ sends REGISTER (10) and waits for REGISTERED (11) within one five-second
 deadline. Register before drawing or launching helpers. Missing permission
 returns `-EACCES`. Transport errors and timeouts return `-EIO`.
 
-- Set x to protocol version 1, y and color to zero. Combine WINDOW_ACCEPT_TEXT and
-  WINDOW_CLIPBOARD in key. Minimum width and height are 192×64 pixels. The maxima
+- Set x to protocol version 1, y and color to zero. Use the text, clipboard and drop
+  flags below in key. Minimum width and height are 192×64 pixels. The maxima
   are desktop width minus 4 and desktop height minus 102.
 - The reply contains the version in x and the allocated dimensions. The wrapper
   negates key, zero for success or a positive errno. EINVAL covers geometry,
@@ -129,6 +129,26 @@ WINDOW_CLIPBOARD (bit 1). See [shortcuts](../development/user-programs.md).
   queue triggers ordered input loss. A paste during copy holds later keys
   while IPC continues. Delivery rechecks PID and focus. Copy failure cancels
   an edit awaiting that transfer.
+
+## File drag and drop
+
+- WINDOW_DRAG_SOURCE (4) offers paths. WINDOW_DROP_TARGET (8) receives mouse
+  drops. WINDOW_PASTE_FILE (16) with WINDOW_CLIPBOARD receives versioned paths.
+- Left press still sends CLICK. After five pixels along either axis the desktop
+  sends WINDOW_DRAG_REQUEST (16) to the focused source with press coordinates
+  in x and y and a token in key. Use `drag_reply` for WINDOW_DRAG_DATA (17)
+  within two seconds. A file copy request uses WINDOW_FILE_DATA (20) instead.
+  Both reuse text fragments with mount revision high and low halves in y
+  and color on each fragment. Absolute paths hold up to 1023 UTF-8 bytes.
+- Release hit-tests the topmost visible window and checks both PIDs. It cannot
+  reach an obscured client. WINDOW_DROP (18) carries local coordinates in x
+  and y, revision halves in width and height and the token in key. Consecutive
+  WINDOW_DROP_DATA (19) packets use paste format with the same token. File
+  clipboard delivery uses UINT32_MAX for both coordinates. Plain clipboard
+  clients receive the path as text.
+- Use the path only once `drop_receive` returns 1. Files checks the revision
+  before review and uses [guarded operations and tracked staging](storage.md)
+  upon confirmation. Terminal inserts a word. The shell resolves it on Enter.
 
 ## Composed text
 

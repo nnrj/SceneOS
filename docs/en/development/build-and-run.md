@@ -165,6 +165,13 @@ Optional preview at `build/<preset>/desktop-clipboard.png`. `--programs`
 checks maximum length, invalid fields, sender and token mismatch, duplicates,
 queue pressure and timeout.
 
+`python tools/scenectl.py smoke --drag-drop` checks real pointer and key input,
+cancellation, unsupported clients, spaces in paths, stale listings, collisions,
+cross-window drops, file clipboard and moving a subtree. The host checks six
+entries, seven clusters and both FATs. Default timeout is 75 seconds. The optional
+preview is `build/<preset>/desktop-drag.png`. `--programs` also checks a 1023-byte
+path, fragment order, occlusion, peer identity, timeout and queue pressure.
+
 `python tools/scenectl.py smoke --desktop` drives the ordinary build with a
 75-second default timeout. This host-only option excludes other focused tests
 and accepts `--preset release`, `--pic` and `--tsc-clock`. The runner injects

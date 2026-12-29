@@ -226,3 +226,24 @@ refresh and reselect. Esc cancels a copy after pending block I/O returns,
 then removes the staging file. Copies use a stable read handle and share
 staging and publication code with cp. Recursive directory copy, a recycle bin
 and editable text documents remain outside this version.
+
+### Drag and drop and the file clipboard
+
+Hold a file or folder row and move the pointer. A plus marks a window that
+accepts drops. A minus marks other targets. The receiving client checks the
+specific location and permissions. Press Esc during a drag to cancel.
+
+- Drop on a folder in the same window or a folder or empty list area in
+  another Files window. Empty space targets the current directory. Move a
+  window by its title first if the destination is covered.
+- Alternatively select an entry, press Ctrl+Shift+C, navigate to the destination
+  and press Ctrl+V. Page through both paths with Left and Right. Click Copy or
+  press c for regular files. Click Move or press m for writable files and
+  directory trees. Esc cancels. Existing destinations are protected. Refresh
+  other windows with F5. After volume changes select and copy again. Text
+  fields receive plain paths.
+- Drop onto Terminal to insert a double-quoted absolute path at the cursor
+  with word separators. Type `cat`, drag a file with spaces into the terminal,
+  check the result and press Enter. Unfinished quotes or escapes, stale
+  revisions and overflow reject the edit. Use Esc to clear. Dragging leaves
+  the clipboard unchanged.

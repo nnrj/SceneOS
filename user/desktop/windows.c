@@ -157,7 +157,9 @@ static int allocate_window(int id, struct window *w, uint32_t width,
     }
     if (width < 192 || height < 64 || width > (uint32_t)(screen.width - 4) ||
         height > (uint32_t)(screen.height - TITLE - BAR - 6) ||
-        (flags & ~(WINDOW_ACCEPT_TEXT | WINDOW_CLIPBOARD))) {
+        (flags & ~(WINDOW_ACCEPT_TEXT | WINDOW_CLIPBOARD | WINDOW_DRAG_SOURCE |
+                   WINDOW_DROP_TARGET | WINDOW_PASTE_FILE)) ||
+        ((flags & WINDOW_PASTE_FILE) && !(flags & WINDOW_CLIPBOARD))) {
         return SCENE_EINVAL;
     }
     const size_t area = (size_t)width * height;
@@ -170,6 +172,9 @@ static int allocate_window(int id, struct window *w, uint32_t width,
     w->open = 1;
     w->accepts_text = (flags & WINDOW_ACCEPT_TEXT) != 0;
     w->clipboard = (flags & WINDOW_CLIPBOARD) != 0;
+    w->drag_source = (flags & WINDOW_DRAG_SOURCE) != 0;
+    w->drop_target = (flags & WINDOW_DROP_TARGET) != 0;
+    w->paste_file = (flags & WINDOW_PASTE_FILE) != 0;
     w->pending_top = 0;
     w->pending_end = (int)height;
     place(id, w);

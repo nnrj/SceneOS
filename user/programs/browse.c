@@ -9,6 +9,7 @@ static struct browser state;
 static int closing;
 static uint64_t last_progress;
 static struct transfer incoming;
+static struct file_drop dropped;
 
 static void report(struct browser *b, int error, const char *success) {
     b->notice = error ? path_reason(error) : success;
@@ -109,7 +110,7 @@ static void page(struct browser *b, int forward) {
         } else if (!forward && b->first) {
             refresh(b, b->first - ROWS, ROWS - 1U, 0, 0);
         }
-    } else if (b->mode == PREVIEW || b->mode == DETAILS) {
+    } else if (b->mode == PREVIEW || b->mode == DETAILS || b->mode == REVIEW) {
         if (forward) {
             const size_t next = show_page(b, b->offset, 0);
             if (next < b->size) {
@@ -142,6 +143,8 @@ static int progress(uint64_t done) {
         }
         if (p.operation == WINDOW_COPY) {
             clipboard_reply(&p, 0);
+        } else if (p.operation == WINDOW_DRAG_REQUEST) {
+            drag_reply(&p, 0, -1);
         }
         if ((p.operation == WINDOW_KEY && p.key == 27) || p.operation == WINDOW_INPUT_LOST ||
             (p.operation == WINDOW_CLICK && hit_button(&state, p.x, p.y) == CANCEL)) {
@@ -149,7 +152,8 @@ static int progress(uint64_t done) {
         }
     }
     const uint64_t now = now_ns();
-    const uint64_t size = state.rows[state.selected].info.size;
+    const uint64_t size = state.mode == REVIEW ? state.source_info.size :
+        state.rows[state.selected].info.size;
     if (size > 4096U && (!done || now - last_progress >= 100000000U)) {
         last_progress = now;
         window_fill(0, 140, VIEW_W, 155, 0xfff8fafb);
@@ -159,7 +163,9 @@ static int progress(uint64_t done) {
         if (width) {
             window_fill(42, 215, width, 12, 0xff136a68);
         }
-        window_fill(456, 303, 120, 30, 0xfff8fafb);
+        window_fill(0, 303, 332, 30, 0xfff8fafb);
+        window_fill(456, 303, 164, 30, 0xfff8fafb);
+        window_fill(0, 343, VIEW_W, 30, 0xfff8fafb);
         window_control(WINDOW_COMMIT);
     }
     return 1;
@@ -245,6 +251,19 @@ static void confirm(struct browser *b) {
     }
 }
 
+static void transfer(struct browser *b, enum action action) {
+    const int copy = action == ACCEPT_COPY;
+    if ((copy && b->source_info.type == SCENE_FILE_DIRECTORY) ||
+        (!copy && (b->source_info.flags & SCENE_FILE_READ_ONLY))) {
+        return;
+    }
+    const int error = copy ? copy_file(b->source, b->destination, b->revision, progress) :
+        fs_guarded(b->revision, SCENE_SYS_RENAME, b->source, (uintptr_t)b->destination);
+    if (!closing) {
+        refresh(b, b->first, b->selected, error, copy ? "Copy complete" : "Move complete");
+    }
+}
+
 static void act(struct browser *b, enum action action) {
     if (action == BROWSE) {
         return;
@@ -260,6 +279,10 @@ static void act(struct browser *b, enum action action) {
     }
     if (action == NEXT || action == PREVIOUS) {
         page(b, action == NEXT);
+        return;
+    }
+    if (b->mode == REVIEW && (action == ACCEPT_COPY || action == ACCEPT_MOVE)) {
+        transfer(b, action);
         return;
     }
     if (b->mode != BROWSE) {
@@ -330,32 +353,108 @@ static void step(struct browser *b, int forward) {
     page(b, forward);
 }
 
-static void copy_text(struct browser *b, const struct window_packet *event) {
+static int append_name(char *path, const char *name) {
+    size_t n = strlen(path);
+    const size_t bytes = strlen(name);
+    if (n + (n > 1) + bytes >= SCENE_PATH_CAP) {
+        return -SCENE_ENAMETOOLONG;
+    }
+    if (n > 1) {
+        path[n++] = '/';
+    }
+    memcpy(path + n, name, bytes + 1U);
+    return 0;
+}
+
+static void offer(struct browser *b, const struct window_packet *event) {
+    const int drag = event->operation == WINDOW_DRAG_REQUEST;
+    if (drag && (b->mode != BROWSE || !b->count || event->x < 118U || event->x >= 606U ||
+            event->y < LIST_Y || (event->y - LIST_Y) / ROW_H != b->selected)) {
+        drag_reply(event, 0, -1);
+        return;
+    }
     if (b->mode >= NEW_FOLDER && b->mode <= MOVE) {
         clipboard_reply(event, b->edit.invalid ? 0 : b->edit.bytes);
         return;
     }
-    if (b->revision < 0 || b->revision != fs_revision()) {
-        report(b, -SCENE_EAGAIN, 0);
-        clipboard_reply(event, 0);
-        return;
-    }
     char path[SCENE_PATH_CAP];
-    size_t n = strlen(b->path);
-    memcpy(path, b->path, n + 1U);
-    if (b->count) {
-        const char *name = b->rows[b->selected].name;
-        if (n > 1) {
-            path[n++] = '/';
-        }
-        if (n + strlen(name) >= sizeof(path)) {
-            report(b, -SCENE_ENAMETOOLONG, 0);
-            clipboard_reply(event, 0);
-            return;
-        }
-        memcpy(path + n, name, strlen(name) + 1U);
+    memcpy(path, b->path, strlen(b->path) + 1U);
+    const int error = b->revision < 0 || b->revision != fs_revision() ? -SCENE_EAGAIN :
+        b->count ? append_name(path, b->rows[b->selected].name) : 0;
+    if (error) {
+        report(b, error, 0);
     }
-    clipboard_reply(event, path);
+    if (drag || (b->count && b->mode == BROWSE)) {
+        drag_reply(event, error ? 0 : path, b->revision);
+    } else {
+        clipboard_reply(event, error ? 0 : path);
+    }
+}
+
+static int prepare(struct browser *b, const struct file_drop *drop) {
+    if (b->revision < 0 || b->revision != drop->revision || b->revision != fs_revision()) {
+        return -SCENE_EAGAIN;
+    }
+    if (!b->writable) {
+        return -SCENE_EROFS;
+    }
+    const int current = drop->x == UINT32_MAX && drop->y == UINT32_MAX;
+    if (!current && (drop->x < 118U || drop->x >= 606U || drop->y < LIST_Y || drop->y >= 320U)) {
+        return -SCENE_EINVAL;
+    }
+    memcpy(b->destination, b->path, strlen(b->path) + 1U);
+    const unsigned index = (drop->y - LIST_Y) / ROW_H;
+    if (!current && index < b->count) {
+        if (b->rows[index].info.type != SCENE_FILE_DIRECTORY) {
+            return -SCENE_ENOTDIR;
+        }
+        const int error = append_name(b->destination, b->rows[index].name);
+        if (error) {
+            return error;
+        }
+    }
+    memcpy(b->source, drop->path.text, drop->path.total + 1U);
+    const char *name = b->source;
+    for (const char *p = name; *p; ++p) {
+        if (*p == '/') {
+            name = p + 1;
+        }
+    }
+    if (!single_name(name)) {
+        return -SCENE_EINVAL;
+    }
+    int error = append_name(b->destination, name);
+    if (error || !strcmp(b->source, b->destination)) {
+        return error ? error : -SCENE_EEXIST;
+    }
+    error = stat(b->source, &b->source_info);
+    if (error) {
+        return error;
+    }
+    if (b->source_info.type == SCENE_FILE_DIRECTORY &&
+            (b->source_info.flags & SCENE_FILE_READ_ONLY)) {
+        return -SCENE_EROFS;
+    }
+    struct scene_stat target;
+    error = stat(b->destination, &target);
+    if (error != -SCENE_ENOENT) {
+        return error ? error : -SCENE_EEXIST;
+    }
+    if (b->revision != fs_revision()) {
+        return -SCENE_EAGAIN;
+    }
+    _Static_assert(2 * SCENE_PATH_CAP + 12 <= PREVIEW_LIMIT, "File review too large");
+    b->mode = REVIEW;
+    b->binary = 0;
+    b->offset = 0;
+    memcpy(b->preview, "From  ", 6);
+    b->size = 6 + strlen(b->source);
+    memcpy(b->preview + 6, b->source, b->size - 6);
+    memcpy(b->preview + b->size, "\nTo    ", 7);
+    b->size += 7;
+    memcpy(b->preview + b->size, b->destination, strlen(b->destination));
+    b->size += strlen(b->destination);
+    return 0;
 }
 
 static void handle(struct browser *b, const struct window_packet *event) {
@@ -384,6 +483,8 @@ static void handle(struct browser *b, const struct window_packet *event) {
     const uint32_t key = key_event ? event->key : 0;
     if (key == 27) {
         act(b, CANCEL);
+    } else if (b->mode == REVIEW && (key == 'c' || key == 'm' || key == 'C' || key == 'M')) {
+        act(b, key == 'c' || key == 'C' ? ACCEPT_COPY : ACCEPT_MOVE);
     } else if (b->mode == REMOVE) {
         if (key == 'y' || key == 'Y') {
             act(b, CONFIRM);
@@ -429,7 +530,8 @@ static void handle(struct browser *b, const struct window_packet *event) {
 }
 
 int main(void) {
-    if (window_register(VIEW_W, VIEW_H, WINDOW_ACCEPT_TEXT | WINDOW_CLIPBOARD) < 0) {
+    if (window_register(VIEW_W, VIEW_H, WINDOW_ACCEPT_TEXT | WINDOW_CLIPBOARD |
+            WINDOW_DRAG_SOURCE | WINDOW_DROP_TARGET | WINDOW_PASTE_FILE) < 0) {
         puts("Open Files from Start.");
         return 1;
     }
@@ -453,8 +555,19 @@ int main(void) {
         if (event.operation == WINDOW_CLOSE) {
             return 0;
         }
-        if (event.operation == WINDOW_COPY) {
-            copy_text(&state, &event);
+        if (event.operation == WINDOW_COPY || event.operation == WINDOW_DRAG_REQUEST) {
+            offer(&state, &event);
+        } else if (event.operation == WINDOW_DROP || event.operation == WINDOW_DROP_DATA) {
+            if (drop_receive(&dropped, &event) != 1) {
+                continue;
+            }
+            if (state.mode == BROWSE) {
+                report(&state, prepare(&state, &dropped), 0);
+            } else if (state.mode >= NEW_FOLDER && state.mode <= MOVE) {
+                paste_name(&state.edit, dropped.path.text, dropped.path.total);
+                state.notice = state.edit.invalid ? "Input rejected. Clear with Ctrl+C." : 0;
+                state.error = state.edit.invalid;
+            }
         } else {
             if (event.operation == WINDOW_PASTE && transfer_append(&incoming, &event) != 1) {
                 continue;

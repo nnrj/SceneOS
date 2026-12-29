@@ -12,7 +12,7 @@ to switch focus. Type `exit` to close the shell and click Terminal on the
 taskbar to launch a fresh session. Click **Start** or press **F1** for
 Files, Calculator or another instance. In **Files**, choose a directory or
 file and press Enter to open it. Use Ctrl+Shift+C to copy the selected path,
-and Ctrl+V to insert it in Terminal. See [file controls](docs/en/development/user-programs.md#file-manager).
+and Ctrl+V to insert it in Terminal. Drag a file onto a folder to copy or move it. See [file controls](docs/en/development/user-programs.md#file-manager).
 Shift+Tab cycles back. Alt+F4 closes the
 focused window. See [Quick start](#quick-start).
 
@@ -133,7 +133,8 @@ child exits. With PNG support, QEMU saves the clicked view in
 to check Start, arithmetic, separate instances and reopening after all eight
 windows close. Use `python tools/scenectl.py smoke --file-manager` to check
 file operations and verify both FAT copies. Run `python tools/scenectl.py smoke --clipboard`
-for text selection, cross-window paste and long Unicode paths. These tests use
+for text selection, cross-window paste and long Unicode paths. Use `--drag-drop`
+for file transfer review and paths dropped on Terminal. These tests use
 disposable disks.
 
 Documentation is available in [Chinese](docs/zh/README.md) and
