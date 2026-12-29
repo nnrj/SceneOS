@@ -41,12 +41,14 @@ int main(int argc, char **argv) {
     long assembly = argc > 1 && !strcmp(argv[1], "-a");
     long emit_object = argc > 1 && !strcmp(argv[1], "-c");
     long link = argc > 1 && !strcmp(argv[1], "-o");
+    long standalone = argc > 1 && !strcmp(argv[1], "-static");
     if (assembly ? (argc != 4 && (argc != 6 || strcmp(argv[4], "-D"))) :
-        emit_object ? argc != 4 : link ? argc < 6 : argc != 5) {
+        emit_object ? argc != 4 : link ? argc < 6 : standalone ? argc < 4 : argc != 5) {
         puts("cc SOURCE OUTPUT.spk NAME RELEASE");
         puts("cc -c SOURCE OUTPUT.o");
         puts("cc -a SOURCE OUTPUT.o [-D SYMBOL]");
         puts("cc -o OUTPUT.spk NAME RELEASE INPUT.o ...");
+        puts("cc -static OUTPUT.elf INPUT.o ...");
         return 2;
     }
     line_no = 1;
@@ -63,13 +65,20 @@ int main(int argc, char **argv) {
         puts("Compiled relocatable ELF");
         return 0;
     }
+    if (standalone) {
+        link_objects(argc - 3, argv + 3, revision);
+        long length = native_image(1);
+        save(argv[2], revision, package_bytes, length);
+        puts("Linked static ELF");
+        return 0;
+    }
     long version = version_number(argv[3], argv[4]);
     if (link) link_objects(argc - 5, argv + 5, revision);
     else {
         input(argv[1], revision);
         compile();
     }
-    long bytes = native_image(resolve());
+    long bytes = native_image(0);
     long size = package_image(argv[3], version, bytes);
     save(argv[2], revision, package_bytes, size);
     puts("Compiled native package");

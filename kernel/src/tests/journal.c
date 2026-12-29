@@ -18,7 +18,7 @@
 static struct sparse {
     uint8_t sectors[40][SECTOR];
 } disk, original, damaged;
-static uint32_t steps, cut;
+static uint32_t steps, cut, mirror_reads;
 static bool offline, one_shot;
 
 static uint8_t *locate(uint64_t lba) {
@@ -39,6 +39,9 @@ static enum scene_block_result read_sector(void *ctx, uint64_t lba, uint8_t *dat
     const uint8_t *p = locate(lba);
     if (!p || offline) {
         return SCENE_BLOCK_IO;
+    }
+    if (lba == FAT || lba == FAT + 1024U) {
+        ++mirror_reads;
     }
     memcpy(data, p, SECTOR);
     return SCENE_BLOCK_OK;
@@ -297,6 +300,74 @@ static bool fragmented_names(void) {
     return true;
 }
 
+/* Force the order 5 -> 7 -> 6. The last successful transfer is reusable
+ * only within the same revision. The VFS may have another writer open. */
+static bool file_cursors(void) {
+    reset_device();
+    memcpy(&disk, &original, sizeof(disk));
+    struct scene_fat32 fs;
+    struct scene_fat_file file, other;
+    uint8_t bytes[SECTOR * 3];
+    memset(bytes, 'a', SECTOR);
+    memset(bytes + SECTOR, 'b', SECTOR);
+    memset(bytes + 2U * SECTOR, 'c', SECTOR);
+    if (!scene_fat_mount(&fs, &device) || scene_fat_open(&fs, 3, "file", true, false, false, &file) ||
+        scene_fat_write(&fs, &file, 0, bytes, SECTOR) != SECTOR) {
+        return false;
+    }
+    fs.limit = 8;
+    fs.next_free = 7;
+    /* Fail a home write after staging the extension. */
+    reset_device();
+    cut = 9;
+    one_shot = true;
+    if (scene_fat_write(&fs, &file, SECTOR, bytes + SECTOR, 2U * SECTOR) != -SCENE_EIO ||
+        fs.failed || file.cursor.cluster != 5 || file.cursor.index ||
+        scene_fat_size(&fs, &file) != SECTOR || fs.next_free != 7) {
+        return false;
+    }
+    reset_device();
+    if (scene_fat_write(&fs, &file, SECTOR, bytes + SECTOR, 2U * SECTOR) != 2U * SECTOR ||
+        file.cursor.cluster != 6 || file.cursor.index != 2 || locate(FAT)[20] != 7 ||
+        locate(FAT)[28] != 6) {
+        return false;
+    }
+    mirror_reads = 0;
+    if (scene_fat_read(&fs, &file, SECTOR - 1U, bytes, SECTOR + 2U) != SECTOR + 2U ||
+        bytes[0] != 'a' || bytes[1] != 'b' || bytes[SECTOR + 1U] != 'c' || mirror_reads != 2 ||
+        scene_fat_read(&fs, &file, SECTOR * 2U + 1U, bytes, 1) != 1 ||
+        bytes[0] != 'c' || mirror_reads != 2) {
+        return false;
+    }
+    /* A mismatch on the second link must be noticed within a cached pair. */
+    locate(FAT + 1024U)[28] ^= 1U;
+    if (scene_fat_read(&fs, &file, 0, bytes, sizeof(bytes)) != -SCENE_EIO) {
+        return false;
+    }
+    locate(FAT + 1024U)[28] ^= 1U;
+    if (scene_fat_open(&fs, 3, "file", true, false, true, &other)) {
+        return false;
+    }
+    fs.next_free = 6;
+    memset(bytes, 'z', sizeof(bytes));
+    if (scene_fat_write(&fs, &other, 0, bytes, sizeof(bytes)) != sizeof(bytes) ||
+        other.cursor.cluster != 5 || file.cursor.cluster != 6 ||
+        scene_fat_write(&fs, &file, 2U * SECTOR, "Y", 1) != 1 ||
+        scene_fat_read(&fs, &other, 0, bytes, sizeof(bytes)) != sizeof(bytes) ||
+        bytes[0] != 'z' || bytes[2U * SECTOR] != 'Y') {
+        return false;
+    }
+    /* Do not reuse hints when the mount revision can no longer advance. */
+    fs.revision = (uint64_t)INT64_MAX + 1U;
+    mirror_reads = 0;
+    for (unsigned i = 0; i < 2; ++i) {
+        if (scene_fat_read(&fs, &file, 2U * SECTOR, bytes, 1) != 1 || bytes[0] != 'Y') {
+            return false;
+        }
+    }
+    return mirror_reads == 4;
+}
+
 static bool malformed_names(void) {
     reset_device();
     memcpy(&disk, &original, sizeof(disk));
@@ -348,12 +419,13 @@ bool scene_journal_self_test(void) {
     if (!setup() || !every_cut(MOVE, &tested) || !every_cut(GROW, &tested) ||
         !every_cut(REMOVE, &tested) || !every_cut(TRUNCATE, &tested) ||
         !every_cut(MAKE, &tested) || !every_cut(EXTEND_NAME, &tested) ||
-        !reject_damage() || !malformed_names() || !fragmented_names() ||
+        !reject_damage() || !malformed_names() || !fragmented_names() || !file_cursors() ||
         scene_heap_allocated_bytes() != baseline) {
         return false;
     }
     scene_log_u64("FAT32 write/flush cuts checked: ", tested);
     scene_log_line("VFAT invalid sequences and interrupted long rename: verified");
     scene_log_line("VFAT fragmented three-sector reuse: verified");
+    scene_log_line("FAT32 file cursor, mirror checks, rollback and truncation: verified");
     return true;
 }

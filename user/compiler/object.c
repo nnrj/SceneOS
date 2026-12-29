@@ -40,12 +40,13 @@ void write_object(void) {
             strings += (long)strlen(spelling[id]) + 1;
         }
     }
-    long rodata = 640 + pc;
+    long text_start = 64 + 10 * 64;
+    long rodata = text_start + pc;
     long reloc = aligned(rodata + literal_size, 8);
     long symtab = reloc + fixes * 24;
     long strtab = symtab + symbols * 24;
     long sections = strtab + strings;
-    object_bytes = sections + (long)sizeof("\0.text\0.rodata\0.bss\0.rela.text\0.symtab\0.strtab\0.shstrtab\0.note.GNU-stack");
+    object_bytes = sections + (long)sizeof("\0.text\0.rodata\0.bss\0.rela.text\0.symtab\0.strtab\0.shstrtab\0.note.GNU-stack\0.tbss");
     object = scene_map((size_t)object_bytes);
     if (!object) diagnostic("cannot allocate object");
     object[0] = 127;
@@ -56,9 +57,9 @@ void write_object(void) {
     little(object + 40, 8, 64);
     little(object + 52, 2, 64);
     little(object + 58, 2, 64);
-    little(object + 60, 2, 9);
+    little(object + 60, 2, 10);
     little(object + 62, 2, 7);
-    object_section(1, 1, 1, 6, 640, pc);
+    object_section(1, 1, 1, 6, text_start, pc);
     little(object + 128 + 48, 8, 16);
     object_section(2, 7, 1, 2, rodata, literal_size);
     object_section(3, 15, 8, 3, reloc, zero_size);
@@ -70,8 +71,10 @@ void write_object(void) {
     object_section(6, 39, 3, 0, strtab, strings);
     object_section(7, 47, 3, 0, sections, object_bytes - sections);
     object_section(8, 57, 1, 0, sections, 0);
-    memcpy(object + sections, "\0.text\0.rodata\0.bss\0.rela.text\0.symtab\0.strtab\0.shstrtab\0.note.GNU-stack", (size_t)(object_bytes - sections));
-    memcpy(object + 640, code, (size_t)pc);
+    object_section(9, 73, 8, 0x403, reloc, tls_size);
+    little(object + 640 + 48, 8, 8);
+    memcpy(object + sections, "\0.text\0.rodata\0.bss\0.rela.text\0.symtab\0.strtab\0.shstrtab\0.note.GNU-stack\0.tbss", (size_t)(object_bytes - sections));
+    memcpy(object + text_start, code, (size_t)pc);
     memcpy(object + rodata, literal, (size_t)literal_size);
     object[symtab + 28] = 3;
     little(object + symtab + 30, 2, 2);
@@ -81,9 +84,9 @@ void write_object(void) {
         char *p = object + symtab + object_index[id] * 24;
         long fun = global_type[id] < 0;
         little(p, 4, offset);
-        p[4] = (char)((internal[id] ? 0 : 16) + (fun ? 2 : 1));
+        p[4] = (char)((internal[id] ? 0 : 16) + (fun ? 2 : tls_value[id] ? 6 : 1));
         if (defined[id]) {
-            little(p + 6, 2, fun ? 1 : 3);
+            little(p + 6, 2, fun ? 1 : tls_value[id] ? 9 : 3);
             little(p + 8, 8, address[id]);
             little(p + 16, 8, symbol_size[id]);
         }
@@ -96,9 +99,9 @@ void write_object(void) {
         long kind = fix_kind[i];
         long target = fix_target[i];
         little(p, 8, fix_pc[i]);
-        little(p + 8, 4, kind == 3 ? 4 : 2);
+        little(p + 8, 4, kind == 3 ? 4 : kind == 7 ? 23 : 2);
         little(p + 12, 4, kind == 1 ? 1 : object_index[target]);
-        little(p + 16, 8, kind == 1 ? target - 4 : -4);
+        little(p + 16, 8, kind == 1 ? target - 4 : kind == 7 ? 0 : -4);
     }
 }
 
@@ -227,6 +230,11 @@ void read_sections(void) {
             s->base = aligned(zero_size, s->alignment);
             if (s->size > 12582912 - s->base) diagnostic("linked globals too large");
             zero_size = s->base + s->size;
+        } else if (s->type == 8 && s->flags == 0x403 && !strcmp(name, ".tbss")) {
+            s->kind = 8;
+            s->base = aligned(tls_size, s->alignment);
+            if (s->alignment > 8 || s->size > 65536 - s->base) diagnostic("unsupported TLS layout");
+            tls_size = aligned(s->base + s->size, 8);
         } else if (s->type == 4 && !(s->flags & ~64)) {
             if (s->link != symbol_section || s->info <= 0 || s->info >= section_count ||
                 s->stride != 24 || s->size % 24) diagnostic("invalid object relocations");
@@ -277,9 +285,12 @@ void read_symbols(void) {
         item->kind = 0;
         if ((p[4] >> 4) != !local_binding || p[5]) diagnostic("invalid symbol binding");
         if (local_binding && type == 4 && section == 65521 && !value_at && !size) continue;
-        if (type > 3 || section >= section_count || (section && (!parts[section].kind ||
+        if ((type > 3 && type != 6) || section >= section_count || (section && (!parts[section].kind ||
             !fits(value_at, size, parts[section].size)))) diagnostic("invalid object symbol");
         long kind = parts[section].kind;
+        long per_thread = type == 6;
+        if (section && (per_thread != (kind == 8) || (per_thread && value_at >= parts[section].size)))
+            diagnostic("invalid TLS symbol");
         if (local_binding) {
             if (!section) diagnostic("undefined local symbol");
             item->kind = kind;
@@ -289,18 +300,19 @@ void read_symbols(void) {
         }
         long id = symbol_name(name);
         long function_symbol = section ? kind == 6 : type == 2;
-        if ((type != 0 && type != (function_symbol ? 2 : 1)) ||
+        if ((type != 0 && type != (function_symbol ? 2 : per_thread ? 6 : 1)) ||
             (section && (kind == 1 || value_at >= parts[section].size)) ||
             (!section && (!type || value_at || size)) ||
-            (global_type[id] && ((global_type[id] < 0) != function_symbol)))
+            (global_type[id] && ((global_type[id] < 0) != function_symbol || tls_value[id] != per_thread)))
             diagnostic("incompatible object symbol");
+        tls_value[id] = per_thread;
         global_type[id] = function_symbol ? -2 : 2;
         if (section) {
             if (defined[id]) diagnostic("duplicate symbol");
             defined[id] = 1;
             address[id] = parts[section].base + value_at;
         }
-        item->kind = function_symbol ? 3 : 5;
+        item->kind = function_symbol ? 3 : per_thread ? 7 : 5;
         item->target = id;
     }
 }
@@ -326,9 +338,11 @@ void read_relocations(void) {
             struct link_symbol *item = &symbols_in[sym];
             long kind = item->kind;
             long target = item->target;
-            if (!kind || (type != 2 && !(type == 4 && (kind == 3 || kind == 6))))
+            if (kind == 7 || kind == 8) {
+                if (type != 23 || addend) diagnostic("invalid TLS relocation");
+            } else if (!kind || (type != 2 && !(type == 4 && (kind == 3 || kind == 6))))
                 diagnostic("unsupported object relocation");
-            if (kind == 3 || kind == 5) {
+            else if (kind == 3 || kind == 5) {
                 if (addend != -4) diagnostic("invalid named addend");
             } else {
                 if (addend < -4 || addend >= item->remaining - 4) diagnostic("invalid local addend");

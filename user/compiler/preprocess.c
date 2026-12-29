@@ -130,14 +130,34 @@ void directive(long p, long end, long base) {
         }
         return;
     }
-    if (!strcmp(kind, "ifdef") || !strcmp(kind, "ifndef")) {
+    if (!strcmp(kind, "ifdef") || !strcmp(kind, "ifndef") || !strcmp(kind, "if")) {
         if (conditional_depth == 32) diagnostic("conditional depth limit");
+        long invert = !strcmp(kind, "ifndef");
+        long grouped = 0;
+        if (!strcmp(kind, "if")) {
+            if (p < end && raw[p] == '!') {
+                invert = 1;
+                p = blanks(p + 1, end);
+            }
+            q = word_end(p, end);
+            if (strcmp(spelling[intern(raw + p, q - p)], "defined")) diagnostic("expected defined");
+            p = blanks(q, end);
+            if (p < end && raw[p] == '(') {
+                grouped = 1;
+                p = blanks(p + 1, end);
+            }
+        }
         q = word_end(p, end);
-        if (blanks(q, end) != end) diagnostic("extra conditional tokens");
+        long present = definition[intern(raw + p, q - p)] != 0;
+        p = blanks(q, end);
+        if (grouped) {
+            if (p == end || raw[p] != ')') diagnostic("missing closing parenthesis");
+            p = blanks(p + 1, end);
+        }
+        if (p != end) diagnostic("extra conditional tokens");
         conditional_stack[conditional_depth] = enabled;
         conditional_depth = conditional_depth + 1;
-        long present = definition[intern(raw + p, q - p)] != 0;
-        enabled = enabled && present == !strcmp(kind, "ifdef");
+        enabled = enabled && present != invert;
         return;
     }
     if (!enabled) return;

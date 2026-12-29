@@ -581,6 +581,8 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
                      "aid", "ai", "intent", "ld-scene", "pkg", "abi", "cc")
     }
     programs.update(toolchain_check.sources())
+    if getattr(arguments, "rebuilt", None):
+        programs.update(arguments.rebuilt)
     if getattr(arguments, "toolchain", False):
         programs["bin/toolchain_test"] = (build_directory / "bin" / "toolchain_test.elf").read_bytes()
         programs.update(toolchain_check.rejected(build_directory / "bin"))
@@ -973,7 +975,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     if arguments.network:
         network_check.verify(command, serial_log, arguments.timeout)
     elif console:
-        console_check.verify(command, serial_log, arguments.timeout, arguments.net)
+        console_check.verify(command, serial_log, arguments.timeout, arguments.net,
+                             rebuilt=bool(getattr(arguments, "rebuilt", None)))
     elif arguments.audio:
         audio_check.verify(command, serial_log, arguments.timeout, capture, arguments.pic)
     elif arguments.pci:
@@ -1393,6 +1396,11 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         expected += ("Process and file slab reclamation: verified",)
     if arguments.toolchain:
         expected += ("Native compiler rebuilt itself byte for byte",
+                     "Local-exec TLS and dynamic errno verified",
+                     "Linked static compiler, shell and cross-file TLS with original libc",
+                     "missing _start", "invalid TLS relocation", "unsupported TLS layout",
+                     "thread-local function", "conflicting global type", "thread-local storage too large",
+                     "insufficient TLS for runtime", "missing closing parenthesis",
                      "Guest header guards, unsigned math and nested ABI layout verified",
                      "invalid include path", "recursive macro", "size assertion failed",
                      "duplicate or excessive member", "unterminated conditional", "unknown member",
@@ -1516,6 +1524,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "FAT32 write/flush cuts checked:",
             "VFAT invalid sequences and interrupted long rename: verified",
             "VFAT fragmented three-sector reuse: verified",
+            "FAT32 file cursor, mirror checks, rollback and truncation: verified",
             "FAT32 rollback, interrupted replay and damage rejection: verified",
             "Block range and device identity rejection: verified",
             "Block FIFO, barrier, cancellation and failed batch recovery: verified",
@@ -1781,7 +1790,21 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         linker = find_tool("lld")
         if not linker:
             raise SceneCtlError("LLVM linker required to verify guest objects")
-        toolchain_check.verify(data_path, linker)
+        programs = toolchain_check.verify(data_path, linker)
+        shutil.copy2(serial_log, build_directory / "toolchain-first-boot.log")
+        # Start from the ordinary kernel configuration and a new data disk.
+        # Only replace these verified binaries in the disposable initramfs.
+        second = parser().parse_args(["smoke", "--preset", arguments.preset, "--console",
+                                      "--cpus", str(arguments.cpus), "--timeout", str(arguments.timeout)])
+        second.disk = arguments.disk
+        second.lapic_scheduler = arguments.lapic_scheduler
+        second.rebuilt = programs
+        command_smoke(second)
+        if data_disk.read_volume(build_directory / "smoke-data.raw").get("SH.ELF") != programs["bin/sh"]:
+            raise SceneCtlError("post-boot shell rebuild differs")
+        print("Guest-built static compiler, shell and libc booted and ran over COM1")
+        print("Static shell rebuilt byte for byte after reboot")
+        return
     if arguments.packages or arguments.files or arguments.settings:
         if arguments.packages:
             data_disk.verify_volume(data_path, package_check.expected(
@@ -1948,7 +1971,7 @@ def parser() -> argparse.ArgumentParser:
     fault_tests.add_argument(
         "--toolchain",
         action="store_true",
-        help="bootstrap the compiler, link ELF objects in the guest and with LLD, and run packages",
+        help="bootstrap the compiler, verify ELF links and packages, then boot the static shell and compiler",
     )
     fault_tests.add_argument(
         "--packages",

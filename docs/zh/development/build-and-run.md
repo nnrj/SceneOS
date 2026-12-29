@@ -344,6 +344,8 @@ Dev 使用无日志旧盘，Release 使用带日志新盘。只在首轮核验�
 子进程以同名同大小文件替换原项，父进程用旧版本删除、改名和截断必须返回 -11，
 读回仍为新内容。原地等长改写也使旧选择失效。
 `--block` 另用内存盘覆盖目录写入失败、空间不足回滚、父目录损坏和双 FAT 不一致。
+文件碎片测试强制簇序为 5、7、6，跨三簇只读一对 FAT 扇区，再读同簇不重读 FAT。
+还验证缓存内第二个链接损坏、增长失败、经其他句柄截断重建和卷修订号耗尽。
 移动、增长、删除、截断与建目录的每个写入或刷新点都模拟掉线并重挂。
 还检查恢复中断、日志头和原扇区损坏、重复或越界 LBA、备份不符与暂时性写错。
 这些测试中预期出现块设备错误日志，须同时看到恢复成功标记。
@@ -356,6 +358,7 @@ Dev 使用无日志旧盘，Release 使用带日志新盘。只在首轮核验�
 运行 `.\run.ps1 --source .\example.c` 后，在 Terminal 运行
 `cc /share/input.c /data/app.spk app 1`、`pkg install /data/app.spk` 和 `pkg run app`。
 [机内自举](native-compiler.md)回归用 `python tools/scenectl.py smoke --toolchain --timeout 420`。
+第一轮串口保存在 `toolchain-first-boot.log`。第二轮从临时启动归档运行机内生成的 Shell 和编译器，串口保存在 `serial.log`。
 
 普通终端运行 `abi` 查看本机版本，`abi 51` 显示 `implemented`（退出 0），
 `abi 127` 显示 `absent`（退出 1），无效调用号退出 2。

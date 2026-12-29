@@ -290,16 +290,20 @@ void compile(void) {
         keyword("_Noreturn");
         long private_name = keyword("static");
         long external = keyword("extern");
+        long per_thread = keyword("_Thread_local");
         long t = parse_type();
-        if (aggregate(t) && take(';')) continue;
+        if (!per_thread && aggregate(t) && take(';')) continue;
         long id = name_token();
         if (private_name && (external || (global_type[id] && !internal[id]))) diagnostic("conflicting linkage");
         if (private_name) internal[id] = 1;
-        if (take('(')) function(id, t, sdk);
-        else {
+        if (take('(')) {
+            if (per_thread) diagnostic("thread-local function");
+            function(id, t, sdk);
+        } else {
             long count = array_bound();
-            if (global_type[id] && (global_type[id] != t || array_value[id] != count))
+            if (global_type[id] && (global_type[id] != t || array_value[id] != count || tls_value[id] != per_thread))
                 diagnostic("conflicting global type");
+            tls_value[id] = per_thread;
             global_type[id] = t;
             array_value[id] = count;
             if (!count) count = 1;
@@ -307,9 +311,15 @@ void compile(void) {
             if (!external) {
                 if (defined[id]) diagnostic("duplicate global");
                 defined[id] = 1;
-                address[id] = zero_size;
-                zero_size = aligned(zero_size + symbol_size[id], 8);
-                if (zero_size > 12582912) diagnostic("global storage too large");
+                if (per_thread) {
+                    address[id] = tls_size;
+                    tls_size = aligned(tls_size + symbol_size[id], 8);
+                    if (tls_size > 65536) diagnostic("thread-local storage too large");
+                } else {
+                    address[id] = zero_size;
+                    zero_size = aligned(zero_size + symbol_size[id], 8);
+                    if (zero_size > 12582912) diagnostic("global storage too large");
+                }
             }
             need(';');
         }

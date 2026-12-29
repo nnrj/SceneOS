@@ -70,13 +70,19 @@ archive. `pkg run` uses the search order above.
 
 ## Native compiler output
 
-[cc](../development/native-compiler.md) emits seven program headers without
-a section table. The entry is `main`. The header, dynamic symbols, single-bucket
+[cc](../development/native-compiler.md) emits seven program headers per PIE plus
+an optional `PT_TLS`. Linked images omit the section table. The entry is `main`. The header, dynamic symbols, single-bucket
 SysV hash, relocations and strings are read-only. Code uses RIP-relative
 addressing. RELRO seals the dynamic table and GOT in the first writable page
 after binding. Zero-filled pages follow for globals. The package pins the system
 `scene-c@1` and resolves functions with GLOB_DAT. Calls used only inside
 `sizeof` emit no code, relocations or new imports.
+
+Static mode (`cc -static`) emits ET_EXEC at `0x400000`. The
+[kernel](../../../kernel/src/core/elf.c) starts programs from the boot archive
+at global `_start`. Headers and constants are read-only, code is executable,
+globals occupy separate writable pages and the stack is non-executable.
+All references must resolve within the input objects.
 
 ### Guest object files
 
@@ -84,11 +90,18 @@ after binding. Zero-filled pages follow for globals. The package pins the system
 checks section headers, file spans, symbol names and binding groups, relocation
 sites and targets. Each file is limited to 2560 KiB, 64 sections and 4097 symbols
 including null entries. It combines executable `.text`, read-only `.rodata` and
-zero-filled `.bss` with alignments up to 4096. It accepts section and file-local
+zero-filled `.bss` with alignments up to 4096. Zero-filled `.tbss` allows alignment
+up to 8. The linker accepts section and file-local
 symbols, global functions and objects and untyped NASM code definitions.
-RELA records must target code with increasing, non-overlapping PC32 or function
-PLT32 fields. Named global references have addend -4. Local references may include
-an in-section offset. Each image allows 32768 fixups including jump stubs and 63
+RELA records must target code in increasing, non-overlapping order. Named global
+PC32 and function PLT32 references have addend -4. Local references may include
+an in-section offset. Thread-local symbols use STT_TLS and
+[R_X86_64_TPOFF32](https://www.cs.dartmouth.edu/sergey/cs258/ABI/x86-64-abi.pdf#page=72)
+with zero addend. The main program's TLS block ends at the thread pointer in
+`FS:0`. The linker subtracts its size rounded up to 8 bytes from each offset.
+Static binaries allow 65536 bytes and PIEs allow 65528 to leave room for
+the system library's `errno`. Initialized `.tdata` and shared library output
+remain open. Each image allows 32768 fixups including jump stubs and 63
 runtime imports. Weak symbols, archive search and cross-file C prototype checks
 are outside this subset. Keep declarations consistent across files. Link objects
 before running a program. The runtime loader consumes only the linked image.

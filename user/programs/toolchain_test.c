@@ -50,6 +50,8 @@ static bool cannot_link(const char *line) {
 
 static bool invalid_objects(void) {
     if (!cannot_link("pkg run self -o /data/bad.spk bad 1 /data/first.o /data/shared.o") ||
+        !cannot_link("pkg run self -static /data/bad.spk /data/sh.o") ||
+        !cannot_link("pkg run self -static /data/bad.spk /data/sh.o /data/runtime.o") ||
         !cannot_link("pkg run self -o /data/bad.spk bad 1 /data/second.o") ||
         !cannot_link("pkg run self -o /data/bad.spk bad 1 /data/first.o /data/first.o") ||
         !cannot_link("pkg run self -o /data/bad.spk bad 1 /data/sh.spk") ||
@@ -60,7 +62,7 @@ static bool invalid_objects(void) {
     int fd = open("/data/first.o", SCENE_O_STABLE);
     if (fd < 0) return false;
     const int64_t n = read(fd, buf, sizeof(buf));
-    if (close(fd) || n < 640 || n >= (int64_t)sizeof(buf)) return false;
+    if (close(fd) || n < 704 || n >= (int64_t)sizeof(buf)) return false;
     uint64_t rel, sym, names;
     memcpy(&rel, buf + 64 * 5 + 24, 8);
     memcpy(&sym, buf + 64 * 6 + 24, 8);
@@ -72,25 +74,32 @@ static bool invalid_objects(void) {
     memcpy(&span, buf + 64 * 5 + 32, 8);
     memcpy(&first_global, buf + 64 * 6 + 44, 4);
     if (span > (uint64_t)n - rel || span % 24) return false;
-    size_t local_addend = 0, named_addend = 0;
+    size_t local_addend = 0, named_addend = 0, tls_reloc = 0, tls_symbol = 0;
     for (size_t at = rel; at < rel + span; at += 24) {
         uint32_t symbol;
         memcpy(&symbol, buf + at + 12, 4);
-        if (symbol < first_global) local_addend = at + 23;
+        if (buf[at + 8] == 23) {
+            if (symbol < first_global) continue;
+            tls_reloc = at;
+            tls_symbol = sym + 24U * symbol;
+        } else if (symbol < first_global) local_addend = at + 23;
         else named_addend = at + 23;
     }
-    if (!local_addend || !named_addend) return false;
+    if (!local_addend || !named_addend || !tls_reloc || !tls_symbol || tls_symbol + 24 > (uint64_t)n)
+        return false;
     const size_t offsets[] = {
         47, 64 * 2 + 31, 64 * 5 + 40, sym + 30, names - 1,
-        rel + 7, rel + 8, rel + 15, local_addend, named_addend
+        rel + 7, rel + 8, rel + 15, local_addend, named_addend,
+        tls_reloc + 8, tls_reloc + 16, tls_symbol + 4, 64 * 10 + 34
     };
     for (size_t i = 0; i < sizeof(offsets) / sizeof(offsets[0]); ++i) {
-        buf[offsets[i]] ^= 0x80;
+        const uint8_t mask = offsets[i] == tls_symbol + 4 ? 7 : 0x80;
+        buf[offsets[i]] ^= mask;
         fd = open("/data/bad.o", SCENE_O_WRONLY | SCENE_O_CREAT | SCENE_O_EXCL);
         if (fd < 0 || write_all(fd, buf, (size_t)n) || close(fd) ||
             !cannot_link("pkg run self -o /data/bad.spk bad 1 /data/bad.o /data/second.o /data/shared.o") ||
             unlink("/data/bad.o")) return false;
-        buf[offsets[i]] ^= 0x80;
+        buf[offsets[i]] ^= mask;
     }
     puts("Missing, duplicate, malformed and conflicting link inputs rejected");
     return true;
@@ -118,18 +127,22 @@ static bool objects(void) {
         "cc -c /share/sdk/src/sh.c /data/seed.o",
         "pkg run self -c /share/sdk/src/string.c /data/str.o",
         "pkg run self -c /share/sdk/src/memory.c /data/mem.o",
+        "pkg run self -c /share/sdk/src/runtime.c /data/libc.o",
         "pkg run self -a /share/sdk/src/memory.asm /data/memory.o",
         "pkg run self -a /share/sdk/src/runtime.asm /data/runtime.o",
         "pkg run self -a /share/sdk/src/runtime.asm /data/shared.o -D SCENE_SHARED",
         "pkg run self -a /share/sdk/src/kernel/halt.asm /data/halt.o",
         "pkg run self -a /share/sdk/src/kernel/descriptors.asm /data/desc.o",
         "pkg run self -a /share/sdk/src/kernel/user.asm /data/user.o",
+        "pkg run self -static /data/sh.elf /data/runtime.o /data/sh.o /data/libc.o /data/str.o /data/mem.o /data/memory.o",
+        "pkg run self -static /data/cc.elf /data/runtime.o /data/cc.o /data/libc.o /data/str.o /data/mem.o /data/memory.o",
         "pkg run self -o /data/sh.spk sh 1 /data/sh.o /data/str.o /data/mem.o /data/memory.o",
         "pkg run self -o /data/alt.spk sh 1 /data/sh.o /data/str.o /data/mem.o /share/arch.o",
         "pkg install /data/sh.spk",
         "pkg run self -c /share/first.c /data/first.o",
         "pkg run self -c /share/second.c /data/second.o",
         "pkg run self -o /data/multi.spk multi 1 /data/second.o /data/first.o /data/shared.o",
+        "pkg run self -static /data/multi.elf /data/runtime.o /data/first.o /data/second.o /data/libc.o /data/str.o /data/mem.o /data/memory.o",
         "pkg install /data/multi.spk",
         "pkg run multi > /data/out",
     };
@@ -143,6 +156,7 @@ static bool objects(void) {
         !identical("/data/linked.spk", "/data/one.spk") ||
         !identical("/data/sh.o", "/data/seed.o") || !output("two files\n")) return false;
     puts("Relinked compiler identical, cross-file globals and private names verified");
+    puts("Linked static compiler, shell and cross-file TLS with original libc");
     return true;
 }
 
@@ -227,7 +241,7 @@ int main(void) {
         run("pkg run hello > /data/out") != 7 || !output("guest\n")) return 4;
     if (run("cc /data/new.c /data/out hello 3") != 2 || !output("guest\n") ||
         run("pkg run self /data/new.c /data/out bad 4294967296") != 2) return 5;
-    for (unsigned i = 0; i < 24; ++i) {
+    for (unsigned i = 0; i < 29; ++i) {
         char line[] = "pkg run self /share/bad00.c /data/bad.spk bad 1";
         line[23] = (char)('0' + i / 10);
         line[24] = (char)('0' + i % 10);

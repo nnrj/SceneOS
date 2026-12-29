@@ -411,6 +411,10 @@ dot entries, both FATs, file contents, cross-links and unreachable clusters.
 The first log is `files-first-boot.log`. This focused mode defaults off and
 supports PIC, TSC and Release. `--block` adds in-memory checks for a failed
 directory write, disk-full rollback, damaged parent entries and mirror mismatch.
+The fragmented file follows clusters 5, 7, 6. A read across all three needs
+one mirrored FAT sector pair and a second read in the same cluster needs none.
+Checks include a bad second link in that pair, a failed extension, truncation
+and rewrite through another handle, and exhausted volume revisions.
 Dev starts on a legacy disk and Release on a new one. Only after the first
 verification, the host injects an interrupted four-sector batch and an outstanding
 14-cluster release into the test disk. Reboot must replay, resume, clear the log
@@ -433,7 +437,9 @@ Run `python tools/scenectl.py smoke --block --slow-disk --timeout 20` for delaye
 Launch `.\run.ps1 --source .\example.c`. In Terminal run
 `cc /share/input.c /data/app.spk app 1`, `pkg install /data/app.spk` and `pkg run app`.
 Use `python tools/scenectl.py smoke --toolchain --timeout 420` for
-[native bootstrap checks](native-compiler.md).
+[native bootstrap checks](native-compiler.md). The first boot saves `toolchain-first-boot.log`.
+The second runs the guest-built shell and compiler from a disposable boot archive
+and saves `serial.log`.
 
 In Terminal run `abi` to inspect the host ABI. `abi 51` prints `implemented`
 (exit 0), `abi 127` prints `absent` (exit 1), invalid numbers exit 2.

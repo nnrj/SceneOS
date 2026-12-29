@@ -73,6 +73,11 @@ long primary(void) {
     }
     long id = name_token();
     if (take('(')) {
+        if (!strcmp(spelling[id], "__builtin_trap")) {
+            need(')');
+            pair(0x0f, 0x0b);
+            return 4;
+        }
         long result = function_call(id);
         array_bytes = 0;
         return result;
@@ -87,8 +92,18 @@ long primary(void) {
         return -local_type[i];
     }
     if (global_type[id] <= 0) diagnostic("unknown variable");
-    wide(0x8d, 5);
-    reference(5, id);
+    if (tls_value[id]) {
+        /* mov rax, [fs:0] followed by add rax, symbol@tpoff */
+        emit(0x64);
+        wide(0x8b, 4);
+        emit(0x25);
+        displacement(0);
+        pair(0x48, 5);
+        reference(7, id);
+    } else {
+        wide(0x8d, 5);
+        reference(5, id);
+    }
     if (array_value[id]) {
         array_bytes = width(global_type[id]) * array_value[id];
         return global_type[id] + 256;

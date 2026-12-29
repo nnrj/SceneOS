@@ -96,6 +96,24 @@ pkg run ash -c 'echo assembled | upper'
 整数运算、移位、栈、条件跳转、调用、字符串拷贝和部分系统指令。
 尚无通用宏、数据指令、比例变址或完整指令集。用户态程序仍无权执行特权指令。
 
+## 用原版 libc 静态链接
+
+`cc -static OUTPUT.elf INPUT.o ...` 用输入文件中的全局 `_start` 作入口。
+以下命令从启动归档所带的原始源码生成带独立系统调用入口和 `errno` 的 Shell。
+
+```text
+cc -a /share/sdk/src/runtime.asm /data/start.o
+cc -c /share/sdk/src/runtime.c /data/libc.o
+cc -c /share/sdk/src/string.c /data/strings.o
+cc -c /share/sdk/src/memory.c /data/memc.o
+cc -a /share/sdk/src/memory.asm /data/mema.o
+cc -c /share/sdk/src/sh.c /data/shell.o
+cc -static /data/sh.elf /data/start.o /data/shell.o /data/libc.o /data/strings.o /data/memc.o /data/mema.o
+```
+
+`/data/sh.elf` 是供启动归档使用的静态映像。当前普通启动只从只读归档
+装载静态程序。要在本次开机内直接运行自己编译的应用，使用上文的包流程。
+
 ## 语言和链接边界
 
 - 每个源文件独立编译，程序入口 `int main(void)` 或 `int main(int argc, char **argv)`。
@@ -105,7 +123,7 @@ pkg run ash -c 'echo assembled | upper'
   最终长度在 1 到 8388608 个元素间，还受所在存储区的字节上限约束。
 - [预处理器](../../../user/compiler/preprocess.c)自动读取 `/share/sdk/include` 中实际的
   `scene.h` 和 `string.h`，按需包含 `errno.h`。尖括号只搜索该目录。
-  支持对象宏、`#undef`、`#ifdef`、`#ifndef`、`#else` 和 `#endif`。
+  支持对象宏、`#undef`、`#ifdef`、`#ifndef`、`#if defined(NAME)`、`#if !defined(NAME)`、`#else` 和 `#endif`。
   固定宽度整数、`uintptr_t` 与 `size_t` 由编译器提供。诊断行号来自当前输入文件。
   含头文件的原始输入总计小于 256 KiB，展开后至多 256 KiB。
 - 整数有 8、16、32 和 64 位，支持有符号和无符号运算、十进制与十六进制、
@@ -113,7 +131,10 @@ pkg run ash -c 'echo assembled | upper'
   短路和条件表达式。支持 `if/else`、`while`、`do/while`、`for`、`break`、
   `continue` 和 `return`。支持具名结构、嵌套成员、匿名联合和 SDK 所用的
   `_Static_assert(sizeof(类型) == 常量, "说明")`。
-- 从 SDK 原型导入系统 `scene-c@1`，例如 `puts`、`write_all`、`memcpy` 和 `scene_call`。
+- 支持文件级零初始化 `_Thread_local`，可前置 `static` 或 `extern`。
+  使用[本地执行模型](../api/runtime-linking.md)，链接器合并各文件的 TLS 块。
+  `__builtin_trap()` 发出 UD2，用于 `_Exit` 意外返回的路径。
+- 包模式从 SDK 原型导入系统 `scene-c@1`，例如 `puts`、`write_all`、`memcpy` 和 `scene_call`。
   遵守实际[运行库声明](../../../user/include/scene.h)。仅部分类型检查，`const` 不强制只读。
   栈为 64 KiB，不检查运行期递归深度、指针或数组下标。
 - 解析深度限 56，函数局部存储限 32 KiB，全局存储限 12 MiB，机器码限 1 MiB。
@@ -128,7 +149,7 @@ pkg run ash -c 'echo assembled | upper'
 
 `python tools/scenectl.py smoke --toolchain --virtio-disk --timeout 420` 在独立测试盘上
 逐字节比较两代自编译包和两份素数程序，安装并执行，检查参数、退出码、递归、管道、
-机内新增源码、24 组错误输入与发布冲突。用自举编译器重建六个命令和 Shell，
+机内新增源码、29 组错误 C 输入与发布冲突。用自举编译器重建六个命令和 Shell，
 以 `-c` 和标准输入检查引号、管道、追加、目录继承、错误码及 `exit`，
 检查重复管道重定向、errno、真实 ABI 布局和目录标记。宿主重读日志区、目录树和双 FAT，按包格式重新封装
 生成的 ELF，与临时产物和安装副本逐字节核对，打印 SHA-256。普通 `--console`
@@ -142,4 +163,9 @@ Shell 的两个 C 库和[内存汇编例程](../../../common/arch/x86_64/memory.
 机器码、符号可见性、标签位置和调用重定位。三份内核目标仅比较产物，启动内核仍由宿主构建。
 验证文件内同名符号、
 共享全局变量、缺失与重复定义、损坏目标及发布冲突。宿主独立解析目标文件与
-最终导入符号，再用 LLVM LLD 分别链接机内生成的编译器、Shell 和跨文件程序。
+最终导入符号，再用 LLVM LLD 分别将机内生成的编译器、Shell 和跨文件程序链接成 PIE 和静态 ELF。
+
+检查静态 ELF 的各段权限和每处 TLS 偏移后，将机内链接的三个静态程序放入
+第二次启动的临时归档。换用普通内核配置和全新数据盘，通过 COM1 运行跨文件
+TLS 程序和管道，使用重建的编译器再次编译、汇编和静态链接 Shell。
+宿主核对两次构建的静态 Shell 逐字节一致。内核及启动归档打包仍由宿主工具完成。

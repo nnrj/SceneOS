@@ -121,6 +121,7 @@
 - [跨核同步服务请求、授权、超时与回收](../api/process.md)。（初版完成，`--shell --cpus 8`）
 - 跨核管道与只读归档共享偏移。（初版完成，`--shell --cpus 8`）
 - [跨核块请求与 FAT32 共享文件](../api/storage.md)。（初版完成，`--block --slow-disk`、`--files --cpus 8`）
+- FAT32 顺序读写复用已校验的簇位置，保留双 FAT 检查与事务回滚。（`--block`、`--toolchain`）
 - 持续审计共享服务并发。进程生命周期、路径管理和控制器命令仍归 BSP。
 - [USB xHCI、HID 键鼠、绝对坐标与根端口热插拔](../development/usb.md)。（初版完成，QEMU）
 - [PCI MSI、HDA 输出、进程混音、文件与管道播放](../development/audio.md)。（初版完成，QEMU）
@@ -136,5 +137,5 @@
 - [应用包、并列运行库、安装、切换和回滚](../development/packages.md)。（单用户初版，`--packages` 验证中断恢复和两个不兼容 ABI，保留发布者验证与管理界面）
 - [稳定 ABI 与旧程序持续兼容](compatibility-policy.md)。已有 x86-64 查询和固定样本，保留稳定发布与旧应用、数据扩展验证。
 - 启动归档的只读子目录和公共头、命令源码目录。（初版完成，`--programs`、`--files`、`--file-manager`）
-- [自举工具链](../development/native-compiler.md)。C 子集编译器在机内自编译，并从 SDK 原始源码重建六个系统命令及 Shell。已接入 ELF 目标文件、跨文件链接和 LLD 互操作验收（`--toolchain`）。机内汇编子集已覆盖内存例程、启动和系统调用入口及三个内核文件。保留完整汇编、其他系统程序、内核和介质自主重建。
+- [自举工具链](../development/native-compiler.md)。C 子集编译器在机内自编译，并从 SDK 原始源码重建六个系统命令及 Shell。已接入 ELF 目标文件、跨文件链接和 LLD 互操作验收（`--toolchain`）。机内汇编子集已覆盖内存例程、启动和系统调用入口及三个内核文件。已支持零初始化 TLS 和静态 ELF，重启后运行用原版 libc 重建的编译器和 Shell。保留完整汇编、其他系统程序、内核和介质自主重建。
 - GPU 加速、3D 合成与 VR Shell。

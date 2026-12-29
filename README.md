@@ -117,8 +117,10 @@ Build an application inside SceneOS with the [native C subset compiler](docs/en/
 In Terminal use `cc /share/primes.c /data/p.spk primes 1`, `pkg install /data/p.spk`
 and `pkg run primes 24`. The compiler can also rebuild the shell and six commands from
 their original sources in `/share/sdk/src`. Compile C files with `cc -c`, assemble
-x86-64 sources with `cc -a` and link the resulting ELF objects with `cc -o`. Use `--source FILE` to supply your own source or
-`smoke --toolchain` to compare compiler generations and verify guest and LLVM links.
+x86-64 sources with `cc -a` and link the resulting ELF objects with `cc -o` for
+packages or `cc -static` for boot archive executables. Use `--source FILE` to supply
+your own source. `smoke --toolchain` compares compiler generations, verifies guest
+and LLVM links and reboots with a guest-built shell, compiler and static libc.
 
 Try the [package manager](docs/en/development/packages.md) with
 `pkg install /share/units2.spk` and `pkg run units 68 f c` for 20.

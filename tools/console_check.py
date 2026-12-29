@@ -7,7 +7,8 @@ import time
 from typing import BinaryIO
 
 
-def verify(command: list[str], serial_log: Path, timeout: int, net: str | None = None) -> None:
+def verify(command: list[str], serial_log: Path, timeout: int, net: str | None = None,
+           rebuilt: bool = False) -> None:
     # Redirected QEMU stdio on Windows consumes CR and can drop burst input.
     # A loopback socket preserves octets and supplies UART backpressure.
     with socket.socket() as endpoint:
@@ -29,14 +30,15 @@ def verify(command: list[str], serial_log: Path, timeout: int, net: str | None =
                 channel, _ = endpoint.accept()
                 endpoint.close()
                 with channel, serial_log.open("wb", buffering=0) as log:
-                    exercise(channel, log, deadline, net, forward)
+                    exercise(channel, log, deadline, net, forward, rebuilt)
             finally:
                 guest.kill()
                 guest.wait(timeout=5)
     print("COM1 shell editing, pipelines, EOF, respawn and UTF-8 disk paths verified")
 
 
-def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | None, forward: int) -> None:
+def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | None, forward: int,
+             rebuilt: bool = False) -> None:
     pending = bytearray()
 
     def until(marker: bytes) -> bytes:
@@ -107,7 +109,18 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
     check("echo serial | upper\r\n", "SERIAL")
     check("abi 51\r", "implemented")
     check("abi 52\r", "implemented")
+    if rebuilt:
+        check("multi\r", "two files")
+        check("multi | upper\r", "TWO FILES")
+        check("cc -c /share/sdk/src/runtime.c /data/libc.o\r", "Compiled relocatable ELF")
+        check("cc -a /share/sdk/src/runtime.asm /data/runtime.o\r", "Compiled relocatable ELF")
     check("cc -c /share/sdk/src/string.c /data/string.o\r", "Compiled relocatable ELF")
+    if rebuilt:
+        check("cc -c /share/sdk/src/sh.c /data/sh.o\r", "Compiled relocatable ELF")
+        check("cc -c /share/sdk/src/memory.c /data/mem.o\r", "Compiled relocatable ELF")
+        check("cc -a /share/sdk/src/memory.asm /data/memory.o\r", "Compiled relocatable ELF")
+        check("cc -static /data/sh.elf /data/runtime.o /data/sh.o /data/libc.o /data/string.o "
+              "/data/mem.o /data/memory.o\r", "Linked static ELF")
     check("cc -c /share/sdk/src/echo.c /data/echo.o\r", "Compiled relocatable ELF")
     check("cc -o /data/greet.spk greet 1 /data/string.o /data/echo.o\r", "Compiled native package")
     check("pkg install /data/greet.spk\r", "greet 1")

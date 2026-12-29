@@ -22,12 +22,21 @@ struct scene_fat32 {
     bool failed;
 };
 
+/* Last transferred cluster, private to this open file description.
+ * A zero cluster is invalid. Never persist a hint across mounts. */
+struct scene_fat_cursor {
+    uint64_t revision;
+    uint32_t index;
+    uint32_t cluster;
+};
+
 struct scene_fat_file {
     uint32_t sector;
     uint32_t offset;
     uint32_t start;
     uint16_t begin;
     uint8_t parts;
+    struct scene_fat_cursor cursor;
 };
 
 struct scene_fat_info {
@@ -53,9 +62,9 @@ int scene_fat_fstat(struct scene_fat32 *fs, uint32_t parent, struct scene_fat_fi
 int scene_fat_open(struct scene_fat32 *fs, uint32_t parent, const char *name,
     bool writable, bool create, bool truncate, struct scene_fat_file *file);
 int64_t scene_fat_size(struct scene_fat32 *fs, const struct scene_fat_file *file);
-int64_t scene_fat_read(struct scene_fat32 *fs, const struct scene_fat_file *file,
+int64_t scene_fat_read(struct scene_fat32 *fs, struct scene_fat_file *file,
     uint64_t pos, void *buffer, size_t size);
-int64_t scene_fat_write(struct scene_fat32 *fs, const struct scene_fat_file *file,
+int64_t scene_fat_write(struct scene_fat32 *fs, struct scene_fat_file *file,
     uint64_t pos, const void *buffer, size_t size);
 int scene_fat_list(struct scene_fat32 *fs, uint32_t directory, size_t index, char *name,
     size_t capacity, bool legacy);

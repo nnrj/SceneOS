@@ -41,17 +41,36 @@ static uint32_t sector(const struct scene_fat32 *fs, uint32_t cluster) {
     return fs->data + (cluster - 2U);
 }
 
-/* Check both FAT copies before following a link. Refuse ambiguous chains. */
-static bool link_value(struct scene_fat32 *fs, uint32_t cluster, uint32_t *value) {
-    uint8_t bytes[SECTOR];
+/* One mirror pair per walk. Only reuse within a serialized operation
+ * without FAT changes. Compare the requested entry in both copies even
+ * on a hit, including links that cross a sector boundary. */
+struct link_window {
+    uint32_t lba;
+    uint8_t a[SECTOR];
+    uint8_t b[SECTOR];
+};
+
+static bool walk_link(struct scene_fat32 *fs, struct link_window *window,
+        uint32_t cluster, uint32_t *value) {
     const uint32_t lba = fs->fat + cluster / LINKS;
     const size_t offset = (cluster % LINKS) * 4U;
-    if (!valid(fs, cluster) || !fat_read(fs, lba, bytes)) {
+    if (!valid(fs, cluster)) {
         return false;
     }
-    *value = get32(bytes + offset) & MASK;
-    return fat_read(fs, lba + fs->fat_size, bytes) &&
-        (get32(bytes + offset) & MASK) == *value;
+    if (lba != window->lba) {
+        if (!fat_read(fs, lba, window->a) || !fat_read(fs, lba + fs->fat_size, window->b)) {
+            return false;
+        }
+        window->lba = lba;
+    }
+    *value = get32(window->a + offset) & MASK;
+    return (get32(window->b + offset) & MASK) == *value;
+}
+
+static bool link_value(struct scene_fat32 *fs, uint32_t cluster, uint32_t *value) {
+    struct link_window window;
+    window.lba = UINT32_MAX;
+    return walk_link(fs, &window, cluster, value);
 }
 
 static bool set_link(struct scene_fat32 *fs, uint32_t cluster, uint32_t value) {
@@ -571,9 +590,11 @@ static bool chain(struct scene_fat32 *fs, uint32_t cluster, uint32_t count) {
     if (count > fs->limit - 2U) {
         return false;
     }
+    struct link_window window;
+    window.lba = UINT32_MAX;
     while (count-- != 0) {
         uint32_t next;
-        if (cluster == fs->root || !link_value(fs, cluster, &next)) {
+        if (cluster == fs->root || !walk_link(fs, &window, cluster, &next)) {
             return false;
         }
         if (count == 0) {
@@ -787,7 +808,7 @@ int64_t scene_fat_size(struct scene_fat32 *fs, const struct scene_fat_file *file
 }
 
 static int64_t transfer(struct scene_fat32 *fs, const struct scene_fat_file *file,
-    uint64_t pos, uint8_t *out, const uint8_t *in, size_t size) {
+    uint64_t pos, uint8_t *out, const uint8_t *in, size_t size, struct scene_fat_cursor *last) {
     uint8_t directory_bytes[SECTOR];
     if (!fat_read(fs, file->sector, directory_bytes)) {
         return -SCENE_EIO;
@@ -805,9 +826,18 @@ static int64_t transfer(struct scene_fat32 *fs, const struct scene_fat_file *fil
     }
     uint32_t cluster = first(entry);
     uint32_t previous = 0;
-    for (uint64_t skip = pos / SECTOR; skip != 0; --skip) {
+    uint64_t skip = pos / SECTOR;
+    const struct scene_fat_cursor *hint = &file->cursor;
+    if (fs->revision <= INT64_MAX && hint->revision == fs->revision &&
+        hint->index <= skip && hint->index < cluster_count(length) && valid(fs, hint->cluster)) {
+        cluster = hint->cluster;
+        skip -= hint->index;
+    }
+    struct link_window window;
+    window.lba = UINT32_MAX;
+    for (; skip != 0; --skip) {
         previous = cluster;
-        if (!link_value(fs, cluster, &cluster)) {
+        if (!walk_link(fs, &window, cluster, &cluster)) {
             return -SCENE_EIO;
         }
     }
@@ -831,6 +861,7 @@ static int64_t transfer(struct scene_fat32 *fs, const struct scene_fat_file *fil
             } else if (!set_link(fs, previous, cluster)) {
                 return -SCENE_EIO;
             }
+            window.lba = UINT32_MAX;
         }
         if (!valid(fs, cluster) || cluster == fs->root ||
             !fat_read(fs, sector(fs, cluster), bytes)) {
@@ -856,26 +887,39 @@ static int64_t transfer(struct scene_fat32 *fs, const struct scene_fat_file *fil
                 }
             }
         }
+        last->index = (uint32_t)((pos - 1U) / SECTOR);
+        last->cluster = cluster;
         previous = cluster;
-        if (done < size && !link_value(fs, cluster, &cluster)) {
+        if (done < size && !walk_link(fs, &window, cluster, &cluster)) {
             return -SCENE_EIO;
         }
     }
     return (int64_t)done;
 }
 
-int64_t scene_fat_read(struct scene_fat32 *fs, const struct scene_fat_file *file,
+int64_t scene_fat_read(struct scene_fat32 *fs, struct scene_fat_file *file,
     uint64_t pos, void *buffer, size_t size) {
-    return transfer(fs, file, pos, buffer, 0, size);
+    struct scene_fat_cursor last = {.revision = fs->revision};
+    const int64_t count = transfer(fs, file, pos, buffer, 0, size, &last);
+    if (count > 0) {
+        file->cursor = last;
+    }
+    return count;
 }
 
-int64_t scene_fat_write(struct scene_fat32 *fs, const struct scene_fat_file *file,
+int64_t scene_fat_write(struct scene_fat32 *fs, struct scene_fat_file *file,
     uint64_t pos, const void *buffer, size_t size) {
     int error = fat_begin(fs);
     if (error != 0) {
         return error;
     }
-    const int64_t count = transfer(fs, file, pos, 0, buffer, size);
+    struct scene_fat_cursor last = {0};
+    const int64_t count = transfer(fs, file, pos, 0, buffer, size, &last);
     error = fat_end(fs, count < 0 ? (int)count : 0);
+    /* A rolled-back extension never becomes a starting point. */
+    if (error == 0 && count > 0) {
+        last.revision = fs->revision;
+        file->cursor = last;
+    }
     return error != 0 ? error : count;
 }

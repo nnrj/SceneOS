@@ -7,6 +7,12 @@ bad header
 #define BOTH 33
 #define MIX (BOTH + 9)
 #endif
+#if !defined BOTH
+bad conditional
+#endif
+#if defined(BOTH)
+static _Thread_local int scratch[2];
+#endif
 
 struct record {
     char c;
@@ -21,6 +27,11 @@ long combine(int a, int b, long c, long d, long e, long f) {
 }
 
 int main(void) {
+    if (scratch[0] || scratch[1] || errno) return 5;
+    scratch[1] = 31;
+    if (open("/missing", 0) != -SCENE_ENOENT || errno != SCENE_ENOENT ||
+        scratch[1] != 31 || scratch[0] || &scratch[0] == &errno) return 6;
+    puts("Local-exec TLS and dynamic errno verified");
     struct record data[2];
     struct record *p = &data[1];
     struct scene_abi_info info;

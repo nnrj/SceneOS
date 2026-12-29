@@ -195,7 +195,18 @@ the SDK. Reads are allowed. Direct execution and writing are denied. Optional `/
 per cluster, mirrored FATs and extensible directories. Short names accept ASCII
 letters, digits, underscores, tildes and hyphens, stored and listed as uppercase 8.3.
 Files grow across clusters. Truncation frees the old chain. Writes flush the
-device cache. Following the [FAT32 directory format](https://www.cs.uni.edu/~diesburg/courses/cs3430_sp15/recitations/r07/fatspec.pdf#page=25),
+device cache.
+
+Open validates the full chain against both FATs. Each walk keeps one pair
+of FAT sectors, compares each link separately and drops the pair after an
+allocation. Each open file remembers the last transferred cluster, its logical
+index and volume revision. Write hints become visible only after commit. A
+forward transfer can resume there and checks every intervening link. Seeking
+to an earlier cluster, another commit or revision exhaustion forces a walk
+from the head. Descriptors sharing the offset share this hint. File contents,
+on-disk layout and flush ordering are unchanged.
+
+Following the [FAT32 directory format](https://www.cs.uni.edu/~diesburg/courses/cs3430_sp15/recitations/r07/fatspec.pdf#page=25),
 subdirectories have dot and parent entries. The parent cluster is zero for
 children of the root. LIST hides both entries. The limit is 65536 slots.
 Every component before a slash must be a directory, including before a parent

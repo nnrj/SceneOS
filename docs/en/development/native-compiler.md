@@ -109,6 +109,26 @@ arithmetic, shifts, stack operations, conditional branches, calls, string copies
 and selected system instructions. General macros, data directives, scaled indexing
 and full instruction coverage remain. Privileged instructions still require kernel mode.
 
+## Link statically with the original libc
+
+`cc -static OUTPUT.elf INPUT.o ...` starts at global `_start` in the inputs.
+These commands build the shell with its own syscall entry and `errno` from
+the original sources in the boot archive.
+
+```text
+cc -a /share/sdk/src/runtime.asm /data/start.o
+cc -c /share/sdk/src/runtime.c /data/libc.o
+cc -c /share/sdk/src/string.c /data/strings.o
+cc -c /share/sdk/src/memory.c /data/memc.o
+cc -a /share/sdk/src/memory.asm /data/mema.o
+cc -c /share/sdk/src/sh.c /data/shell.o
+cc -static /data/sh.elf /data/start.o /data/shell.o /data/libc.o /data/strings.o /data/memc.o /data/mema.o
+```
+
+`/data/sh.elf` is a static image for a boot archive. Ordinary boots load
+static executables only from the read-only archive. Use the package workflow
+above to run a new application in the current session.
+
 ## Language and linkage limits
 
 - Compile each file independently. The program entry is `int main(void)` or `int main(int argc, char **argv)`.
@@ -121,7 +141,7 @@ and full instruction coverage remain. Privileged instructions still require kern
 - The [preprocessor](../../../user/compiler/preprocess.c) automatically includes
   the actual `scene.h` and `string.h` from `/share/sdk/include`. Include `errno.h`
   when needed. Angle brackets search only this tree. Object macros, `#undef`,
-  `#ifdef`, `#ifndef`, `#else` and `#endif` work. Fixed-width integers, `uintptr_t`
+  `#ifdef`, `#ifndef`, `#if defined(NAME)`, `#if !defined(NAME)`, `#else` and `#endif` work. Fixed-width integers, `uintptr_t`
   and `size_t` are built in. Line numbers refer to the current input file.
   Combined raw input including headers must be under 256 KiB and expanded
   source may occupy at most 256 KiB.
@@ -133,7 +153,11 @@ and full instruction coverage remain. Privileged instructions still require kern
   `for`, `break`, `continue` and `return`. Named structures, nested members,
   anonymous unions and the SDK assertion form
   `_Static_assert(sizeof(type) == constant, "message")` are available.
-- SDK prototypes supply imports from system `scene-c@1`, including `puts`,
+- File-scope zero-initialized `_Thread_local` supports a leading `static` or
+  `extern`. The linker combines per-file blocks using the
+  [local-exec model](../api/runtime-linking.md). `__builtin_trap()` emits UD2
+  on the unexpected return path in `_Exit`.
+- In package mode SDK prototypes supply imports from system `scene-c@1`, including `puts`,
   `write_all`, `memcpy` and `scene_call`. Follow the actual
   [runtime declarations](../../../user/include/scene.h). Type checking is partial
   and `const` is unenforced. The user stack is 64 KiB. Runtime recursion,
@@ -155,7 +179,7 @@ neither a compiler service nor writable executable mappings. The
 `python tools/scenectl.py smoke --toolchain --virtio-disk --timeout 420` compares
 two compiler generations and two sieve builds byte for byte on an isolated
 test volume. It checks installation, arguments, exit status, recursion, pipes,
-new guest source, 24 invalid inputs and publication conflicts. The guest-built
+new guest source, 29 invalid C inputs and publication conflicts. The guest-built
 compiler rebuilds six commands and the shell. Checks use `-c` and stdin for
 quoting, pipelines, appends, working directory inheritance, exit codes and
 `exit`. They also cover repeated pipe redirection, errno,
@@ -177,4 +201,11 @@ only. The booted kernel still uses host tools.
 Tests check duplicate file-local names, shared globals,
 missing and duplicate definitions, malformed objects and publication conflicts.
 The host independently checks the objects and final imports, then links the guest
-compiler, shell and cross-file program with LLVM LLD.
+compiler, shell and cross-file program as both PIE and static ELF with LLVM LLD.
+
+After checking static segment permissions and every TLS offset, the host places
+the three guest-linked executables into a disposable boot archive. A second boot
+uses the ordinary kernel configuration and a fresh disk. Over COM1, run the
+cross-file TLS program and pipelines, then use the rebuilt compiler to compile,
+assemble and statically link the shell again. Both static shell builds must match
+byte for byte. Host tools still build the kernel and pack the archive.

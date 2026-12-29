@@ -169,6 +169,7 @@ observable completion criteria.
 - [Cross-CPU service requests, authorization, deadlines and cleanup](../api/process.md). (Initial version complete, `--shell --cpus 8`)
 - Cross-CPU pipes and shared archive offsets. (Initial version complete, `--shell --cpus 8`)
 - [Cross-CPU block requests and shared FAT32 files](../api/storage.md). (Initial version complete, `--block --slow-disk`, `--files --cpus 8`)
+- FAT32 sequential transfers reuse validated cluster positions with mirror checks and transaction rollback. (`--block`, `--toolchain`)
 - Continue shared service concurrency audits. Process lifecycle, paths and controller commands remain on the BSP.
 - [USB xHCI, HID, absolute input and root hotplug](../development/usb.md). (Initial QEMU version complete)
 - [PCI MSI, HDA output, process mixing, file and pipe playback](../development/audio.md). (Initial QEMU version complete)
@@ -187,5 +188,5 @@ observable completion criteria.
   incompatible ABIs. Publisher verification and a management UI remain.
 - [Stable ABI and continuous legacy compatibility](compatibility-policy.md). x86-64 discovery and frozen fixtures in place. Stable release and wider app and data coverage remain.
 - Read-only archive subdirectories, public headers and command sources. (Initial version complete, `--programs`, `--files`, `--file-manager`)
-- [Self-hosting toolchain](../development/native-compiler.md). C subset compiler rebuilds itself, the shell and six commands from SDK sources in the guest. ELF objects, cross-file linking and LLD interoperability are covered by `--toolchain`. The guest assembler covers memory routines, startup, syscall entry and three kernel files. Full assembly, other system tools, kernel and media rebuilds remain.
+- [Self-hosting toolchain](../development/native-compiler.md). C subset compiler rebuilds itself, the shell and six commands from SDK sources in the guest. ELF objects, cross-file linking and LLD interoperability are covered by `--toolchain`. The guest assembler covers memory routines, startup, syscall entry and three kernel files. Static ELF and zero-initialized TLS allow the rebuilt compiler and shell to run after reboot with the original libc sources. Full assembly, other system tools, kernel and media rebuilds remain.
 - GPU acceleration, 3D composition, and a VR shell.
