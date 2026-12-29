@@ -144,6 +144,7 @@ Run `play /share/input.wav` in Terminal. For a file-only test, run
 
 Boot with `.\run.ps1 --net` or `.\run.ps1 --net e1000`, then run `net info`.
 Use `python tools/scenectl.py smoke --network` to [check traffic on a private link](network.md).
+Use `python tools/scenectl.py smoke --automation` to [verify requests, consent and history](automation.md).
 
 The QEMU serial console should report `SceneOS kernel bootstrap`, GDT/TSS/IDT,
 bootloader, memory-map, `Local APIC + IOAPIC`, IRQ registration, PIT GSI,

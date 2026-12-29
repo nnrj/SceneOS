@@ -14,7 +14,7 @@ static int console(void) {
     }
 }
 
-int main(int argc, char **argv) {
+static int run(int argc, char **argv) {
     if ((argc != 1 && argc != 2) || strcmp(argv[0], "/bin/init") != 0 ||
         argv[argc] != 0 || getppid() != 0) {
         return 1;
@@ -83,4 +83,17 @@ int main(int argc, char **argv) {
         return 5;
     }
     return 0;
+}
+
+int main(int argc, char **argv) {
+    const int result = run(argc, argv);
+    if (getpid() == service_pid(SCENE_SERVICE_INIT)) {
+        const int64_t aid = service_pid(SCENE_SERVICE_AUTOMATION);
+        struct scene_request r = {.size = 4, .bytes = {'S','T','O','P'}};
+        const uint64_t now = (uint64_t)scene_call(SCENE_SYS_CLOCK_NS, 0, 0, 0, 0);
+        if (aid <= 0 || request_call((uint64_t)aid, &r, now + UINT64_C(2000000000)) != 4) {
+            return 105;
+        }
+    }
+    return result;
 }

@@ -57,6 +57,9 @@
 #define SCENE_RANDOM_MAX 256U
 
 #define SCENE_SERVICE_NETWORK 1U
+#define SCENE_SERVICE_AUTOMATION 2U
+#define SCENE_SERVICE_INIT 3U
+#define SCENE_SERVICE_DESKTOP 4U
 #define SCENE_NET_VIRTIO 1U
 #define SCENE_NET_E1000 2U
 #define SCENE_FRAME_MAX 1514U
@@ -75,6 +78,8 @@ _Static_assert(sizeof(struct scene_nic_info) == 40, "Network device ABI changed"
 #define SCENE_REQUEST_NEXT 1U
 #define SCENE_REQUEST_REPLY 2U
 #define SCENE_REQUEST_PEER 3U
+#define SCENE_REQUEST_PARENT 4U
+#define SCENE_REQUEST_ALIVE 5U
 #define SCENE_REQUEST_MAX 2048U
 
 struct scene_request {

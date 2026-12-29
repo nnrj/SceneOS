@@ -119,7 +119,11 @@ static void panel(void) {
 }
 
 static void compose(void) {
-    if (!redraw && dirty == -1 && ime_dirty && ime.length) {
+    if (review_active()) {
+        review_paint();
+        present(screen, 0, 0, screen.width, screen.height, 0, 0);
+        review_presented();
+    } else if (!redraw && dirty == -1 && ime_dirty && ime.length) {
         const int x = (screen.width - IME_PANEL_WIDTH) / 2;
         const int y = screen.height - BAR - 8 - IME_PANEL_HEIGHT;
         pinyin_panel(&ime, screen, y + IME_PANEL_HEIGHT);
@@ -369,6 +373,9 @@ static void keyboard(const struct scene_raw_event *raw) {
     if (cancel_drag) {
         return;
     }
+    if (!repeat && code == SCENE_KEY_F10 && history_open()) {
+        return;
+    }
     if (launcher_key(code, modifiers, repeat)) {
         return;
     }
@@ -478,6 +485,9 @@ static void keyboard(const struct scene_raw_event *raw) {
 static void input(const struct scene_raw_event *raw) {
     const struct scene_event *event = &raw->event;
     if (raw->flags & SCENE_RAW_GAP) {
+        if (review_active()) {
+            review_input(raw);
+        }
         cancel_composition();
         drag_cancel();
         drag = -1;
@@ -491,7 +501,11 @@ static void input(const struct scene_raw_event *raw) {
         return;
     }
     if (event->type == SCENE_EVENT_KEYCODE) {
-        keyboard(raw);
+        if (review_active()) {
+            review_input(raw);
+        } else {
+            keyboard(raw);
+        }
         return;
     }
     restore_cursor();
@@ -499,6 +513,11 @@ static void input(const struct scene_raw_event *raw) {
         output_absolute(event->dx, event->dy);
     } else {
         output_pointer(event->dx, event->dy, settings.speed);
+    }
+    if (review_active()) {
+        review_input(raw);
+        paint_cursor();
+        return;
     }
     if (drag_pointer(mx, my, event)) {
         paint_cursor();
@@ -674,6 +693,9 @@ int main(void) {
         }
         clipboard_service();
         drag_service();
+        if (ready) {
+            review_service();
+        }
         if (!ready && (!windows[terminal].pid || !windows[counter].pid)) {
             return 2;
         }
@@ -699,9 +721,16 @@ int main(void) {
             const int64_t got = scene_call(SCENE_SYS_INPUT_RAW, (uintptr_t)&event, deadline,
                 SCENE_INPUT_ACCEPT_ABSOLUTE, 0);
             if (got <= 0) {
+                if (!got) {
+                    review_idle();
+                }
                 break;
             }
+            const int reviewing = review_active();
             input(&event);
+            if (reviewing && !review_active()) {
+                break;
+            }
         }
     }
 }

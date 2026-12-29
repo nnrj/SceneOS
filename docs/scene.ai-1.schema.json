@@ -1,0 +1,388 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SceneOS automation protocol v1",
+  "description": "Validate decoded requests at the root. Validate responses at #/$defs/reply and successful result payloads against the corresponding <action>.result. Apply the separate wire limits and routing policy first.",
+  "$ref": "#/$defs/request",
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9_-]{1,40}$"
+    },
+    "uint": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 18446744073709551615
+    },
+    "path": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^/(?:data|share)/(?:[A-Za-z0-9_-](?:[A-Za-z0-9_.-]*[A-Za-z0-9_-])?/)*[A-Za-z0-9_-](?:[A-Za-z0-9_.-]*[A-Za-z0-9_-])?$"
+    },
+    "destination": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^/data/(?:[A-Za-z0-9_-](?:[A-Za-z0-9_.-]*[A-Za-z0-9_-])?/)*[A-Za-z0-9_-](?:[A-Za-z0-9_.-]*[A-Za-z0-9_-])?$"
+    },
+    "empty": {
+      "type": "object",
+      "required": [],
+      "properties": {},
+      "additionalProperties": false
+    },
+    "options": {
+      "type": "object",
+      "required": [],
+      "properties": {
+        "dry_run": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    },
+    "copyOptions": {
+      "type": "object",
+      "required": [],
+      "properties": {
+        "dry_run": { "type": "boolean" },
+        "overwrite": { "const": false }
+      },
+      "additionalProperties": false
+    },
+    "request": {
+      "oneOf": [
+        { "$ref": "#/$defs/system.info" },
+        { "$ref": "#/$defs/system.calculate" },
+        { "$ref": "#/$defs/process.info" },
+        { "$ref": "#/$defs/network.info" },
+        { "$ref": "#/$defs/fs.stat" },
+        { "$ref": "#/$defs/fs.copy" },
+        { "$ref": "#/$defs/window.list" },
+        { "$ref": "#/$defs/window.open" },
+        { "$ref": "#/$defs/system.audit" }
+      ]
+    },
+    "reply": {
+      "oneOf": [
+        { "$ref": "#/$defs/failure" },
+        { "$ref": "#/$defs/success" }
+      ]
+    },
+    "failure": {
+      "type": "object",
+      "required": ["protocol", "request_id", "ok", "error"],
+      "properties": {
+        "protocol": { "const": "scene.ai/1" },
+        "request_id": {
+          "anyOf": [
+            { "$ref": "#/$defs/id" },
+            { "const": "" }
+          ]
+        },
+        "ok": { "const": false },
+        "error": {
+          "enum": [
+            "invalid_json",
+            "invalid_id",
+            "unsupported_protocol",
+            "unknown_action",
+            "invalid_arguments",
+            "invalid_options",
+            "overwrite_forbidden",
+            "unknown_field",
+            "id_conflict",
+            "receipts_full",
+            "cancelled",
+            "result_too_large",
+            "invalid_expression",
+            "scope_denied",
+            "not_found",
+            "already_exists",
+            "not_directory",
+            "not_file",
+            "unavailable",
+            "changed",
+            "timeout",
+            "busy",
+            "no_space",
+            "io_error",
+            "confirmation_unavailable",
+            "denied",
+            "outcome_unknown",
+            "launch_failed"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "success": {
+      "type": "object",
+      "required": ["protocol", "request_id", "ok", "result"],
+      "properties": {
+        "protocol": { "const": "scene.ai/1" },
+        "request_id": { "$ref": "#/$defs/id" },
+        "ok": { "const": true },
+        "result": {
+          "oneOf": [
+            { "$ref": "#/$defs/system.info.result" },
+            { "$ref": "#/$defs/system.calculate.result" },
+            { "$ref": "#/$defs/process.info.result" },
+            { "$ref": "#/$defs/network.info.result" },
+            { "$ref": "#/$defs/fs.stat.result" },
+            { "$ref": "#/$defs/fs.copy.result" },
+            { "$ref": "#/$defs/window.list.result" },
+            { "$ref": "#/$defs/window.open.result" },
+            { "$ref": "#/$defs/system.audit.result" }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "system.info": {
+      "type": "object",
+      "required": ["protocol", "request_id", "action", "arguments"],
+      "properties": {
+        "protocol": { "const": "scene.ai/1" },
+        "request_id": { "$ref": "#/$defs/id" },
+        "action": { "const": "system.info" },
+        "arguments": { "$ref": "#/$defs/empty" }
+      },
+      "additionalProperties": false
+    },
+    "system.info.result": {
+      "type": "object",
+      "required": ["uptime_ns", "cpu_mask"],
+      "properties": {
+        "uptime_ns": { "$ref": "#/$defs/uint" },
+        "cpu_mask": { "$ref": "#/$defs/uint" }
+      },
+      "additionalProperties": false
+    },
+    "system.calculate": {
+      "type": "object",
+      "required": ["protocol", "request_id", "action", "arguments"],
+      "properties": {
+        "protocol": { "const": "scene.ai/1" },
+        "request_id": { "$ref": "#/$defs/id" },
+        "action": { "const": "system.calculate" },
+        "arguments": {
+          "type": "object",
+          "required": ["expression"],
+          "properties": {
+            "expression": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "system.calculate.result": {
+      "type": "object",
+      "required": ["value"],
+      "properties": {
+        "value": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "process.info": {
+      "type": "object",
+      "required": ["protocol", "request_id", "action", "arguments"],
+      "properties": {
+        "protocol": { "const": "scene.ai/1" },
+        "request_id": { "$ref": "#/$defs/id" },
+        "action": { "const": "process.info" },
+        "arguments": { "$ref": "#/$defs/empty" }
+      },
+      "additionalProperties": false
+    },
+    "process.info.result": {
+      "type": "object",
+      "required": ["pid", "parent"],
+      "properties": {
+        "pid": { "$ref": "#/$defs/uint" },
+        "parent": { "$ref": "#/$defs/uint" }
+      },
+      "additionalProperties": false
+    },
+    "network.info": {
+      "type": "object",
+      "required": ["protocol", "request_id", "action", "arguments"],
+      "properties": {
+        "protocol": { "const": "scene.ai/1" },
+        "request_id": { "$ref": "#/$defs/id" },
+        "action": { "const": "network.info" },
+        "arguments": { "$ref": "#/$defs/empty" }
+      },
+      "additionalProperties": false
+    },
+    "network.info.result": {
+      "type": "object",
+      "required": ["link", "configured"],
+      "properties": {
+        "link": { "type": "boolean" },
+        "configured": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    },
+    "fs.stat": {
+      "type": "object",
+      "required": ["protocol", "request_id", "action", "arguments"],
+      "properties": {
+        "protocol": { "const": "scene.ai/1" },
+        "request_id": { "$ref": "#/$defs/id" },
+        "action": { "const": "fs.stat" },
+        "arguments": {
+          "type": "object",
+          "required": ["path"],
+          "properties": {
+            "path": { "$ref": "#/$defs/path" }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "fs.stat.result": {
+      "type": "object",
+      "required": ["type", "bytes"],
+      "properties": {
+        "type": {
+          "enum": ["file", "directory"]
+        },
+        "bytes": { "$ref": "#/$defs/uint" }
+      },
+      "additionalProperties": false
+    },
+    "fs.copy": {
+      "type": "object",
+      "required": ["protocol", "request_id", "action", "arguments"],
+      "properties": {
+        "protocol": { "const": "scene.ai/1" },
+        "request_id": { "$ref": "#/$defs/id" },
+        "action": { "const": "fs.copy" },
+        "arguments": {
+          "type": "object",
+          "required": ["source", "destination"],
+          "properties": {
+            "source": { "$ref": "#/$defs/path" },
+            "destination": { "$ref": "#/$defs/destination" }
+          },
+          "additionalProperties": false
+        },
+        "options": { "$ref": "#/$defs/copyOptions" }
+      },
+      "additionalProperties": false
+    },
+    "fs.copy.result": {
+      "type": "object",
+      "required": ["created", "confirmation_required", "bytes"],
+      "properties": {
+        "created": { "type": "boolean" },
+        "confirmation_required": { "const": true },
+        "bytes": { "$ref": "#/$defs/uint" }
+      },
+      "additionalProperties": false
+    },
+    "window.list": {
+      "type": "object",
+      "required": ["protocol", "request_id", "action", "arguments"],
+      "properties": {
+        "protocol": { "const": "scene.ai/1" },
+        "request_id": { "$ref": "#/$defs/id" },
+        "action": { "const": "window.list" },
+        "arguments": { "$ref": "#/$defs/empty" }
+      },
+      "additionalProperties": false
+    },
+    "window.list.result": {
+      "type": "object",
+      "required": ["visible", "minimized"],
+      "properties": {
+        "visible": { "$ref": "#/$defs/uint" },
+        "minimized": { "$ref": "#/$defs/uint" }
+      },
+      "additionalProperties": false
+    },
+    "window.open": {
+      "type": "object",
+      "required": ["protocol", "request_id", "action", "arguments"],
+      "properties": {
+        "protocol": { "const": "scene.ai/1" },
+        "request_id": { "$ref": "#/$defs/id" },
+        "action": { "const": "window.open" },
+        "arguments": {
+          "type": "object",
+          "required": ["app"],
+          "properties": {
+            "app": {
+              "enum": ["Calculator", "Files", "Counter"]
+            }
+          },
+          "additionalProperties": false
+        },
+        "options": { "$ref": "#/$defs/options" }
+      },
+      "additionalProperties": false
+    },
+    "window.open.result": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["started", "confirmation_required"],
+          "properties": {
+            "started": { "const": false },
+            "confirmation_required": { "const": true }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["started", "confirmation_required", "pid"],
+          "properties": {
+            "started": { "const": true },
+            "confirmation_required": { "const": true },
+            "pid": { "$ref": "#/$defs/uint" }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "system.audit": {
+      "type": "object",
+      "required": ["protocol", "request_id", "action", "arguments"],
+      "properties": {
+        "protocol": { "const": "scene.ai/1" },
+        "request_id": { "$ref": "#/$defs/id" },
+        "action": { "const": "system.audit" },
+        "arguments": {
+          "type": "object",
+          "required": ["id"],
+          "properties": {
+            "id": { "$ref": "#/$defs/id" }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "system.audit.result": {
+      "type": "object",
+      "required": ["sequence", "time_ns", "pid", "id", "action", "capability", "resource", "destination", "decision", "outcome", "dry_run", "delivered"],
+      "properties": {
+        "sequence": { "$ref": "#/$defs/uint" },
+        "time_ns": { "$ref": "#/$defs/uint" },
+        "pid": { "$ref": "#/$defs/uint" },
+        "id": { "$ref": "#/$defs/id" },
+        "action": { "type": "string" },
+        "capability": { "type": "string" },
+        "resource": { "type": "string" },
+        "destination": { "type": "string" },
+        "decision": { "type": "string" },
+        "outcome": { "type": "string" },
+        "dry_run": { "type": "boolean" },
+        "delivered": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    }
+  }
+}

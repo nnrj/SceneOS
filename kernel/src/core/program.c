@@ -20,6 +20,7 @@
 static struct scene_initramfs root;
 static scene_pid init;
 static scene_pid network;
+static scene_pid automation;
 
 static int64_t launch(size_t argc, const char *const *argv, const struct scene_streams *streams) {
     const struct scene_file_image *image = scene_vfs_executable(argv[0]);
@@ -35,6 +36,9 @@ static int64_t launch(size_t argc, const char *const *argv, const struct scene_s
     const bool launched = scene_process_spawn_streams(scene_elf_load, image,
         argc, argv, streams, &pid);
     if (launched && desktop) {
+        if (!scene_service_desktop(pid)) {
+            scene_panic("Cannot register desktop");
+        }
         scene_display_grant(pid);
     }
     (void)scene_thread_preempt_enable();
@@ -124,6 +128,15 @@ bool scene_program_boot(const struct scene_boot_info *info) {
         return false;
     }
     init = (scene_pid)pid;
+    if (!scene_service_publish(SCENE_SERVICE_INIT, init)) {
+        scene_panic("Cannot register init");
+    }
+    const char *automation_args[] = {"/bin/aid"};
+    const int64_t aid = launch(1, automation_args, 0);
+    if (aid <= 0 || !scene_service_publish(SCENE_SERVICE_AUTOMATION, (scene_pid)aid)) {
+        scene_panic("Cannot start automation service");
+    }
+    automation = (scene_pid)aid;
     (void)scene_entropy_start();
     if (info->network) {
         const char *daemon[] = {"/bin/netd"};
@@ -156,6 +169,18 @@ void scene_program_collect(void) {
     scene_audio_collect();
     scene_usb_collect();
     struct scene_exit_status status;
+    if (automation && scene_process_try_wait(automation, &status)) {
+        automation = 0;
+        if (status.fault || status.code ||
+            scene_service_lookup(SCENE_SERVICE_AUTOMATION) != -SCENE_ENODEV) {
+            scene_log_u64("Automation service fault: ", status.fault);
+#if defined(SCENEOS_CHECK_PROGRAM_SLABS)
+            scene_panic("Automation service failed");
+#endif
+        } else {
+            scene_log_line("Automation service reaped");
+        }
+    }
     if (network && scene_process_try_wait(network, &status)) {
         network = 0;
         const bool stopped = scene_nic_stop();
@@ -173,6 +198,11 @@ void scene_program_collect(void) {
     }
 #if defined(SCENEOS_NETWORK_SELF_TEST)
     if (network) {
+        return;
+    }
+#endif
+#if defined(SCENEOS_CHECK_PROGRAM_SLABS)
+    if (automation) {
         return;
     }
 #endif

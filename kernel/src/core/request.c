@@ -23,10 +23,10 @@ static uint64_t next_token = 1;
 
 /* Only bootstrap designates a service. Request permission never grants
  * asynchronous mailbox delivery or access to the underlying device. */
-static scene_pid services[SCENE_SERVICE_NETWORK + 1];
+static scene_pid services[SCENE_SERVICE_DESKTOP + 1];
 
 bool scene_service_publish(unsigned id, scene_pid pid) {
-    if (!id || id >= sizeof(services) / sizeof(services[0]) || !scene_thread_bootstrap()) {
+    if (!id || id >= SCENE_SERVICE_DESKTOP || !scene_thread_bootstrap()) {
         return false;
     }
     const uint64_t state = scene_condition_lock();
@@ -34,6 +34,20 @@ bool scene_service_publish(unsigned id, scene_pid pid) {
     const bool ok = !services[id] && scene_process_mailbox(pid, &parent) && !parent;
     if (ok) {
         services[id] = pid;
+    }
+    scene_condition_unlock(state);
+    return ok;
+}
+
+/* Only the trusted display grant path can register init's desktop child. */
+bool scene_service_desktop(scene_pid pid) {
+    const scene_pid caller = scene_process_current();
+    const uint64_t state = scene_condition_lock();
+    scene_pid parent;
+    const bool ok = !services[SCENE_SERVICE_DESKTOP] && scene_process_mailbox(pid, &parent) &&
+        parent && parent == services[SCENE_SERVICE_INIT] && parent == caller;
+    if (ok) {
+        services[SCENE_SERVICE_DESKTOP] = pid;
     }
     scene_condition_unlock(state);
     return ok;
@@ -51,12 +65,13 @@ int64_t scene_service_lookup(uint64_t id) {
 
 static int64_t permitted(scene_pid sender, scene_pid target) {
     const int64_t error = scene_ipc_permitted(sender, target);
-    if (error == -SCENE_EACCES) {
-        for (unsigned i = 1; i < sizeof(services) / sizeof(services[0]); ++i) {
-            if (services[i] == target) {
-                return 0;
-            }
-        }
+    if (target && services[SCENE_SERVICE_DESKTOP] == target && error != -SCENE_ESRCH) {
+        return sender == services[SCENE_SERVICE_AUTOMATION] ? 0 : -SCENE_EACCES;
+    }
+    /* Discovery of init is for authenticating shutdown, not an IPC grant. */
+    if (error == -SCENE_EACCES && (services[SCENE_SERVICE_NETWORK] == target ||
+        services[SCENE_SERVICE_AUTOMATION] == target)) {
+        return 0;
     }
     return error;
 }
@@ -266,12 +281,22 @@ int64_t scene_request_call(uint64_t op, uint64_t peer, uintptr_t data, uint64_t 
     if (op == SCENE_REQUEST_REPLY) {
         return reply(self, peer, data, value);
     }
-    if (op == SCENE_REQUEST_PEER && !data && !value) {
+    if ((op == SCENE_REQUEST_PEER || op == SCENE_REQUEST_PARENT) && !data && !value) {
         const uint64_t state = scene_condition_lock();
         const struct pending *p = lookup(self, peer);
-        const int64_t sender = p && p->claimed ? (int64_t)p->message.sender : -SCENE_ESRCH;
+        scene_pid parent;
+        const int64_t sender = p && p->claimed && scene_process_mailbox(p->message.sender, &parent)
+            ? (int64_t)(op == SCENE_REQUEST_PARENT ? parent : p->message.sender) : -SCENE_ESRCH;
         scene_condition_unlock(state);
         return sender;
+    }
+    if (op == SCENE_REQUEST_ALIVE && peer && !data && !value) {
+        const uint64_t state = scene_condition_lock();
+        scene_pid parent;
+        const int64_t alive = services[SCENE_SERVICE_AUTOMATION] == self
+            ? (scene_process_mailbox(peer, &parent) ? 1 : 0) : -SCENE_EACCES;
+        scene_condition_unlock(state);
+        return alive;
     }
     return -SCENE_EINVAL;
 }

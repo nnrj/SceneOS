@@ -11,7 +11,7 @@ permissions:
 jobs:
   x86_64:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 90
 
     steps:
       - name: Check out source
@@ -367,6 +367,12 @@ jobs:
       - name: Verify the desktop with PIC and TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --desktop --pic --tsc-clock
 
+      - name: Review automation actions, inspect audit entries and check both FAT copies
+        run: python3 tools/scenectl.py smoke --automation --cpus 2 --lapic-scheduler
+
+      - name: Review automation with USB and PIC in Release
+        run: python3 tools/scenectl.py smoke --preset release --automation --usb --pic --tsc-clock
+
       - name: Verify Start, multi-instance clients and capacity recovery
         run: python3 tools/scenectl.py smoke --windows
 
@@ -473,6 +479,7 @@ jobs:
             build/dev/desktop-phrases.png
             build/dev/desktop-bidi.png
             build/dev/desktop-windows.png
+            build/dev/desktop-review.png
             build/dev/desktop-files.png
             build/dev/desktop-clipboard.png
             build/dev/desktop-drag.png

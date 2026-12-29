@@ -76,7 +76,7 @@ Other calls enable interrupts during execution and mask them again for return. T
 | 44 | AFFINITY | Replace the caller's user execution mask with a nonempty subset of available CPUs, returning zero |
 | 45 | AUDIO | [Open, write, set gain, drain and close the process PCM stream](audio.md) |
 | 46 | REQUEST | Call a user service, receive a request, reply or check an active caller |
-| 47 | SERVICE | Look up a [service PID](network.md) registered by the kernel |
+| 47 | SERVICE | Look up a service PID registered by the kernel |
 | 48 | NIC | [Ethernet operations](network.md) for the authorized network service |
 | 49 | RANDOM | Nonblocking virtio-rng read of 1 to 256 bytes, possibly short |
 
@@ -134,6 +134,15 @@ order. Deadlines are absolute monotonic nanoseconds, with `UINT64_MAX` for no li
 | 1 | `request_next(&r, deadline)` | Peer zero. Take the next request and return length. Bad copy-out permits retry. Deadline zero polls once |
 | 2 | `request_reply(token, bytes, size)` | Only the receiver can reply, once. Return reply length (1–2048). Bad input address permits retry |
 | 3 | `request_peer(token)` | Other arguments zero. Only the original receiver can query the active caller PID |
+| 4 | `request_parent(token)` | Same as 3, returning the caller's current parent PID |
+| 5 | `SCENE_REQUEST_ALIVE` | Registered aid only. Pass a nonzero PID. Return 1 for live, 0 otherwise, -13 for unauthorized |
+
+Call 47, `service_pid(id)`, requires zero trailing arguments. Service 1 is
+[networking](network.md) and 2 is [automation](ai-operation-protocol.md).
+Both accept public requests. Service 3 identifies init without extra rights.
+Service 4 identifies the display owner launched by init from the read-only archive.
+It accepts synchronous requests from aid alone. Exit revokes registration.
+Absent services return -19, invalid numbers -22.
 
 Zero-deadline calls return -11 without publication. Errors include -110 timeout,
 -35 call cycle, -22 invalid argument, -14 bad buffer, -13 denied or revoked,

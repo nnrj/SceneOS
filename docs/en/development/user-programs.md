@@ -15,8 +15,8 @@ loads it via `module_path`. The archive omits host timestamps. The kernel
 borrows module bytes and indexes up to 64 regular files, rejecting truncation,
 missing trailers, duplicates, dot components, links and out-of-range records.
 
-Bootstrap enables two-tick PIT slices and loads `/bin/init` from the read-only
-root. The runtime reads arguments on the private stack, calls C `main` and
+Bootstrap enables two-tick PIT slices and loads `/bin/init` and the
+[automation service](automation.md) `/bin/aid` from the read-only root. The runtime reads arguments on the private stack, calls C `main` and
 passes its return code to `_Exit`. Init spawns and waits for `/bin/echo`.
 Init then spawns and waits for `/bin/desktop`. The serial log includes these lines in order.
 

@@ -69,11 +69,14 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
             raise ValueError(f"COM1 unexpected error: {reply[-140:]!r}")
 
     welcome = until(b"SceneOS serial console") + until(b"/ $ ")
+    prefix = '{"protocol":"scene.ai/1","request_id":"cli","ok":'
+    check("ai calc '6*7'\r", prefix + 'true,"result":{"value":"42"}}')
     if net:
         if b"netd DHCP lease acquired" not in welcome:
             until(b"netd DHCP lease acquired")
         card = "virtio-net" if net == "virtio" else "e1000"
         check("net info\r", card + " up  52:54:00:12:34:56")
+        check("ai net\r", prefix + 'true,"result":{"link":true,"configured":true}}')
         check("net info | upper\r", "IPV4 10.0.2.15  MASK 255.255.255.0")
         send(b"echo SceneOS-response | net serve 8033 | upper > /data/stream.txt\r")
         until(b"Waiting for one TCP connection")
@@ -96,6 +99,7 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
         print("COM1 loopback TCP request, response and half-close verified")
     else:
         check("net info\r", "Network unavailable")
+        check("ai net\r", prefix + 'false,"error":"unavailable"}')
     check("echo serial | upper\r\n", "SERIAL")
     check("calc (1.5+2)*3\n", "10.5")
     check("lspci\r", "0000:00:00.0 8086:29c0 060000 Host bridge")

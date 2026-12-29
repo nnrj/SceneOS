@@ -1202,6 +1202,18 @@ python tools/scenectl.py smoke --mouse --timeout 10
   tcp8 最终十一组含四组独立以太网、两组普通 COM1 主机 TCP 互通、桌面、Shell
   和双配置普通启动。尚未验证实机、完整 RFC 一致性、长时拥塞和公网。
 
+### M6 用户态自动化执行网关
+
+- 普通镜像启动 `aid`，服务 2 接收有版本的 [JSON 操作](docs/zh/api/ai-operation-protocol.md)。
+  只读、试运行、复制到新文件和从白名单启动应用均走实际服务。复用现有 FAT32 修订、
+  稳定读取和独占发布。内核负责服务身份和 IPC。模型不参与批准。
+- 私有桌面端点只接收 aid 请求。显示完整路径、应用、请求 ID 与调用方，确认前排空输入。
+  Ctrl+Enter 或点击 Allow 批准，Esc 拒绝。F10 可在调用方退出后回查最近 128 项。
+  服务不允许 Shell、删除与覆盖，串口没有批准通道。现阶段审计只保留在内存。
+- [验收](docs/zh/development/automation.md)记录于本地 build/verify/memory-20261229/aid3。
+  12 组覆盖 PS/2、USB、确认超时与历史、双份 FAT 主机核对、八核 Shell、AHCI 重启、
+  普通桌面、网络、串口、进程生命周期及双配置普通启动。独立模型和进程能力限制待实现。
+
 ## 建议下一步
 
 交互目标已达到。M1 初版完成，保留 M2 及以后未完项，并发审计随新模块持续更新。
@@ -1210,7 +1222,7 @@ python tools/scenectl.py smoke --mouse --timeout 10
    保留 M2 真机电源状态与变频验收。
 2. M4 初版完成。Files 已接入现有 VFS，三种磁盘路径共用块队列与日志。
 3. M5 定宽桌面初版完成。M6 已接入 PCI、MSI-X、DMA、virtio-blk 和跨核块请求。
-   USB HID、HDA 输出、AHCI、两种网卡、IPv4、DNS 和 TCP 初版已接入。接续用户态 aid、JSON 协议、授权与审计，
+   USB HID、HDA 输出、AHCI、两种网卡、IPv4、DNS、TCP 和 aid 网关已接入。接续独立模型与提案隔离，
    持续完善共享服务并发与 ACPI，保留路线图远期工作。
 
 每个阶段都应同步：实现、自动化 QEMU 验收、CI、中英文项目/开发/API 文档。

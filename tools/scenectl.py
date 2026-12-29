@@ -542,7 +542,7 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
         f"bin/{name}": (build_directory / "bin" / f"{name}.elf").read_bytes()
         for name in ("init", "echo", "sh", "cat", "ls", "lspci", "cpu", "pwd", "upper", "wc",
                      "desktop", "terminal", "counter", "sleep", "calc", "mkdir", "rmdir", "rm",
-                     "cp", "mv", "calculator", "browse", "settings", "play", "netd", "net")
+                     "cp", "mv", "calculator", "browse", "settings", "play", "netd", "net", "aid", "ai")
     }
     if getattr(arguments, "network", False):
         programs["bin/net_test"] = (build_directory / "bin" / "net_test.elf").read_bytes()
@@ -813,7 +813,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     console = arguments.console or arguments.headless
     desktop_test = (arguments.desktop or arguments.windows or arguments.file_manager
                     or arguments.clipboard or arguments.drag_drop or arguments.settings
-                    or arguments.codepoints or arguments.phrases or arguments.bidi)
+                    or arguments.codepoints or arguments.phrases or arguments.bidi or arguments.automation)
     if arguments.network:
         arguments.net = arguments.net or "virtio"
     if arguments.net and (arguments.pci or arguments.audio or arguments.files or arguments.shell
@@ -928,7 +928,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                              file_manager=arguments.file_manager, clipboard=arguments.clipboard,
                              drag_drop=arguments.drag_drop, settings=arguments.settings,
                              reboot=getattr(arguments, "reboot", False), codepoints=arguments.codepoints,
-                             phrases=arguments.phrases, bidi=arguments.bidi, usb=arguments.usb)
+                             phrases=arguments.phrases, bidi=arguments.bidi, usb=arguments.usb,
+                             automation=arguments.automation)
     elif interactive_input_test:
         process = subprocess.Popen(
             command,
@@ -1220,6 +1221,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                 "ELF64 entry: /bin/init",
                 "SceneOS user program launched by init",
                 "Init waited for /bin/echo",
+                "aid scene.ai/1 ready",
                 "Bootstrap complete. Entering BSP idle loop.",
             )
             if console:
@@ -1236,7 +1238,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             else:
                 expected += ("BSP idle interrupt wakeup: verified",)
                 if arguments.shell or arguments.files or arguments.audio or arguments.network:
-                    expected += ("Init process reaped",)
+                    expected += ("Automation service reaped", "Init process reaped")
                 else:
                     expected += ("Desktop ready", "Desktop bitmap font ready", "Desktop pinyin index ready")
     if arguments.lapic_scheduler and not (arguments.exception or arguments.page_fault):
@@ -1272,6 +1274,19 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             raise SceneCtlError("network service or device failed")
     if arguments.windows:
         expected += ("Desktop reaped calculator",)
+    if "Automation service fault" in output:
+        raise SceneCtlError("automation service terminated unexpectedly")
+    if arguments.automation:
+        expected += ("Desktop reaped calculator",)
+        header = b'{"protocol":"scene.ai/1","request_id":"cli","ok":'
+        data_disk.verify_volume(data_path, {
+            "A": b"hello\n", "B": b"hello\n",
+            "L": header + b'true,"result":{"visible":2,"minimized":0}}\n',
+            "D": header + b'false,"error":"denied"}\n',
+            "C": header + b'true,"result":{"created":true,"confirmation_required":true,"bytes":6}}\n',
+            "E": header + b'false,"error":"already_exists"}\n',
+            "T": b"ai: request timed out\n",
+        })
     if arguments.bidi:
         expected += ("Desktop reaped browse",)
         data_disk.verify_volume(data_path, {"ببب": "سلام\n".encode()})
@@ -1328,6 +1343,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             f"Archive read CPU mask: {stream_cpus}",
             "All shell pipes reclaimed",
             "Service FIFO, sender identity, cycles, expiry, faults and revocation verified",
+            "Automation identity, JSON, scopes, retries, preview and private audit verified",
             "Shared archive offsets and concurrent pipe readers and writers verified",
             "Shell multi-stage pipeline and FAT32 redirection verified",
             "Shell mkdir, ls -p, rm and rmdir verified",
@@ -1798,6 +1814,8 @@ def parser() -> argparse.ArgumentParser:
                              help="verify offline Pinyin phrases and multi-syllable edits")
     fault_tests.add_argument("--bidi", action="store_true",
                              help="verify mixed direction text, Arabic typing, selection and file paths")
+    fault_tests.add_argument("--automation", action="store_true",
+                             help="review aid requests on the desktop and verify files and window launch")
     fault_tests.add_argument("--windows", action="store_true",
                              help="drive Start, overlapping clients and Calculator through PS/2")
     fault_tests.add_argument(

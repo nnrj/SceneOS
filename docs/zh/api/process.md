@@ -67,7 +67,7 @@ RAX 为调用号，RDI、RSI、RDX、R10、R8、R9 依次传参。RAX 返回结�
 | 44 | AFFINITY | 以非空的可调度掩码子集替换调用方的用户态亲和性，成功返回零 |
 | 45 | AUDIO | [按进程打开、写入、调节音量、排空和关闭 PCM 流](audio.md) |
 | 46 | REQUEST | 同步调用用户服务、接收请求、应答或核对仍在等待的对端 |
-| 47 | SERVICE | 查询由内核登记的[服务 PID](network.md) |
+| 47 | SERVICE | 查询内核登记的服务 PID |
 | 48 | NIC | 仅授权的网络服务可使用[网卡](network.md) |
 | 49 | RANDOM | 从 virtio-rng 非阻塞读取 1 至 256 字节，允许短读 |
 
@@ -114,6 +114,13 @@ RAX 为调用号，RDI、RSI、RDX、R10、R8、R9 依次传参。RAX 返回结�
 | 1 | `request_next(&r, deadline)` | 对端参数为零，取下一条，返回请求长度。写出失败可重试。截止时间零时仅查询一次 |
 | 2 | `request_reply(token, bytes, size)` | 仅接收方可使用一次，返回答复长度 1 至 2048。源地址错误可重试 |
 | 3 | `request_peer(token)` | 其余参数为零。仅原接收方可查询活动调用方 PID |
+| 4 | `request_parent(token)` | 与操作 3 相同，返回调用方的当前父 PID |
+| 5 | `SCENE_REQUEST_ALIVE` | 仅登记的 aid 可查询非零 PID，活跃为 1，其他为 0，未授权返回 -13 |
+
+47 号调用 `service_pid(id)` 的其余参数为零。1 是[网络](network.md)，2 是
+[自动化](ai-operation-protocol.md)，均接受公开同步请求。3 是 init，只登记身份，
+不附加通信权。4 是 init 从只读归档启动并授予显示权限的桌面，仅接受 aid 的同步请求。
+服务退出后立即撤销登记。缺失返回 -19，非法编号返回 -22。
 
 零时限调用不发布请求，返回 -11。超时返回 -110，循环请求 -35，非法参数 -22，
 无效用户区 -14，未授权或撤权 -13，服务退出、迟到、重复或越权回复 -3。

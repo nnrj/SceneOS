@@ -133,6 +133,7 @@ Ctrl+A 再按 X 退出虚拟机。Windows 宿主键盘编码和快速粘贴受
 
 用 `.\run.ps1 --net` 或 `.\run.ps1 --net e1000` 启动后运行 `net info`。
 通过 `python tools/scenectl.py smoke --network` 在隔离链路上[核对实际收发](network.md)。
+通过 `python tools/scenectl.py smoke --automation` [验证自动化、确认与历史](automation.md)。
 
 在普通终端或串口执行 `lspci`。运行 `python tools/scenectl.py smoke --pci` 通过 QMP
 核对桥、设备和 BAR。加 `--pci-ports` 覆盖端口回退，详见[固件表和 PCI](pci.md)。

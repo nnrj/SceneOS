@@ -52,6 +52,7 @@ GLYPHS = {
     "n": (0, 0, 30, 17, 17, 17, 17),
     "w": (0, 0, 17, 17, 21, 21, 10),
     "y": (0, 0, 17, 17, 15, 1, 14),
+    "m": (0, 0, 26, 21, 21, 17, 17),
     "5": (31, 16, 16, 30, 1, 1, 30),
     ".": (0, 0, 0, 0, 0, 0, 4),
     "é": (2, 4, 14, 17, 31, 16, 14),
@@ -111,12 +112,15 @@ def pointer(frame, x, y):
 def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = False,
            file_manager: bool = False, clipboard: bool = False, drag_drop: bool = False,
            settings: bool = False, reboot: bool = False, codepoints: bool = False,
-           phrases: bool = False, bidi: bool = False, usb: str | None = None) -> None:
+           phrases: bool = False, bidi: bool = False, usb: str | None = None,
+           automation: bool = False) -> None:
     directory = serial.parent
     dump = directory / "desktop-check.ppm"
     preview = directory / "desktop-clicked.png"
     composition = directory / "desktop-pinyin.png"
-    if bidi:
+    if automation:
+        (directory / "desktop-review.png").unlink(missing_ok=True)
+    elif bidi:
         (directory / "desktop-bidi.png").unlink(missing_ok=True)
     elif phrases:
         (directory / "desktop-phrases.png").unlink(missing_ok=True)
@@ -947,6 +951,76 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         expect("both instances reaped", lambda f: prompt(f, 5)
                and check("reap").count("Desktop reaped browse") == 2)
 
+    def automation_checks():
+        def command_line(line):
+            mapping = {" ": "spc", "/": "slash", ">": "shift-dot", "C": "shift-c", "-": "minus"}
+            keys(" ".join(mapping.get(c, c) for c in line) + " ret")
+
+        def review(f):
+            return (pixel(f, 25, 25) == 0x0D2031 and
+                    text_at(f, 548, 530, "Allow", 2, 0xFFFFFF, 0x006A62))
+
+        def copy_review(f):
+            return (review(f) and text_at(f, 236, 364, "/data/a", 2, 0x142E40, 0xF8FAFB)
+                    and text_at(f, 236, 436, "/data/b", 2, 0x142E40, 0xF8FAFB))
+
+        command_line("echo hello >/data/a")
+        expect("copy source created", lambda f: prompt(f, 4))
+        command_line("ai windows >/data/l")
+        expect("desktop status via aid", lambda f: prompt(f, 5))
+        command_line("ai copy /data/a /data/b >/data/d")
+        expect("full source and destination paths", copy_review)
+        keys("ret")
+        expect("plain Enter does not approve", copy_review)
+        keys("esc")
+        expect("denial delivered", lambda f: prompt(f, 6))
+        command_line("ai copy /data/a /data/b >/data/c")
+        expect("new independent approval", copy_review)
+        try:
+            send("screendump desktop-review.png -f png")
+        except ValueError as error:
+            print(f"Optional preview unavailable: {error}")
+        move(654, 540)
+        click()
+        expect("mouse accepted copy", lambda f: prompt(f, 7))
+        keys("f10")
+        expect("trusted audit after caller exit", lambda f:
+               text_at(f, 236, 341, "approved", 2, 0x006A62, 0xF8FAFB) and
+               text_at(f, 236, 465, "/data/b", 2, 0x142E40, 0xF8FAFB))
+        keys("up")
+        expect("preceding denied request", lambda f:
+               text_at(f, 236, 341, "denied", 2, 0x006A62, 0xF8FAFB))
+        keys("esc")
+        expect("left audit viewer", lambda f: prompt(f, 7))
+        command_line("ai copy /data/a /data/b >/data/e")
+        expect("overwrite denied before review", lambda f: prompt(f, 8))
+        command_line("cat /data/b")
+        expect("copied bytes in Terminal", lambda f: prompt(f, 10) and
+               text_at(f, 64, 341, "hello", 2, 0xE3EDF0, TERM))
+        move(825, 602)
+        command_line("ai open Calculator")
+        expect("named application awaiting consent", lambda f: review(f) and
+               text_at(f, 236, 364, "Calculator", 2, 0x142E40, 0xF8FAFB))
+        keys("ctrl-ret")
+        expect("trusted launch after keyboard approval", lambda f:
+               text_at(f, 630, 240, "0", 3, 0x152E40, 0xEDF2F5))
+        keys("2 shift-equal 3 ret")
+        expect("launched Calculator accepts input", lambda f:
+               text_at(f, 630, 240, "5", 3, 0x152E40, 0xEDF2F5))
+        keys("alt-f4")
+        expect("approved client reaped", lambda f: pixel(f, 420, 245) == TERM,
+               "Desktop reaped calculator")
+        command_line("ai --timeout 3 copy /data/a /data/x >/data/t")
+        expect("pending approval with a short deadline", lambda f: review(f) and
+               text_at(f, 236, 436, "/data/", 2, 0x142E40, 0xF8FAFB))
+        expect("expired review dismissed", lambda f: pixel(f, 420, 245) == TERM)
+        time.sleep(0.3)
+        keys("f10")
+        expect("timeout recorded after cancellation", lambda f:
+               text_at(f, 392, 341, "timeout", 2, 0x142E40, 0xF8FAFB))
+        keys("esc")
+        expect("expired request left desktop responsive", lambda f: pixel(f, 420, 245) == TERM)
+
     def window_checks():
         # Use the ordinary boot. A launch is successful only after the
         # client has drawn its own first frame through IPC.
@@ -1044,6 +1118,9 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
             return
         expect("shell prompt, pointer and zero", lambda f: prompt(f, 3)
                and pointer(f, x, y) and digit(f, "0"), "Desktop ready")
+        if automation:
+            automation_checks()
+            return
         if bidi:
             direction_checks()
             return

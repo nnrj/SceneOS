@@ -130,6 +130,11 @@ drop copies independently. A dedicated [USB xHCI](../api/usb.md) worker handles
 control transfers, hotplug and HID reports. Keyboards share modifier and lock
 logic. Pointers support relative motion and normalized absolute positions.
 
+The [automation service](../api/ai-operation-protocol.md) `aid` runs in its own user process.
+It handles versioning, policy, execution and auditing. The kernel registers services and checks
+identity and communication permissions. The desktop owns input and presentation and confirms
+each file creation or application launch independently.
+
 The kernel owns [network](../api/network.md) devices, DMA and service registration.
 Only the boot instance of `netd` owns raw frames. A user event loop maintains leases,
 neighbors and per-process endpoints for public requests from all CPUs.

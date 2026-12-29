@@ -22,6 +22,10 @@ Use `.\run.ps1 --usb` for an xHCI keyboard and absolute tablet, or
 `.\run.ps1 --usb mouse` for relative motion. The ordinary boot keeps PS/2.
 [USB checks](docs/en/development/usb.md) include live removal and reconnection.
 
+Use `ai calc '6*7'` or `ai open Calculator` in Terminal.
+[Automation](docs/en/development/automation.md) runs in user space on every boot.
+Confirm a launch with Ctrl+Enter or the green button. F10 opens the session log.
+
 For [IPv4 networking](docs/en/development/network.md), boot with
 `.\run.ps1 --net` or `.\run.ps1 --net e1000`. In Terminal, use `net info` to
 check the lease, gateway and counters. `net resolve example.org` looks up

@@ -27,6 +27,11 @@ scene_user_program(ls)
 scene_user_program(lspci)
 scene_user_program(cpu)
 scene_user_program(play)
+scene_user_program(aid)
+target_sources(scene-user-aid PRIVATE automation/gateway.c automation/json.c automation/actions.c
+    libc/net.c libc/arithmetic.c libc/copy.c automation/review.c ../common/text/utf8.c)
+scene_user_program(ai)
+target_sources(scene-user-ai PRIVATE automation/json.c libc/automation.c ../common/text/utf8.c)
 scene_user_program(netd)
 target_sources(scene-user-netd PRIVATE network/ipv4.c network/dhcp.c network/service.c
     network/tcp.c network/stream.c)
@@ -45,7 +50,7 @@ scene_user_program(cp)
 target_sources(scene-user-cp PRIVATE libc/copy.c)
 scene_user_program(mv)
 scene_user_program(desktop)
-target_sources(scene-user-desktop PRIVATE desktop/windows.c desktop/launcher.c
+target_sources(scene-user-desktop PRIVATE desktop/windows.c desktop/launcher.c desktop/review.c
     desktop/clipboard.c desktop/drag.c desktop/preferences.c desktop/output.c
     desktop/codepoint.c graphics/draw.c graphics/cells.c graphics/pinyin.c graphics/phrases.c
     ../common/text/keymap.c)
@@ -78,6 +83,8 @@ endif()
 if(SCENEOS_SHELL_SELF_TEST)
     scene_user_program(commands)
     target_sources(scene-user-commands PRIVATE programs/stream_test.c programs/request_test.c)
+    target_sources(scene-user-commands PRIVATE programs/automation_test.c automation/json.c
+        libc/automation.c ../common/text/utf8.c)
     target_compile_definitions(scene-user-init PRIVATE SCENEOS_SHELL_SELF_TEST=1)
 endif()
 if(SCENEOS_FILES_SELF_TEST)

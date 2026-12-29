@@ -57,6 +57,7 @@ static int interactive(void) {
 extern int stream_test(void);
 extern int stream_peer(int argc, char **argv);
 extern int request_test(void);
+extern int automation_test(void);
 extern int request_peer_test(char mode);
 
 int main(int argc, char **argv) {
@@ -71,6 +72,21 @@ int main(int argc, char **argv) {
         return 70 + requests;
     }
     puts("Service FIFO, sender identity, cycles, expiry, faults and revocation verified");
+    const int automation = automation_test();
+    if (automation) {
+        return 200 + automation;
+    }
+    if (run("ai calc '6*7' > /data/answer") ||
+        !check("/data/answer", "{\"protocol\":\"scene.ai/1\",\"request_id\":\"cli\","
+            "\"ok\":true,\"result\":{\"value\":\"42\"}}\n") ||
+        run("echo '{\"protocol\":\"scene.ai/1\",\"request_id\":\"test\",\"action\":\"system.audit\","
+            "\"arguments\":{\"id\":\"h\"}}' | ai request > /data/foreign") != 1 ||
+        !check("/data/foreign", "{\"protocol\":\"scene.ai/1\",\"request_id\":\"test\","
+            "\"ok\":false,\"error\":\"not_found\"}\n") ||
+        unlink("/data/answer") || unlink("/data/foreign")) {
+        return 200;
+    }
+    puts("Automation identity, JSON, scopes, retries, preview and private audit verified");
     const int streams = stream_test();
     if (streams) {
         return 30 + streams;

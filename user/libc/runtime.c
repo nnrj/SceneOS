@@ -228,3 +228,7 @@ int64_t service_pid(unsigned service) {
 int64_t request_peer(uint64_t token) {
     return scene_call(SCENE_SYS_REQUEST, SCENE_REQUEST_PEER, token, 0, 0);
 }
+
+int64_t request_parent(uint64_t token) {
+    return scene_call(SCENE_SYS_REQUEST, SCENE_REQUEST_PARENT, token, 0, 0);
+}

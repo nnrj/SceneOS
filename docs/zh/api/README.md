@@ -17,7 +17,7 @@ API 文档面向驱动、系统服务和应用开发者。现有契约包含启�
 - [进程与系统调用](process.md)
 - [块设备与存储](storage.md)
 - [显示、输入与窗口协议](desktop.md)
-- [AI 操作协议草案](ai-operation-protocol.md)
+- [SceneOS 自动化操作协议](ai-operation-protocol.md)
 - [运行库与动态依赖策略](runtime-linking.md)
 
 稳定版之前 API 允许变化；调用方和双语文档必须随实现同步。

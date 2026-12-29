@@ -14,7 +14,7 @@ Get-Content build/dev/serial.log -Tail 10
 通过 `module_path` 装入该模块。归档不含主机时间戳。内核只借用模块字节，
 索引最多 64 个普通文件，拒绝截断、无尾标、重复名、点路径、链接和越界项。
 
-启动线程开启两个 PIT tick 的时间片，从只读根加载 `/bin/init`。
+启动线程开启两个 PIT tick 的时间片，从只读根加载 `/bin/init` 和[自动化服务](automation.md) `/bin/aid`。
 用户运行库在私有栈读取参数，调用 C 的 `main` 并将返回码传给 `_Exit`。
 初始进程创建并回收 `/bin/echo`，随后等待 `/bin/desktop`。串口依次出现
 

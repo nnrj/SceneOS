@@ -129,7 +129,8 @@
 - [virtio-net、e1000、DHCPv4、ARP、ICMP 和 UDP](../development/network.md)。（QEMU 初版完成，`--network`）
 - [virtio-rng 与 DNS A 记录、别名追查](../api/network.md)。（UDP 初版完成，`--network`）
 - [TCP、DNS 截断回退和双向 Shell 流传输](../development/network.md)。（初版完成，`--network`、`--headless --net`，保留实机与长期验收）
-- AI 服务、结构化操作协议、权限和审计。
+- [用户态 aid、结构化操作、桌面确认和会话审计](../development/automation.md)。（网关初版完成，`--shell`、`--automation`）
+- AI 服务的独立模型、提案隔离与拒识验收，继续完善权限和审计。
 - 动态链接、应用包、并列运行库。
 - 稳定 ABI、自举工具链、旧程序持续兼容。
 - GPU 加速、3D 合成与 VR Shell。
