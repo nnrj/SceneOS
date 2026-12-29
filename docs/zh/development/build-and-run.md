@@ -353,6 +353,10 @@ Dev 使用无日志旧盘，Release 使用带日志新盘。只在首轮核验�
 子进程收到完整的 16 项参数向量。
 `python tools/scenectl.py smoke --block --slow-disk --timeout 20` 复验延迟写入。
 
+运行 `.\run.ps1 --source .\example.c` 后，在 Terminal 运行
+`cc /share/input.c /data/app.spk app 1`、`pkg install /data/app.spk` 和 `pkg run app`。
+[机内自举](native-compiler.md)回归用 `python tools/scenectl.py smoke --toolchain --timeout 120`。
+
 普通终端运行 `abi` 查看本机版本，`abi 51` 显示 `implemented`（退出 0），
 `abi 127` 显示 `absent`（退出 1），无效调用号退出 2。
 `python tools/scenectl.py smoke --shell --timeout 45` 验证[历史程序和 ABI](../project/compatibility-policy.md)、动态链接与 TLS、用户态 Shell、命令流、

@@ -37,6 +37,7 @@ option(SCENEOS_BLOCK_SELF_TEST "Validate ATA PIO on a disposable disk" OFF)
 option(SCENEOS_FILES_SELF_TEST "Validate FAT32 and VFS across two boots" OFF)
 option(SCENEOS_AUDIO_SELF_TEST "Validate HDA playback, mixing and stream lifetime" OFF)
 option(SCENEOS_NETWORK_SELF_TEST "Exercise the IPv4 service with a private Ethernet peer" OFF)
+option(SCENEOS_TOOLCHAIN_SELF_TEST "Build the compiler twice and run a native program in the guest" OFF)
 option(SCENEOS_PACKAGE_SELF_TEST "Validate installation, runtime selection and rollback across boots" OFF)
 option(SCENEOS_SHELL_SELF_TEST "Validate user shell, redirection and pipes" OFF)
 

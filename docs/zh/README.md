@@ -25,6 +25,7 @@
 - [x86-64 Ring 3 专项](development/ring3.md)
 - [启动文件系统与 ELF64 程序](development/user-programs.md)
 - [应用包、并列运行库和回滚](development/packages.md)
+- [机内 C 编译器与自举](development/native-compiler.md)
 
 ## API 文档
 

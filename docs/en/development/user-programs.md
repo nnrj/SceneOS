@@ -70,6 +70,8 @@ pages. The runtime uses C17 `_Thread_local` for `errno`.
 
 ## Dynamic programs
 
+The [native compiler](native-compiler.md) produces dynamic programs and packages in Terminal.
+
 Run `calc '(1.5+2)*3' | cat` in an ordinary Terminal for `10.5`. The static
 desktop calculator and `scene-arithmetic@1` build the same arithmetic source.
 The shell calculator and that library share one `scene-c@1` module per process.

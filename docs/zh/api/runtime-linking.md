@@ -51,6 +51,13 @@ SceneOS 同时支持自包含应用和共享运行库。动态依赖是优化手
   [AMD64 重定位表](https://www.cs.dartmouth.edu/sergey/cs258/ABI/x86-64-abi.pdf#page=72)
   与 [ELF TLS](https://www.akkadia.org/drepper/tls.pdf)。
 
+## 机内编译器输出
+
+[cc](../development/native-compiler.md) 直接生成七个程序头，无节表。
+入口为 `main`，文件头、动态符号、单桶 SysV 哈希、重定位表和字符串只读。
+代码段使用 RIP 相对寻址。动态表和 GOT 位于可写段第一页，绑定后由 RELRO 封闭。
+后续零填充页面保存全局变量。包固定绑定系统 `scene-c@1`，函数经 GLOB_DAT 解析。
+
 ## SCNPKG01 包格式
 
 [用户态包管理器](../development/packages.md)直接从验证过的包字节加载。

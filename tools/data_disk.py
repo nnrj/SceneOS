@@ -175,7 +175,7 @@ def long_name(parts: list[bytes], short: bytes) -> str:
     return struct.pack(f"<{len(units)}H", *units).decode("utf-16le")
 
 
-def verify_volume(path: Path, expected: dict[str, bytes]) -> None:
+def read_volume(path: Path) -> dict[str, bytes]:
     """Read the isolated test volume independently after each VM exits."""
     with path.open("rb") as disk:
         disk.seek(HEADER * SECTOR)
@@ -258,12 +258,16 @@ def verify_volume(path: Path, expected: dict[str, bytes]) -> None:
             return files
 
         contents = directory(2, 0, "")
-        if contents != expected:
-            raise ValueError("Unexpected FAT32 tree or payload after guest file operations")
         allocated = {i for i in range(2, limit) if link(i)}
         if allocated != reached:
             raise ValueError("FAT32 clusters leaked or freed while still reachable")
         print(f"Verified {len(contents)} entries, {len(reached)} clusters and both FAT copies")
+        return contents
+
+
+def verify_volume(path: Path, expected: dict[str, bytes]) -> None:
+    if read_volume(path) != expected:
+        raise ValueError("Unexpected FAT32 tree or payload after guest file operations")
 
 
 def verify_test_file(path: Path) -> None:

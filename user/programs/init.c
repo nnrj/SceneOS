@@ -65,8 +65,10 @@ static int run(int argc, char **argv) {
     }
     return status.code;
 #endif
-#if defined(SCENEOS_FILES_SELF_TEST) || defined(SCENEOS_PACKAGE_SELF_TEST)
-#if defined(SCENEOS_PACKAGE_SELF_TEST)
+#if defined(SCENEOS_FILES_SELF_TEST) || defined(SCENEOS_PACKAGE_SELF_TEST) || defined(SCENEOS_TOOLCHAIN_SELF_TEST)
+#if defined(SCENEOS_TOOLCHAIN_SELF_TEST)
+    const char *test[] = {"/bin/toolchain_test"};
+#elif defined(SCENEOS_PACKAGE_SELF_TEST)
     const char *test[] = {"/bin/package_test"};
 #else
     const char *test[] = {"/bin/files"};

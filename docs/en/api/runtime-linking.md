@@ -68,6 +68,15 @@ archive. `pkg run` uses the search order above.
   [AMD64 relocations](https://www.cs.dartmouth.edu/sergey/cs258/ABI/x86-64-abi.pdf#page=72)
   and [ELF TLS](https://www.akkadia.org/drepper/tls.pdf).
 
+## Native compiler output
+
+[cc](../development/native-compiler.md) emits seven program headers without
+a section table. The entry is `main`. The header, dynamic symbols, single-bucket
+SysV hash, relocations and strings are read-only. Code uses RIP-relative
+addressing. RELRO seals the dynamic table and GOT in the first writable page
+after binding. Zero-filled pages follow for globals. The package pins the system
+`scene-c@1` and resolves functions with GLOB_DAT.
+
 ## SCNPKG01 package format
 
 The [user package manager](../development/packages.md) loads directly from

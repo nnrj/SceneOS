@@ -1,0 +1,204 @@
+/* SceneOS native C compiler. This and the following fragments are also
+ * installed, in order, as one translation unit for native recompilation.
+ * No preprocessing, generated assembler, host libraries or host callbacks. */
+
+char source[131074];
+long cursor;
+long line_no;
+long tok;
+long number_value;
+long identifier;
+long token_start;
+long token_length;
+
+void diagnostic(char *reason) {
+    char digits[20];
+    long end = 20;
+    long n = line_no;
+    while (n) {
+        end = end - 1;
+        digits[end] = (char)('0' + n % 10);
+        n = n / 10;
+    }
+    write_all(2, "cc ", 3);
+    write_all(2, digits + end, (size_t)(20 - end));
+    write_all(2, "  ", 2);
+    write_all(2, reason, strlen(reason));
+    write_all(2, "\n", 1);
+    _Exit(2);
+}
+
+long digit(long c) {
+    return c >= '0' && c <= '9';
+}
+
+long letter(long c) {
+    return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+}
+
+long hex_value(long c) {
+    if (digit(c)) return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return 16;
+}
+
+/* Intern identifiers once. Index zero denotes a miss. */
+char names[131072];
+long names_size;
+long first_name[2048];
+long next_name[4096];
+char *spelling[4096];
+long name_count;
+long intern(char *s, long n) {
+    long i = 0;
+    long h = 0;
+    while (i < n) {
+        h = (h * 33 + s[i]) & 2047;
+        i = i + 1;
+    }
+    i = first_name[h];
+    while (i) {
+        if ((long)strlen(spelling[i]) == n && !memcmp(s, spelling[i], (size_t)n)) return i;
+        i = next_name[i];
+    }
+    if (name_count >= 4095 || names_size + n + 1 > 131072) diagnostic("too many names");
+    name_count = name_count + 1;
+    i = name_count;
+    next_name[i] = first_name[h];
+    first_name[h] = i;
+    spelling[i] = names + names_size;
+    memcpy(spelling[i], s, (size_t)n);
+    names_size = names_size + n + 1;
+    return i;
+}
+
+long escaped(void) {
+    long c = source[cursor];
+    if (!c || c == '\n' || c == '\r') diagnostic("unterminated literal");
+    cursor = cursor + 1;
+    if (c != '\\') return c;
+    c = source[cursor];
+    cursor = cursor + 1;
+    if (c == 'n') return '\n';
+    if (c == 'r') return '\r';
+    if (c == 't') return '\t';
+    if (c == '0') return 0;
+    if (c == '\\' || c == '"' || c == '\'') return c;
+    if (c == 'x') {
+        long a = hex_value(source[cursor]);
+        long b = hex_value(source[cursor + 1]);
+        if (a > 15 || b > 15) diagnostic("expected two hex digits");
+        cursor = cursor + 2;
+        return a * 16 + b;
+    }
+    diagnostic("unknown escape");
+    return 0;
+}
+
+char literal[131072];
+long literal_size;
+void literal_byte(long value) {
+    if (literal_size == 131072) diagnostic("literal pool full");
+    literal[literal_size] = (char)value;
+    literal_size = literal_size + 1;
+}
+
+/* Token 256 is an integer, 257 a string, 258 an identifier. Operators
+ * use their low ASCII byte, plus the second character in the high byte. */
+void advance(void) {
+    long c = 0;
+    while (1) {
+        c = source[cursor];
+        if (c == ' ' || c == '\r' || c == '\t' || c == '\n') {
+            if (c == '\n') line_no = line_no + 1;
+            cursor = cursor + 1;
+        } else if (c == '/' && source[cursor + 1] == '/') {
+            while (source[cursor] && source[cursor] != '\n') cursor = cursor + 1;
+        } else if (c == '/' && source[cursor + 1] == '*') {
+            cursor = cursor + 2;
+            while (source[cursor] != '*' || source[cursor + 1] != '/') {
+                if (!source[cursor]) diagnostic("unterminated comment");
+                if (source[cursor] == '\n') line_no = line_no + 1;
+                cursor = cursor + 1;
+            }
+            cursor = cursor + 2;
+        } else break;
+    }
+    tok = c;
+    token_start = cursor;
+    if (!c) return;
+    cursor = cursor + 1;
+    long d = source[cursor];
+    if (letter(c)) {
+        while (letter(source[cursor]) || digit(source[cursor])) cursor = cursor + 1;
+        token_length = cursor - token_start;
+        identifier = intern(source + token_start, token_length);
+        tok = 258;
+    } else if (digit(c)) {
+        long radix = 10;
+        number_value = c - '0';
+        if (c == '0' && (d == 'x' || d == 'X')) {
+            cursor = cursor + 1;
+            radix = 16;
+            if (hex_value(source[cursor]) >= 16) diagnostic("expected hex digit");
+        } else if (c == '0' && digit(d)) diagnostic("octal numbers unsupported");
+        while (hex_value(source[cursor]) < radix) {
+            long x = hex_value(source[cursor]);
+            if (number_value > (9223372036854775807 - x) / radix) diagnostic("integer overflow");
+            number_value = number_value * radix + x;
+            cursor = cursor + 1;
+        }
+        if (letter(source[cursor])) diagnostic("invalid integer suffix");
+        tok = 256;
+    } else if (c == '\'') {
+        if (d == '\'') diagnostic("empty character");
+        number_value = (char)escaped();
+        if (source[cursor] != '\'') diagnostic("expected closing quote");
+        cursor = cursor + 1;
+        tok = 256;
+    } else if (c == '"') {
+        number_value = literal_size;
+        while (source[cursor] != '"') literal_byte(escaped());
+        literal_byte(0);
+        cursor = cursor + 1;
+        tok = 257;
+    } else if ((d == '=' && (c == '=' || c == '!' || c == '<' || c == '>')) ||
+               (d == c && (c == '&' || c == '|' || c == '<' || c == '>' || c == '+' || c == '-'))) {
+        tok = c + d * 256;
+        cursor = cursor + 1;
+    } else if (c < 32 || c >= 127) diagnostic("invalid source byte");
+}
+
+long is_word(char *s) {
+    return tok == 258 && !strcmp(spelling[identifier], s);
+}
+
+long take(long token) {
+    if (tok != token) return 0;
+    advance();
+    return 1;
+}
+
+long keyword(char *s) {
+    if (!is_word(s)) return 0;
+    advance();
+    return 1;
+}
+
+void need(long token) {
+    if (!take(token)) diagnostic("unexpected token or missing delimiter");
+}
+
+long type_start(void) {
+    return is_word("long") || is_word("int") || is_word("char") || is_word("void") || is_word("size_t");
+}
+
+long name_token(void) {
+    if (tok != 258 || type_start() || is_word("return") || is_word("if") ||
+        is_word("else") || is_word("while") || is_word("for") || is_word("break") ||
+        is_word("continue") || is_word("sizeof")) diagnostic("expected identifier");
+    long id = identifier;
+    advance();
+    return id;
+}

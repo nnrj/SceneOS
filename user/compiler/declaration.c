@@ -1,0 +1,208 @@
+long array_bound(void) {
+    if (!take('[')) return 0;
+    long count = number_value;
+    if (tok != 256 || count < 1 || count > 8388608) diagnostic("invalid array bound");
+    advance();
+    need(']');
+    return count;
+}
+
+void declaration(void) {
+    long t = parse_type();
+    long id = name_token();
+    long count = array_bound();
+    local(id, t, count);
+    if (take('=')) {
+        if (count) diagnostic("array initializer unsupported");
+        local_address(frame);
+        push_value();
+        operand(expression(1));
+        store_at(t);
+    }
+    need(';');
+}
+
+long breaks[4096];
+long exit_count;
+long loops;
+long loop_top;
+
+void statement(void);
+void block(void) {
+    need('{');
+    long previous = scope;
+    scope = locals;
+    while (!take('}')) {
+        if (type_start()) declaration();
+        else statement();
+    }
+    locals = scope;
+    scope = previous;
+}
+
+void loop_body(long head, long done) {
+    long old_top = loop_top;
+    long mark = exit_count;
+    loop_top = head;
+    loops = loops + 1;
+    statement();
+    bind(jump(), head);
+    if (done) bind(done, pc);
+    while (exit_count > mark) {
+        exit_count = exit_count - 1;
+        bind(breaks[exit_count], pc);
+    }
+    loops = loops - 1;
+    loop_top = old_top;
+}
+
+void parse_statement(void) {
+    if (tok == '{') block();
+    else if (keyword("return")) {
+        if (return_type != 4) {
+            operand(expression(1));
+            narrow(return_type);
+        }
+        need(';');
+        pair(0xc9, 0xc3);
+    } else if (keyword("if")) {
+        need('(');
+        operand(expression(1));
+        need(')');
+        long fail = branch(0);
+        statement();
+        if (keyword("else")) {
+            long next = jump();
+            bind(fail, pc);
+            statement();
+            bind(next, pc);
+        } else bind(fail, pc);
+    } else if (keyword("while")) {
+        need('(');
+        long test = pc;
+        operand(expression(1));
+        need(')');
+        loop_body(test, branch(0));
+    } else if (keyword("for")) {
+        need('(');
+        long previous = scope;
+        scope = locals;
+        if (type_start()) declaration();
+        else if (!take(';')) {
+            value(expression(1));
+            need(';');
+        }
+        long test = pc;
+        long limit = 0;
+        if (!take(';')) {
+            operand(expression(1));
+            need(';');
+            limit = branch(0);
+        }
+        long body = jump();
+        long step = pc;
+        if (!take(')')) {
+            value(expression(1));
+            need(')');
+        }
+        bind(jump(), test);
+        bind(body, pc);
+        loop_body(step, limit);
+        locals = scope;
+        scope = previous;
+    } else if (keyword("break")) {
+        if (!loops || exit_count >= 4096) diagnostic("invalid break");
+        breaks[exit_count] = jump();
+        exit_count = exit_count + 1;
+        need(';');
+    } else if (keyword("continue")) {
+        if (!loops) diagnostic("continue outside loop");
+        bind(jump(), loop_top);
+        need(';');
+    } else if (!take(';')) {
+        value(expression(1));
+        need(';');
+    }
+}
+
+void statement(void) {
+    descend();
+    parse_statement();
+    if (stacked) diagnostic("internal stack imbalance");
+    depth = depth - 1;
+}
+
+void function(long id, long ret) {
+    if (imported[id] || (global_type[id] && global_type[id] != -ret)) {
+        diagnostic("conflicting function type");
+    }
+    long i = 0;
+    locals = 0;
+    scope = 0;
+    frame = 0;
+    if (!take(')')) {
+        while (1) {
+            long t = parse_type();
+            if (t == 4 && !i && take(')')) break;
+            if (i == 6) diagnostic("at most six parameters");
+            long parameter = name_token();
+            if (global_type[id] && signature[id * 6 + i] != t) diagnostic("parameter mismatch");
+            signature[id * 6 + i] = t;
+            local(parameter, t, 0);
+            i = i + 1;
+            if (take(')')) break;
+            need(',');
+        }
+    }
+    if (global_type[id] && arity[id] != i) diagnostic("parameter count mismatch");
+    global_type[id] = -ret;
+    arity[id] = i;
+    if (take(';')) return;
+    if (defined[id]) diagnostic("function defined twice");
+    defined[id] = 1;
+    address[id] = pc;
+    return_type = ret;
+    emit(0x55);
+    wide(0x89, 0xe5);
+    wide(0x81, 0xec);
+    long prologue = displacement(0);
+    i = 0;
+    while (i < locals) {
+        save_parameter(i, local_slot[i + 1]);
+        i = i + 1;
+    }
+    need('{');
+    while (!take('}')) {
+        if (type_start()) declaration();
+        else statement();
+    }
+    pair(0x31, 0xc0);
+    pair(0xc9, 0xc3);
+    little(code + prologue, 4, (frame + 15) & -16);
+}
+
+long compile(void) {
+    builtins();
+    advance();
+    while (tok) {
+        long t = parse_type();
+        long id = name_token();
+        if (take('(')) function(id, t);
+        else {
+            if (global_type[id]) diagnostic("duplicate global");
+            global_type[id] = t;
+            long count = array_bound();
+            array_value[id] = count;
+            if (!count) count = 1;
+            address[id] = zero_size;
+            zero_size = (zero_size + width(t) * count + 7) & -8;
+            if (zero_size > 12582912) diagnostic("global storage too large");
+            need(';');
+        }
+    }
+    long entry = intern("main", 4);
+    if (!defined[entry] || global_type[entry] != -2 ||
+        (arity[entry] && (arity[entry] != 2 || signature[entry * 6] != 2 ||
+         signature[entry * 6 + 1] != 17))) diagnostic("expected int main(void) or int main(int argc, char **argv)");
+    return address[entry];
+}

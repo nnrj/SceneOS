@@ -1,0 +1,61 @@
+"""Ship bootstrap inputs and check guest-generated packages without executing them."""
+
+from pathlib import Path
+import re
+import struct
+from hashlib import sha256
+
+if __package__:
+    from . import data_disk, package
+else:
+    import data_disk
+    import package
+
+ROOT = Path(__file__).resolve().parents[1] / "user"
+
+
+def sources() -> dict[str, bytes]:
+    seed = (ROOT / "programs/cc.c").read_text(encoding="utf-8")
+    pieces = re.findall(r'^#include "\.\./compiler/([a-z0-9]+\.c)"$', seed, re.M)
+    if not pieces or set(pieces) != {p.name for p in (ROOT / "compiler").glob("*.c")}:
+        raise ValueError("inconsistent native compiler sources")
+    code = b"\n".join((ROOT / "compiler" / fn).read_bytes() for fn in pieces)
+    return {"share/cc.c": code, "share/primes.c": (ROOT / "examples/primes.c").read_bytes()}
+
+
+def rejected() -> dict[str, bytes]:
+    cases = [
+        b"int main(void) { return 0 }", b"int main(void) { return x; }",
+        b"int main(void) { return 9223372036854775808; }",
+        b"int main(void) { break; }", b"int main(void) { return puts(); }",
+        b"long f(void); int main(void){return f();}", b"/* unfinished",
+        b"int main(void){return " + b"(" * 500 + b"1" + b")" * 500 + b";}",
+        b"int main(void){}\0trailing", b" " * 131073,
+    ]
+    return {f"share/bad{i}.c": text for i, text in enumerate(cases)}
+
+
+def verify(path: Path) -> None:
+    files = data_disk.read_volume(path)
+    expected = {"OUT": b"guest\n", "NEW.C": b'int main(void){puts("guest");return 7;}\n',
+                "PACKAGES": b""}
+    for name, release, outputs in (("self", 1, ["ONE", "TWO"]),
+                                   ("primes", 1, ["SEED", "PRIME"]), ("hello", 2, ["NEW"])):
+        saved = f"PACKAGES/{name.upper()}"
+        image = files.get(outputs[0] + ".SPK", b"")[224:]
+        data = package.pack(name, release, image, bindings={"scene-c@1": "system"})
+        entry, phoff = struct.unpack_from("<QQ", image, 24)
+        ph = [struct.unpack_from("<IIQQQQQQ", image, phoff + i * 56) for i in range(7)]
+        if (tuple(h[0] for h in ph) != (3, 1, 1, 1, 2, 0x6474e552, 0x6474e551)
+                or [h[1] for h in ph[1:4]] != [4, 5, 6] or ph[6][1] != 6
+                or not ph[2][3] <= entry < ph[2][3] + ph[2][5]
+                or ph[3][3] != ph[5][3] or ph[5][6] != 4096
+                or image[512:526] != b"/bin/ld-scene\0"):
+            raise ValueError(f"invalid native PIE layout for {name}")
+        for key in outputs:
+            expected[key + ".SPK"] = data
+        expected[saved] = b""
+        expected[saved + "/00000001.SPK"] = data
+        print(f"Guest package {name} {len(data)} bytes SHA-256 {sha256(data).hexdigest()}")
+    if files != expected:
+        raise ValueError("native build contents or package copies differ")

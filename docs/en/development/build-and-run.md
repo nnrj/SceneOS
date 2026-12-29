@@ -430,6 +430,11 @@ The host separately decodes UTF-16 and verifies aliases, 29 files and directorie
 argument and checks a full 16-entry argument vector inside the child.
 Run `python tools/scenectl.py smoke --block --slow-disk --timeout 20` for delayed writes.
 
+Launch `.\run.ps1 --source .\example.c`. In Terminal run
+`cc /share/input.c /data/app.spk app 1`, `pkg install /data/app.spk` and `pkg run app`.
+Use `python tools/scenectl.py smoke --toolchain --timeout 120` for
+[native bootstrap checks](native-compiler.md).
+
 In Terminal run `abi` to inspect the host ABI. `abi 51` prints `implemented`
 (exit 0), `abi 127` prints `absent` (exit 1), invalid numbers exit 2.
 `python tools/scenectl.py smoke --shell --timeout 45` checks
