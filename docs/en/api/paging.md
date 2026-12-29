@@ -5,9 +5,10 @@ Boolean operations handle 4 KiB pages. Boot calls `scene_paging_init(hhdm_offset
 and `scene_paging_take_ownership()` first. Use ordinary kernel context. Each
 operation holds the memory lock and excludes BSP preemption. Callers manage
 multi-call transactions and physical page lifetimes. APs may change shared
-high-half mappings only. High-half unmap requires invalidation acknowledgments
-from all online CPUs before releasing tables. Only the BSP activates or changes
-private roots. [Parallel jobs](cpu.md) can read an explicit private space
+high-half mappings only. All unmaps wait for invalidation acknowledgments
+from every online CPU before releasing tables. The BSP edits private mappings.
+Each CPU can activate a pinned private root. Handoffs restore the kernel
+root and leave the old stack before the receiving CPU can use the process. [Parallel jobs](cpu.md) can read an explicit private space
 kept live by the caller.
 
 | Interface | Contract |

@@ -65,6 +65,40 @@ int main(void) {
         return 8;
     }
     puts("PCI snapshot ABI and lspci verified");
+    const int available = scene_cpu_available();
+    if (!(available & 1) || available > 255 || scene_cpu_affinity() != available ||
+        scene_set_affinity(0) != -SCENE_EINVAL ||
+        scene_call(SCENE_SYS_AFFINITY, (UINT64_C(1) << 32) | 1U, 0, 0, 0) != -SCENE_EINVAL ||
+        scene_call(SCENE_SYS_AFFINITY, 1, 1, 0, 0) != -SCENE_EINVAL ||
+        scene_call(SCENE_SYS_CPU, 3, 0, 0, 0) != -SCENE_EINVAL ||
+        scene_call(SCENE_SYS_CPU, 0, 1, 0, 0) != -SCENE_EINVAL ||
+        scene_cpu_affinity() != available || run("cpu 8") != 2 || run("cpu 0 missing") != 127 ||
+        run("cpu 0 cpu") || run("cpu 0 /bin/echo pinned | upper > /data/pin") ||
+        !check("/data/pin", "PINNED\n") || unlink("/data/pin")) {
+        return 24;
+    }
+    if (available & 2) {
+        if (run("cpu 1 cpu | upper > /data/pin") || run("cpu 1 sleep 0.02") ||
+            run("cpu 1 /bin/cat /data/pin | cpu 1 cat > /data/pinned") ||
+            scene_cpu_affinity() != available) {
+            return 25;
+        }
+        char expected[64] = "CPU 1\nAVAILABLE";
+        size_t n = strlen(expected);
+        for (unsigned i = 0; i < 8; ++i) {
+            if (available & (1 << i)) {
+                expected[n++] = ' ';
+                expected[n++] = (char)('0' + i);
+            }
+        }
+        memcpy(expected + n, "\nALLOWED 1\n", sizeof("\nALLOWED 1\n"));
+        if (!check("/data/pinned", expected) || unlink("/data/pin") || unlink("/data/pinned")) {
+            return 26;
+        }
+    } else if (run("cpu 1") != 2) {
+        return 27;
+    }
+    puts("CPU affinity, spawn inheritance and pinned pipeline verified");
     const char *args[] = {"/bin/echo"};
     if (spawn_io(1, args, 1, 0) != -SCENE_EBADF ||
         spawn_io(1, args, 0, (int)SCENE_FD_MAX) != -SCENE_EBADF) {

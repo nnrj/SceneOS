@@ -164,7 +164,7 @@ void scene_arch_poll_invalidation(void) {
 
 void scene_smp_invalidate(uintptr_t address) {
     __asm__ volatile ("invlpg (%0)" : : "r"(address) : "memory");
-    if (online == 1U || address < SCENE_USER_LIMIT) {
+    if (online == 1U) {
         return;
     }
     const size_t self = scene_cpu_current();

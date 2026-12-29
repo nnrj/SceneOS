@@ -86,7 +86,9 @@ operations](docs/en/api/heap.md) share a cross-CPU lock and exclude local
 preemption. Callers manage object lifetimes. Use `python tools/scenectl.py
 run --cpus 4` for a four-CPU QEMU desktop. [AP workers](docs/en/api/kernel-threads.md) copy
 large rectangles alongside the BSP. They support local timer preemption, shared
-queue scheduling and migration. User scheduling stays on the BSP.
+queue scheduling and migration. [User processes](docs/en/api/process.md) can run on every
+schedulable CPU. In Terminal use `cpu` to inspect affinity and `cpu 1 calc 1+2`
+to run a child on the second CPU. Shared services still run on the BSP.
 `smoke --smp` checks CPU identity, interrupt routing, cross-CPU release and TLB invalidation.
 Add `--cpus 2 --cpu-slots 8` to exercise six offline MADT slots.
 Normal boot enables two-tick preemption and loads [static ELF64 programs](docs/en/development/user-programs.md)

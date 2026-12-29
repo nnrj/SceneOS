@@ -316,6 +316,10 @@ PIC fallback only activates the BSP. Smoke accepts the same option, for example
 processors copied pixels. The default timeout for multiple CPUs is 25 seconds
 per boot or 75 seconds for the desktop.
 
+In Terminal try `cpu`, `cpu 1 cpu` and `cpu 1 calc 1+2` with multiple CPUs.
+`python tools/scenectl.py smoke --process --cpus 4` checks migration and faults.
+`python tools/scenectl.py smoke --shell --cpus 2` checks pinned children and pipes.
+
 `python tools/scenectl.py smoke --smp` checks [concurrent allocation and TLB
 shootdowns](early-exceptions-and-memory.md), cross-CPU time, [scheduling, migration,
 load distribution, timer recovery and reclamation](kernel-threads.md). Add

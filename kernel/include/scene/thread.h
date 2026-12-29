@@ -58,6 +58,7 @@ struct scene_thread_info {
  * AP by its dense CPU index. The entry must be safe for parallel execution. */
 struct scene_parallel_info {
     uint32_t affinity;
+    uint32_t executed_on;
     uint32_t last_cpu; /* zero before first dispatch */
     uint64_t dispatches;
     uint64_t migrations;
@@ -111,6 +112,11 @@ struct scene_preemption_info {
     uint32_t quantum_ticks;
     uint64_t timer_switches;
     uint64_t deferred_switches;
+    uint64_t user_exports;
+    uint64_t user_returns;
+    uint64_t user_ap_slices;
+    uint64_t user_ap_migrations;
+    uint32_t user_cpu_mask;
 };
 bool scene_thread_preemption_start(uint32_t quantum_ticks);
 bool scene_thread_preemption_stop(void);

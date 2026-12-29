@@ -1,13 +1,15 @@
 # Processors and parallel jobs
 
-Header `<scene/cpu.h>`. The bootstrap processor (BSP) handles user processes
+Header `<scene/cpu.h>`. The bootstrap processor (BSP) manages process state
 and device interrupts. Application processors (APs) run bounded synchronous
 jobs and [preemptible kernel threads](kernel-threads.md) with load distribution,
-migration and affinity. Hotplug remains future work.
+migration and affinity. [User processes](process.md) can move between the
+BSP and preemptible APs. Hotplug remains future work.
 
 - The BSP calls `scene_cpu_init(info)` once with interrupts enabled after
   thread, clock and paging setup. APs have separate execution stacks, GDTs,
-  TSSs, exception stacks and local APICs. They share the kernel CR3 and IDT.
+  TSSs, exception stacks and local APICs. They share the kernel root
+  and IDT, with independent active CR3 values.
   Failure returns `false` and must stop boot to prevent use of a partial set.
 - `scene_cpu_count()` returns the number online, from 1 through 8.
   `scene_cpu_current()` returns a dense index with zero for the BSP.

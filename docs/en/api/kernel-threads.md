@@ -38,10 +38,16 @@ and GS selectors and bases. Kernel code must not depend on user TLS.
   callback returns zero before starting. Slices must keep the supplied context live.
 
 BSP and AP workers can share wait queues, sleep, wake peers and cancel waits.
-Processes, VFS, device control and worker creation and
+Process management, VFS, device control and worker creation and
 collection remain on the BSP. Synchronous AP jobs have no current thread and
 `scene_thread_current()` returns zero there. AP threads must refresh CPU indices
 after potential preemption.
+
+[Process threads](process.md) can execute across CPUs.
+`scene_thread_preemption_get_info` counts transfers to APs in `user_exports`
+and back to the BSP in `user_returns`. Each return accumulates AP timer
+preemptions in `user_ap_slices`, migrations between APs in `user_ap_migrations`
+and the union of visited APs in `user_cpu_mask`. This mask excludes the BSP.
 
 ## BSP interfaces and common operations
 

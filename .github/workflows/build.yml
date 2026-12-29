@@ -230,10 +230,13 @@ jobs:
       - name: Verify x87 and SIMD isolation across local timer preemption
         run: python3 tools/scenectl.py smoke --preset release --process --lapic-scheduler --timeout 20
 
+      - name: Migrate preempted processes, collect remote faults and verify affinity
+        run: python3 tools/scenectl.py smoke --process --cpus 4 --timeout 30
+
       - name: Require both SIMD traps when KVM is accessible
         run: |
           if test -r /dev/kvm && test -w /dev/kvm; then
-            python3 tools/scenectl.py smoke --process --accel kvm --timeout 20
+            python3 tools/scenectl.py smoke --process --cpus 2 --accel kvm --timeout 25
             python3 tools/scenectl.py smoke --programs --accel kvm --timeout 20
           else
             echo "::notice::KVM unavailable. SIMD trap delivery needs a hardware-backed run."
@@ -289,6 +292,9 @@ jobs:
 
       - name: Validate cp, mv, shell pipelines, double arithmetic and redirection
         run: python3 tools/scenectl.py smoke --shell --timeout 15
+
+      - name: Check inherited CPU masks and pinned shell pipelines on virtio-blk
+        run: python3 tools/scenectl.py smoke --preset release --shell --cpus 2 --virtio-disk --lapic-scheduler --timeout 30
 
       - name: Check user sleep and shell pipelines under local APIC scheduling
         run: python3 tools/scenectl.py smoke --shell --lapic-scheduler --timeout 20

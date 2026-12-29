@@ -1,11 +1,11 @@
 # 处理器与并行任务
 
-头文件 `<scene/cpu.h>`。引导处理器（BSP）运行用户进程和设备中断。
+头文件 `<scene/cpu.h>`。引导处理器（BSP）管理进程和设备中断。
 辅助处理器（AP）可执行同步任务和[可抢占内核线程](kernel-threads.md)。
-后者支持多核分配、线程迁移与亲和性，热插拔仍待实现。
+调度器还允许[用户进程](process.md)在 BSP 与可抢占 AP 之间迁移。热插拔仍待实现。
 
 - `scene_cpu_init(info)` 由 BSP 在线程、时钟和分页初始化后、开中断时调用一次。
-  AP 使用独立执行栈、GDT、TSS、异常栈和本地 APIC，共享内核 CR3 与 IDT。
+  AP 使用独立执行栈、GDT、TSS、异常栈和本地 APIC，共享内核根与 IDT，按核选择当前 CR3。
   启动失败返回 `false`，调用方必须终止启动，防止误用部分上线的 CPU。
 - `scene_cpu_count()` 返回在线处理器数，范围为 1 到 8。
   `scene_cpu_current()` 返回连续的内核索引，BSP 为 0。它与硬件 APIC ID 分开。

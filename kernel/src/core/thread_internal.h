@@ -21,7 +21,14 @@ void scene_thread_on_wait_tick(void);
 
 /* Architecture return path only. The tick handler has returned and EOI has
  * completed. Keep interrupts masked until the saved frame is restored. */
-void scene_thread_on_timer_return(void);
+void scene_thread_on_timer_return(bool from_user);
+uint32_t scene_thread_user_cpus(void);
+/* Local thread queries and cross-CPU handoffs require IF clear. */
+uint32_t scene_thread_user_affinity(void);
+void scene_thread_user_service(void);
+void scene_thread_user_return(void);
+/* Ordinary BSP syscall context. */
+bool scene_thread_user_set_affinity(uint64_t mask);
 /* Finish publishing a process exit and switch atomically with IF clear. */
 _Noreturn void scene_thread_exit_locked(void);
 

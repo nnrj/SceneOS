@@ -1,4 +1,6 @@
 #include <scene/arch.h>
+#include <scene/cpu.h>
+#include <scene/interrupts.h>
 #include <scene/log.h>
 #include <scene/paging.h>
 #include <scene/physical.h>
@@ -39,6 +41,9 @@ static scene_pid next_pid = 1;
 static size_t count;
 
 static struct process *current(void) {
+    if (scene_cpu_current() != 0) {
+        return 0;
+    }
     const scene_thread_id id = scene_thread_current();
     for (struct process *p = processes; p != 0; p = p->next) {
         if (p->thread == id) {
@@ -104,6 +109,9 @@ static void start(void *context) {
     if (scene_space_current() != p->space || scene_process_current() != p->pid) {
         scene_panic("Wrong user process context");
     }
+    /* Honor an inherited AP-only mask even for the first user instruction. */
+    scene_arch_interrupts_disable();
+    scene_thread_user_return();
     scene_arch_enter_user(p->image.entry, p->stack, p->pid, p->image.thread_pointer);
 }
 

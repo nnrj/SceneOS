@@ -65,6 +65,7 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float) -> None:
     check("echo serial | upper\r\n", "SERIAL")
     check("calc (1.5+2)*3\n", "10.5")
     check("lspci\r", "0000:00:00.0 8086:29c0 060000 Host bridge")
+    check("cpu 0 cpu\r", "Allowed 0")
     check("exit\x15echo 删除\x08\x7fkept\r", "kept")
     check("exit\x03", "")
     check("mkdir '/data/急救 目录'\r", "")

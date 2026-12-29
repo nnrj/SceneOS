@@ -163,7 +163,9 @@ observable completion criteria.
 - [Cross-CPU monotonic time](../development/interrupts-and-time.md) and TSC startup correction. (initial version complete, long-term drift pending)
 - SMP [kernel dispatch, preemption, migration and load balancing](../development/kernel-threads.md). (initial AP version complete)
 - Mixed BSP/AP wait queues, remote wake and cancellation, sleep and deadlines. (initial version complete, `--smp`)
-- User process migration and shared subsystem concurrency.
+- [Preempted user migration, inherited affinity and remote fault collection](../development/kernel-threads.md).
+  (Initial version complete, `--process --cpus 4` and `--shell --cpus 2`)
+- Improve shared subsystem concurrency. Process management, IPC, files and device services still run on the BSP.
 - USB, audio, and modern storage including AHCI.
 - Network stack with virtio-net or e1000.
 - AI service, structured operations, permissions, and auditing.

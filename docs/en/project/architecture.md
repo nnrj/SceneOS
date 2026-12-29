@@ -162,7 +162,7 @@ calls. The parent waits for and reaps normal and fault exits. Each process
 owns a bounded mailbox. Parent and child can send directly. Other senders
 need the receiver's grant. Workers and user programs share monotonic sleep.
 Kernel join claims ordinary workers exclusively. The process layer collects
-process threads. The BSP preserves x87, MMX and SSE2 on every switch.
+process threads. Each CPU preserves x87, MMX and SSE2 on every switch.
 The switch also preserves FS and GS. Static ELF64 loads initialize PT_TLS for
 the single user thread in each process. Dynamic TLS and scheduling across CPUs
 remain part of dynamic linking and SMP.
@@ -229,7 +229,10 @@ If serial input is unavailable too, init exits and the kernel keeps scheduling.
 [SMP kernel dispatch](../development/kernel-threads.md) in M6 shares worker IDs,
 guarded stacks and reclamation. APs use a common ready set and local timer
 preemption. The [desktop](../api/desktop.md) uses these workers for large blits.
-Private user spaces and device control remain on the BSP.
+User threads carry their private root and guarded stack between CPUs. Each CPU
+tracks its active root. It leaves the old root and stack before publishing
+the next dispatch. The BSP handles process management, IPC, files and devices.
+Affinity applies to user execution. Clock and CPU queries run locally.
 
 M6 matches the [MADT and boot CPU list](../api/boot-contract.md) and selects
 an IOAPIC and local pin by GSI interval. Device interrupts still target the BSP.

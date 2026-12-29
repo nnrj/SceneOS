@@ -116,7 +116,8 @@
 - [跨核单调时间](../development/interrupts-and-time.md)、启动 TSC 偏差测量和校正。（初版完成，长期漂移待验）
 - SMP [内核线程调度、抢占、迁移和负载均衡](../development/kernel-threads.md)。（AP 初版完成）
 - BSP/AP 混合 FIFO、远端唤醒与取消、休眠和截止时间。（初版完成，`--smp`）
-- 继续完善用户进程迁移和共享子系统并发。
+- [用户态抢占迁移、亲和性继承与跨核异常回收](../development/kernel-threads.md)。（初版完成，`--process --cpus 4`、`--shell --cpus 2`）
+- 继续完善共享子系统并发，进程管理、IPC、文件和设备服务仍由 BSP 执行。
 - USB、音频和现代存储，继续推进 AHCI。
 - 网络栈及 virtio-net/e1000。
 - AI 服务、结构化操作协议、权限和审计。

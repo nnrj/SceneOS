@@ -9,6 +9,10 @@ int64_t scene_call(uint64_t number, uint64_t a, uint64_t b, uint64_t c, uint64_t
 _Noreturn void _Exit(int code);
 int64_t getpid(void);
 int64_t getppid(void);
+int scene_cpu_index(void);
+int scene_cpu_available(void);
+int scene_cpu_affinity(void);
+int scene_set_affinity(uint32_t mask);
 int sleep_until(uint64_t deadline_ns);
 void *scene_map(size_t bytes);
 int scene_unmap(void *base);

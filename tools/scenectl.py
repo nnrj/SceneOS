@@ -527,7 +527,7 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
     shutil.copy2(kernel, image_root / "boot" / kernel.name)
     programs = {
         f"bin/{name}": (build_directory / "bin" / f"{name}.elf").read_bytes()
-        for name in ("init", "echo", "sh", "cat", "ls", "lspci", "pwd", "upper", "wc",
+        for name in ("init", "echo", "sh", "cat", "ls", "lspci", "cpu", "pwd", "upper", "wc",
                      "desktop", "terminal", "counter", "sleep", "calc", "mkdir", "rmdir", "rm",
                      "cp", "mv", "calculator", "browse", "settings")
     }
@@ -1136,6 +1136,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "Shell double arithmetic, rounding, errors and pipeline verified",
             "Pipe EOF, broken pipe, backpressure and descriptor cleanup verified",
             "PCI snapshot ABI and lspci verified",
+            "CPU affinity, spawn inheritance and pinned pipeline verified",
             "Interactive shell command stream verified",
         )
     if arguments.files:
@@ -1241,6 +1242,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "User faults isolated from a surviving peer: verified",
             "x87 MMX XMM0-15 state, preemption, #MF and FXSAVE #GP: verified",
             "Distinct FS bases and GS selectors across timer preemption: verified",
+            f"User migration AP mask: {0 if arguments.pic else (1 << arguments.cpus) - 2}",
+            "User affinity, preemption, syscall and fault handoffs: verified",
             "Process stack, root and heap reclamation: verified",
             "User process lifecycle: verified",
         )

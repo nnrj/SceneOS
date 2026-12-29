@@ -60,11 +60,11 @@ Subsequent mappings modify only SceneOS-owned tables.
 Software bit 9 on non-leaf links identifies dynamically created tables. Boot
 cloning clears it and rolls back all allocated pages on failure. Removing a
 4 KiB leaf unlinks empty dynamic tables from the bottom up, including all
-private copies of a shared PML4 link. One BSP switches roots without retaining
+private copies of a shared PML4 link. Each CPU switches roots without retaining
 old PCID translations. After unlinking, `invlpg` precedes table frame release.
 The caller owns the returned data page. See the paging and invalidation
 chapters of [Intel SDM Volume 3](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html).
-Shared high-half unmap also waits for remote invalidations. Huge-page splitting
+Both user and kernel unmaps wait for remote invalidations. Huge-page splitting
 remains future work.
 
 ## Private address spaces

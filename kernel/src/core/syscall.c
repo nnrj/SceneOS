@@ -9,11 +9,14 @@
 #include <scene/vfs.h>
 
 #include "process_internal.h"
+#include "thread_internal.h"
 #include "ipc_internal.h"
 
 int64_t scene_syscall(uint64_t number, uint64_t a, uint64_t b, uint64_t c,
     uint64_t d, uint64_t e, uint64_t f) {
     switch (number) {
+        case SCENE_SYS_AFFINITY:
+            return !(b | c | d | e | f) && scene_thread_user_set_affinity(a) ? 0 : -SCENE_EINVAL;
         case SCENE_SYS_PCI_INFO: {
             if (c != sizeof(struct scene_pci_info) || d || e || f) {
                 return -SCENE_EINVAL;

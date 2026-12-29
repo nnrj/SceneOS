@@ -1,4 +1,5 @@
 #include <scene/arch.h>
+#include <scene/boot.h>
 #include <scene/cpu.h>
 #include <scene/heap.h>
 #include <scene/log.h>
@@ -53,7 +54,7 @@ struct scene_space {
 };
 
 static struct scene_space *spaces;
-static struct scene_space *active;
+static struct scene_space *active[SCENE_BOOT_MAX_CPUS];
 static scene_space_id next_space_id = 1;
 
 #if defined(SCENEOS_SPACE_SELF_TEST) || defined(SCENEOS_PROGRAM_SELF_TEST)
@@ -66,7 +67,11 @@ void scene_test_space_allocation_limit(size_t count) {
 #endif
 
 static uint64_t active_root(void) {
-    return scene_cpu_current() == 0 && active != 0 ? active->root : root_physical_address;
+    const uint64_t flags = scene_arch_interrupts_save();
+    const struct scene_space *space = active[scene_cpu_current()];
+    const uint64_t root = space ? space->root : root_physical_address;
+    scene_arch_interrupts_restore(flags);
+    return root;
 }
 
 static bool is_canonical(uint64_t address) {
@@ -440,8 +445,8 @@ static bool unmap_page(
             mirror_kernel_link(virtual_address, 0);
         }
     }
-    /* Private roots run only on the BSP without retained PCIDs. Kernel
-     * mappings require remote acknowledgments before any frame is reused. */
+    /* User roots migrate without retained PCIDs. Invalidate every online
+     * CPU before reusing a removed frame or intermediate page table. */
     scene_smp_invalidate(virtual_address);
     owned_tables -= count;
     for (size_t i = 0; i < count; ++i) {
@@ -509,7 +514,7 @@ bool scene_paging_map(
 ) {
     const bool acquired = scene_memory_guard_enter();
     const bool mapped = (virtual_address >= SCENE_USER_LIMIT ||
-        (scene_cpu_current() == 0 && active == 0)) &&
+        (scene_cpu_current() == 0 && active[0] == 0)) &&
         map_page(root_physical_address, virtual_address, physical_address, flags);
     scene_memory_guard_leave(acquired);
     return mapped;
@@ -521,7 +526,7 @@ bool scene_paging_map_new(uint64_t virtual_address, uint64_t flags) {
     }
     const bool acquired = scene_memory_guard_enter();
     const bool mapped = (virtual_address >= SCENE_USER_LIMIT ||
-        (scene_cpu_current() == 0 && active == 0)) &&
+        (scene_cpu_current() == 0 && active[0] == 0)) &&
         map_new_page(root_physical_address, virtual_address, flags, 0, 0);
     scene_memory_guard_leave(acquired);
     return mapped;
@@ -530,7 +535,7 @@ bool scene_paging_map_new(uint64_t virtual_address, uint64_t flags) {
 bool scene_paging_unmap(uint64_t virtual_address, uint64_t *physical_address) {
     const bool acquired = scene_memory_guard_enter();
     const bool removed = (virtual_address >= SCENE_USER_LIMIT ||
-        (scene_cpu_current() == 0 && active == 0)) &&
+        (scene_cpu_current() == 0 && active[0] == 0)) &&
         unmap_page(root_physical_address, virtual_address, physical_address);
     scene_memory_guard_leave(acquired);
     return removed;
@@ -569,8 +574,8 @@ size_t scene_paging_owned_table_count(void) {
     return count;
 }
 
-/* All list operations run under BSP scheduling exclusion. Only the scheduler
- * changes active, with IF clear. No IRQ handler looks up or edits a space. */
+/* The memory lock protects the space list. The BSP owns pins through
+ * final reap. Each CPU changes only its own active root with IF clear. */
 static struct scene_space *find_space(scene_space_id id) {
     for (struct scene_space *space = spaces; space != 0; space = space->next) {
         if (space->id == id) {
@@ -642,7 +647,7 @@ bool scene_space_destroy(scene_space_id id) {
         link = &(*link)->next;
     }
     struct scene_space *space = *link;
-    if (space == 0 || space == active || space->pins != 0) {
+    if (space == 0 || space == active[0] || space->pins != 0) {
         scene_memory_guard_leave(acquired);
         return false;
     }
@@ -756,7 +761,11 @@ bool scene_space_write(scene_space_id id, uintptr_t address, const void *buffer,
 }
 
 scene_space_id scene_space_current(void) {
-    return scene_cpu_current() == 0 && active != 0 ? active->id : SCENE_KERNEL_SPACE;
+    const uint64_t flags = scene_arch_interrupts_save();
+    const struct scene_space *space = active[scene_cpu_current()];
+    const scene_space_id id = space ? space->id : SCENE_KERNEL_SPACE;
+    scene_arch_interrupts_restore(flags);
+    return id;
 }
 
 struct scene_space *scene_space_pin(scene_space_id id) {
@@ -778,10 +787,11 @@ void scene_space_unpin(struct scene_space *space) {
 }
 
 void scene_space_switch(struct scene_space *space) {
-    if (active == space) {
+    const size_t cpu = scene_cpu_current();
+    if (active[cpu] == space) {
         return;
     }
     const uint64_t root = space != 0 ? space->root : root_physical_address;
     __asm__ volatile ("mov %0, %%cr3" : : "r"(root | root_control_flags) : "memory");
-    active = space;
+    active[cpu] = space;
 }

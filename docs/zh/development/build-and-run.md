@@ -263,6 +263,10 @@ IRQ 唤醒并消费七个事件（含一个预先缓冲的合成事件）。随�
 多核桌面额外检查参与刷新的 CPU 数。普通多核 smoke 默认每次启动限时 25 秒，
 桌面仍为 75 秒。
 
+多核桌面终端中运行 `cpu`、`cpu 1 cpu` 和 `cpu 1 calc 1+2`。
+`python tools/scenectl.py smoke --process --cpus 4` 检查实际迁移和异常，
+`python tools/scenectl.py smoke --shell --cpus 2` 检查绑定子进程和管道。
+
 `python tools/scenectl.py smoke --smp` 单独验证[并发分配和跨核失效](early-exceptions-and-memory.md)、
 跨核计时以及[线程调度、迁移、负载分配、定时器恢复和回收](kernel-threads.md)。
 硬件虚拟化可用时加 `--accel whpx` 或 `--accel kvm`。

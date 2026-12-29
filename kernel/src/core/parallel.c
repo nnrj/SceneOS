@@ -1,5 +1,6 @@
 #include "thread_private.h"
 #include "thread_internal.h"
+#include "../memory/space_internal.h"
 #include "local_timer_math.h"
 
 #include <scene/boot.h>
@@ -198,6 +199,7 @@ static struct parallel_worker *choose(size_t cpu) {
         if (w->info.last_cpu && w->info.last_cpu != cpu) {
             ++w->info.migrations;
         }
+        w->info.executed_on |= BIT(cpu);
         w->info.last_cpu = (uint32_t)cpu;
         ++w->info.dispatches;
         w->thread->ticks_left = w->quantum;
@@ -229,7 +231,9 @@ bool scene_parallel_dispatch(size_t cpu) {
         __atomic_store_n(&d->last_tick, scene_clock_monotonic_ns(), __ATOMIC_RELEASE);
         d->armed = scene_arch_local_timer_configure(d->reload, true, false);
     }
+    scene_space_switch(w->thread->space);
     scene_arch_context_switch(&d->continuation, &w->thread->continuation);
+    scene_space_switch(0);
 
     /* The worker stack is now inactive, including any suspended IRQ frame.
      * Publish the exit or READY transition only after all worker writes. */
@@ -291,6 +295,12 @@ void scene_parallel_wake(size_t slot) {
     if (mask) {
         wake_idle(mask, scene_cpu_current());
     }
+}
+
+void scene_parallel_service(void) {
+    /* Return the whole continuation to the BSP using the same inactive
+     * stack notification as worker completion. Never reap it here. */
+    scene_parallel_suspend(true);
 }
 
 void scene_parallel_block(void) {

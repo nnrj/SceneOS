@@ -4,6 +4,7 @@
 #include <scene/log.h>
 #include <scene/process.h>
 #include "../../core/process_internal.h"
+#include "../../core/thread_internal.h"
 #include "user.h"
 #if defined(SCENEOS_RING3_SELF_TEST)
 #include "ring3_test.h"
@@ -111,11 +112,14 @@ _Noreturn void scene_arch_exception_dispatch(
     if (frame != 0 && frame->code_segment == SCENE_USER_CS &&
         (uintptr_t)(frame + 1) + 2U * sizeof(uint64_t) == scene_arch_kernel_stack_top() &&
         frame->vector != 2U && frame->vector != 8U && frame->vector != 18U &&
-        scene_process_current() != SCENE_KERNEL_PID) {
+        scene_thread_user_affinity()) {
         uintptr_t address = frame->instruction_pointer;
         if (frame->vector == 14U) {
             __asm__ volatile ("mov %%cr2, %0" : "=r"(address));
         }
+        /* CR2 is local to the faulting processor. Read it before migrating
+         * the suspended exception frame back to the process service CPU. */
+        scene_thread_user_service();
         scene_process_fault((uint32_t)frame->vector, frame->error_code, address);
     }
     scene_log_line("");

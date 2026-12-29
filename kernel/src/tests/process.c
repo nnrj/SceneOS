@@ -93,6 +93,11 @@ static void wait_worker(void *context) {
 }
 
 static bool exercises(void) {
+    const uint32_t aps = scene_thread_parallel_cpus();
+    struct scene_preemption_info before;
+    if (!scene_thread_preemption_get_info(&before) || before.user_returns != before.user_exports) {
+        return false;
+    }
     scene_space_id a;
     scene_space_id b;
     scene_pid first;
@@ -106,7 +111,9 @@ static bool exercises(void) {
         return false;
     }
     struct scene_preemption_info info;
-    if (!scene_thread_preemption_get_info(&info) || info.timer_switches < 2U) {
+    if (!scene_thread_preemption_get_info(&info) ||
+        info.timer_switches - before.timer_switches < 2U ||
+        (aps && info.user_exports - before.user_exports < 2U)) {
         return false;
     }
     scene_log_line("User syscalls and preempted private busy loops: verified");
@@ -174,6 +181,15 @@ static bool exercises(void) {
     scene_log_line("User faults isolated from a surviving peer: verified");
     scene_log_line("x87 MMX XMM0-15 state, preemption, #MF and FXSAVE #GP: verified");
     scene_log_line("Distinct FS bases and GS selectors across timer preemption: verified");
+    if (!scene_process_spawn(load, &(struct image){12, &a}, &first) ||
+        !collect(first, &status) || status.fault || status.code != (int32_t)first ||
+        !scene_thread_preemption_get_info(&info) || info.user_exports != info.user_returns ||
+        info.user_cpu_mask != aps || (aps && info.user_ap_slices == before.user_ap_slices) ||
+        (!aps && info.user_exports) || scene_thread_count() != 1U || scene_process_count()) {
+        return false;
+    }
+    scene_log_u64("User migration AP mask: ", info.user_cpu_mask);
+    scene_log_line("User affinity, preemption, syscall and fault handoffs: verified");
     return true;
 }
 

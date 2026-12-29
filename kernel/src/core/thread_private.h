@@ -28,6 +28,7 @@ struct thread {
     struct scene_wait_queue join_waiters;
     size_t joining;
     bool claimed;
+    uint32_t user_mask;
     bool process_owned;
     bool parallel;
 };
@@ -42,6 +43,7 @@ bool scene_parallel_info(size_t slot, struct scene_parallel_info *info);
 struct thread *scene_parallel_current(size_t cpu);
 void scene_parallel_complete(size_t slot);
 void scene_parallel_suspend(bool exiting);
+void scene_parallel_service(void);
 void scene_parallel_block(void);
 void scene_parallel_wake(size_t slot);
 void scene_parallel_defer_end(void);

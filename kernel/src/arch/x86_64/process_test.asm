@@ -96,6 +96,32 @@ scene_process_test_begin:
     cmp rax, r13
     jb .failure
     call .check_fx
+    cmp dword [rbx], 0
+    je .busy
+    xor esi, esi
+    xor edx, edx
+    xor r10d, r10d
+    xor r8d, r8d
+    xor r9d, r9d
+    mov edi, 1
+    mov eax, 43
+    int 0x81
+    test eax, 1
+    jz .failure
+    cmp dword [rbx], 12
+    je .visit_cpus
+    ; Fault on an AP whenever one is schedulable. Do not let the service
+    ; handoff overwrite the faulting CPU's CR2, MXCSR or exception frame.
+    and eax, -2
+    jz .select_fault
+    mov edi, eax
+    call .pin
+    xor edi, edi
+    mov eax, 43
+    int 0x81
+    test rax, rax
+    jz .failure
+.select_fault:
     mov eax, [rbx]
     cmp eax, 1
     je .write_code
@@ -119,6 +145,8 @@ scene_process_test_begin:
     je .xgetbv
     cmp eax, 11
     je .misaligned_fx
+    jmp .failure
+.busy:
     mov [rbx + 8], r12
     ; No traps or voluntary switches until the test driver releases us.
 .spin:
@@ -133,6 +161,64 @@ scene_process_test_begin:
     jne .failure
     mov eax, 1
     int 0x81
+.pin:
+    mov eax, 44
+    int 0x81
+    test rax, rax
+    jnz .failure
+    call .check_fx
+    ret
+.visit_cpus:
+    mov r13d, eax
+.visit:
+    bsf ebp, r13d
+    btr r13d, ebp
+    xor edi, edi
+    bts edi, ebp
+    call .pin
+    mov edi, 2
+    mov eax, 43
+    int 0x81
+    xor ecx, ecx
+    bts ecx, ebp
+    cmp rax, rcx
+    jne .failure
+    call .check_cpu
+    mov eax, 2
+    int 0x81
+    cmp rax, r12
+    jne .failure
+    call .check_cpu
+    mov eax, 3
+    int 0x81
+    test rax, rax
+    jnz .failure
+    call .check_cpu
+    cmp ebp, 1
+    jne .advance
+    ; Stay on an AP past a complete time slice without a service round trip.
+    mov eax, 4
+    int 0x81
+    lea r11, [rax + 50000000]
+.delay:
+    mov eax, 4
+    int 0x81
+    cmp rax, r11
+    jb .delay
+    call .check_cpu
+.advance:
+    test r13d, r13d
+    jnz .visit
+    mov rdi, r12
+    mov eax, 1
+    int 0x81
+.check_cpu:
+    xor edi, edi
+    mov eax, 43
+    int 0x81
+    cmp rax, rbp
+    jne .failure
+    jmp .check_fx
 .failure:
     mov edi, -1
     mov eax, 1

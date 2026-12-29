@@ -89,6 +89,14 @@ rounds check resources after normal exits, faults and orphan reaping.
 
 ## User shell
 
+`cpu` prints the current CPU, available CPUs and [allowed CPUs](../api/process.md).
+`cpu 0` pins itself before printing. Boot with `--cpus 4` and try `cpu 1 cpu`.
+The child should print `CPU 1` and `Allowed 1`. In `cpu 1 calc 1+2 | cat`
+the calculator runs on logical CPU 1 and the shell keeps its original mask.
+Names containing a slash are paths. Others resolve under `/bin`. Invalid
+indices return 2, launch failures 127 and child faults 1. Otherwise the
+command returns the child's exit code.
+
 `lspci` lists [PCI functions](pci.md) discovered at boot. Try `lspci | upper`
 or `lspci > /data/pci.txt`. The command reads a boot snapshot with no
 configuration writes or hotplug refresh.

@@ -34,6 +34,22 @@ int64_t getppid(void) {
     return scene_call(SCENE_SYS_GETPPID, 0, 0, 0, 0);
 }
 
+int scene_cpu_index(void) {
+    return (int)scene_call(SCENE_SYS_CPU, SCENE_CPU_CURRENT, 0, 0, 0);
+}
+
+int scene_cpu_available(void) {
+    return (int)scene_call(SCENE_SYS_CPU, SCENE_CPU_AVAILABLE, 0, 0, 0);
+}
+
+int scene_cpu_affinity(void) {
+    return (int)scene_call(SCENE_SYS_CPU, SCENE_CPU_AFFINITY, 0, 0, 0);
+}
+
+int scene_set_affinity(uint32_t mask) {
+    return (int)scene_call(SCENE_SYS_AFFINITY, mask, 0, 0, 0);
+}
+
 int sleep_until(uint64_t deadline_ns) {
     return (int)scene_call(SCENE_SYS_SLEEP_UNTIL, deadline_ns, 0, 0, 0);
 }

@@ -34,6 +34,8 @@ static size_t worker_capacity;
 static bool initialized;
 static bool in_idle;
 static size_t current_slot;
+static struct thread *pending_export;
+static struct thread *local_thread(void);
 static size_t thread_count;
 static scene_thread_id next_id;
 static struct scene_preemption_info preemption;
@@ -262,6 +264,18 @@ static void switch_to(size_t next, enum scene_thread_state previous_state) {
     current_slot = next;
     scene_space_switch(selected->space);
     scene_arch_context_switch(&previous->continuation, &selected->continuation);
+    /* Export always switches to the already suspended bootstrap worker.
+     * The resumed call may also belong to an AP. Never inspect BSP state
+     * from a migrated continuation. */
+    if (scene_cpu_current() == 0 && pending_export) {
+        struct thread *out = pending_export;
+        pending_export = 0;
+        if (current_slot || out == previous) {
+            scene_panic("Process export missed bootstrap");
+        }
+        scene_parallel_publish(out->slot, out, out->user_mask & scene_thread_parallel_cpus(),
+            preemption.quantum_ticks);
+    }
 }
 
 static void release_stack(uintptr_t bottom, size_t pages) {
@@ -376,6 +390,9 @@ static bool create_worker(
     created->join_waiters = (struct scene_wait_queue){0};
     created->joining = 0;
     created->claimed = false;
+    const struct thread *parent = thread_at(current_slot);
+    created->user_mask = !process_owned ? 0 :
+        (parent->process_owned ? parent->user_mask : scene_thread_user_cpus());
     created->process_owned = process_owned;
     created->parallel = affinity != 0;
     *id = next_id++;
@@ -454,6 +471,20 @@ void scene_parallel_complete(size_t slot) {
     struct thread *target = thread_at(slot);
     if (!target->parallel || target->info.state != SCENE_THREAD_RUNNING) {
         scene_panic("Invalid parallel completion");
+    }
+    if (target->process_owned) {
+        /* An AP returns an intact syscall or exception frame to its owner.
+         * Exit and orphan collection always execute later on the BSP. */
+        struct scene_parallel_info info;
+        (void)scene_parallel_info(slot, &info);
+        scene_parallel_remove(slot);
+        target->parallel = false;
+        target->info.state = SCENE_THREAD_READY;
+        ++preemption.user_returns;
+        preemption.user_ap_slices += info.timer_switches;
+        preemption.user_ap_migrations += info.migrations;
+        preemption.user_cpu_mask |= info.executed_on;
+        return;
     }
     target->info.state = SCENE_THREAD_EXITED;
     if (target->claimed) {
@@ -547,7 +578,70 @@ static void rotate_worker(bool deferred) {
     switch_to(next, SCENE_THREAD_READY);
 }
 
-void scene_thread_on_timer_return(void) {
+uint32_t scene_thread_user_cpus(void) {
+    return scene_thread_parallel_cpus() | 1U;
+}
+
+uint32_t scene_thread_user_affinity(void) {
+    struct thread *thread = local_thread();
+    return thread && thread->process_owned ? thread->user_mask : 0;
+}
+
+bool scene_thread_user_set_affinity(uint64_t mask) {
+    if (!mask || (mask & ~(uint64_t)scene_thread_user_cpus()) ||
+        scene_cpu_current() || !scene_arch_interrupts_enabled()) {
+        return false;
+    }
+    const uint64_t flags = scene_arch_interrupts_save();
+    struct thread *thread = thread_at(current_slot);
+    const bool ok = thread->process_owned && !thread->preempt_depth;
+    if (ok) {
+        thread->user_mask = (uint32_t)mask;
+    }
+    scene_arch_interrupts_restore(flags);
+    return ok;
+}
+
+/* A process has one private root and one kernel stack for its entire
+ * lifetime. The old CPU drops CR3 and leaves the stack before another
+ * dispatcher can publish the continuation. No kernel pointers cross ABI. */
+static void export_user(struct thread *thread) {
+    if (pending_export || thread->preempt_depth || thread->parallel ||
+        !thread->process_owned || !thread->space || scene_arch_interrupts_enabled() ||
+        !(thread->user_mask & scene_thread_parallel_cpus())) {
+        scene_panic("Invalid user migration");
+    }
+    ++preemption.user_exports;
+    pending_export = thread;
+    thread->parallel = true;
+    switch_to(0, SCENE_THREAD_RUNNING);
+}
+
+void scene_thread_user_return(void) {
+    if (scene_cpu_current() == 0) {
+        struct thread *thread = thread_at(current_slot);
+        if (thread->process_owned && !(thread->user_mask & 1U)) {
+            export_user(thread);
+        }
+    }
+}
+
+/* AP trap handlers must return home before touching BSP service state. */
+void scene_thread_user_service(void) {
+    if (scene_cpu_current()) {
+        struct thread *thread = local_thread();
+        if (!thread || !thread->process_owned || !thread->parallel ||
+            scene_arch_interrupts_enabled()) {
+            scene_panic("Invalid process service handoff");
+        }
+        scene_parallel_service();
+        if (scene_cpu_current() || thread_at(current_slot) != thread || thread->parallel) {
+            scene_panic("Process returned on wrong CPU");
+        }
+    }
+}
+
+void scene_thread_on_timer_return(bool from_user) {
     if (preemption.quantum_ticks == 0 || current_slot == 0) {
         return;
     }
@@ -558,7 +652,13 @@ void scene_thread_on_timer_return(void) {
     if (thread->ticks_left == 0 && thread->preempt_depth == 0) {
         /* The full interrupted register frame remains on this worker's stack.
          * Once selected again, unwind through the original interrupt return. */
-        rotate_worker(false);
+        if (from_user && thread->process_owned &&
+            (thread->user_mask & scene_thread_parallel_cpus())) {
+            ++preemption.timer_switches;
+            export_user(thread);
+        } else {
+            rotate_worker(false);
+        }
     }
 }
 

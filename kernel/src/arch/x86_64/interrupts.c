@@ -7,7 +7,9 @@
 #include "../../core/process_internal.h"
 #include "user.h"
 
+#include <scene/abi.h>
 #include <scene/arch.h>
+#include <scene/clock.h>
 #include <scene/cpu.h>
 #include <scene/descriptors.h>
 #include <scene/log.h>
@@ -276,13 +278,33 @@ void scene_arch_interrupt_dispatch(
         scene_panic("Invalid hardware user frame");
     }
     if (frame->vector == SCENE_SYSCALL_VECTOR) {
-        if (!user || scene_process_current() == SCENE_KERNEL_PID) {
-            scene_panic("System call outside a user process");
+        /* Scalar queries need no mutable process or device state and can
+         * sample the actual execution CPU without first returning home. */
+        if (user && scene_thread_user_affinity() &&
+            (frame->rax == SCENE_SYS_CPU || frame->rax == SCENE_SYS_CLOCK_NS)) {
+            if (frame->rax == SCENE_SYS_CLOCK_NS) {
+                frame->rax = scene_clock_monotonic_ns();
+            } else if (frame->rsi || frame->rdx || frame->r10 || frame->r8 || frame->r9) {
+                frame->rax = (uint64_t)-SCENE_EINVAL;
+            } else {
+                switch (frame->rdi) {
+                    case SCENE_CPU_CURRENT: frame->rax = scene_cpu_current(); break;
+                    case SCENE_CPU_AVAILABLE: frame->rax = scene_thread_user_cpus(); break;
+                    case SCENE_CPU_AFFINITY: frame->rax = scene_thread_user_affinity(); break;
+                    default: frame->rax = (uint64_t)-SCENE_EINVAL; break;
+                }
+            }
+        } else {
+            scene_thread_user_service();
+            if (!user || scene_process_current() == SCENE_KERNEL_PID) {
+                scene_panic("System call outside a user process");
+            }
+            scene_arch_interrupts_enable();
+            frame->rax = (uint64_t)scene_syscall(frame->rax, frame->rdi, frame->rsi,
+                frame->rdx, frame->r10, frame->r8, frame->r9);
+            scene_arch_interrupts_disable();
+            scene_thread_user_return();
         }
-        scene_arch_interrupts_enable();
-        frame->rax = (uint64_t)scene_syscall(frame->rax, frame->rdi, frame->rsi,
-            frame->rdx, frame->r10, frame->r8, frame->r9);
-        scene_arch_interrupts_disable();
     } else if (frame->vector == SCENE_TLB_VECTOR) {
         scene_arch_poll_invalidation();
         scene_arch_apic_eoi();
@@ -306,13 +328,13 @@ void scene_arch_interrupt_dispatch(
         if (cpu) {
             scene_arch_apic_eoi();
             scene_parallel_tick(cpu, false, true);
-            return;
-        }
-        const bool tick = scene_local_timer_on_interrupt();
-        scene_arch_apic_eoi();
-        scene_local_timer_after_eoi();
-        if (tick && (frame->flags & (UINT64_C(1) << 9U)) != 0) {
-            scene_thread_on_timer_return();
+        } else {
+            const bool tick = scene_local_timer_on_interrupt();
+            scene_arch_apic_eoi();
+            scene_local_timer_after_eoi();
+            if (tick && (frame->flags & (UINT64_C(1) << 9U)) != 0) {
+                scene_thread_on_timer_return(user);
+            }
         }
     } else if (frame->vector >= SCENE_PIC_IRQ_BASE &&
         frame->vector < SCENE_PIC_IRQ_BASE + SCENE_PIC_IRQ_COUNT) {
@@ -335,12 +357,13 @@ void scene_arch_interrupt_dispatch(
         /* EOI before suspending either kind of frame on the worker stack. */
         if (handled && irq == 0 && (frame->flags & (UINT64_C(1) << 9U)) != 0 &&
             scene_local_timer_accept_pit()) {
-            scene_thread_on_timer_return();
+            scene_thread_on_timer_return(user);
         }
     }
     if (user && (frame->stack_pointer >= SCENE_USER_LIMIT ||
         frame->instruction_pointer >= SCENE_USER_LIMIT)) {
         /* A user-controlled noncanonical RSP must never fault in kernel IRET. */
+        scene_thread_user_service();
         scene_process_fault(13U, 0, frame->instruction_pointer);
     }
 }

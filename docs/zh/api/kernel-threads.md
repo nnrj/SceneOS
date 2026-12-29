@@ -28,8 +28,13 @@ BSP 初始化要求 x87、MMX、FXSR、SSE 和 SSE2。每条线程有独立的�
   调用环境或函数无效时返回 0。分块不得释放传入的上下文。
 
 BSP 与 AP 工作线程可以在同一队列等待、休眠、唤醒和取消等待。
-进程、VFS、设备控制和线程创建及回收接口仍归 BSP。AP 同步任务无当前线程，
+进程管理、VFS、设备控制和线程创建及回收接口仍归 BSP。AP 同步任务无当前线程，
 执行期间 `scene_thread_current()` 返回 0。AP 线程不要跨可抢占点缓存当前核索引。
+
+[用户进程](process.md)的线程可跨核运行。`scene_thread_preemption_get_info` 的
+`user_exports` 和 `user_returns` 分别累计交给 AP 与回到 BSP 的次数。
+回到 BSP 时汇总 AP 定时抢占次数 `user_ap_slices`、AP 间迁移次数
+`user_ap_migrations` 和使用过的 AP 掩码 `user_cpu_mask`。掩码不含 BSP。
 
 ## BSP 接口与通用操作
 

@@ -47,6 +47,13 @@
 #define SCENE_SYS_FS_GUARDED 40
 #define SCENE_SYS_DIR_INDEX 41
 #define SCENE_SYS_PCI_INFO 42
+#define SCENE_SYS_CPU 43
+#define SCENE_SYS_AFFINITY 44
+
+/* CPU returns one nonnegative scalar. AFFINITY changes only the caller. */
+#define SCENE_CPU_CURRENT 0U
+#define SCENE_CPU_AVAILABLE 1U
+#define SCENE_CPU_AFFINITY 2U
 
 /* Immutable boot inventory. No configuration-space or BAR addresses. */
 #define SCENE_PCI_HAS_MSI 1U

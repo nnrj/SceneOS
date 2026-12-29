@@ -11,8 +11,8 @@ PIT is the default.
 After [CPU discovery](../api/cpu.md) and [clock alignment](interrupts-and-time.md),
 each AP measures its local timer over 15 ms of monotonic time to derive a
 periodic reload near 100 Hz. APs without calibration can still run synchronous
-jobs. The shared AP ready set accepts explicitly parallel kernel workers.
-Ordinary creation, private roots and processes stay on the BSP. See the
+jobs. The shared AP ready set accepts parallel kernel workers and migrating
+processes. Ordinary kernel threads stay on the BSP. See the
 [API restrictions](../api/kernel-threads.md).
 
 The BSP publishes the slot after mapping its stack and setting its ID and
@@ -30,6 +30,34 @@ deferred switches. Save registers, floating-point and segment state and return t
 the dispatcher stack before republishing READY or setting a completion bit.
 The BSP consumes completion bits on work IPIs or explicit checks, then notifies
 joiners. Migration and reclamation require an inactive stack.
+
+### User migration
+
+A timer interrupt from user mode can expire a BSP quantum and move an
+eligible process to the AP ready set. An AP-only mask also forces a handoff
+before the first user instruction and on return from BSP services. The BSP
+resumes its bootstrap stack and kernel root before publishing the suspended
+context. An AP loads the private root and privilege stack top, then resumes
+the original stack. Subsequent quanta can move between eligible APs. Each
+process still owns a single thread whose pin holds the root until reaping.
+Unmapping waits for every online CPU to acknowledge invalidation.
+
+CPU and monotonic clock queries return directly. Other calls and synchronous
+user faults preserve the entire frame. The faulting CPU reads CR2 first for
+page faults. The AP leaves the private root and stack before sending a
+completion bit and IPI. The BSP sets the thread READY and resumes service,
+including blocking or exiting. Process cleanup, IPC, file and device control
+remain serialized on the BSP.
+
+`python tools/scenectl.py smoke --process --cpus 4` runs twice. Both private
+busy loops must migrate under preemption. Fault cases run on APs and check
+fault addresses and peer survival. The test binds to every available CPU,
+checking the actual CPU, clock, TLS, segment and floating-point state across
+yields and identity queries. Reaping checks AP timer slices, CPU coverage,
+balanced handoffs, free pages and heap usage. Single-CPU and PIC runs require
+zero AP transfers.
+
+### Kernel concurrency regression
 
 `python tools/scenectl.py smoke --smp --cpus 8` runs two workers on one AP to
 test busy-loop preemption, nested deferral and synchronous job insertion. It

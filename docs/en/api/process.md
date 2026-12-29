@@ -43,8 +43,8 @@ It starts at zero. Success leaves the previous value intact.
 See `include/scene/abi.h` for shared numbers. On x86-64 use `int 0x81` with
 the number in RAX and arguments in RDI, RSI, RDX, R10, R8 and R9. RAX returns
 the result or a negative error. Unknown calls return -38. The kernel checks the
-hardware entry frame, enables interrupts during the call and masks them for
-return. The focused `int 0x80` gate is absent in ordinary and process builds.
+hardware entry frame. CPU and clock queries keep interrupts masked.
+Other calls enable interrupts during execution and mask them again for return. The focused `int 0x80` gate is absent in ordinary and process builds.
 
 | Number | Name | Behavior |
 | --- | --- | --- |
@@ -72,6 +72,8 @@ return. The focused `int 0x80` gate is absent in ordinary and process builds.
 | 38 | UNMAP | Exact base of a live anonymous region, releases the entire region and returns zero |
 | 39–41 | FS_REVISION, FS_GUARDED, DIR_INDEX | See [revision and conditional operations](storage.md) |
 | 42 | PCI_INFO | [Read a 16-byte PCI boot record by index](pci.md) |
+| 43 | CPU | Selector 0 returns the executing CPU index, 1 the available mask and 2 the caller's affinity |
+| 44 | AFFINITY | Replace the caller's user execution mask with a nonempty subset of available CPUs, returning zero |
 
 Pass zero for unused arguments. Each process can hold up to 32 regions of
 1 byte through 16 MiB each. Total rounded to 4096 bytes per region cannot
@@ -89,6 +91,20 @@ Pointers and strings are copied before spawning. A missing file returns -2,
 oversized arguments -7 and loader failure -8. Non-child or duplicate waits
 return -10. Invalid output returns -14 and preserves status for retry. FDs 1
 and 2 initially connect to serial. See [user programs](../development/user-programs.md).
+
+## Process affinity
+
+`scene_cpu_index()` samples a logical index with zero for the BSP. A task with
+multiple allowed CPUs can move immediately after the sample.
+`scene_cpu_available()` and `scene_cpu_affinity()` return the schedulable and
+allowed masks. On success `scene_set_affinity(mask)` takes effect before the
+next user instruction. Kernel services may run on the BSP regardless of mask.
+Kernel-launched programs start with all schedulable CPUs. Both `spawn` and
+`spawn_io` copy the parent's current mask. A child can change its own mask
+independently. Affinity offers no privilege separation. Calls 43 and 44 require
+unused arguments to be zero. Invalid selectors, reserved arguments, empty masks
+and unavailable bits return `-SCENE_EINVAL` and leave the mask unchanged.
+Only bit zero is available on a single CPU or in PIC mode.
 
 ## Interprocess messages
 
