@@ -12,7 +12,7 @@ files. While preparing media, `scenectl.py` sorts the programs by name and
 writes an uncompressed [CPIO newc](https://docs.kernel.org/driver-api/early-userspace/buffer-format.html)
 archive at `/boot/initramfs.cpio`. The [Limine configuration](https://github.com/Limine-Bootloader/Limine/blob/trunk/CONFIG.md)
 loads it via `module_path`. The archive omits host timestamps. The kernel
-borrows module bytes and indexes up to 64 regular files, rejecting truncation,
+borrows module bytes and indexes up to 128 regular files, rejecting truncation,
 missing trailers, duplicates, dot components, links and out-of-range records.
 
 Bootstrap enables two-tick PIT slices and loads `/bin/init` and the
@@ -80,6 +80,10 @@ direct dependency using `scene_needs(target library)`. Add programs to `bin/`
 and libraries to `share/` in the archive builder. The targets use PIC, SysV
 hashing, eager binding, a non-executable stack and RELRO. Use default visibility
 and distinct public symbol names under the [startup ABI](../api/runtime-linking.md).
+
+Keep [historical fixtures](../project/compatibility-policy.md) byte-identical when
+editing public headers, libraries or loaders. `--shell` checks declarations with
+Clang and parses actual dynamic exports before loading old programs from the archive.
 
 `python tools/scenectl.py smoke --shell --cpus 4 --timeout 45` checks real pipelines,
 transitive calls, constructors, reverse finalization, multi-page zero fill, TLS

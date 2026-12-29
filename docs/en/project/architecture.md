@@ -189,6 +189,10 @@ the single migratable user thread in each process. The [user linker](../api/runt
 lays out PIE and library TLS in that process. It resolves symbols and seals
 code and RELRO before running constructors or calling the entry.
 
+The kernel reports call numbers via [ABI discovery](../api/process.md). Libraries
+version their SONAMEs. [Compatibility checks](compatibility-policy.md) cover
+target declarations, dynamic exports and runtime behavior.
+
 Limine supplies a [boot filesystem](../development/user-programs.md) as a
 separate module. The kernel indexes read-only files, maps static ELF64 segments
 and builds the argument stack. The runtime calls `main` from `_start`.

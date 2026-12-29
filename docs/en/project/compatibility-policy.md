@@ -8,6 +8,23 @@
   same change.
 - Unreleased interfaces do not accumulate permanent compatibility burden.
 
+## x86-64 development baseline
+
+Version 1.0 in [ABI discovery](../api/process.md) identifies an interface family.
+SceneOS is still in development. [abi-v1.json](../../../compat/x86_64/abi-v1.json)
+pins 332 constants, size, alignment, field offsets and widths for 20 structures,
+61 library exports and additional public declarations. Append new calls, keep
+assigned numbers and test additions. Document migrations and legacy results
+for breaking changes.
+
+The [fixture inventory](../../../compat/x86_64/fixtures.json) gives source commits
+and SHA-256 hashes. Three static programs were rebuilt once from `7bf2113` sources,
+headers, startup, libc and linker script. The dynamic calculator and units v1
+package preserve Release artifacts from `09c9bad`. CI feeds those fixed bytes to
+`--shell` and checks pipelines, redirection, error exits, arithmetic, installation
+and unit conversion. Historical applications, configuration and window behavior
+are only partially covered.
+
 ## From 1.0 onward
 
 - The system-call ABI primarily grows instead of changing.

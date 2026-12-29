@@ -185,5 +185,6 @@ observable completion criteria.
 - [Packages, side-by-side runtimes, installation, selection and rollback](../development/packages.md).
   Initial single-user version. `--packages` checks interruption recovery and two
   incompatible ABIs. Publisher verification and a management UI remain.
-- Stable ABI, self-hosting toolchain, and continuous legacy compatibility.
+- [Stable ABI and continuous legacy compatibility](compatibility-policy.md). x86-64 discovery and frozen fixtures in place. Stable release and wider app and data coverage remain.
+- Self-hosting toolchain.
 - GPU acceleration, 3D composition, and a VR shell.

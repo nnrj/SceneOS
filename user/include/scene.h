@@ -7,6 +7,7 @@
 
 int64_t scene_call(uint64_t number, uint64_t a, uint64_t b, uint64_t c, uint64_t d);
 _Noreturn void _Exit(int code);
+int scene_abi_query(struct scene_abi_info *info);
 int64_t getpid(void);
 int64_t getppid(void);
 int scene_cpu_index(void);

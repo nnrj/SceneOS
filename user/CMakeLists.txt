@@ -30,6 +30,7 @@ endfunction()
 
 scene_user_program(init)
 scene_user_program(echo)
+scene_user_program(abi)
 scene_user_program(sh)
 scene_user_program(cat)
 scene_user_program(ls)

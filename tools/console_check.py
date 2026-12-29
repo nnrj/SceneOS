@@ -105,6 +105,7 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
         check("net info\r", "Network unavailable")
         check("ai net\r", prefix + 'false,"error":"unavailable"}')
     check("echo serial | upper\r\n", "SERIAL")
+    check("abi 51\r", "implemented")
     check("calc (1.5+2)*3\n", "10.5")
     check("pkg install /share/units1.spk\r", "units 1")
     check("pkg run units 1 mi km | cat\r", "1.609344")

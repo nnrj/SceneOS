@@ -4,6 +4,7 @@
 #include <scene/nic.h>
 #include <scene/entropy.h>
 #include <scene/pci.h>
+#include <scene/physical.h>
 #include <scene/clock.h>
 #include <scene/display.h>
 #include <scene/process.h>
@@ -19,6 +20,7 @@
 /* Only services synchronized for AP execution may stay on the caller's CPU. */
 bool scene_syscall_local(uint64_t number, uint64_t first) {
     switch (number) {
+        case SCENE_SYS_ABI:
         case SCENE_SYS_GETPID:
         case SCENE_SYS_GETPPID:
         case SCENE_SYS_YIELD:
@@ -43,6 +45,23 @@ bool scene_syscall_local(uint64_t number, uint64_t first) {
 int64_t scene_syscall(uint64_t number, uint64_t a, uint64_t b, uint64_t c,
     uint64_t d, uint64_t e, uint64_t f) {
     switch (number) {
+        case SCENE_SYS_ABI: {
+            if (c || d || e || f || (a && b < sizeof(struct scene_abi_info)) || (!a && b)) {
+                return -SCENE_EINVAL;
+            }
+            if (!a) {
+                return sizeof(struct scene_abi_info);
+            }
+            _Static_assert(SCENE_ABI_LAST_CALL < 63, "Extend the discovery bitmap");
+            const struct scene_abi_info info = {
+                .major = SCENE_ABI_MAJOR, .minor = SCENE_ABI_MINOR,
+                .machine = SCENE_ABI_MACHINE, .bytes = sizeof(struct scene_abi_info),
+                .page_size = SCENE_PAGE_SIZE,
+                .calls = {(UINT64_C(2) << SCENE_ABI_LAST_CALL) - 2U, 0}
+            };
+            return scene_space_write(scene_space_current(), a, &info, sizeof(info))
+                ? (int64_t)sizeof(info) : -SCENE_EFAULT;
+        }
         case SCENE_SYS_LINK:
             return (d | e | f) ? -SCENE_EINVAL : scene_process_link(a, b, c);
         case SCENE_SYS_RANDOM:

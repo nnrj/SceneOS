@@ -15,6 +15,10 @@ int *scene_errno_location(void) {
     return &last_error;
 }
 
+int scene_abi_query(struct scene_abi_info *info) {
+    return (int)scene_call(SCENE_SYS_ABI, (uintptr_t)info, info ? sizeof(*info) : 0, 0, 0);
+}
+
 int audio_open(void) {
     return (int)scene_call(SCENE_SYS_AUDIO, SCENE_AUDIO_OPEN, 0, 0, 0);
 }

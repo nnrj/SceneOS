@@ -12,7 +12,7 @@ Get-Content build/dev/serial.log -Tail 10
 [CPIO newc](https://docs.kernel.org/driver-api/early-userspace/buffer-format.html)
 归档 `/boot/initramfs.cpio`。[Limine 配置](https://github.com/Limine-Bootloader/Limine/blob/trunk/CONFIG.md)
 通过 `module_path` 装入该模块。归档不含主机时间戳。内核只借用模块字节，
-索引最多 64 个普通文件，拒绝截断、无尾标、重复名、点路径、链接和越界项。
+索引最多 128 个普通文件，拒绝截断、无尾标、重复名、点路径、链接和越界项。
 
 启动线程开启两个 PIT tick 的时间片，从只读根加载 `/bin/init` 和[自动化服务](automation.md) `/bin/aid`。
 用户运行库在私有栈读取参数，调用 C 的 `main` 并将返回码传给 `_Exit`。
@@ -70,6 +70,9 @@ x86-64 静态 ET_EXEC。最多 64 个程序头和 4096 个映像页。PT_LOAD �
 声明每条直接依赖。构建工具将程序和库分别放入启动归档的 `bin/` 和 `share/`。
 编译器使用 PIC，链接使用 SysV 哈希、立即绑定、不可执行栈和 RELRO。
 现阶段使用默认可见性和[动态启动 ABI](../api/runtime-linking.md)，库接口需避免同名冲突。
+
+改动公共头、用户库或装载器时，保留[历史样本](../project/compatibility-policy.md)原始字节。
+`--shell` 先用 Clang 检查声明并解析实际动态导出，再从只读归档加载旧程序。
 
 `python tools/scenectl.py smoke --shell --cpus 4 --timeout 45` 运行实际管道、
 跨库调用和独立子进程，校验构造与反向析构顺序、跨页零初始化、TLS 对齐、

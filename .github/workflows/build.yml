@@ -349,7 +349,7 @@ jobs:
       - name: Verify Release package transactions and bindings on virtio-blk
         run: python3 tools/scenectl.py smoke --preset release --packages --virtio-disk --timeout 75
 
-      - name: Validate the PIE loader, TLS, RELRO, invalid dependencies, cp, mv and pipelines
+      - name: Verify the ABI, historical binaries, TLS, RELRO, dynamic dependencies and pipelines
         run: python3 tools/scenectl.py smoke --shell --timeout 45
 
       - name: Check service request isolation, shared archive offsets and pipes across eight CPUs

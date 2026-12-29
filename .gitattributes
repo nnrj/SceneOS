@@ -8,6 +8,8 @@ CMakeLists.txt text eol=lf
 *.json text eol=lf
 *.sh text eol=lf
 *.ps1 text eol=crlf
+compat/x86_64/*.elf binary
+compat/x86_64/*.spk binary
 third_party/text/*.bin binary
 third_party/text/*.txt text eol=lf
 

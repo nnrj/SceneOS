@@ -146,6 +146,9 @@ FIFO 单个/批量唤醒与醒后重检。输入 IRQ 可把阻塞消费者标记
 每进程仍只有一条可迁移用户线程。[用户态动态链接器](../api/runtime-linking.md)为 PIE 与依赖库排布 TLS，
 在同一进程内绑定符号、封闭代码和 RELRO，再调用构造函数与主程序。
 
+内核通过 [ABI 查询](../api/process.md)公布调用号。公共库按 SONAME 版本化，
+[兼容基线](compatibility-policy.md)同时检查目标平台的声明、动态导出和运行行为。
+
 Limine 以独立模块装入[启动文件系统](../development/user-programs.md)。内核索引
 只读文件，按静态 ELF64 段映射并构造参数栈。用户运行库从 `_start` 调用 `main`。
 只读 `/bin/pkg` 嵌入同一链接器，解析[应用包](../development/packages.md)、

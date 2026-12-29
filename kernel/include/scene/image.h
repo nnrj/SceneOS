@@ -4,7 +4,7 @@
 #include <scene/address_space.h>
 
 #define SCENE_PATH_MAX 128U
-#define SCENE_INITRAMFS_FILES 64U
+#define SCENE_INITRAMFS_FILES 128U
 
 struct scene_file_image {
     const uint8_t *bytes;

@@ -147,7 +147,9 @@ empty directories. Open files and active working directories are protected.
 User utilities include `sh`, `echo`, `cat`, `ls`, `pwd`, `wc`, `upper`, `sleep` and `calc`.
 Try `calc (1.5+2)*3` in Terminal for a double-precision result of `10.5`.
 Run `sleep 0.5` in Terminal to wait half a second while Counter remains active.
-Use `--shell` to exercise pipelines, redirection and the prompt through pipes.
+Run `abi` in Terminal to see the x86-64 interface version and `abi 51` to
+check a call number. Use `--shell` for [ABI and legacy checks](docs/en/project/compatibility-policy.md),
+pipelines, redirection and the prompt through pipes.
 
 ## Quick start
 

@@ -134,5 +134,6 @@
 - [动态链接](../api/runtime-linking.md)已接入只读归档 PIE、启动时 TLS、版本化 SONAME 和 RELRO。
   以 `calc` 管道、传递依赖、构造析构、故障隔离和缺库拒绝验收。
 - [应用包、并列运行库、安装、切换和回滚](../development/packages.md)。（单用户初版，`--packages` 验证中断恢复和两个不兼容 ABI，保留发布者验证与管理界面）
-- 稳定 ABI、自举工具链、旧程序持续兼容。
+- [稳定 ABI 与旧程序持续兼容](compatibility-policy.md)。已有 x86-64 查询和固定样本，保留稳定发布与旧应用、数据扩展验证。
+- 自举工具链。
 - GPU 加速、3D 合成与 VR Shell。

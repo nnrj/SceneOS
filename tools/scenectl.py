@@ -22,9 +22,11 @@ import urllib.request
 import zipfile
 
 if __package__:
-    from . import audio_check, console_check, data_disk, desktop_check, link_check, network_check, package as scene_package, package_check, pci_check, qemu_monitor, text_assets
+    from . import (abi_check, audio_check, console_check, data_disk, desktop_check, link_check,
+                   network_check, package as scene_package, package_check, pci_check, qemu_monitor, text_assets)
 else:
-    import audio_check, console_check, data_disk, desktop_check, link_check, network_check, package as scene_package, package_check, pci_check, qemu_monitor, text_assets
+    import abi_check, audio_check, console_check, data_disk, desktop_check, link_check, network_check
+    import package as scene_package, package_check, pci_check, qemu_monitor, text_assets
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -501,6 +503,8 @@ def build_iso_with_xorriso(
 
 def initramfs_bytes(programs: dict[str, bytes]) -> bytes:
     """Produce a deterministic uncompressed newc archive of regular files."""
+    if len(programs) > 128:
+        raise SceneCtlError("boot archive exceeds the kernel's 128-file index")
     archive = bytearray()
     for inode, path in enumerate([*sorted(programs), "TRAILER!!!"], 1):
         name = path.encode("ascii") + b"\0"
@@ -554,7 +558,7 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
         for name in ("init", "echo", "sh", "cat", "ls", "lspci", "cpu", "pwd", "upper", "wc",
                      "desktop", "terminal", "counter", "sleep", "calc", "mkdir", "rmdir", "rm",
                      "cp", "mv", "calculator", "browse", "settings", "play", "netd", "net",
-                     "aid", "ai", "intent", "ld-scene", "pkg")
+                     "aid", "ai", "intent", "ld-scene", "pkg", "abi")
     }
     for name in ("scene-c@1", "scene-arithmetic@1"):
         programs[f"share/{name}"] = (build_directory / "bin" / f"{name}.elf").read_bytes()
@@ -570,6 +574,8 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
     if getattr(arguments, "files", False):
         programs["bin/files"] = (build_directory / "bin" / "files.elf").read_bytes()
     if getattr(arguments, "shell", False):
+        abi_check.verify(build_directory / "bin", find_tool("clang"))
+        programs.update(abi_check.fixtures())
         programs.update(link_check.fixtures(build_directory / "bin"))
         programs["bin/commands"] = (build_directory / "bin" / "commands.elf").read_bytes()
         programs["share/offsets.bin"] = b"".join(
@@ -1366,6 +1372,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                          "Manifest binding and lib, store, user and system search order verified",
                          "package format or checksum", "release already installed", "SONAME mismatch")
     if arguments.shell:
+        expected += ("ABI discovery, frozen shell, filters, PIE and package verified",)
         expected += tuple("ld-scene  " + error for error in link_check.ERRORS)
         expected += ("ELF dependencies, constructors, dynamic TLS, RELRO, NX and rejection verified",)
         stream_cpus = 1 if arguments.pic else (1 << arguments.cpus) - 1

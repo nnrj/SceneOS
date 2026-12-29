@@ -1,0 +1,22 @@
+{
+  "legacy-calc.elf": {
+    "sha256": "be0df24295192e2d921efe7d0a395954b5a8a5d1abb391c421cdfd140d306460",
+    "source": "09c9bad8247f80119090388531838b93d948f3b3"
+  },
+  "legacy-sh.elf": {
+    "sha256": "ca4a282c67c92d1031e173dfc29e65ea0dc6cb15826efdbe9674e55f4446fa41",
+    "source": "7bf21134e79fd3b251bb282036888e7f924090ee"
+  },
+  "legacy-upper.elf": {
+    "sha256": "1766f837085371db37e6178375fa4826808e608962b0b0e92e0c8cb74355203d",
+    "source": "7bf21134e79fd3b251bb282036888e7f924090ee"
+  },
+  "legacy-wc.elf": {
+    "sha256": "56931ea61626362adb6d294e6e7475616ab487bd40ff26a9c45d97f8e1d1bfea",
+    "source": "7bf21134e79fd3b251bb282036888e7f924090ee"
+  },
+  "units1.spk": {
+    "sha256": "6794ea72f04c4e958873978845fb67e7763cb59e86cbbb67d2d52936a24f0b04",
+    "source": "09c9bad8247f80119090388531838b93d948f3b3"
+  }
+}

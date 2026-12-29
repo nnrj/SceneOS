@@ -20,6 +20,42 @@ static int check(const char *path, const char *expected) {
     return (int64_t)strlen(expected) == n && memcmp(bytes, expected, (size_t)n) == 0;
 }
 
+static int compatibility(void) {
+    struct {
+        struct scene_abi_info info;
+        uint64_t canary;
+    } data = {.canary = 99};
+    const uintptr_t pointer = (uintptr_t)&data.info;
+    if (scene_abi_query(0) != 32 || scene_call(SCENE_SYS_ABI, pointer, 31, 0, 0) != -SCENE_EINVAL ||
+        scene_call(SCENE_SYS_ABI, 0, 32, 0, 0) != -SCENE_EINVAL ||
+        scene_call(SCENE_SYS_ABI, pointer, 32, 1, 0) != -SCENE_EINVAL ||
+        scene_call(SCENE_SYS_ABI, UINTPTR_MAX, 32, 0, 0) != -SCENE_EFAULT ||
+        scene_call(SCENE_SYS_ABI, pointer, sizeof(data), 0, 0) != 32 ||
+        data.info.major != 1 || data.info.machine != 62 || data.info.bytes != 32 ||
+        data.info.page_size != 4096 || data.info.reserved || data.canary != 99 ||
+        (data.info.calls[0] & ((UINT64_C(2) << 51) - 1)) != (UINT64_C(2) << 51) - 2 ||
+        scene_call(UINT64_MAX, 0, 0, 0, 0) != -SCENE_ENOSYS) {
+        return 1;
+    }
+    if (run("abi 1 > /data/compat") || !check("/data/compat", "implemented\n") ||
+        run("abi 127 > /data/compat") != 1 || !check("/data/compat", "absent\n") ||
+        run("abi 128") != 2 || run("legacy-sh -c 'echo one two | legacy-upper > /data/compat'") ||
+        !check("/data/compat", "ONE TWO\n") ||
+        run("legacy-sh -c 'cat < /data/compat | legacy-wc > /data/count'") ||
+        !check("/data/count", "1 2 8\n") || run("legacy-sh -c nonexistent") != 127 ||
+        run("legacy-calc '(1.5+2)*3' | legacy-upper > /data/compat") ||
+        !check("/data/compat", "10.5\n") || run("legacy-calc 1/0") != 2) {
+        return 2;
+    }
+    if (run("pkg install /share/legacy.spk > /data/compat") ||
+        !check("/data/compat", "units 1\n") ||
+        run("pkg run units 1 mi km > /data/compat") || !check("/data/compat", "1.609344\n") ||
+        unlink("/data/compat") || unlink("/data/count")) {
+        return 3;
+    }
+    return 0;
+}
+
 static int interactive(void) {
     const char *args[] = {"/bin/sh"};
     int input[2];
@@ -69,6 +105,11 @@ int main(int argc, char **argv) {
     if (argc > 1) {
         return stream_peer(argc, argv);
     }
+    const int legacy = compatibility();
+    if (legacy) {
+        return 600 + legacy;
+    }
+    puts("ABI discovery, frozen shell, filters, PIE and package verified");
     const int linking = link_test();
     if (linking) {
         return 500 + linking;
