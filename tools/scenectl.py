@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import sys
 import time
@@ -525,7 +526,7 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
         f"bin/{name}": (build_directory / "bin" / f"{name}.elf").read_bytes()
         for name in ("init", "echo", "sh", "cat", "ls", "pwd", "upper", "wc",
                      "desktop", "terminal", "counter", "sleep", "calc", "mkdir", "rmdir", "rm",
-                     "cp", "mv", "calculator", "browse")
+                     "cp", "mv", "calculator", "browse", "settings")
     }
     if getattr(arguments, "programs", False):
         programs["bin/lifecycle"] = (build_directory / "bin" / "lifecycle.elf").read_bytes()
@@ -679,7 +680,7 @@ def ata_options(image: Path, serial: str, slow: bool = False) -> list[str]:
 def command_smoke(arguments: argparse.Namespace) -> None:
     console = arguments.console or arguments.headless
     desktop_test = (arguments.desktop or arguments.windows or arguments.file_manager
-                    or arguments.clipboard or arguments.drag_drop)
+                    or arguments.clipboard or arguments.drag_drop or arguments.settings)
     if arguments.slow_disk and not arguments.block:
         raise SceneCtlError("--slow-disk requires --block")
     if arguments.accel != "tcg" and not (arguments.process or arguments.programs):
@@ -748,7 +749,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     elif desktop_test:
         desktop_check.verify(command, serial_log, arguments.timeout, windows=arguments.windows,
                              file_manager=arguments.file_manager, clipboard=arguments.clipboard,
-                             drag_drop=arguments.drag_drop)
+                             drag_drop=arguments.drag_drop, settings=arguments.settings,
+                             reboot=getattr(arguments, "reboot", False))
     elif interactive_input_test:
         process = subprocess.Popen(
             command,
@@ -1031,6 +1033,17 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                 raise SceneCtlError("local scheduler stopped during normal use")
     if arguments.windows:
         expected += ("Desktop reaped calculator",)
+    if arguments.settings:
+        expected += ("Desktop reaped settings",)
+        if getattr(arguments, "reboot", False):
+            expected += ("Desktop loaded preferences",)
+            data_disk.verify_volume(data_path, {"SCENE.CFG": b"1\n"})
+        else:
+            record = struct.pack("<8s5I", b"SCENEUI1", 1, 150, 3, 0, 100)
+            checksum = 2166136261
+            for byte in record:
+                checksum = ((checksum ^ byte) * 16777619) & 0xffffffff
+            data_disk.verify_volume(data_path, {"SCENE.CFG": record + struct.pack("<I", checksum)})
     if arguments.clipboard:
         expected += ("Desktop reaped calculator", "Desktop reaped browse")
         data_disk.verify_volume(data_path, {"a" * 95 + "你好": b""})
@@ -1116,6 +1129,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "Desktop registration and event pressure: verified",
             "Desktop clipboard transfers, authorization and pressure: verified",
             "Desktop drag routing, timeout, stale peers and pressure: verified",
+            "Desktop settings permissions, record integrity and scale edges: verified",
             "Terminal rejected incomplete input: verified",
             "Desktop raw and legacy input retry: verified",
         )
@@ -1314,11 +1328,14 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         raise SceneCtlError(
             "serial smoke test missed: " + ", ".join(missing)
         )
-    if arguments.files:
-        data_disk.verify_test_file(data_path)
+    if arguments.files or arguments.settings:
+        if arguments.files:
+            data_disk.verify_test_file(data_path)
         if not getattr(arguments, "reboot", False):
-            shutil.copy2(serial_log, build_directory / "files-first-boot.log")
-            data_disk.interrupt_test_file(data_path)
+            name = "files" if arguments.files else "settings"
+            shutil.copy2(serial_log, build_directory / (name + "-first-boot.log"))
+            if arguments.files:
+                data_disk.interrupt_test_file(data_path)
             arguments.reboot = True
             command_smoke(arguments)
             return
@@ -1422,6 +1439,8 @@ def parser() -> argparse.ArgumentParser:
                              help="verify selections and cross-window clipboard transfers through PS/2")
     fault_tests.add_argument("--drag-drop", action="store_true",
                              help="drag paths into Terminal and transfer files across Files windows")
+    fault_tests.add_argument("--settings", action="store_true",
+                             help="verify scaled input and preferences across two desktop boots")
     fault_tests.add_argument("--windows", action="store_true",
                              help="drive Start, overlapping clients and Calculator through PS/2")
     fault_tests.add_argument(

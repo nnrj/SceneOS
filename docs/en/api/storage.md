@@ -171,8 +171,9 @@ descriptor with exactly one reference. Failure retains it for retry or discard.
 Ordinary close or process exit releases the exclusion and leaves a visible file
 for cleanup.
 
-`SCENE_O_TRACK_REVISION` (256) requires PRIVATE. The kernel records the mount
-revision after exclusive creation and checks it before nonempty writes and
+`SCENE_O_TRACK_REVISION` (256) accepts PRIVATE exclusive creation or exactly
+RDWR for an existing regular file. The latter cannot create, truncate or publish
+and provides no read stability. The kernel records the mount revision at open and checks it before nonempty writes and
 publication by path. Successful writes update the descriptor revision in the
 same VFS critical section. DUP2 and inheritance share that state. Any other
 commit makes subsequent writes and named publication return -11. Revision

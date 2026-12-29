@@ -145,6 +145,9 @@ static int progress(uint64_t done) {
             clipboard_reply(&p, 0);
         } else if (p.operation == WINDOW_DRAG_REQUEST) {
             drag_reply(&p, 0, -1);
+        } else if (p.operation == WINDOW_THEME) {
+            paint_browser(&state);
+            last_progress = 0;
         }
         if ((p.operation == WINDOW_KEY && p.key == 27) || p.operation == WINDOW_INPUT_LOST ||
             (p.operation == WINDOW_CLICK && hit_button(&state, p.x, p.y) == CANCEL)) {
@@ -156,16 +159,16 @@ static int progress(uint64_t done) {
         state.rows[state.selected].info.size;
     if (size > 4096U && (!done || now - last_progress >= 100000000U)) {
         last_progress = now;
-        window_fill(0, 140, VIEW_W, 155, 0xfff8fafb);
-        window_text(42, 174, "Copying    Esc to cancel", 2, 0xff142e40);
+        window_fill(0, 140, VIEW_W, 155, style(0xfff8fafb, 0xff16263a));
+        window_text(42, 174, "Copying    Esc to cancel", 2, style(0xff142e40, 0xfff2f9ff));
         window_fill(42, 215, 536, 12, 0xffdcdee6);
         const uint32_t width = (uint32_t)(done * 536U / size);
         if (width) {
             window_fill(42, 215, width, 12, 0xff136a68);
         }
-        window_fill(0, 303, 332, 30, 0xfff8fafb);
-        window_fill(456, 303, 164, 30, 0xfff8fafb);
-        window_fill(0, 343, VIEW_W, 30, 0xfff8fafb);
+        window_fill(0, 303, 332, 30, style(0xfff8fafb, 0xff16263a));
+        window_fill(456, 303, 164, 30, style(0xfff8fafb, 0xff16263a));
+        window_fill(0, 343, VIEW_W, 30, style(0xfff8fafb, 0xff16263a));
         window_control(WINDOW_COMMIT);
     }
     return 1;
@@ -531,7 +534,7 @@ static void handle(struct browser *b, const struct window_packet *event) {
 
 int main(void) {
     if (window_register(VIEW_W, VIEW_H, WINDOW_ACCEPT_TEXT | WINDOW_CLIPBOARD |
-            WINDOW_DRAG_SOURCE | WINDOW_DROP_TARGET | WINDOW_PASTE_FILE) < 0) {
+            WINDOW_DRAG_SOURCE | WINDOW_DROP_TARGET | WINDOW_PASTE_FILE | WINDOW_THEMED) < 0) {
         puts("Open Files from Start.");
         return 1;
     }

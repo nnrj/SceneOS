@@ -1,4 +1,5 @@
 #include <draw.h>
+#include <window.h>
 #include <cells.h>
 #include <scene/keymap.h>
 #include <scene/utf8.h>
@@ -226,8 +227,8 @@ void wallpaper(struct surface s) {
     const int r = s.height / 12;
     for (int y = 0; y < s.height; ++y) {
         const uint32_t sky = y < horizon ?
-            mix(0xff24769c, 0xfff6dba9, (uint32_t)(y * 256 / horizon)) :
-            mix(0xff81c0bd, 0xff176a80, (uint32_t)((y - horizon) * 256 / (s.height - horizon)));
+            mix(style(0xff24769c, 0xff101b38), style(0xfff6dba9, 0xff65578a), (uint32_t)(y * 256 / horizon)) :
+            mix(style(0xff81c0bd, 0xff285272), style(0xff176a80, 0xff101c34), (uint32_t)((y - horizon) * 256 / (s.height - horizon)));
         box(s, 0, y, s.width, 1, sky);
     }
     for (int x = 0; x < s.width; ++x) {
@@ -237,16 +238,16 @@ void wallpaper(struct surface s) {
             while ((dy + 1) * (dy + 1) + dx * dx <= r * r) {
                 ++dy;
             }
-            box(s, x, cy - dy, 1, 2 * dy + 1, 0xffffe6ad);
+            box(s, x, cy - dy, 1, 2 * dy + 1, style(0xffffe6ad, 0xffe3e6fc));
         }
         const int a = ridge(x, s.width, far) * s.height / 768;
         const int b = ridge(x, s.width, mid) * s.height / 768;
         const int c = ridge(x, s.width, near) * s.height / 768;
-        box(s, x, a, 1, horizon - a, 0xff628d9e);
-        box(s, x, b, 1, horizon - b, 0xff376881);
-        box(s, x, c, 1, s.height - c, 0xff164e61);
+        box(s, x, a, 1, horizon - a, style(0xff628d9e, 0xff3c4872));
+        box(s, x, b, 1, horizon - b, style(0xff376881, 0xff232f51));
+        box(s, x, c, 1, s.height - c, style(0xff164e61, 0xff111d37));
         const int edge = s.height * 4 / 5 + (x - s.width / 2) * s.height / (s.width * 5);
-        box(s, x, edge, 1, s.height - edge, 0xff10354a);
+        box(s, x, edge, 1, s.height - edge, style(0xff10354a, 0xff09142a));
     }
     for (int i = 0; i < 70; ++i) {
         const int x = (i * 307 + 71) % s.width;

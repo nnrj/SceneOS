@@ -212,6 +212,10 @@ gestures control transfers. Clients own selection, validation and edits.
 File drag and drop uses separate pointer capture and transfer tokens to relay an
 absolute path and revision. The recipient checks the revision and owns the action.
 The desktop keeps the recipient PID private and delegates file I/O to clients.
+`/bin/settings` edits versioned display and input preferences through the
+[window protocol](../api/desktop.md). The desktop persists its own preferences
+and synchronizes clients that request theme updates. Composition, hit testing
+and damage share a logical-to-physical mapping with the existing display ABI.
 An explicit console request or an unusable framebuffer skips PS/2 probing
 and display grants. COM1 wakes readers through IRQ4. Init launches, reaps
 and restarts the same `/bin/sh` with standard streams, files and pipes.

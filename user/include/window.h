@@ -12,7 +12,8 @@ enum window_operation {
     WINDOW_REGISTER, WINDOW_REGISTERED, WINDOW_INPUT_LOST,
     WINDOW_COPY, WINDOW_CLIPBOARD_DATA, WINDOW_PASTE,
     WINDOW_DRAG_REQUEST, WINDOW_DRAG_DATA, WINDOW_DROP, WINDOW_DROP_DATA,
-    WINDOW_FILE_DATA
+    WINDOW_FILE_DATA, WINDOW_THEME, WINDOW_SETTINGS_GET, WINDOW_SETTINGS_SET,
+    WINDOW_SETTINGS_SAVE, WINDOW_SETTINGS_STATE
 };
 
 struct window_packet {
@@ -41,7 +42,14 @@ _Static_assert(sizeof(struct window_packet) == 124U, "Window wire size changed")
 #define WINDOW_DRAG_SOURCE 4U
 #define WINDOW_DROP_TARGET 8U
 #define WINDOW_PASTE_FILE 16U
+#define WINDOW_THEMED 32U
 #define WINDOW_PROTOCOL 1U
+
+extern uint32_t window_theme;
+
+static inline uint32_t style(uint32_t day, uint32_t night) {
+    return window_theme ? night : day;
+}
 
 static inline uint64_t now_ns(void) {
     return (uint64_t)scene_call(SCENE_SYS_CLOCK_NS, 0, 0, 0, 0);
@@ -100,6 +108,9 @@ static inline int window_event(struct window_packet *packet, uint64_t deadline) 
         return 0;
     }
     memcpy(packet, message.bytes, sizeof(*packet));
+    if (packet->operation == WINDOW_THEME) {
+        window_theme = packet->key;
+    }
     return 1;
 }
 
@@ -118,6 +129,9 @@ static inline int window_register(uint32_t width, uint32_t height, uint32_t flag
         packet.x != WINDOW_PROTOCOL || packet.key > 4095U ||
         (!packet.key && (packet.width != width || packet.height != height))) {
         return -SCENE_EIO;
+    }
+    if (!packet.key && (flags & WINDOW_THEMED)) {
+        window_theme = packet.color;
     }
     return -(int)packet.key;
 }

@@ -175,13 +175,13 @@ void show_editor(const struct editor *edit) {
     unsigned used;
     const size_t start = left_edge(edit->bytes, edit->cursor, EDIT_CELLS - 1U, &used);
     const size_t total = strlen(edit->bytes) - start;
-    const size_t shown = line(58, 198, edit->bytes + start, total, EDIT_CELLS, 0xff142e40, 1);
-    window_fill(58U + used * 12U, 216, 10, 2, 0xff007d76);
+    const size_t shown = line(58, 198, edit->bytes + start, total, EDIT_CELLS, style(0xff142e40, 0xfff2f9ff), 1);
+    window_fill(58U + used * 12U, 216, 10, 2, style(0xff007d76, 0xff7fe5c4));
     if (start) {
-        window_text(40, 198, "<", 2, 0xff527080);
+        window_text(40, 198, "<", 2, style(0xff527080, 0xffbbd4e5));
     }
     if (shown < total) {
-        window_text(565, 198, ">", 2, 0xff527080);
+        window_text(565, 198, ">", 2, style(0xff527080, 0xffbbd4e5));
     }
 }
 
@@ -215,7 +215,7 @@ size_t show_page(const struct browser *b, size_t offset, int draw) {
                 text[j * 3U + 2] = ' ';
             }
             if (draw) {
-                window_text(22, y, text, 2, 0xff194a59);
+                window_text(22, y, text, 2, style(0xff194a59, 0xffbbd4e5));
             }
         } else {
             char text[48 * 4];
@@ -245,7 +245,7 @@ size_t show_page(const struct browser *b, size_t offset, int draw) {
                 offset = next;
             }
             if (draw) {
-                (void)line(22, y, text, n, 48, 0xff142e40, 1);
+                (void)line(22, y, text, n, 48, style(0xff142e40, 0xfff2f9ff), 1);
             }
         }
     }

@@ -172,6 +172,14 @@ entries, seven clusters and both FATs. Default timeout is 75 seconds. The option
 preview is `build/<preset>/desktop-drag.png`. `--programs` also checks a 1023-byte
 path, fragment order, occlusion, peer identity, timeout and queue pressure.
 
+`python tools/scenectl.py smoke --settings` boots the same disposable disk
+twice with a default limit of 75 seconds per boot. Check half-speed clicks at
+125%, saving again at 150%, Terminal damage, Files colors and record bytes.
+After restart check German input, defaults and refusal to overwrite external
+data. See `build/<preset>/settings-first-boot.log` and optional `desktop-settings.png`.
+`--programs` tests authorization, versioning, record corruption and coordinate
+bounds. `--files` tests competing writes.
+
 `python tools/scenectl.py smoke --desktop` drives the ordinary build with a
 75-second default timeout. This host-only option excludes other focused tests
 and accepts `--preset release`, `--pic` and `--tsc-clock`. The runner injects

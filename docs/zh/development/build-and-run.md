@@ -151,6 +151,12 @@ Start、计算器和错误恢复、重复启动的应用各自独立、开满八
 限时 75 秒，宿主核对六项、七簇及两份 FAT。可选截图为 `build/<preset>/desktop-drag.png`。
 `--programs` 还验 1023 字节路径、丢包与乱序保护、遮挡、身份、超时和队列压力。
 
+`python tools/scenectl.py smoke --settings` 两次启动同一临时磁盘，每次默认限时 75 秒。
+先检查 125% 缩放和半速指针点击保存，切到 150% 后再次保存，核对终端局部刷新、
+Files 主题和配置字节。重启后验证德语布局、恢复默认值和拒绝覆盖外部文件。
+首轮串口为 `build/<preset>/settings-first-boot.log`，可选截图为 `desktop-settings.png`。
+`--programs` 验权限、版本、记录损坏与坐标边界，`--files` 验并发写入冲突。
+
 `python tools/scenectl.py smoke --desktop` 以普通构建执行整体验收，默认限时
 75 秒。该选项仅在宿主侧运行，与其他专项互斥，可追加 `--preset release`、
 `--pic` 和 `--tsc-clock`。脚本通过 QEMU Monitor 注入 PS/2 键鼠，读取

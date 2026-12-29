@@ -58,7 +58,7 @@ static void start_menu(void) {
     for (int i = 10; i > 0; i -= 2) {
         round_box(screen, MENU_X - i, top - i + 3, MENU_W + 2 * i, height + 2 * i, 16, 0x20031322);
     }
-    round_box(screen, MENU_X, top, MENU_W, height, 12, 0xff102b40);
+    round_box(screen, MENU_X, top, MENU_W, height, 12, style(0xff102b40, 0xff101c30));
     label(screen, MENU_X + 20, top + 20, "Applications", 2, 0xfff4f8fa);
     label(screen, MENU_X + 256, top + 23, "F1  Start", 1, 0xff9ec4d3);
     for (int i = 0; i < app_count; ++i) {
@@ -66,7 +66,7 @@ static void start_menu(void) {
         const int y = top + MENU_HEAD + ITEM * i;
         const int active = selected == i;
         round_box(screen, MENU_X + 10, y, MENU_W - 20, ITEM - 4, 8,
-            active ? 0xff295064 : 0xff18384d);
+            active ? style(0xff295064, 0xff33506e) : style(0xff18384d, 0xff1a2d42));
         round_box(screen, MENU_X + 21, y + 8, 31, 30, 7, app->color);
         label(screen, MENU_X + 31, y + 19, app->icon, 1, 0xffffffff);
         label(screen, MENU_X + 68, y + 16, app->name, 2, 0xfff0f8fb);
@@ -94,7 +94,7 @@ void paint_launcher(int y) {
         const int active = id >= 0 && focus == id && windows[id].ready;
         const int compact = width < 76;
         const int gap = compact ? 4 : 10;
-        round_box(screen, x, y + 9, width - gap, 40, 8, active ? 0xff295064 : 0xff183448);
+        round_box(screen, x, y + 9, width - gap, 40, 8, active ? style(0xff295064, 0xff33506e) : style(0xff183448, 0xff17293e));
         if (compact) {
             label(screen, x + (width - 16) / 2, y + 24, app->icon, 1, app->accent);
         } else if ((size_t)(width - gap - 16) >= strlen(app->name) * 12U &&

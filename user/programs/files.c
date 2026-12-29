@@ -453,6 +453,16 @@ static int tracked_copy(void) {
         memcmp(actual, "12", 2) || close(3) || unlink("two")) {
         return 101;
     }
+    const unsigned update = SCENE_O_RDWR | SCENE_O_TRACK_REVISION;
+    if (open("tmp", update) != -SCENE_ENOENT || open("tmp", update | SCENE_O_CREAT) != -SCENE_EINVAL ||
+        open("tmp", create) != 3 || write(3, "v1", 2) != 2 || close(3) ||
+        fs_guarded(fs_revision(), SCENE_SYS_OPEN, "tmp", update) != 3 ||
+        open("tmp", SCENE_O_WRONLY) != 4 || write(4, "v2", 2) != 2 || close(4) ||
+        write(3, "v3", 2) != -SCENE_EAGAIN || read(3, actual, 2) != 2 ||
+        memcmp(actual, "v2", 2) || close(3) || open("tmp", update) != 3 ||
+        write(3, "v3", 2) != 2 || publish(3, 0) != -SCENE_EBADF || close(3) || unlink("tmp")) {
+        return 105;
+    }
     if (open("tmp", tracked) != 3 || write(3, "x", 1) != 1 || mkdir("dest") ||
         write(3, "y", 1) != -SCENE_EAGAIN || lseek(3, 0, SCENE_SEEK_CUR) != 1 ||
         publish(3, "dest/new") != -SCENE_EAGAIN || publish(3, 0) ||

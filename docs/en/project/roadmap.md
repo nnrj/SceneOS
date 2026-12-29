@@ -138,7 +138,7 @@ observable completion criteria.
 - Taskbar, terminal, counter, focus, dragging, minimize, close and relaunch.
   (initial version complete)
 - Ordinary-boot keyboard, mouse, screen and process-reaping checks. (`smoke --desktop`)
-- Unicode BMP bitmaps and Pinyin are available. Expand fonts and input methods, add DPI and themes.
+- Unicode BMP bitmaps and Pinyin are available. Expand glyph coverage, shaping and input methods.
 - General registration, Start, multiple instances, Calculator and input loss
   recovery. (initial checks in `smoke --windows`, `--programs` and `--thread-wait`)
 - Mount revisions, guarded paths and tracked staging protect replacements
@@ -148,7 +148,7 @@ observable completion criteria.
   move, deletion and conflict checks. (initial version complete, `smoke --file-manager`)
 - Session text clipboard, Terminal selection, cross-window paste and long Unicode paths. (initial version complete, `smoke --clipboard` and `--programs`)
 - File drops, cross-window copy and move review, quoted terminal arguments and file clipboard. (initial version complete, `smoke --drag-drop`)
-- Settings.
+- Settings, logical DPI scaling that fits the display, day/night themes, input preferences and persistence. (initial version complete, `smoke --settings`)
 
 ## M6 and beyond
 

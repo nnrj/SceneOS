@@ -14,6 +14,11 @@ else:
 
 # Sample the centres of character cells, including the background between strokes.
 GLYPHS = {
+    "v": (0, 0, 17, 17, 17, 10, 4),
+    "g": (0, 0, 15, 17, 15, 1, 14),
+    "h": (16, 16, 30, 17, 17, 17, 17),
+    "u": (0, 0, 17, 17, 17, 17, 15),
+    "c": (0, 0, 15, 16, 16, 16, 15),
     "A": (14, 17, 17, 31, 17, 17, 17),
     "B": (30, 17, 17, 30, 17, 17, 30),
     '"': (10, 10, 10, 0, 0, 0, 0),
@@ -102,12 +107,16 @@ def pointer(frame, x, y):
 
 
 def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = False,
-           file_manager: bool = False, clipboard: bool = False, drag_drop: bool = False) -> None:
+           file_manager: bool = False, clipboard: bool = False, drag_drop: bool = False,
+           settings: bool = False, reboot: bool = False) -> None:
     directory = serial.parent
     dump = directory / "desktop-check.ppm"
     preview = directory / "desktop-clicked.png"
     composition = directory / "desktop-pinyin.png"
-    if drag_drop:
+    if settings:
+        if not reboot:
+            (directory / "desktop-settings.png").unlink(missing_ok=True)
+    elif drag_drop:
         (directory / "desktop-drag.png").unlink(missing_ok=True)
     elif clipboard:
         (directory / "desktop-clipboard.png").unlink(missing_ok=True)
@@ -205,6 +214,107 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
     def click():
         send("mouse_button 1")
         send("mouse_button 0")
+
+    def settings_checks():
+        def pos(n, scale, extent):
+            logical = extent * 100 // scale
+            return (n * extent + logical - 1) // logical
+
+        def sample(f, x, y, scale):
+            return pixel(f, pos(x, scale, 1024), pos(y, scale, 768))
+
+        def text(f, x, y, s, scale, ink, bg):
+            for char in s:
+                for row, bits in enumerate(GLYPHS[char]):
+                    for col in range(5):
+                        color = ink if bits & (16 >> col) else bg
+                        if sample(f, x + 2 * col + 1, y + 2 * row + 1, scale) != color:
+                            return False
+                x += 12
+            return True
+
+        def open_settings():
+            keys("f1 up ret")
+
+        def night(f):
+            return pixel(f, 0, 0) == 0x101B38
+
+        def moved(f, px, py, scale):
+            lx = px * (102400 // scale) // 1024
+            ly = py * (76800 // scale) // 768
+            return (sample(f, lx, ly, scale) == 0x091520 and
+                    sample(f, lx + 1, ly + 2, scale) == 0xFFFFFF)
+
+        if reboot:
+            expect("saved theme, scale and German layout", lambda f: night(f) and
+                   text(f, 580, 476, "DE", 150, 0xEAF3F3, 0x183448) and
+                   text(f, 73, 150, "$", 150, 0xE3EDF0, 0x091524), "Desktop loaded preferences")
+            keys("y")
+            expect("restored German layout typed z", lambda f:
+                   text(f, 97, 150, "z", 150, 0x93E4FF, 0x091524))
+            keys("esc")
+            open_settings()
+            expect("saved state in Settings", lambda f:
+                   text(f, 71, 340, "Saved", 150, 0xBBD4E5, 0x16263A))
+            keys("up left ret right ret")
+            expect("defaults applied without saving", lambda f: not night(f) and
+                   text_at(f, 922, 732, "US", 2, 0xEAF3F3, 0x183448))
+            keys("tab e c h o spc 1 spc shift-dot spc slash d a t a slash s c e n e dot c f g ret")
+            # Windows keep their logical position when a larger workspace opens.
+            def resumed(f):
+                return (text_at(f, 73, 170, "$", 2, 0xE3EDF0, TERM) and
+                        pixel(f, 97, 185) == 0x79E1C2)
+
+            expect("shell replaced configuration", resumed)
+            keys("shift-tab s")
+            expect("refused to overwrite foreign data", lambda f:
+                   text_at(f, 71, 340, "File c", 2, 0xAE3C20, 0xF8FAFB))
+            keys("alt-f4")
+            expect("restored default desktop", resumed, "Desktop reaped settings")
+            return
+
+        open_settings()
+        expect("initial Settings state", lambda f:
+               text_at(f, 242, 468, "Sessio", 2, 0x496374, 0xF8FAFB))
+        keys("right down right down left down right down left ret")
+        expect("night theme, Pinyin and 125 percent scale", lambda f: night(f) and
+               text(f, 717, 578, "PIN", 125, 0xEAF3F3, 0x183448) and
+               text(f, 242, 462, "Sessio", 125, 0xBBD4E5, 0x16263A) and
+               moved(f, 512, 384, 125))
+        send("mouse_move 80 0")
+        expect("half-speed pointer on scaled desktop", lambda f:
+               moved(f, 552, 384, 125) and sample(f, 409, 307, 125) != 0x091520)
+        # At half speed, move the physical pointer to the scaled Save button.
+        px, py = 552, 384
+        while (px, py) != (867, 645):
+            dx, dy = min(40, 867 - px), min(40, 645 - py)
+            send(f"mouse_move {2 * dx} {2 * dy}")
+            px += dx
+            py += dy
+        expect("scaled Save hit test", lambda f: moved(f, px, py, 125))
+        click()
+        expect("first save by click", lambda f:
+               text(f, 242, 462, "Saved", 125, 0xBBD4E5, 0x16263A))
+        try:
+            send("screendump desktop-settings.png -f png")
+        except ValueError as error:
+            print(f"Optional preview unavailable: {error}")
+        keys("up right up left up up right s")
+        expect("existing configuration updated at 150 percent", lambda f:
+               text(f, 120, 360, "Saved", 150, 0xBBD4E5, 0x16263A) and
+               text(f, 580, 476, "DE", 150, 0xEAF3F3, 0x183448))
+        keys("alt-f4")
+        expect("Settings closed, Terminal rethemed", lambda f:
+               text(f, 88, 150, "$", 150, 0xE3EDF0, 0x091524), "Desktop reaped settings")
+        keys("e c h o spc 5 ret")
+        expect("scaled terminal damage and shell output", lambda f:
+               text(f, 64, 170, "5", 150, 0xE3EDF0, 0x091524))
+        keys("f1 down down down ret")
+        expect("Files registered with the night palette", lambda f:
+               text(f, 196, 162, "SCENE.CF", 150, 0xF2F9FF, 0x285467))
+        keys("alt-f4")
+        expect("night Files closed", lambda f:
+               text(f, 64, 170, "5", 150, 0xE3EDF0, 0x091524), "Desktop reaped browse")
 
     def drag_checks():
         ink, paper, selected = 0x142E40, 0xF8FAFB, 0xD8F2EB
@@ -500,7 +610,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         move(62, 739)
         click()
         expect("mouse Start", menu_open)
-        move(187, 577)
+        move(187, 527)
         click()
         expect("Calculator registered", calculator("0"))
         keys("5 shift-equal 5 ret")
@@ -573,8 +683,14 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
 
     try:
         monitor = Monitor(process, deadline)
+        if settings and reboot:
+            settings_checks()
+            return
         expect("shell prompt, pointer and zero", lambda f: prompt(f, 3)
                and pointer(f, x, y) and digit(f, "0"), "Desktop ready")
+        if settings:
+            settings_checks()
+            return
         if drag_drop:
             drag_checks()
             return

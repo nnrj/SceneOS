@@ -182,6 +182,24 @@ Use `SCENE_PATH_CAP` for paths.
 `--shell` checks prompts in a multiline pipe session, failed-command cleanup,
 reader exit, 8193 bytes over 4096-byte pipes, redirected contents and statuses.
 
+## Settings
+
+Press F1, Up, Enter to open **Settings**. Opening it again returns to the same
+window. Move between rows with Up and Down and change the choice with Left and
+Right, or click an option. Day and Night themes apply to the desktop and all
+five built-in clients. Scale is 100%, 125% or 150%. Options that would clip
+windows are disabled. Keyboard layout and Pinyin follow F8 and F9. Pointer
+speeds are half, normal and 1.5 times normal.
+
+- Press Enter on an option row or click Apply to try a choice. Esc discards
+  pending edits.
+- Defaults selects Day, 100%, US, Pinyin off and normal speed. Apply or save
+  to use them.
+- S or Save applies the choices and stores them on the data disk. Boot with
+  the same disk to restore them. Session changes work without writable storage.
+  On conflict inspect `/data/SCENE.CFG` and `/data/SCENE.TMP`, preserving your
+  own files. The next boot reads external changes.
+
 ## Copy and paste between windows
 
 Type `2+3` in Terminal and press Ctrl+Shift+C. Open Calculator, press Ctrl+V

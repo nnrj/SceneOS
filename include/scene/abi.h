@@ -144,7 +144,7 @@ _Static_assert(sizeof(struct scene_raw_event) == 56U, "Raw input event ABI chang
 #define SCENE_O_EXCL 32U
 #define SCENE_O_PRIVATE 64U
 #define SCENE_O_STABLE 128U /* Read-only descriptor excluding concurrent writers. */
-#define SCENE_O_TRACK_REVISION 256U /* Private staging that rejects intervening commits. */
+#define SCENE_O_TRACK_REVISION 256U /* Private staging or an existing O_RDWR file. */
 #define SCENE_SEEK_SET 0U
 #define SCENE_SEEK_CUR 1U
 #define SCENE_SEEK_END 2U

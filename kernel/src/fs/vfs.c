@@ -465,7 +465,8 @@ static int64_t open_file(struct scene_files *files, uintptr_t address, uint64_t 
     const bool tracked = (flags & SCENE_O_TRACK_REVISION) != 0;
     if ((flags & 3U) == 3U ||
         ((flags & ~(UINT64_C(127) | SCENE_O_TRACK_REVISION)) && flags != SCENE_O_STABLE) ||
-        (tracked && !(flags & SCENE_O_PRIVATE)) ||
+        (tracked && !(flags & SCENE_O_PRIVATE) &&
+            flags != (SCENE_O_RDWR | SCENE_O_TRACK_REVISION)) ||
         (!writable && flags != 0 && flags != SCENE_O_STABLE) ||
         ((flags & SCENE_O_PRIVATE) != 0 && (flags & SCENE_O_EXCL) == 0) ||
         ((flags & SCENE_O_EXCL) != 0 && (flags & SCENE_O_CREAT) == 0)) {

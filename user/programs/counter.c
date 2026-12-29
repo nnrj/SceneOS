@@ -15,22 +15,22 @@ static const char *decimal(unsigned value, char digits[5]) {
 static void paint(unsigned value, int error) {
     char digits[5];
     const char *number = decimal(value, digits);
-    window_fill(0, 0, COUNTER_W, COUNTER_H, 0xfff8f3e9);
+    window_fill(0, 0, COUNTER_W, COUNTER_H, style(0xfff8f3e9, 0xff16263a));
     if (error) {
-        window_text(42, 20, "Use 1-4 digits", 2, 0xffb64428);
+        window_text(42, 20, "Use 1-4 digits", 2, style(0xffb64428, 0xffffa985));
     } else {
-        window_text(90, 20, "CLICKS", 2, 0xff466071);
+        window_text(90, 20, "CLICKS", 2, style(0xff466071, 0xffbbd4e5));
     }
-    window_text(132U - (uint32_t)strlen(number) * 18U, 53, number, 6, 0xff162f45);
-    window_fill(22, 124, 94, 48, 0xffdee4df);
+    window_text(132U - (uint32_t)strlen(number) * 18U, 53, number, 6, style(0xff162f45, 0xfff2f9ff));
+    window_fill(22, 124, 94, 48, style(0xffdee4df, 0xff32475f));
     window_fill(126, 124, 116, 48, 0xffb64428);
-    window_text(40, 141, "Reset", 2, 0xff213c50);
+    window_text(40, 141, "Reset", 2, style(0xff213c50, 0xfff2f9ff));
     window_text(160, 141, "+ 1", 2, 0xffffffff);
     window_control(WINDOW_COMMIT);
 }
 
 int main(void) {
-    if (window_register(COUNTER_W, COUNTER_H, WINDOW_CLIPBOARD) < 0) {
+    if (window_register(COUNTER_W, COUNTER_H, WINDOW_CLIPBOARD | WINDOW_THEMED) < 0) {
         puts("Open Counter from the taskbar.");
         return 1;
     }
@@ -47,6 +47,10 @@ int main(void) {
         }
         if (event.operation == WINDOW_CLOSE) {
             return 0;
+        }
+        if (event.operation == WINDOW_THEME) {
+            paint(count, 0);
+            continue;
         }
         if (event.operation == WINDOW_COPY) {
             char digits[5];

@@ -6,7 +6,8 @@ const struct application applications[] = {
     {"Terminal", "/bin/terminal", ">_", 0xff176b70, 0xff62d7bd, TERMINAL_W, TERMINAL_H},
     {"Counter", "/bin/counter", "+1", 0xffc35332, 0xfffa8c62, COUNTER_W, COUNTER_H},
     {"Calculator", "/bin/calculator", "=/", 0xff4c5795, 0xffb1baff, 0, 0},
-    {"Files", "/bin/browse", "[]", 0xffad6225, 0xffffcb76, 0, 0}
+    {"Files", "/bin/browse", "[]", 0xffad6225, 0xffffcb76, 0, 0},
+    [APP_SETTINGS] = {"Settings", "/bin/settings", "**", 0xff466071, 0xff9fd3ed, 0, 0}
 };
 #define APP_COUNT (sizeof(applications) / sizeof(applications[0]))
 const int app_count = (int)APP_COUNT;
@@ -92,6 +93,14 @@ void minimize(int id) {
 }
 
 int launch(int app) {
+    if (app == APP_SETTINGS) {
+        for (int i = 0; i < WINDOWS; ++i) {
+            if (windows[i].pid && windows[i].app == app && !windows[i].closing) {
+                activate(i);
+                return i;
+            }
+        }
+    }
     if (app < 0 || app >= app_count || window_count >= WINDOWS) {
         return -1;
     }
@@ -158,7 +167,7 @@ static int allocate_window(int id, struct window *w, uint32_t width,
     if (width < 192 || height < 64 || width > (uint32_t)(screen.width - 4) ||
         height > (uint32_t)(screen.height - TITLE - BAR - 6) ||
         (flags & ~(WINDOW_ACCEPT_TEXT | WINDOW_CLIPBOARD | WINDOW_DRAG_SOURCE |
-                   WINDOW_DROP_TARGET | WINDOW_PASTE_FILE)) ||
+                   WINDOW_DROP_TARGET | WINDOW_PASTE_FILE | WINDOW_THEMED)) ||
         ((flags & WINDOW_PASTE_FILE) && !(flags & WINDOW_CLIPBOARD))) {
         return SCENE_EINVAL;
     }
@@ -175,6 +184,8 @@ static int allocate_window(int id, struct window *w, uint32_t width,
     w->drag_source = (flags & WINDOW_DRAG_SOURCE) != 0;
     w->drop_target = (flags & WINDOW_DROP_TARGET) != 0;
     w->paste_file = (flags & WINDOW_PASTE_FILE) != 0;
+    w->themed = (flags & WINDOW_THEMED) != 0;
+    w->theme = window_theme;
     w->pending_top = 0;
     w->pending_end = (int)height;
     place(id, w);
@@ -211,6 +222,7 @@ void register_window(int id, const struct window_packet *p) {
     struct window_packet *reply = append(w, WINDOW_REGISTERED);
     reply->x = WINDOW_PROTOCOL;
     reply->key = (uint32_t)error;
+    reply->color = w->themed ? w->theme : 0;
     reply->width = (uint32_t)w->client.width;
     reply->height = (uint32_t)w->client.height;
     if (!error && w->overflow) {
@@ -300,6 +312,14 @@ void service(int id) {
         }
         *w = (struct window){0};
         return;
+    }
+    if (w->ready && !w->closing && w->themed && w->theme != window_theme &&
+            w->count < EVENT_LIMIT) {
+        append(w, WINDOW_THEME)->key = window_theme;
+        w->theme = window_theme;
+    }
+    if (w->app == APP_SETTINGS) {
+        preferences_sync(id);
     }
     while (w->count && send_message(w->pid, &w->events[w->head],
             sizeof(struct window_packet), 0) > 0) {

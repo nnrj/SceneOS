@@ -311,6 +311,15 @@ jobs:
       - name: Verify transfers and collisions in Release through PIC
         run: python3 tools/scenectl.py smoke --preset release --drag-drop --pic --tsc-clock
 
+      - name: Verify Settings, scaled input, restart and conflict handling
+        run: python3 tools/scenectl.py smoke --settings
+
+      - name: Verify scaled output with two CPUs and local timer scheduling
+        run: python3 tools/scenectl.py smoke --settings --cpus 2 --lapic-scheduler
+
+      - name: Verify Settings in Release through PIC
+        run: python3 tools/scenectl.py smoke --preset release --settings --pic --tsc-clock
+
       - name: Build ordinary bootable image
         run: python3 tools/scenectl.py image
 
@@ -349,3 +358,4 @@ jobs:
             build/dev/desktop-files.png
             build/dev/desktop-clipboard.png
             build/dev/desktop-drag.png
+            build/dev/desktop-settings.png

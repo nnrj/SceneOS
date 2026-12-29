@@ -1,13 +1,14 @@
 #include "browser.h"
 
 #define WHITE 0xffffffffU
-#define PAPER 0xfff8fafbU
-#define INK 0xff142e40U
-#define SLATE 0xff496374U
-#define TEAL 0xff136a68U
-#define DARK 0xff16364aU
-#define TINT 0xffd8f2ebU
-#define WARN 0xffae3c20U
+#define FIELD style(WHITE, 0xff22384f)
+#define PAPER style(0xfff8fafbU, 0xff16263aU)
+#define INK style(0xff142e40U, 0xfff2f9ffU)
+#define SLATE style(0xff496374U, 0xffbbd4e5U)
+#define TEAL style(0xff136a68U, 0xff7fe5c4U)
+#define DARK style(0xff16364aU, 0xff0c1a2aU)
+#define TINT style(0xffd8f2ebU, 0xff285467U)
+#define WARN style(0xffae3c20U, 0xffffb699U)
 
 struct button {
     enum action action;
@@ -80,8 +81,8 @@ static void controls(const struct browser *b) {
         const int side = b->mode == BROWSE && p->x < LIST_X && p->y > 40U;
         const int danger = p->action == REMOVE || (p->action == CONFIRM && b->mode == REMOVE);
         const int solid = p->action == OPEN || p->action == CONFIRM || p->action == ACCEPT_COPY;
-        const uint32_t bg = danger ? (solid ? WARN : 0xffffe7dfU) :
-            solid ? TEAL : side ? 0xff234a60U : 0xffdce8eeU;
+        const uint32_t bg = danger ? (solid ? 0xffae3c20U : style(0xffffe7dfU, 0xff6a3840U)) :
+            solid ? 0xff136a68U : side ? 0xff234a60U : style(0xffdce8eeU, 0xff32475f);
         const uint32_t ink = solid || side ? WHITE : danger ? WARN : INK;
         const char *caption = p->action == CONFIRM && danger ? "Delete" : p->label;
         window_fill(p->x, p->y, p->w, 30, bg);
@@ -91,7 +92,7 @@ static void controls(const struct browser *b) {
 }
 
 static void listing(const struct browser *b) {
-    window_fill(0, 0, VIEW_W, 48, 0xffeaf0f3U);
+    window_fill(0, 0, VIEW_W, 48, style(0xffeaf0f3U, 0xff0c1a2aU));
     show_tail(72, 17, b->path, 35, INK);
     window_fill(0, 48, LIST_X, VIEW_H - 48, DARK);
     window_text(16, 62, "PLACES", 1, 0xff9ed8d3U);
@@ -106,7 +107,7 @@ static void listing(const struct browser *b) {
         const struct entry *entry = &b->rows[i];
         const unsigned y = LIST_Y + i * ROW_H;
         const int folder = entry->info.type == SCENE_FILE_DIRECTORY;
-        window_fill(118, y, 488, ROW_H - 2U, i == b->selected ? TINT : WHITE);
+        window_fill(118, y, 488, ROW_H - 2U, i == b->selected ? TINT : FIELD);
         if (b->selected == i) {
             window_fill(118, y, 4, ROW_H - 2U, TEAL);
         }
@@ -145,7 +146,7 @@ static void prompt(const struct browser *b) {
     window_text(40, 158, (b->mode == MOVE || b->mode == COPY) ?
         "Destination including the new name" : "Name", 2, TEAL);
     window_fill(35, 184, 550, 46, 0xffd3e4e8U);
-    window_fill(37, 186, 546, 42, WHITE);
+    window_fill(37, 186, 546, 42, FIELD);
     show_editor(&b->edit);
     window_text(40, 244, "Enter  Save    Esc  Cancel    Ctrl+C  Clear    F9  Pinyin", 1, SLATE);
 }

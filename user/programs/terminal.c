@@ -5,9 +5,9 @@
 
 #define ROWS 17U
 #define COLS 48U
-#define BG 0xff102536U
+#define BG style(0xff102536U, 0xff091524U)
 #define TEXT 0xffe3edf0U
-#define MINT 0xff79e1c2U
+#define MINT style(0xff79e1c2U, 0xff93e4ffU)
 #define LINE_BYTES 4096U
 
 /* Keep editing coordinates in Unicode scalars. Only IPC and pipes carry
@@ -348,6 +348,17 @@ static int drop_path(const char *path) {
 }
 
 static int edit_event(const struct window_packet *event) {
+    if (event->operation == WINDOW_THEME) {
+        changed = 0;
+        warning_visible = 0;
+        for (unsigned i = 0; i <= row; ++i) {
+            if (line_color[i] == 0xff79e1c2U || line_color[i] == 0xff93e4ffU) {
+                line_color[i] = MINT;
+            }
+        }
+        window_fill(0, 0, TERMINAL_W, TERMINAL_H, BG);
+        return 1;
+    }
     if (event->operation == WINDOW_INPUT_LOST) {
         incoming.used = 0;
         dropped.token = 0;
@@ -451,7 +462,7 @@ static int start_shell(void) {
 
 int main(void) {
     if (window_register(TERMINAL_W, TERMINAL_H,
-            WINDOW_ACCEPT_TEXT | WINDOW_CLIPBOARD | WINDOW_DROP_TARGET) < 0) {
+            WINDOW_ACCEPT_TEXT | WINDOW_CLIPBOARD | WINDOW_DROP_TARGET | WINDOW_THEMED) < 0) {
         puts("Open Terminal from the taskbar.");
         return 1;
     }

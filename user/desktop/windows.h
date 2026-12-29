@@ -10,6 +10,7 @@
 #define QUEUE 64
 #define EVENT_LIMIT (QUEUE - 2)
 #define PINNED 2
+#define APP_SETTINGS 4
 
 struct application {
     const char *name;
@@ -28,6 +29,9 @@ struct window {
     uint64_t pid;
     int open, ready, minimized, accepts_text, clipboard, closing;
     int drag_source, drop_target, paste_file;
+    int themed;
+    uint32_t theme;
+    uint32_t settings_version, settings_status;
     struct window_packet events[QUEUE];
     int head, count;
     unsigned overflow;
@@ -40,6 +44,19 @@ extern int stacking[WINDOWS], window_count, focus;
 extern struct surface screen;
 extern int redraw, drag;
 extern int menu;
+extern int mx, my;
+extern struct scene_composition composition;
+extern struct pinyin ime;
+void preferences_init(void);
+void preferences_request(int id, const struct window_packet *p);
+void preferences_input(void);
+void preferences_sync(int id);
+int output_init(int width, int height);
+int output_change(uint32_t scale, uint32_t theme);
+int output_fits(uint32_t scale);
+void output_pointer(int dx, int dy, uint32_t speed);
+void present(struct surface src, int x, int y, int w, int h, int dest_x, int dest_y);
+void paint_background(void);
 void cancel_composition(void);
 int clamp(int value, int lo, int hi);
 
@@ -76,6 +93,8 @@ void send_drop(int id, const struct transfer *path, uint64_t revision, uint32_t 
 int windows_test(void);
 int clipboard_test(void);
 int drag_test(void);
+int preferences_test(void);
+int output_test(void);
 #endif
 
 #endif

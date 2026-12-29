@@ -1,22 +1,16 @@
 #include <draw.h>
 #include <pinyin.h>
-#include <scene/keymap.h>
+#include <preferences.h>
 #include "../desktop/windows.h"
 
-#define MAX_WIDTH 1280
-#define MAX_HEIGHT 800
-static uint32_t *pixels;
-static uint32_t *background;
-struct surface screen;
 int drag = -1;
 int redraw;
-static int mx, my;
 static int drag_x, drag_y;
 static int dirty = -1;
 static int dirty_top, dirty_end;
 static int ready;
-static struct scene_composition composition = {.layout = SCENE_KEYBOARD_LAYOUT_US};
-static struct pinyin ime;
+struct scene_composition composition = {.layout = SCENE_KEYBOARD_LAYOUT_US};
+struct pinyin ime;
 static int ime_dirty;
 
 void cancel_composition(void) {
@@ -27,20 +21,6 @@ void cancel_composition(void) {
     if (composition.accent != 0) {
         composition.accent = 0;
         redraw = 1;
-    }
-}
-
-static void present(struct surface src, int x, int y, int w, int h, int dest_x, int dest_y) {
-    if (w <= 0 || h <= 0) {
-        return;
-    }
-    struct scene_blit area = {
-        .pixels = (uintptr_t)(src.pixels + y * src.width + x),
-        .stride = (uint32_t)src.width, .x = (uint32_t)dest_x, .y = (uint32_t)dest_y,
-        .width = (uint32_t)w, .height = (uint32_t)h
-    };
-    if (scene_call(SCENE_SYS_PRESENT, (uintptr_t)&area, 0, 0, 0) != 0) {
-        _Exit(8);
     }
 }
 
@@ -88,26 +68,27 @@ static void frame(int id) {
         round_box(screen, x - i, y - i + 6, w + 2 * i, h + 2 * i, 9 + i, 0x18031c34);
     }
     round_box(screen, x - 2, y - 2, w + 4, h + 6, 9,
-        focus == id ? 0xff92e4d6 : 0xff8ba6ae);
-    round_box(screen, x, y, w, h + 2, 8, focus == id ? 0xfff1f7f4 : 0xffd9e5e6);
+        focus == id ? style(0xff92e4d6, 0xff7ad4cf) : style(0xff8ba6ae, 0xff40526c));
+    round_box(screen, x, y, w, h + 2, 8, focus == id ?
+        style(0xfff1f7f4, 0xff253a52) : style(0xffd9e5e6, 0xff1a2b40));
     const struct application *app = &applications[win->app];
     round_box(screen, x + 13, y + 10, 19, 18, 4, app->color);
     label(screen, x + 17, y + 15, app->icon, 1, 0xffffffff);
     const char *name = win->overflow ? (w >= 242 ? "Input lost   Esc" : "Lost  Esc") : app->name;
     const int full = (size_t)(w - 130) >= strlen(name) * 12U;
     label(screen, x + 44, y + (full ? 12 : 15), name, full ? 2 : 1,
-        win->overflow ? 0xffaa3416 : 0xff152e40);
-    box(screen, x + w - 68, y + 22, 14, 2, 0xff365161);
+        win->overflow ? style(0xffaa3416, 0xffffb699) : style(0xff152e40, 0xffeaf3f3));
+    box(screen, x + w - 68, y + 22, 14, 2, style(0xff365161, 0xffc6d7e7));
     for (int i = 0; i < 12; ++i) {
-        box(screen, x + w - 28 + i, y + 13 + i, 2, 2, 0xff365161);
-        box(screen, x + w - 28 + i, y + 24 - i, 2, 2, 0xff365161);
+        box(screen, x + w - 28 + i, y + 13 + i, 2, 2, style(0xff365161, 0xffc6d7e7));
+        box(screen, x + w - 28 + i, y + 24 - i, 2, 2, style(0xff365161, 0xffc6d7e7));
     }
     client(win, 0, win->client.height);
 }
 
 static void panel(void) {
     const int y = screen.height - BAR;
-    box(screen, 0, y, screen.width, BAR, 0xf5091d2e);
+    box(screen, 0, y, screen.width, BAR, style(0xf5091d2e, 0xff07121f));
     box(screen, 0, y, screen.width, 1, 0x80547b8e);
     paint_launcher(y);
     const char *layout = ime.enabled ? "PIN" :
@@ -143,7 +124,7 @@ static void compose(void) {
         const int y = w->y + TITLE + dirty_top;
         present(screen, w->x, y, w->client.width, dirty_end - dirty_top, w->x, y);
     } else {
-        memcpy(pixels, background, (size_t)screen.width * (size_t)screen.height * sizeof(uint32_t));
+        paint_background();
         for (int i = 0; i < window_count; ++i) {
             frame(stacking[i]);
         }
@@ -208,6 +189,8 @@ static void receive(void) {
         struct surface stage = {w->staging, w->client.width, w->client.height};
         if (p.operation == WINDOW_OPEN || p.operation == WINDOW_REGISTER) {
             register_window(id, &p);
+        } else if (p.operation >= WINDOW_SETTINGS_GET && p.operation <= WINDOW_SETTINGS_SAVE) {
+            preferences_request(id, &p);
         } else if (p.operation == WINDOW_CLIPBOARD_DATA || p.operation == WINDOW_FILE_DATA) {
             clipboard_receive(message.sender, &p);
         } else if (p.operation == WINDOW_DRAG_DATA) {
@@ -233,12 +216,14 @@ static void change_layout(void) {
     ime.enabled = false;
     composition.layout = composition.layout == SCENE_KEYBOARD_LAYOUT_DE
         ? SCENE_KEYBOARD_LAYOUT_US : composition.layout + 1;
+    preferences_input();
     redraw = 1;
 }
 
 static void toggle_pinyin(void) {
     cancel_composition();
     ime.enabled = !ime.enabled;
+    preferences_input();
     redraw = 1;
 }
 
@@ -477,8 +462,7 @@ static void input(const struct scene_raw_event *raw) {
         return;
     }
     restore_cursor();
-    mx = clamp(mx + event->dx, 0, screen.width - 1);
-    my = clamp(my + event->dy, 0, screen.height - 1);
+    output_pointer(event->dx, event->dy, settings.speed);
     if (drag_pointer(mx, my, event)) {
         paint_cursor();
         return;
@@ -505,15 +489,9 @@ int main(void) {
         puts("Desktop unavailable");
         return 0;
     }
-    const int width = clamp((int)mode.width, 640, MAX_WIDTH);
-    const int height = clamp((int)mode.height, 480, MAX_HEIGHT);
-    const size_t area = (size_t)width * (size_t)height;
-    pixels = scene_map(area * 2U * sizeof(*pixels));
-    if (!pixels) {
+    if (!output_init((int)mode.width, (int)mode.height)) {
         return 9;
     }
-    background = pixels + area;
-    screen = (struct surface){pixels, width, height};
     if (!font_init()) {
         puts("Desktop font load failed");
         return 6;
@@ -542,6 +520,10 @@ int main(void) {
         return 12;
     }
     puts("Desktop drag routing, timeout, stale peers and pressure: verified");
+    if (!preferences_test() || !output_test()) {
+        return 13;
+    }
+    puts("Desktop settings permissions, record integrity and scale edges: verified");
     struct scene_blit invalid = {.x = mode.width, .width = 1, .height = 1, .stride = 1};
     if (scene_call(SCENE_SYS_DISPLAY, UINTPTR_MAX, 0, 0, 0) != -SCENE_EFAULT ||
         scene_call(SCENE_SYS_PRESENT, UINTPTR_MAX, 0, 0, 0) != -SCENE_EFAULT ||
@@ -572,10 +554,7 @@ int main(void) {
     }
     puts("Desktop raw and legacy input retry: verified");
 #endif
-    struct surface wall = {background, screen.width, screen.height};
-    wallpaper(wall);
-    mx = screen.width / 2;
-    my = screen.height / 2;
+    preferences_init();
     const int terminal = launch(0);
     const int counter = launch(1);
     if (terminal < 0 || counter < 0) {

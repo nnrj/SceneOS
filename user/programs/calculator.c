@@ -3,8 +3,8 @@
 
 #define WIDTH 300U
 #define HEIGHT 360U
-#define PAPER 0xffedf2f5U
-#define INK 0xff152e40U
+#define PAPER style(0xffedf2f5U, 0xff16263aU)
+#define INK style(0xff152e40U, 0xfff2f9ffU)
 
 static const char keys[] = "C()/789*456-123+0.<=";
 static char input[96];
@@ -23,7 +23,8 @@ static void paint(int all) {
             const char caption[] = {keys[i], 0};
             const int op = i % 4U == 3U || i < 4U;
             const uint32_t bg = keys[i] == '=' ? 0xff176b70U :
-                keys[i] == 'C' ? 0xffffded0U : op ? 0xffd3e3ebU : 0xffffffffU;
+                keys[i] == 'C' ? style(0xffffded0U, 0xff6a3840) :
+                op ? style(0xffd3e3ebU, 0xff38536d) : style(0xffffffffU, 0xff22384f);
             window_fill(x, y, 64, 46, bg);
             window_text(x + 25, y + 12, caption, 3, keys[i] == '=' ? 0xffffffffU : INK);
         }
@@ -35,7 +36,7 @@ static void paint(int all) {
     const size_t n = strlen(hint);
     if (n) {
         window_text(15, 14, hint + (n > 22U ? n - 22U : 0U), 2,
-            error ? 0xffb64428U : 0xff426476U);
+            error ? style(0xffb64428U, 0xffffa985) : style(0xff426476U, 0xffbbd4e5));
     }
     const uint32_t scale = used > 15U ? 2U : 3U;
     const size_t len = used == 0 ? 1U : used > 22U ? 22U : used;
@@ -101,7 +102,7 @@ static int paste(void) {
 }
 
 int main(void) {
-    if (window_register(WIDTH, HEIGHT, WINDOW_CLIPBOARD) < 0) {
+    if (window_register(WIDTH, HEIGHT, WINDOW_CLIPBOARD | WINDOW_THEMED) < 0) {
         puts("Open Calculator from Start.");
         return 1;
     }
@@ -119,7 +120,9 @@ int main(void) {
             return 0;
         }
         uint32_t key = 0;
-        if (event.operation == WINDOW_COPY) {
+        if (event.operation == WINDOW_THEME) {
+            paint(1);
+        } else if (event.operation == WINDOW_COPY) {
             clipboard_reply(&event, used ? input : "0");
         } else if (event.operation == WINDOW_PASTE) {
             const int result = transfer_append(&incoming, &event);

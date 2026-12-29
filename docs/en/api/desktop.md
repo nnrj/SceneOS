@@ -58,7 +58,7 @@ sends REGISTER (10) and waits for REGISTERED (11) within one five-second
 deadline. Register before drawing or launching helpers. Missing permission
 returns `-EACCES`. Transport errors and timeouts return `-EIO`.
 
-- Set x to protocol version 1, y and color to zero. Use the text, clipboard and drop
+- Set x to protocol version 1, y and color to zero. Use the text, clipboard, drop and theme
   flags below in key. Minimum width and height are 192×64 pixels. The maxima
   are desktop width minus 4 and desktop height minus 102.
 - The reply contains the version in x and the allocated dimensions. The wrapper
@@ -98,7 +98,41 @@ The desktop supports 640×480 through 1280×800, using the top left on larger
 screens. The default is 1024×768. Eight slots include starting and exiting
 clients. Start or F1 opens another instance. Tab and Shift+Tab follow stable
 slot order. Alt+F4 closes the active window. The catalogue lives in
-`user/desktop/windows.c`. Scaling and more fonts remain on the roadmap.
+`user/desktop/windows.c`.
+
+## Scale, themes and settings
+
+Window sizes, drawing, damage and hit tests use logical pixels. Each logical
+extent is the physical extent times 100 divided by the scale percentage, rounded
+down. At least 640×480 and all open windows with borders must fit. A change
+clamps positions, cancels drags and preserves client contents. Presentation
+uses nearest-neighbor sampling, rounding both half-open rectangle edges up
+and buffering at most 64 rows. Speed scales physical motion with fractional carry.
+
+- WINDOW_THEMED (32) opts into the current theme in REGISTERED.color and
+  WINDOW_THEME (21) updates in key, day 0 or night 1. The latest theme is
+  synchronized when queue space is available. Redraw and commit after a change.
+  Clients without this flag keep their own colors.
+- Only the desktop-launched Settings process receives state and may submit
+  changes. Requests require a ready, focused, visible window with working input.
+  WINDOW_SETTINGS_GET (22) refreshes state. SET (23) and SAVE (24) carry the
+  current nonzero version in x. The start of text holds five little-endian
+  uint32 values for theme, scale percentage (100/125/150), layout (1/2/3),
+  Pinyin (0/1) and pointer speed percentage (50/100/150). Other header fields
+  are zero. A stale version returns EAGAIN.
+- The first commit, a change or a request triggers WINDOW_SETTINGS_STATE (25).
+  x and text have the same format, width gives maximum scale, key is zero or a
+  positive errno and color indicates agreement with the last verified record.
+  SET applies to this session. SAVE applies first and keeps the session change
+  even if persistence fails.
+
+`/data/SCENE.CFG` holds exactly 32 bytes. Eight bytes of `SCENEUI1` precede
+the same 20-byte payload and a little-endian 32-bit FNV-1a over the first 28
+bytes. Startup performs a stable read and falls back to defaults for invalid
+records. The first save creates `SCENE.TMP` exclusively and publishes without
+replacement. Updates compare the old record, [open at the same revision](storage.md)
+and use one journaled write without truncating. Reject conflicts, malformed
+records and occupied staging names. Abnormal exit may leave a staging file.
 
 ## File and navigation keys
 
