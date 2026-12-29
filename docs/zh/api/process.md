@@ -70,7 +70,7 @@ RAX 为调用号，RDI、RSI、RDX、R10、R8、R9 依次传参。RAX 返回结�
 | 47 | SERVICE | 查询内核登记的服务 PID |
 | 48 | NIC | 仅授权的网络服务可使用[网卡](network.md) |
 | 49 | RANDOM | 从 virtio-rng 非阻塞读取 1 至 256 字节，允许短读 |
-| 50 | LINK | [解释器封闭匿名页、交还权限](runtime-linking.md) |
+| 50 | LINK | [只读解释器与包管理器封闭匿名页、交还权限](runtime-linking.md) |
 
 `scene_random(data, size)` 使用地址、长度和四个零。返回实际写入的字节数。
 无设备返回 -19，尚未完成返回 -11，无效参数返回 -22，地址无效返回 -14，

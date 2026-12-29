@@ -181,7 +181,9 @@ observable completion criteria.
 - [Offline intent model, restricted responder and refusal checks](../development/automation.md). (Initial version complete, broader coverage, permissions and audit extensions pending)
 - [Dynamic linking](../api/runtime-linking.md) loads archive PIEs with startup TLS,
   versioned SONAMEs and RELRO. Check calc pipelines, transitive dependencies,
-  constructors, finalizers, fault isolation and missing libraries. Application
-  bundles, side-by-side runtime stores and installation rollback remain.
+  constructors, finalizers, fault isolation and missing libraries.
+- [Packages, side-by-side runtimes, installation, selection and rollback](../development/packages.md).
+  Initial single-user version. `--packages` checks interruption recovery and two
+  incompatible ABIs. Publisher verification and a management UI remain.
 - Stable ABI, self-hosting toolchain, and continuous legacy compatibility.
 - GPU acceleration, 3D composition, and a VR shell.

@@ -137,11 +137,10 @@ static struct hooks hooks(const struct module *m, uint64_t func, uint64_t where,
     return result;
 }
 
-void parse_dynamic(struct module *m) {
+void parse_dynamic(struct module *m, bool program) {
     struct dynamic d = {0};
     tags(m, &d);
     const uint64_t *t = d.tag;
-    const bool program = m == modules;
     if ((t[FLAGS] & ~UINT64_C(0x18)) || (d.options & ~UINT64_C(0x8000001)) ||
         !!(d.options & 0x8000000) != program) {
         fail("dynamic flags", m->name);

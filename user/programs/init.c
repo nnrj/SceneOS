@@ -65,8 +65,12 @@ static int run(int argc, char **argv) {
     }
     return status.code;
 #endif
-#if defined(SCENEOS_FILES_SELF_TEST)
+#if defined(SCENEOS_FILES_SELF_TEST) || defined(SCENEOS_PACKAGE_SELF_TEST)
+#if defined(SCENEOS_PACKAGE_SELF_TEST)
+    const char *test[] = {"/bin/package_test"};
+#else
     const char *test[] = {"/bin/files"};
+#endif
     const int64_t files = spawn(1, test);
     if (files <= 0 || waitpid((uint64_t)files, &status) != files || status.fault != 0) {
         return 100;

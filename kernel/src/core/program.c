@@ -35,7 +35,11 @@ static int64_t launch(size_t argc, const char *const *argv, const struct scene_s
         return -SCENE_EACCES;
     }
     enum scene_process_profile profile = responder ? SCENE_PROCESS_RESPONDER : SCENE_PROCESS_NATIVE;
-    if (scene_elf_interpreted(image)) {
+    /* The immutable package manager embeds the same static linker.
+     * Direct spawn of ld-scene or a file on /data grants no such access. */
+    if (image == scene_initramfs_open(&root, "/bin/pkg", true)) {
+        profile = SCENE_PROCESS_LINKER;
+    } else if (scene_elf_interpreted(image)) {
         if (responder || desktop) {
             return -SCENE_ENOEXEC;
         }

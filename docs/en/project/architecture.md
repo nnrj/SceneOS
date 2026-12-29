@@ -192,6 +192,9 @@ code and RELRO before running constructors or calling the entry.
 Limine supplies a [boot filesystem](../development/user-programs.md) as a
 separate module. The kernel indexes read-only files, maps static ELF64 segments
 and builds the argument stack. The runtime calls `main` from `_start`.
+The immutable `/bin/pkg` embeds the same linker to resolve
+[packages](../development/packages.md), private libraries and user runtimes.
+FAT32 publishes each version separately. System applications stay archive-only.
 Ordinary boot runs `/bin/init`, which spawns and waits for `/bin/echo`.
 Init then launches and waits for the desktop.
 

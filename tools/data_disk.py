@@ -5,6 +5,51 @@ import struct
 import zlib
 
 
+def interrupt_package_switch(path: Path) -> None:
+    """Simulate losing power while publishing a staged v2 switch over active v1."""
+    if (path.name != "packages-test.raw" or path.is_symlink() or not path.is_file() or
+            path.stat().st_nlink != 1 or path.stat().st_size != SECTOR * SECTORS):
+        raise ValueError("Package interruption requires an isolated packages-test.raw")
+    with path.open("r+b") as disk:
+        def sector(lba: int) -> bytes:
+            disk.seek(lba * SECTOR)
+            return disk.read(SECTOR)
+
+        def locate(block: bytes, name: bytes) -> int:
+            return next(i for i in range(0, SECTOR, 32) if block[i:i + 11] == name)
+
+        def child(block: bytes, key: bytes) -> int:
+            i = locate(block, key)
+            cluster = (struct.unpack_from("<H", block, i + 20)[0] << 16 |
+                       struct.unpack_from("<H", block, i + 26)[0])
+            if not 2 < cluster < SECTORS - DATA + 2 or block[i + 11] != 16:
+                raise ValueError("Bad package directory")
+            return DATA + cluster - 2
+
+        root = bytearray(sector(DATA))
+        store = sector(child(root, b"PACKAGES   "))
+        directory = child(store, b"UNITS      ")
+        contents = bytearray(sector(directory))
+        at = locate(root, b"PENDING PKG")
+        previous = locate(contents, b"00000009SPK")
+        if (sector(HEADER) != journal({}) or previous + 64 > SECTOR or
+                contents[previous + 32] not in (0, 0xe5) or
+                struct.unpack_from("<I", root, at + 28)[0] != 24):
+            raise ValueError("Package interruption preconditions failed")
+        before = {DATA: bytes(root), directory: bytes(contents)}
+        disk.seek(HEADER * SECTOR)
+        disk.write(journal(before))
+        for image in before.values():
+            disk.write(image)
+        # PUBLISH renames the staged file. Model an interruption after the
+        # destination reached disk, before the source removal or journal clear.
+        destination = previous + 32
+        contents[destination:destination + 32] = b"0000000ASPK" + root[at + 11:at + 32]
+        disk.seek(directory * SECTOR)
+        disk.write(contents)
+        print("Interrupted package activation with a two-sector undo record")
+
+
 SECTOR = 512
 SECTORS = 131072
 RESERVED = 32

@@ -24,6 +24,7 @@
 - [BSP kernel threads](development/kernel-threads.md)
 - [x86-64 Ring 3 test](development/ring3.md)
 - [Boot filesystem and ELF64 programs](development/user-programs.md)
+- [Application packages, side-by-side runtimes and rollback](development/packages.md)
 
 ## API documentation
 

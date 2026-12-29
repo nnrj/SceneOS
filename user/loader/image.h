@@ -58,7 +58,7 @@ struct module {
     struct hooks init, fini;
     struct module *needs[MODULE_LIMIT];
     size_t count;
-    bool visited;
+    bool visited, library;
 };
 
 extern struct module modules[MODULE_LIMIT];
@@ -70,7 +70,8 @@ void map_image(struct module *m, const char *path, bool program);
 bool contains(const struct module *m, uint64_t offset, uint64_t length, unsigned flags);
 bool in_relro(const struct module *m, uint64_t address, uint64_t size);
 void protect_image(const struct module *m);
-void parse_dynamic(struct module *m);
+void parse_dynamic(struct module *m, bool program);
+void map_bytes(struct module *m, const uint8_t *image, size_t bytes, bool program);
 void relocate(struct module *m);
 void check_hooks(const struct module *m);
 

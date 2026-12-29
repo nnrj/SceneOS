@@ -113,6 +113,10 @@ from an initramfs. Static programs use local-exec TLS. The [user linker](docs/en
 loads PIEs and their versioned libraries, including TLS and RELRO. Try `calc 6*7 | cat`
 in Terminal to exercise both `scene-c@1` and `scene-arithmetic@1`. User programs can use
 `_Thread_local` and `<errno.h>` alongside the existing negative error returns.
+Try the [package manager](docs/en/development/packages.md) with
+`pkg install /share/units2.spk` and `pkg run units 68 f c` for 20.
+Use `pkg versions units` to inspect releases. A single `pkg rollback units`
+returns to the previous selection if one exists.
 The bootstrap thread drives interruptible idle and bounded
 timer dispatch. The user process `/bin/init` spawns `/bin/echo` and waits for
 it, then runs the [user-space desktop](docs/en/api/desktop.md).

@@ -22,9 +22,9 @@ import urllib.request
 import zipfile
 
 if __package__:
-    from . import audio_check, console_check, data_disk, desktop_check, link_check, network_check, pci_check, qemu_monitor, text_assets
+    from . import audio_check, console_check, data_disk, desktop_check, link_check, network_check, package as scene_package, package_check, pci_check, qemu_monitor, text_assets
 else:
-    import audio_check, console_check, data_disk, desktop_check, link_check, network_check, pci_check, qemu_monitor, text_assets
+    import audio_check, console_check, data_disk, desktop_check, link_check, network_check, package as scene_package, package_check, pci_check, qemu_monitor, text_assets
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -352,6 +352,7 @@ def command_configure(arguments: argparse.Namespace) -> None:
     files_test = "ON" if getattr(arguments, "files", False) else "OFF"
     network_test = "ON" if getattr(arguments, "network", False) else "OFF"
     audio_test = "ON" if audio_smoke(arguments) else "OFF"
+    package_test = "ON" if getattr(arguments, "packages", False) else "OFF"
     shell_test = "ON" if getattr(arguments, "shell", False) else "OFF"
     force_tsc_clock = (
         "ON" if getattr(arguments, "tsc_clock", False) else "OFF"
@@ -397,6 +398,7 @@ def command_configure(arguments: argparse.Namespace) -> None:
             f"-DSCENEOS_FILES_SELF_TEST={files_test}",
             f"-DSCENEOS_NETWORK_SELF_TEST={network_test}",
             f"-DSCENEOS_AUDIO_SELF_TEST={audio_test}",
+            f"-DSCENEOS_PACKAGE_SELF_TEST={package_test}",
             f"-DSCENEOS_SHELL_SELF_TEST={shell_test}",
             f"-DSCENEOS_FORCE_TSC_CLOCK={force_tsc_clock}",
             f"-DSCENEOS_CLOCK_SELF_TEST={clock_test}",
@@ -515,6 +517,14 @@ def initramfs_bytes(programs: dict[str, bytes]) -> bytes:
 
 
 def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
+    package_path = getattr(arguments, "package", None)
+    if package_path is not None:
+        if not package_path.is_file():
+            raise SceneCtlError("--package requires a regular .spk file")
+        with package_path.open("rb") as source:
+            imported = source.read(scene_package.LIMIT + 1)
+        if not imported.startswith(b"SCNPKG01") or len(imported) > scene_package.LIMIT:
+            raise SceneCtlError("--package expects SCNPKG01 up to 8 MiB")
     wav = getattr(arguments, "wav", None)
     if wav is not None:
         if not arguments.audio or not wav.is_file():
@@ -544,7 +554,7 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
         for name in ("init", "echo", "sh", "cat", "ls", "lspci", "cpu", "pwd", "upper", "wc",
                      "desktop", "terminal", "counter", "sleep", "calc", "mkdir", "rmdir", "rm",
                      "cp", "mv", "calculator", "browse", "settings", "play", "netd", "net",
-                     "aid", "ai", "intent", "ld-scene")
+                     "aid", "ai", "intent", "ld-scene", "pkg")
     }
     for name in ("scene-c@1", "scene-arithmetic@1"):
         programs[f"share/{name}"] = (build_directory / "bin" / f"{name}.elf").read_bytes()
@@ -565,6 +575,12 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
         programs["share/offsets.bin"] = b"".join(
             value.to_bytes(4, "little") + (value ^ 0xffffffff).to_bytes(4, "little")
             for value in range(512))
+    if getattr(arguments, "packages", False):
+        programs.update(package_check.fixtures(build_directory / "bin"))
+        programs["bin/package_test"] = (build_directory / "bin/package_test.elf").read_bytes()
+    if package_path is not None:
+        programs["share/input.spk"] = imported
+    programs.update(scene_package.examples(build_directory / "bin"))
     programs.update(text_assets.resources(test=getattr(arguments, "programs", False)))
     (image_root / "boot" / "initramfs.cpio").write_bytes(initramfs_bytes(programs))
     config = (ROOT / "boot" / "limine.conf").read_bytes()
@@ -821,7 +837,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                     or arguments.codepoints or arguments.phrases or arguments.bidi or arguments.automation)
     if arguments.network:
         arguments.net = arguments.net or "virtio"
-    if arguments.net and (arguments.pci or arguments.audio or arguments.files or arguments.shell
+    if arguments.net and (arguments.pci or arguments.audio or arguments.packages or arguments.files or arguments.shell
                           or arguments.exception or arguments.page_fault or arguments.thread_guard):
         raise SceneCtlError("--net conflicts with a fixed PCI topology or a clean process exit test")
     if arguments.slow_disk and not arguments.block:
@@ -830,7 +846,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                           or arguments.mouse_wheel or arguments.mouse_basic or arguments.mouse_explorer
                           or arguments.thread_wait or arguments.thread_preempt or arguments.text_input
                           or arguments.exception or arguments.page_fault or arguments.thread_guard
-                          or arguments.shell or arguments.files):
+                          or arguments.shell or arguments.packages or arguments.files):
         raise SceneCtlError("--usb requires a desktop boot without a conflicting device test")
     if arguments.accel != "tcg" and not (
             arguments.process or arguments.programs or arguments.smp or arguments.ipc or arguments.shell):
@@ -843,7 +859,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     if arguments.smp and (arguments.cpus < 2 or arguments.pic):
         raise SceneCtlError("--smp requires APIC and at least two CPUs")
     if arguments.timeout is None:
-        arguments.timeout = (75 if desktop_test else 45 if arguments.files or arguments.shell or arguments.audio or arguments.network else
+        arguments.timeout = (75 if desktop_test else 45 if arguments.packages or arguments.files or arguments.shell or arguments.audio or arguments.network else
                              25 if arguments.cpus > 1 or console or arguments.programs or arguments.usb or arguments.net else 10)
     emulator = find_tool("qemu")
     if emulator is None:
@@ -902,7 +918,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         command.extend(disk_options(disk, "SCENEOS-TEST-0001", arguments.disk, arguments.slow_disk,
                                     inject=arguments.disk == "ahci"))
     else:
-        data_path = build_directory / ("files-test.raw" if arguments.files else "smoke-data.raw")
+        data_path = build_directory / ("files-test.raw" if arguments.files else
+                                       "packages-test.raw" if arguments.packages else "smoke-data.raw")
         if not getattr(arguments, "reboot", False):
             data_path.unlink(missing_ok=True)
             data_disk.create(data_path, legacy=arguments.files and arguments.preset == "dev")
@@ -1032,7 +1049,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             process.wait()
             if process.stdin is not None:
                 process.stdin.close()
-    elif arguments.files or arguments.shell:
+    elif arguments.packages or arguments.files or arguments.shell:
         # These guests exit init after flushing all changes and checking
         # reclamation. Preserve the idle-loop check even on very fast hosts.
         with subprocess.Popen(command, cwd=ROOT) as process:
@@ -1243,7 +1260,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                     raise SceneCtlError("unexpected desktop, input device or shell lifecycle in console")
             else:
                 expected += ("BSP idle interrupt wakeup: verified",)
-                if arguments.shell or arguments.files or arguments.audio or arguments.network:
+                if arguments.shell or arguments.packages or arguments.files or arguments.audio or arguments.network:
                     expected += ("Automation service reaped", "Init process reaped")
                 else:
                     expected += ("Desktop ready", "Desktop bitmap font ready", "Desktop pinyin index ready")
@@ -1339,8 +1356,15 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                      "Audio ownership, capacity and fault cleanup verified",
                      "Audio blocking producers and partial drain verified",
                      "Audio WAV file, pipe and idle restart verified", "All audio queues reclaimed")
-    if arguments.files or arguments.shell or arguments.audio or arguments.network:
+    if arguments.packages or arguments.files or arguments.shell or arguments.audio or arguments.network:
         expected += ("Process and file slab reclamation: verified",)
+    if arguments.packages:
+        if getattr(arguments, "reboot", False):
+            expected += ("FAT32 recovered sectors: 2", "Recovered package history, rollback and incompatible ABI majors verified",)
+        else:
+            expected += ("Package transactions, rejected upgrades and private runtimes verified",
+                         "Manifest binding and lib, store, user and system search order verified",
+                         "package format or checksum", "release already installed", "SONAME mismatch")
     if arguments.shell:
         expected += tuple("ld-scene  " + error for error in link_check.ERRORS)
         expected += ("ELF dependencies, constructors, dynamic TLS, RELRO, NX and rejection verified",)
@@ -1689,14 +1713,19 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         raise SceneCtlError(
             "serial smoke test missed: " + ", ".join(missing)
         )
-    if arguments.files or arguments.settings:
+    if arguments.packages or arguments.files or arguments.settings:
+        if arguments.packages:
+            data_disk.verify_volume(data_path, package_check.expected(
+                build_directory / "bin", getattr(arguments, "reboot", False)))
         if arguments.files:
             data_disk.verify_test_file(data_path)
         if not getattr(arguments, "reboot", False):
-            name = "files" if arguments.files else "settings"
+            name = "files" if arguments.files else "packages" if arguments.packages else "settings"
             shutil.copy2(serial_log, build_directory / (name + "-first-boot.log"))
             if arguments.files:
                 data_disk.interrupt_test_file(data_path)
+            if arguments.packages:
+                data_disk.interrupt_package_switch(data_path)
             arguments.reboot = True
             command_smoke(arguments)
             return
@@ -1750,6 +1779,7 @@ def parser() -> argparse.ArgumentParser:
             command.add_argument("--lapic-scheduler", action="store_true")
         if name == "image":
             command.add_argument("--audio", action="store_true", help="enable HDA output")
+            command.add_argument("--package", type=Path, help="include an application or library as /share/input.spk")
             command.add_argument("--wav", type=Path, help="include WAV as /share/input.wav with --audio")
             command.add_argument("--usb", action="store_true", help="use xHCI HID input")
             add_device_arguments(command)
@@ -1762,6 +1792,7 @@ def parser() -> argparse.ArgumentParser:
         command.set_defaults(handler=handler)
 
     run_command = subcommands.add_parser("run")
+    run_command.add_argument("--package", type=Path, help="include an application or library as /share/input.spk")
     run_command.add_argument("--wav", type=Path, help="include WAV as /share/input.wav with --audio")
     run_command.add_argument("--audio", nargs="?", choices=("dsound", "sdl", "pa", "alsa", "coreaudio"),
                              const="dsound" if os.name == "nt" else "sdl", help="enable HDA output")
@@ -1800,7 +1831,7 @@ def parser() -> argparse.ArgumentParser:
     smoke.add_argument("--cpus", type=int, choices=range(1, 9), help="QEMU CPUs (1, or 4 for --smp)")
     smoke.add_argument("--lapic-scheduler", action="store_true",
                        help="prefer local APIC slices and one-shot idle wakeups, with PIT fallback")
-    smoke.add_argument("--timeout", type=int, help="seconds per boot (10, 25 for USB, net, multiple CPUs, programs or serial console, 45 for files, shell, audio or network, 75 for graphical tests)")
+    smoke.add_argument("--timeout", type=int, help="seconds per boot (10, 25 for USB, net, multiple CPUs, programs or serial console, 45 for packages, files, shell, audio or network, 75 for graphical tests)")
     smoke.add_argument("--slow-disk", action="store_true",
                        help="limit disposable --block media to two write requests per second")
     smoke.add_argument("--accel", choices=("tcg", "whpx", "kvm"), default="tcg",
@@ -1842,6 +1873,11 @@ def parser() -> argparse.ArgumentParser:
         "--audio",
         action="store_true",
         help="verify HDA playback via a private QEMU WAV capture",
+    )
+    fault_tests.add_argument(
+        "--packages",
+        action="store_true",
+        help="validate application packages, library search, transactions and rollback across reboots",
     )
     fault_tests.add_argument(
         "--shell",

@@ -317,6 +317,11 @@ QEMU 11.0.50 未交付这两种异常。只有两轮都得到除零标志加正�
 可用 `--ipc --cpus 4 --accel whpx` 或 `--accel kvm` 复测。
 `SCENEOS_IPC_SELF_TEST` 默认关闭，与其他专项互斥。
 
+启动后在 Terminal 执行 `pkg install /share/units2.spk`、`pkg run units 68 f c`，
+应输出 20。用 `.\run.ps1 --package FILE` 将自制包带入只读 `/share/input.spk`。
+`python tools/scenectl.py smoke --packages --timeout 75` 用独立盘两次启动，
+核对[应用包与回滚](packages.md)、并列库和中断恢复。
+
 普通启动从只读启动文件系统加载独立的 `/bin/init` 和 `/bin/echo`，随后运行桌面。
 `python tools/scenectl.py smoke --programs --timeout 25` 额外验证错误映像、
 匿名内存上限与故障、父子进程通信、异常退出和孤儿回收，支持 PIC、TSC 和 Release。

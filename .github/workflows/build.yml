@@ -343,6 +343,12 @@ jobs:
       - name: Validate VFS and FAT32 with PIC and TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --files --pic --tsc-clock --timeout 45
 
+      - name: Install applications and side-by-side libraries, reboot and roll back on AHCI
+        run: python3 tools/scenectl.py smoke --packages --cpus 4 --ahci-disk --timeout 75
+
+      - name: Verify Release package transactions and bindings on virtio-blk
+        run: python3 tools/scenectl.py smoke --preset release --packages --virtio-disk --timeout 75
+
       - name: Validate the PIE loader, TLS, RELRO, invalid dependencies, cp, mv and pipelines
         run: python3 tools/scenectl.py smoke --shell --timeout 45
 

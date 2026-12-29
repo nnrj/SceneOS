@@ -29,8 +29,11 @@ function(scene_needs target dependency)
     set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "$<TARGET_FILE:${dependency}>")
 endfunction()
 
-scene_user_program(ld-scene)
-target_sources(scene-user-ld-scene PRIVATE loader/image.c loader/dynamic.c loader/relocate.c)
+foreach(linker ld-scene pkg)
+    scene_user_program(${linker})
+    target_sources(scene-user-${linker} PRIVATE loader/image.c loader/dynamic.c loader/relocate.c
+        loader/start.c loader/package.c loader/store.c loader/search.c)
+endforeach()
 
 scene_shared(scene-shared-c scene-c@1 arch/x86_64/runtime.asm libc/runtime.c libc/string.c
     ../common/arch/x86_64/memory.asm ../common/memory.c loader/tls.c)
@@ -40,6 +43,17 @@ scene_needs(scene-shared-arithmetic scene-shared-c)
 scene_pie(calc programs/calc.c)
 scene_needs(scene-user-calc scene-shared-arithmetic)
 scene_needs(scene-user-calc scene-shared-c)
+
+foreach(major 1 2)
+    scene_shared(scene-units-${major} scene-units@${major} units/units.c)
+    target_compile_definitions(scene-units-${major} PRIVATE UNIT_VERSION=${major})
+    scene_needs(scene-units-${major} scene-shared-arithmetic)
+    scene_needs(scene-units-${major} scene-shared-c)
+    scene_pie(units${major} units/main.c)
+    target_compile_definitions(scene-user-units${major} PRIVATE UNIT_VERSION=${major})
+    scene_needs(scene-user-units${major} scene-units-${major})
+    scene_needs(scene-user-units${major} scene-shared-c)
+endforeach()
 
 if(SCENEOS_SHELL_SELF_TEST)
     scene_shared(scene-test-dependency test-dependency@1 loader/tests/dependency.c)

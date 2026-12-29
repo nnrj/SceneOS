@@ -79,7 +79,7 @@ Other calls enable interrupts during execution and mask them again for return. T
 | 47 | SERVICE | Look up a service PID registered by the kernel |
 | 48 | NIC | [Ethernet operations](network.md) for the authorized network service |
 | 49 | RANDOM | Nonblocking virtio-rng read of 1 to 256 bytes, possibly short |
-| 50 | LINK | [Interpreter page sealing and permanent release of authority](runtime-linking.md) |
+| 50 | LINK | [Page sealing and release by the archive interpreter or package manager](runtime-linking.md) |
 
 `scene_random(data, size)` takes an address, length and four zeros. It returns the
 number of bytes written. Absent hardware returns -19, no completion -11, invalid

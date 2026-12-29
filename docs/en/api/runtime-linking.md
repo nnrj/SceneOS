@@ -23,8 +23,8 @@ updates must not overwrite private dependencies.
 ## x86-64 dynamic startup ABI v1
 
 This is a pre-stable implementation contract. Static ET_EXEC retains its stack,
-entry and TLS. The first stage uses PIEs in `/bin` and system runtimes in `/share`
-from the immutable archive. Other tiers follow with package installation.
+entry and TLS. System programs stay within the immutable `/bin` and `/share`
+archive. `pkg run` uses the search order above.
 
 - Little-endian ELF64 ET_DYN main programs have one PT_INTERP specifying
   `/bin/ld-scene` exactly. The kernel launches this static interpreter from
@@ -43,8 +43,8 @@ from the immutable archive. Other tiers follow with package installation.
   executable stacks, unknown relocation types and missing strong symbols.
 - Each module occupies its own guarded region. Writable non-executable staging
   transitions to read-only or read-execute according to the segment. GNU RELRO
-  pages become read-only. Only the kernel-selected interpreter has call 50,
-  permanently dropping it before executing any application code.
+  pages become read-only. Only the kernel-selected archive interpreter and
+  `/bin/pkg` have call 50. Both drop it permanently before application code.
 - Main program TLS uses Variant II static layout. Libraries use general dynamic
   TLS with one-based module IDs. `__tls_get_addr` takes a pair of 64-bit words
   containing module ID and module offset. Each single-threaded process has
@@ -67,4 +67,33 @@ from the immutable archive. Other tiers follow with package installation.
   [dynamic linking](https://gabi.xinuos.com/elf/08-dynamic.html),
   [AMD64 relocations](https://www.cs.dartmouth.edu/sergey/cs258/ABI/x86-64-abi.pdf#page=72)
   and [ELF TLS](https://www.akkadia.org/drepper/tls.pdf).
+
+## SCNPKG01 package format
+
+The [user package manager](../development/packages.md) loads directly from
+validated bytes. The private `lib/` and version store are logical namespaces
+in the package. A manifest can pin an exact SONAME to one tier, excluding
+arbitrary paths. The user tier resolves that identity's selected release.
+The system tier uses the boot archive. Missing pins and mismatched images fail.
+
+Use little-endian unsigned 32-bit integers and NUL-terminated zero-padded
+ASCII fields. The package limit is 8 MiB.
+
+| Location | Layout |
+| --- | --- |
+| 64-byte header | 8-byte magic SCNPKG01, 32-byte name, positive release, 1 to 32 entries, total bytes, CRC32, kind (app 0 or user runtime 1), reserved zero |
+| Each 80-byte entry | 64-byte name, role, file offset, byte count, source |
+| Payload | Contiguous images in entry order. Start with a PIE or runtime matching the package name. A user runtime has just one entry |
+| 24-byte selection | 8-byte magic SCNSEL01, prior complete package record number, release, package CRC32, record CRC32 |
+
+Application names start with a lowercase letter and continue with lowercase
+letters, digits, hyphens or underscores. Package names fit in 31 bytes. User
+runtime names are lowercase library identities. Roles 0 to 4 denote the main
+program, private lib, private store, user runtime and binding. Names are
+unique within a role. Bindings are empty and specify source 1 to 4 for
+private lib, private store, user runtime or system. Other entries have source
+zero. Compute CRC32 over the file with its own checksum field zeroed.
+Package buffers and all images share the process mapping budget. After
+releasing loading rights, `pkg run` calls the application in the same
+process with its name followed by the remaining original arguments.
 

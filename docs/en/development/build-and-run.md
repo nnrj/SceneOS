@@ -381,6 +381,12 @@ all eight waiters and checks process and thread slot reclamation. Use
 `--ipc --cpus 4 --accel whpx` or `--accel kvm` for a hardware-backed run.
 `SCENEOS_IPC_SELF_TEST` defaults off.
 
+In Terminal try `pkg install /share/units2.spk`, then `pkg run units 68 f c`
+for 20. Import your own package as read-only `/share/input.spk` via
+`.\run.ps1 --package FILE`. Run `python tools/scenectl.py smoke --packages --timeout 75`
+for two boots on a disposable disk to check [packages and rollback](packages.md),
+coexisting runtimes and interrupted publication.
+
 Ordinary boot loads `/bin/init` and `/bin/echo` from a read-only boot filesystem.
 Init then runs the desktop. `python tools/scenectl.py smoke --programs --timeout 25`
 also checks image rejection, anonymous memory limits and guard faults,

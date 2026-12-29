@@ -1237,6 +1237,20 @@ python tools/scenectl.py smoke --mouse --timeout 10
   ld4 增加内核越界与重叠封页检查，双调度配置和八核 Shell 通过。
   新库改变归档索引，更新 files 全十项核对后，ld5 的 AHCI 与 virtio-blk 双启动恢复通过。
 
+### M6 应用包与并列库
+
+- 只读 `/bin/pkg` 嵌入同一链接器。按[包格式](docs/zh/api/runtime-linking.md)绑定来源，
+  搜索包内 lib、私有版本库、用户库和系统库。每个身份的版本增量发布，回滚追加选择记录。
+  安装不调用应用代码。CRC32 不提供发布者认证。包与普通用户应用权限相同，只运行可信程序。
+- [操作](docs/zh/development/packages.md)可在 Terminal 试 `pkg install /share/units2.spk`
+  和 `pkg run units 68 f c`。另有 `pkg check`、`list`、`versions`、`deps`、`use`、`rollback`。
+  主机用 `tools/package.py` 打包，`--package` 导入只读归档。独立 distance 导入验证
+  1000 m 到 km 及半英里到米、管道和所有安装字节。
+- pkg1 覆盖普通串口与无屏、双配置 Shell 与文件测试。pkg2 覆盖 AHCI、virtio、PIC
+  中断发布和重启恢复。新增归档项使 Files 画面预期过时，修正文件位置与行背景后，
+  pkg3 的 USB 与 PS/2 图形、ATA 与 AHCI 双启动、普通启动共 6 组通过。
+  数据只在项目内测试盘，实际介质掉电未验证。
+
 ## 建议下一步
 
 交互目标已达到。M1 初版完成，保留 M2 及以后未完项，并发审计随新模块持续更新。
@@ -1246,7 +1260,7 @@ python tools/scenectl.py smoke --mouse --timeout 10
 2. M4 初版完成。Files 已接入现有 VFS，三种磁盘路径共用块队列与日志。
 3. M5 定宽桌面初版完成。M6 已接入 PCI、MSI-X、DMA、virtio-blk 和跨核块请求。
    USB HID、HDA 输出、AHCI、两种网卡、IPv4、DNS、TCP、aid 网关和受限模型已接入。动态启动已接入。
-   接续应用包、私有与用户级并列运行库、安装及回滚，
+   应用包与并列运行库已有单用户实现。接续可核对的 ABI 基线、历史二进制与自举工具链，
    持续完善共享服务并发与 ACPI，保留路线图远期工作。
 
 每个阶段都应同步：实现、自动化 QEMU 验收、CI、中英文项目/开发/API 文档。

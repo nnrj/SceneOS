@@ -24,6 +24,7 @@
 - [BSP 内核线程](development/kernel-threads.md)
 - [x86-64 Ring 3 专项](development/ring3.md)
 - [启动文件系统与 ELF64 程序](development/user-programs.md)
+- [应用包、并列运行库和回滚](development/packages.md)
 
 ## API 文档
 

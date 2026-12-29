@@ -50,7 +50,22 @@ static bool backed(const struct module *m, const struct segment *s, unsigned fla
     return false;
 }
 
-static void fetch(const struct module *m, int fd, uint64_t offset, void *target, size_t length) {
+struct input {
+    int fd;
+    const uint8_t *bytes;
+    uint64_t size;
+};
+
+static void fetch(const struct module *m, struct input input, uint64_t offset,
+        void *target, size_t length) {
+    if (offset > input.size || length > input.size - offset) {
+        fail("short image", m->name);
+    }
+    if (input.bytes) {
+        memcpy(target, input.bytes + offset, length);
+        return;
+    }
+    const int fd = input.fd;
     if (lseek(fd, (int64_t)offset, SCENE_SEEK_SET) < 0) {
         fail("seek", m->name);
     }
@@ -136,6 +151,37 @@ static size_t layout(struct module *m, size_t size, bool program) {
     return bytes;
 }
 
+static void map_input(struct module *m, struct input input, bool program) {
+    struct header h;
+    fetch(m, input, 0, &h, sizeof(h));
+    static const uint8_t magic[] = {0x7f, 'E', 'L', 'F', 2, 1, 1};
+    if (memcmp(h.ident, magic, sizeof(magic)) || h.type != 3 || h.machine != 62 ||
+        h.version != 1 || h.size != sizeof(h) || h.phsize != sizeof(struct segment) ||
+        !h.count || h.count > PH_LIMIT || h.phoff < h.size || h.phoff > input.size ||
+        h.count > (input.size - h.phoff) / h.phsize) {
+        fail("ELF header", m->name);
+    }
+    m->entry = h.entry;
+    m->segments = h.count;
+    fetch(m, input, h.phoff, m->ph, h.count * sizeof(struct segment));
+    m->base = scene_map(layout(m, input.size, program));
+    if (!m->base) {
+        fail("memory budget", m->name);
+    }
+    for (size_t i = 0; i < m->segments; ++i) {
+        const struct segment *s = &m->ph[i];
+        if (s->type == PT_LOAD && s->filesz) {
+            fetch(m, input, s->offset, m->base + s->address, s->filesz);
+        }
+    }
+    for (size_t i = 0; i < m->segments; ++i) {
+        const struct segment *s = &m->ph[i];
+        if (s->type == 3 && memcmp(m->base + s->address, SCENE_INTERPRETER, s->filesz)) {
+            fail("interpreter path", m->name);
+        }
+    }
+}
+
 void map_image(struct module *m, const char *path, bool program) {
     struct scene_stat info;
     if (stat(path, &info) || info.type != SCENE_FILE_REGULAR || info.size > INT64_MAX ||
@@ -146,35 +192,12 @@ void map_image(struct module *m, const char *path, bool program) {
     if (fd < 0) {
         fail("open", m->name);
     }
-    struct header h;
-    fetch(m, fd, 0, &h, sizeof(h));
-    static const uint8_t magic[] = {0x7f, 'E', 'L', 'F', 2, 1, 1};
-    if (memcmp(h.ident, magic, sizeof(magic)) || h.type != 3 || h.machine != 62 ||
-        h.version != 1 || h.size != sizeof(h) || h.phsize != sizeof(struct segment) ||
-        !h.count || h.count > PH_LIMIT || h.phoff < h.size || h.phoff > info.size ||
-        h.count > (info.size - h.phoff) / h.phsize) {
-        fail("ELF header", m->name);
-    }
-    m->entry = h.entry;
-    m->segments = h.count;
-    fetch(m, fd, h.phoff, m->ph, h.count * sizeof(struct segment));
-    m->base = scene_map(layout(m, info.size, program));
-    if (!m->base) {
-        fail("memory budget", m->name);
-    }
-    for (size_t i = 0; i < m->segments; ++i) {
-        const struct segment *s = &m->ph[i];
-        if (s->type == PT_LOAD && s->filesz) {
-            fetch(m, fd, s->offset, m->base + s->address, s->filesz);
-        }
-    }
+    map_input(m, (struct input){fd, 0, info.size}, program);
     close(fd);
-    for (size_t i = 0; i < m->segments; ++i) {
-        const struct segment *s = &m->ph[i];
-        if (s->type == 3 && memcmp(m->base + s->address, SCENE_INTERPRETER, s->filesz)) {
-            fail("interpreter path", m->name);
-        }
-    }
+}
+
+void map_bytes(struct module *m, const uint8_t *image, size_t bytes, bool program) {
+    map_input(m, (struct input){-1, image, bytes}, program);
 }
 
 static void seal(const struct module *m, uint64_t start, uint64_t limit, unsigned mode) {

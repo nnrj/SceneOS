@@ -132,6 +132,7 @@
 - [用户态 aid、结构化操作、桌面确认和会话审计](../development/automation.md)。（网关初版完成，`--shell`、`--automation`）
 - [独立离线意图模型、受限响应进程和拒识验收](../development/automation.md)。（初版完成，保留模型覆盖、权限与审计扩展）
 - [动态链接](../api/runtime-linking.md)已接入只读归档 PIE、启动时 TLS、版本化 SONAME 和 RELRO。
-  以 `calc` 管道、传递依赖、构造析构、故障隔离和缺库拒绝验收。接续应用包、并列运行库及安装回滚。
+  以 `calc` 管道、传递依赖、构造析构、故障隔离和缺库拒绝验收。
+- [应用包、并列运行库、安装、切换和回滚](../development/packages.md)。（单用户初版，`--packages` 验证中断恢复和两个不兼容 ABI，保留发布者验证与管理界面）
 - 稳定 ABI、自举工具链、旧程序持续兼容。
 - GPU 加速、3D 合成与 VR Shell。
