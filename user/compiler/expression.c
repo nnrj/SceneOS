@@ -83,7 +83,7 @@ void assign_value(long to, long from) {
         return;
     }
     long rhs = operand(from);
-    if (callback(to) && rhs != to && rhs >= 256) diagnostic("incompatible callback");
+    check_pointer(to, rhs);
     store_at(to);
 }
 
@@ -330,6 +330,18 @@ long primary(void) {
     return -global_type[id];
 }
 
+/* Each subscript removes one dimension. The row decays to a pointer
+ * except when sizeof needs its full byte count. */
+long indirect_type(long pointer) {
+    long t = pointer - 256;
+    if (array_row(t)) {
+        array_bytes = width(t);
+        return row_base[t - 4096] + 256;
+    }
+    array_bytes = 0;
+    return -t;
+}
+
 long unary(void) {
     long op = tok;
     if (op == '+' * 257 || op == '-' * 257) {
@@ -339,8 +351,10 @@ long unary(void) {
     if (op == '&' || op == '*' || op == '-' || op == '!' || op == '~' || op == '+') {
         advance();
         long t = expression(12);
+        long bytes = array_bytes;
         array_bytes = 0;
         if (op == '&') {
+            if (bytes > 0 && t >= 256) return row_type(t - 256, bytes / width(t - 256)) + 256;
             if (t >= 0) diagnostic("address requires an object");
             return 256 - t;
         }
@@ -348,7 +362,7 @@ long unary(void) {
         if (op == '*') {
             if (callback(t)) return t;
             if (t < 256 || t == 260) diagnostic("invalid dereference");
-            return 256 - t;
+            return indirect_type(t);
         }
         if (op == '!') {
             wide(0x85, 0xc0);
@@ -402,8 +416,7 @@ long unary(void) {
         scale_index(width(pointer - 256));
         pop_left();
         wide(1, 0xc8);
-        array_bytes = 0;
-        result = 256 - pointer;
+        result = indirect_type(pointer);
     }
     return result;
 }

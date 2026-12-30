@@ -172,6 +172,8 @@ void initialize_slot(long t, long count, long offset, char *image) {
             need(',');
         }
         if (filled < count) zero_initializer(offset + filled * bytes, bytes * (count - filled), image);
+    } else if (array_row(t)) {
+        initialize_slot(row_base[t - 4096], row_length[t - 4096], offset, image);
     } else if (aggregate(t) && tok == '{') initialize_record(t, offset, image);
     else if (image) {
         if (aggregate(t)) diagnostic("expected struct initializer list");
@@ -256,6 +258,7 @@ void declaration(void) {
         if (tok == '(') t = callback_declarator(t, &id);
         else id = name_token();
         long count = array_length(1);
+        t = trailing_dimension(t);
         long init = take('=');
         if (readonly && count && tok == 257 && init && (t == 1 || t == 5)) {
             long length = literal_size - number_value;
@@ -276,7 +279,8 @@ void declaration(void) {
             if (!count || !init) diagnostic("expected constant byte array");
             if (t == 1 || t == 5) constant_bytes(id, t, count);
             else {
-                if (t >= 256 || aggregate(t)) diagnostic("expected constant integer array");
+                long element = array_row(t) ? row_base[t - 4096] : t;
+                if (element >= 256 || aggregate(element)) diagnostic("expected constant integer array");
                 long start = aligned(literal_size, alignment_of(t));
                 if (count > (131072 - start) / width(t)) diagnostic("literal pool full");
                 if (literal_alignment < alignment_of(t)) literal_alignment = alignment_of(t);
@@ -447,13 +451,17 @@ long asm_string(char *text) {
 
 /* Save lvalue addresses below the input arguments. Consume them in
  * reverse order after the instruction without changing any result register. */
-void asm_output32(char *constraint) {
-    if (!asm_string(constraint)) diagnostic("expected 32-bit output constraint");
+void asm_lvalue32(void) {
     need('(');
     long t = expression(1);
     if (t != -6 && t != -2) diagnostic("expected 32-bit output");
     need(')');
     push_value();
+}
+
+void asm_output32(char *constraint) {
+    if (!asm_string(constraint)) diagnostic("expected 32-bit output constraint");
+    asm_lvalue32();
 }
 
 void asm_store32(long reg) {
@@ -476,19 +484,29 @@ void read_cpu_fields(void) {
     emit(0x53); /* preserve RBX, including across operand evaluation */
     ++stacked;
     need(':');
-    asm_output32("=a");
+    long inout = asm_string("+a");
+    if (inout) asm_lvalue32();
+    else asm_output32("=a");
     need(',');
     asm_output32("=b");
     need(',');
     asm_output32("=c");
     need(',');
     asm_output32("=d");
-    need(':');
-    asm_input32("a");
-    need(',');
-    asm_input32("c");
-    pair(0x59, 0x58); /* pop rcx, pop rax */
-    stacked -= 2;
+    if (inout) {
+        /* Load the original EAX lvalue through the saved address. */
+        wide(0x8b, 0x44);
+        pair(0x24, 24);
+        pair(0x8b, 0x00);
+        pair(0x31, 0xc9); /* use subleaf zero */
+    } else {
+        need(':');
+        asm_input32("a");
+        need(',');
+        asm_input32("c");
+        pair(0x59, 0x58);
+        stacked -= 2;
+    }
     pair(0x0f, 0xa2);
     asm_store32(2);
     asm_store32(1);
@@ -496,6 +514,38 @@ void read_cpu_fields(void) {
     asm_store32(0);
     emit(0x5b);
     --stacked;
+}
+
+/* MSR index in ECX. RDMSR returns EDX:EAX, and WRMSR consumes the
+ * same pair. Resolve all operands before loading the fixed registers. */
+void read_model_register(void) {
+    need(':');
+    asm_output32("=a");
+    need(',');
+    asm_output32("=d");
+    need(':');
+    asm_input32("c");
+    emit(0x59);
+    --stacked;
+    pair(0x0f, 0x32);
+    asm_store32(2);
+    asm_store32(0);
+}
+
+void write_model_register(void) {
+    need(':');
+    need(':');
+    asm_input32("c");
+    need(',');
+    asm_input32("a");
+    need(',');
+    asm_input32("d");
+    need(':');
+    if (!asm_string("memory")) diagnostic("expected memory clobber");
+    pair(0x5a, 0x58);
+    emit(0x59);
+    stacked -= 3;
+    pair(0x0f, 0x30);
 }
 
 void read_cycles(void) {
@@ -613,6 +663,8 @@ void inline_statement(void) {
     else if (asm_string("mov %0, %%cr3")) page_control(0);
     else if (asm_string("invlpg (%0)")) page_control(1);
     else if (asm_string("cpuid")) read_cpu_fields();
+    else if (asm_string("rdmsr")) read_model_register();
+    else if (asm_string("wrmsr")) write_model_register();
     else if (asm_string("lfence; rdtsc; lfence")) read_cycles();
     else if (asm_string("pushfq; popq %0")) read_flags(0);
     else if (asm_string("pushfq; popq %0; cli")) read_flags(1);
@@ -784,7 +836,7 @@ void function(long id, long ret, long sdk) {
             else parameter = name_token();
             if (tok == '[') {
                 array_length(1);
-                t = t + 256;
+                t = trailing_dimension(t) + 256;
             }
             locations[i] = place_argument(&plan, t);
             if (global_type[id] && signature[id * PARAM_LIMIT + i] != t) diagnostic("parameter mismatch");
@@ -1047,6 +1099,7 @@ void compile(void) {
                 break;
             } else {
                 long count = array_length(1);
+                t = trailing_dimension(t);
                 long init = !external && take('=');
                 if (count < 0) {
                     if (!init) diagnostic("missing array initializer");

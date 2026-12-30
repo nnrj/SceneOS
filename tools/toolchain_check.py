@@ -57,6 +57,8 @@ KERNEL_C = {
     "context.c": ("kernel/arch/x86_64/context.c", "CTXCORE.O", "kernel/src/arch/x86_64/context.c"),
     "exceptions.c": ("kernel/arch/x86_64/exceptions.c", "IDT.O", "kernel/src/arch/x86_64/exceptions.c"),
     "interrupts.c": ("kernel/arch/x86_64/interrupts.c", "INTS.O", "kernel/src/arch/x86_64/interrupts.c"),
+    "descriptors.c": ("kernel/arch/x86_64/descriptors.c", "GDT.O", "kernel/src/arch/x86_64/descriptors.c"),
+    "apic.c": ("kernel/arch/x86_64/apic.c", "APIC.O", "kernel/src/arch/x86_64/apic.c"),
 }
 
 
@@ -501,7 +503,8 @@ def kernel_sdk(build: Path) -> dict[str, bytes]:
                    "include/scene/newc.h", "include/scene/keymap.h", "kernel/include/scene/process.h"):
         result[f"share/sdk/{header}"] = (ROOT.parent / header).read_bytes()
     for header in ("memory/guard.h", "memory/space_internal.h", "arch/x86_64/cpuid.h",
-                   "arch/x86_64/smp.h", "arch/x86_64/apic.h", "tests/address_space.h", "tests/smp.h",
+                   "arch/x86_64/smp.h", "arch/x86_64/apic.h", "arch/x86_64/acpi.h", "arch/x86_64/madt.h",
+                   "tests/address_space.h", "tests/smp.h",
                    "arch/x86_64/user.h", "core/process_internal.h", "core/clock_internal.h",
                    "core/thread_internal.h", "core/thread_private.h",
                    "core/local_timer_math.h", "core/local_timer_internal.h"):
@@ -662,6 +665,12 @@ def check_instructions(code: bytes, symbols: list, source: str, key: str) -> Non
             b"\xfa\x31\xc0\xc9\xc3": [b"scene_arch_interrupts_disable"],
             b"\x9c\x58\xfa\x59\x48\x89\x01": [b"scene_arch_interrupts_save"],
             b"\x9c\x58\x59\x48\x89\x01": [b"scene_arch_interrupts_enabled"],
+        },
+        "apic.c": {
+            b"\x59\x0f\x32\x41\x58\x41\x89\x10": [b"read_msr"],
+            b"\x5a\x58\x59\x0f\x30": [b"write_msr"],
+            b"\x8b\x44\x24\x18\x8b\x00\x31\xc9\x0f\xa2": [b"processor_has_apic"],
+            b"\x59\x58\x0f\xa2": [b"read_cpuid"],
         },
         "context.c": {
             b"\x0f\x20\xc0": [b"scene_arch_context_init"] * 2,
@@ -890,6 +899,26 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
              b"scene_arch_kernel_stack_top", b"scene_panic", b"scene_arch_idt_set_gate", b"scene_irq_dispatch",
              b"scene_apic_spurious_stub", b"scene_local_timer_stub", b"scene_tlb_stub", b"scene_work_stub"},
             {b"write_port8", b"io_wait", b"write_masks", b"remap_pic", b"end_of_interrupt"}),
+        "descriptors.c": (
+            {b"scene_secondary_stack", b"scene_secondary_descriptors", b"scene_arch_descriptors_init",
+             b"scene_arch_ist_index", b"scene_arch_select_kernel_stack", b"scene_arch_kernel_stack_top"},
+            {b"scene_arch_interrupts_save", b"scene_arch_interrupts_restore", b"scene_cpu_current",
+             b"scene_arch_load_gdt"},
+            {b"stack_top", b"install_tss_descriptor", b"install"}),
+        "apic.c": (
+            {b"scene_arch_apic_init", b"scene_arch_apic_disable_for_pic", b"scene_arch_apic_set_irq",
+             b"scene_arch_apic_eoi", b"scene_arch_apic_ready", b"scene_arch_apic_reserved",
+             b"scene_arch_apic_uid", b"scene_arch_apic_secondary", b"scene_arch_apic_current",
+             b"scene_arch_apic_send", b"scene_arch_apic_id", b"scene_arch_apic_timer_gsi",
+             b"scene_arch_local_timer_available", b"scene_arch_local_timer_pending",
+             b"scene_arch_local_timer_configure", b"scene_arch_local_timer_current_count",
+             b"scene_arch_local_timer_stop"},
+            {b"scene_boot_device_span", b"scene_acpi_find_table", b"madt_parse", b"madt_find_cpu",
+             b"madt_check_pins", b"madt_route_irq", b"scene_arch_interrupts_save", b"scene_arch_interrupts_restore",
+             b"scene_log_u64", b"scene_panic", b"scene_paging_map", b"scene_paging_unmap"},
+            {b"read_cpuid", b"x86_physical_bits", b"read_msr", b"write_msr", b"processor_has_apic",
+             b"local_read", b"local_write", b"io_address", b"io_read", b"io_write", b"map_controllers",
+             b"enable_local"}),
         "context.c": (
             {b"scene_arch_context_init", b"scene_arch_context_prepare", b"scene_arch_context_switch"},
             {b"scene_arch_interrupts_enabled", b"scene_arch_select_kernel_stack", b"memcpy", b"scene_arch_swap_stacks"},
@@ -977,7 +1006,11 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
         "exceptions.c": {b"scene_exception_stubs"},
         "interrupts.c": {b"scene_interrupt_stubs", b"scene_message_stubs"},
     }
+    # Eight CPU descriptor blocks, each with a 32 KiB ring 0 stack and four 16 KiB ISTs.
+    ap_stacks = 8 * (160 + 32768 + 4 * 16384)
     globals_by_unit = {
+        "descriptors.c": {b"cpus": 0, b"ap_stacks": ap_stacks},
+        "apic.c": {b"topology": 0, b"local_apic": 3416, b"bootstrap_apic_id": 3424, b"apic_ready": 3432},
         "exceptions.c": {b"interrupt_descriptor_table": 0},
         "interrupts.c": {b"messages": 0},
         "hpet.c": {b"hpet_base": 0, b"hpet_frequency_hz": 8, b"hpet_ready": 16},
@@ -1030,8 +1063,9 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
     # Most final variables occupy one rounded scalar slot. These units
     # instead end with arrays or records whose full extent is required.
     bss_sizes = {"console.c": 12400, "guard.c": 48, "slab.c": 16, "input.c": 3768, "paging.c": 24712,
-                 "exceptions.c": 4096, "interrupts.c": 512}
+                 "exceptions.c": 4096, "interrupts.c": 512, "descriptors.c": ap_stacks + 7 * 32768}
     local_export_calls = {
+        "apic.c": {b"scene_arch_apic_current", b"scene_arch_local_timer_pending", b"scene_arch_local_timer_stop"},
         "exceptions.c": {b"scene_arch_idt_load", b"scene_arch_idt_set_gate"},
         "interrupts.c": {b"scene_arch_interrupts_save", b"scene_arch_interrupts_restore",
                          b"scene_arch_local_apic_id", b"scene_arch_interrupts_enable", b"scene_arch_interrupts_disable"},
@@ -1070,6 +1104,8 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
                          b"Page fault privilege: user\0Page fault privilege: supervisor\0"),
         "interrupts.c": (b"Local APIC + IOAPIC\0" b"8259A PIC\0Invalid hardware user frame\0"
                          b"System call outside a user process\0"),
+        "apic.c": (b"IPI delivery stalled\0APIC\0Local APIC identity differs from CPUID\0"
+                   b"MADT processors: \0MADT enabled processors: \0MADT IOAPICs: \0"),
         "hpet.c": b"HPET\0",
         "madt.c": b"APIC\0",
         "ps2_keyboard_protocol.c": bytes.fromhex("e1 1d 45 e1 9d c5"),
@@ -1116,16 +1152,18 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
         offsets = references | ({len(prefix)} if strings else set())
         offsets.update(len(prefix) + i + 1 for i, byte in enumerate(strings[:-1]) if not byte)
         callees = imports | private | local_export_calls.get(source, set())
-        if source in ("tsc.c", "context.c"):
+        if source in ("tsc.c", "context.c", "apic.c"):
             # cpuid.h also defines this unused static inline function.
             callees.remove(b"x86_physical_bits")
         if source == "parallel.c":
             callees.remove(b"scene_local_timer_one_shot_count")
         calls = {(4, n) for n in callees}
+        bss_alignment = struct.unpack_from("<Q", raw, 64 + 3 * 64 + 48)[0]
+        required_bss_align = 16 if source in ("descriptors.c", "thread.c", "parallel.c") else 8
         expected_bss = bss_sizes.get(source, max(variables.values(), default=-8) + 8)
         data = {(2, n) for n in variables.keys() | writable.keys() | readonly.keys() | tables}
         if (not code or literals != prefix + strings or alignment != required_align or
-                bss != expected_bss or tls_size or
+                bss != expected_bss or bss_alignment != required_bss_align or tls_size or
                 symbols[:2] != [(b"", 0, 0, 0), (b"", 3, 2, 0)] or
                 len(symbols) != 2 + sum(map(len, (exports, imports, private, variables, writable, readonly, tables))) or
                 any(off >= len(code) for _, _, sec, off in symbols if sec == 1) or

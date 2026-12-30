@@ -2036,13 +2036,16 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         # require a fresh LLD link with the original CMake test harnesses.
         for label in ("physical", "address-space", "heap", "threads", "thread-preempt",
                       "thread-idle", "smp", "process", "programs", "thread-wait", "text-input",
-                      "exception", "page-fault", "thread-guard", "pic"):
+                      "exception", "page-fault", "thread-guard", "pic", "lapic-timer", "pci"):
             flags = ["--pic", "--thread-preempt"] if label == "pic" else ["--" + label]
             stress = parser().parse_args(["smoke", "--preset", arguments.preset, *flags,
                                           "--cpus", str(max(4, arguments.cpus) if label == "smp" else arguments.cpus),
                                           "--timeout", str(arguments.timeout)])
             stress.disk = arguments.disk
-            stress.lapic_scheduler = label == "smp" or arguments.lapic_scheduler
+            stress.lapic_scheduler = label == "smp" or (arguments.lapic_scheduler and not stress.lapic_timer)
+            if stress.lapic_timer:
+                # Keep offline MADT entries while exercising delivery, drain and PIT recovery.
+                stress.cpu_slots = 8
             stress.no_hpet = label == "smp"
             if stress.process:
                 stress.accel = arguments.accel

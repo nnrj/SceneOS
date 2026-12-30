@@ -125,7 +125,19 @@ long aggregate(long t) {
     return t >= 16 && t < 256;
 }
 
+/* A two-dimensional array has a fixed-size row as its element. Keep
+ * the row type distinct from both a scalar and a pointer to a scalar.
+ * The normal pointer arithmetic rules can then use its actual stride. */
+long row_count;
+long row_base[256];
+long row_length[256];
+
+long array_row(long t) {
+    return t >= 4096 && t < 4352;
+}
+
 long width(long t) {
+    if (array_row(t)) return width(row_base[t - 4096]) * row_length[t - 4096];
     if (t == 4) diagnostic("object of void type");
     if (t == 1 || t == 5 || t == 10) return 1;
     if (t == 2 || t == 6) return 4;
@@ -156,7 +168,28 @@ long common_type(long a, long b) {
 long array_length(long incomplete);
 long extent_expression(long priority);
 
+long row_type(long element, long count) {
+    if (array_row(element)) diagnostic("at most two array dimensions");
+    if (aggregate(element) && flexible[element]) diagnostic("array of flexible records");
+    if (count > 12582912 / width(element)) diagnostic("array row too large");
+    for (long i = 0; i < row_count; ++i) {
+        if (row_base[i] == element && row_length[i] == count) return 4096 + i;
+    }
+    if (row_count >= 256) diagnostic("too many array row types");
+    row_base[row_count] = element;
+    row_length[row_count] = count;
+    return 4096 + row_count++;
+}
+
+long trailing_dimension(long t) {
+    if (tok != '[') return t;
+    long count = array_length(0);
+    if (tok == '[') diagnostic("at most two array dimensions");
+    return row_type(t, count);
+}
+
 long alignment_of(long t) {
+    if (array_row(t)) t = row_base[t - 4096];
     if (aggregate(t)) return record_align[t];
     return width(t);
 }
@@ -278,7 +311,7 @@ long callback_declarator(long ret, long *name) {
             if (tok == 258) name_token();
             if (tok == '[') {
                 array_length(1);
-                t += 256;
+                t = trailing_dimension(t) + 256;
             }
             if (aggregate(t) && flexible[t]) diagnostic("flexible struct parameter");
             types[count++] = t;
@@ -355,8 +388,9 @@ void layout_struct(long t, long packed) {
             field_count = i;
             field_owner[i] = t;
             field_name[i] = id;
-            field_type[i] = base;
             field_array[i] = array_length(1);
+            base = trailing_dimension(base);
+            field_type[i] = base;
             long size = width(base);
             long alignment = alignment_of(base);
             if (aggregate(base) && flexible[base]) diagnostic("nested flexible array");
@@ -395,8 +429,14 @@ void layout_struct(long t, long packed) {
         long inner = field_type[j];
         /* Trailing padding, including explicit 16-byte alignment, does
          * not by itself consume a second integer register. */
-        long used = field_offset[j] + (aggregate(inner) ? record_used[inner] : width(inner));
+        long used = field_offset[j];
         if (field_array[j] > 0) used += width(inner) * (field_array[j] - 1);
+        if (array_row(inner)) {
+            long index = inner - 4096;
+            inner = row_base[index];
+            used += width(inner) * (row_length[index] - 1);
+        }
+        used += aggregate(inner) ? record_used[inner] : width(inner);
         if (field_array[j] >= 0 && used > record_used[t]) record_used[t] = used;
         if (field_offset[j] % alignment_of(inner) || (aggregate(inner) && memory_result[inner]))
             memory_result[t] = 1;
@@ -555,9 +595,15 @@ void local(long id, long t, long count) {
 
 long expression(long priority);
 
+void check_pointer(long to, long from) {
+    if (to == from || from < 256) return;
+    if (callback(to)) diagnostic("incompatible callback");
+    if (to >= 256 && to != 260 && from != 260 && (array_row(to - 256) || array_row(from - 256)))
+        diagnostic("incompatible array row");
+}
+
 void convert_argument(long to, long from) {
-    if (callback(to) && to != from && (callback(from) || from >= 256))
-        diagnostic("incompatible callback");
+    check_pointer(to, from);
     narrow(to);
 }
 

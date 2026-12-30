@@ -1769,6 +1769,20 @@ python tools/scenectl.py smoke --mouse --timeout 10
   COM1 双时钟、PS/2 和 USB 桌面均使用机内内核和归档。Linux CI 和 KVM 未运行。
 - 接续 APIC 和每核描述符，需支持 MSR、读写 EAX 的 CPUID 模板和二维数组。
 
+## 2026-12-31 机内构建每核描述符和 APIC
+
+- 机内编译原版 `descriptors.c` 与 `apic.c`。普通内核为 40/72 个机内 C 目标、7 个机内汇编目标
+  和 32 个宿主 C 目标，清单 56 项。编译器支持固定行宽的二维数组、按行寻址、嵌套初值、
+  函数参数和回调，以及读写 EAX 的 CPUID、RDMSR 和 WRMSR 模板。内核源文件保持不变。
+- `build/verify/vgl-20261230/apic-seed1.log` 和 `apic-stress1.log` 通过。两套自举的 40 个普通目标和
+  5 个专项目标与初代逐字节相同，误换测试目标均被拒绝。核对 GDT 目标的 16 字节对齐、每核
+  四个 IST、辅助 CPU 启动栈布局，检查 APIC 目标的指令归属。Clang 语法检查和 143 个编译错误用例通过。
+- `apic-dev1.log` 和 `apic-rel1.log` 各 23 次启动。新增八槽位下的本地定时器投递、排空、PIT 恢复
+  和 PCI MSI-X、xHCI 测试。Dev 单核 virtio-blk TCG 有两项已知 SIMD 告警，Release 双核
+  AHCI LAPIC 的 WHPX 进程测试两轮都交付 #XM、#GP。四核无 HPET 和两种桌面均通过。
+  Linux CI、KVM 与真机未运行。PCI 和 xHCI 驱动仍由宿主编译。
+- 接续 PCI 配置、枚举与块设备。注意架构、驱动和测试目录各有 `pci.c`，按完整源路径匹配。
+
 ## 建议下一步
 
 交互目标已达到。M1 初版完成，保留 M2 及以后未完项，并发审计随新模块持续更新。

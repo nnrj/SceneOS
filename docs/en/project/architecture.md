@@ -234,6 +234,11 @@ The guest-built [exception](../../../kernel/src/arch/x86_64/exceptions.c) and
 tables for exceptions, IRQs and message interrupts. All CPUs share the IDT. On a
 user page fault the faulting CPU reads CR2 before handing the frame to the
 process service CPU. Ordinary boots retain APIC initialization and the 8259A PIC fallback.
+The guest-built [descriptor code](../../../kernel/src/arch/x86_64/descriptors.c)
+sets up a private GDT, 104-byte TSS, 32 KiB kernel stack and four 16 KiB IST stacks
+per CPU. Each secondary CPU has a separate 32 KiB startup stack. The
+[APIC driver](../../../kernel/src/arch/x86_64/apic.c) reads IA32_APIC_BASE,
+checks the MADT and configures local timers, IOAPIC routes and interprocessor interrupts.
 The [kernel linker](../../../user/compiler/kernel.c) reads an
 ordered list of these objects, guest assembly and the remaining host objects.
 It groups input snapshots in shared allocations and uses the same bytes in both

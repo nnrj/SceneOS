@@ -2,6 +2,7 @@
  * Exercise CPUID, RDTSC and memory ordering without privileged instructions. */
 #include <scene/arch.h>
 #include <scene/slab.h>
+#include <stddef.h>
 
 #include "clock_math.h"
 #include "cpuid.h"
@@ -22,6 +23,43 @@ enum priority { LOW = 1, NORMAL, HIGH };
 static const enum priority minimum[] = { LOW, HIGH, NORMAL, HIGH };
 
 struct flags { uint8_t before; bool ready; uint8_t after; };
+
+struct stack_set {
+    uint8_t tag;
+    _Alignas(16) uint8_t ist[4][32];
+    uint8_t tail;
+};
+_Static_assert(offsetof(struct stack_set, ist) == 16 && offsetof(struct stack_set, tail) == 144 &&
+    sizeof(struct stack_set) == 160, "per-CPU stack array layout");
+static _Alignas(16) uint8_t stacks[3][32];
+static const int matrix[][3] = { [2] = { [1] = 42 }, [0] = { 11, 12, 13 } };
+
+static int check_rows(int rows[][3]) {
+    if (sizeof(rows[0]) != 12 || sizeof(*rows) != 12 || &rows[2] - rows != 2 ||
+            (uintptr_t)(rows + 1) - (uintptr_t)rows != 12) return 33;
+    for (int i = 0; i < 3; ++i, ++rows) {
+        for (int j = 0; j < 3; ++j) {
+            if ((*rows)[j] != matrix[i][j]) return 34;
+        }
+    }
+    return 0;
+}
+
+static int check_stacks(void) {
+    int local[][3] = { [2] = { [1] = 42 }, [0] = { 11, 12, 13 } };
+    int (*inspect)(int [][3]) = check_rows;
+    if (sizeof(local) != 36 || sizeof(matrix) != 36 || matrix[1][2] || matrix[2][1] != 42 ||
+            local[0][2] != 13 || local[2][0] || local[2][2]) return 35;
+    struct stack_set cpus[2] = { [1] = { .tag = 7, .ist = { [3] = { [31] = 19 } }, .tail = 9 } };
+    struct stack_set *cpu = cpus + 1;
+    if (sizeof(cpu->ist) != 128 || sizeof(cpu->ist[0]) != 32 || ((uintptr_t)stacks & 15) ||
+            ((uintptr_t)cpu->ist[3] & 15) || cpu->tag != 7 || cpu->tail != 9 ||
+            cpu->ist[3][31] != 19 || cpus[0].ist[3][31]) return 36;
+    stacks[2][0] = 71;
+    stacks[1][31] = cpu->ist[3][31];
+    if (stacks[2][0] != 71 || stacks[1][31] != 19 || stacks[0][31] || stacks[1][0]) return 37;
+    return inspect(local);
+}
 
 static int check_workers(void) {
     struct flags f = { 0xa5, false, 0x5a };
@@ -133,6 +171,13 @@ static int check_hardware(void) {
     struct cpuid_result cpu = read_cpuid(0);
     if (!before || !cpu.eax || !cpu.ebx || !cpu.ecx || !cpu.edx ||
             scene_arch_timestamp_counter() <= before) return 16;
+    struct cpuid_result features = read_cpuid(1);
+    uint32_t words[2] = {1, 99};
+    uint32_t b, c, d;
+    int calls = 0;
+    __asm__ volatile("cpuid" : "+a"(words[calls++]), "=b"(b), "=c"(c), "=d"(d));
+    if (calls != 1 || words[1] != 99 || words[0] != features.eax || b != features.ebx ||
+            c != features.ecx || d != features.edx) return 38;
     uint64_t hz = 0;
     if (cpu.eax >= 0x15U) {
         struct cpuid_result leaf = read_cpuid(0x15U);
@@ -153,9 +198,10 @@ int main(void) {
     int error = check_atomic();
     if (!error) error = check_bits();
     if (!error) error = check_workers();
+    if (!error) error = check_stacks();
     if (!error) error = check_math();
     if (!error) error = check_hardware();
     if (error) return error;
-    puts("CPUID, TSC, clock arithmetic, bit scans and 8/32/64-bit atomics verified");
+    puts("CPUID, TSC, stack rows, clock arithmetic, bit scans and 8/32/64-bit atomics verified");
     return 0;
 }

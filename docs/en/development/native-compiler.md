@@ -148,8 +148,8 @@ for this build. With all listed output paths free, run
 and leaves `/data/kernel.elf` on disk. Boot files stay untouched. A failed
 command stops the script and leaves earlier successful objects in place.
 
-The script assembles seven objects, compiles 38 original C sources and runs
-`cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 55 ordered
+The script assembles seven objects, compiles 40 original C sources and runs
+`cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 56 ordered
 input paths with `cat /share/sdk/kernel.rsp`. The linker accepts a mix of direct
 paths and lists under the [input limits](../api/runtime-linking.md).
 To try the C steps individually on an empty disk, use these commands.
@@ -194,6 +194,8 @@ cc -c /share/sdk/src/kernel/core/thread.c /data/thread.o -ffreestanding
 cc -c /share/sdk/src/kernel/arch/x86_64/context.c /data/ctxcore.o -ffreestanding
 cc -c /share/sdk/src/kernel/arch/x86_64/exceptions.c /data/idt.o -ffreestanding
 cc -c /share/sdk/src/kernel/arch/x86_64/interrupts.c /data/ints.o -ffreestanding
+cc -c /share/sdk/src/kernel/arch/x86_64/descriptors.c /data/gdt.o -ffreestanding
+cc -c /share/sdk/src/kernel/arch/x86_64/apic.c /data/apic.o -ffreestanding
 ```
 
 This mode skips implicit user headers. Angle brackets first search
@@ -217,9 +219,12 @@ and absent from a default boot.
 
 - Compile each file independently. The program entry is `int main(void)` or `int main(int argc, char **argv)`.
   Named declarations and definitions, recursion, up to twelve integer, pointer or structure
-  parameters, block scope, zero-initialized globals, fixed-size one-dimensional
-  arrays and local scalar initializers are available. Local arrays of scalars
-  accept initializer lists with zero-filled tails. File-scope integers accept constant
+  parameters, block scope, zero-initialized globals, one- and two-dimensional
+  arrays and local scalar initializers are available. Arrays accept nested lists
+  with zero-filled tails. The outer length may be inferred. A parameter of type
+  `int a[][3]` advances by 12 bytes per row. Both `sizeof(a[0])` and
+  `sizeof(*a)` yield 12. The inner bound must be constant. Each source file
+  supports up to 256 distinct row types. File-scope integers accept constant
   expressions. Values truncate to the object width and booleans normalize to zero
   or one. Fixed-length arrays and structures accept nested lists and named member
   initializers. Omitted data and padding are zeroed. Initialized `static const`
@@ -296,6 +301,10 @@ and absent from a default boot.
   [cpuid](../../../kernel/src/arch/x86_64/cpuid.h) and fenced
   [rdtsc](../../../kernel/src/arch/x86_64/tsc.c) templates, and
   [integer and boolean atomics](../api/runtime-linking.md).
+  [Descriptor setup](../../../kernel/src/arch/x86_64/descriptors.c) uses two-dimensional
+  arrays for secondary CPU stacks and four ISTs per CPU. [APIC code](../../../kernel/src/arch/x86_64/apic.c)
+  checks processor features with a read-write EAX operand to `cpuid` and accesses
+  the APIC base register with fixed `rdmsr` and `wrmsr` templates.
   [SMP startup](../../../kernel/src/arch/x86_64/smp.c) uses `sfence` with a `memory` clobber.
   [Page table management](../../../kernel/src/arch/x86_64/paging.c) uses
   64-bit CR3 reads, writes and `invlpg`. [Context initialization](../../../kernel/src/arch/x86_64/context.c)
@@ -401,8 +410,10 @@ overflow rejection and horizontal scroll. Link the kernel's `tsc.o` into the
 byte-sized boolean exchanges with adjacent sentinels, 32/64-bit integer atomics,
 compare failure writeback, add and subtract wraparound, atomic OR and bit scans
 at both widths. Check priority tables, clock corrections, saturation and timer rounding.
-Verify 132 compiler diagnostics and eight list failures.
-Inspect symbols and relocations in all 38 C objects, firmware signatures, read-only
+Check sparse matrices, row pointers passed through callbacks, alignment and
+single evaluation of the `+a` output address.
+Verify 143 compiler diagnostics and eight list failures.
+Inspect symbols and relocations in all 40 C objects, firmware signatures, read-only
 TLS address and alignment, and zero-filled data. Later boots check monotonic progress,
 PCI ECAM, MADT discovery, IRQ registration and all requested CPUs online.
 For a second link mix multiple lists and direct paths, adding empty objects up
@@ -420,7 +431,7 @@ directories and 126-byte paths. `/data/full.cpi` must match that boot's
 archive exactly. The default runtime list omits optional kernel build inputs
 and test data from `/data/boot.cpi`. This runtime archive
 must match the independently generated host reference byte for byte.
-For boots three through seventeen, LLD links the guest C and assembly objects with
+For boots three through nineteen, LLD links the guest C and assembly objects with
 the original kernel tests. Keep test files with the same basenames as production
 sources. Check reservations, bitmap placement, aligned allocation, fragmentation,
 exhaustion and recovery. Boot four checks shared kernel branches, rollback,
@@ -444,10 +455,13 @@ The breakpoint test builds `idtist.o` with `-D SCENEOS_EXCEPTION_SELF_TEST` and 
 vector 3 on IST4. With the ordinary `idt.o`, check addresses, access and privilege
 for a kernel page fault and a thread guard fault. Build `intspic.o` with
 `-D SCENEOS_FORCE_PIC` to check preemption and input wakeups with the PIC and PIT.
-Boots eighteen through twenty-one reuse the guest's `bin/scene-kernel-native.elf` and
+Test periodic and one-shot delivery, draining and PIT recovery with eight CPU slots.
+Then check PCI MSI-X ownership and restoration, xHCI removal and restart.
+The host still compiles the PCI and xHCI drivers for these boots.
+Boots twenty through twenty-three reuse the guest's `bin/scene-kernel-native.elf` and
 `bin/initramfs-native.cpio`. Remove the Q35 HPET and check the TSC frequency
 against the PIT measurement. Restore HPET and check for a stable clock.
 Both boots test COM1 IRQ4 input, pipes and shell respawn. Then exercise
 windows, Terminal, pinyin and Chinese FAT32 paths with PS/2 and USB input
-separately. The remaining 34 kernel C objects, some programs and the outer
+separately. The remaining 32 kernel C objects, some programs and the outer
 boot media still require host tools.

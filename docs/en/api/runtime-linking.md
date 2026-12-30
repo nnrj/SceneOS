@@ -122,6 +122,10 @@ returns in AL. Nonnegative enums use unsigned four-byte storage.
 Members use natural alignment by default. A member `_Alignas` can raise the
 record alignment to 16 bytes. Stack slots and `.bss` preserve this alignment.
 A flexible array contributes padding for its starting offset but no elements.
+Two-dimensional arrays store consecutive rows with the natural alignment of
+their elements. Parameters retain the inner bound and pass a single row pointer.
+Direct calls, indirect calls and assignments check row types. One subscript selects
+the row and the next selects the element.
 A `struct __attribute__((packed))` places fields at byte boundaries by default.
 Nested ordinary structures retain their size and internal offsets. AMD64
 integer accesses may be unaligned.
@@ -161,6 +165,12 @@ and `__builtin_clz` scan nonzero 32-bit inputs or 64 bits with the `ll` suffix.
 BSF and BSR need no runtime support.
 The `cpuid` template preserves RBX and writes four 32-bit results. The timer
 template executes `lfence` on either side of `rdtsc`.
+The [APIC driver](../../../kernel/src/arch/x86_64/apic.c) uses `+a` to read and write EAX.
+The compiler evaluates the lvalue address once and clears ECX before `cpuid`.
+The other form takes explicit `a` and `c` inputs. With `rdmsr`, the `c` input selects
+the register and `=a` and `=d` receive the low and high 32 bits. The `wrmsr`
+inputs `c`, `a` and `d` supply the index and both halves in order. It requires a
+`"memory"` clobber. Both MSR instructions require kernel privilege.
 The [page table code](../../../kernel/src/arch/x86_64/paging.c) uses
 `mov %%cr3, %0` with `=r` and a 64-bit integer lvalue. Both `mov %0, %%cr3`
 and `invlpg (%0)` require a 64-bit `r` input and a `"memory"` clobber.

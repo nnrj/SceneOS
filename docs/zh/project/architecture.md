@@ -174,6 +174,10 @@ MADT 拓扑和 IRQ 注册表。机内编译的 PIT、COM1、PS/2 控制器、键
 机内生成的[异常处理代码](../../../kernel/src/arch/x86_64/exceptions.c)和[中断处理代码](../../../kernel/src/arch/x86_64/interrupts.c)
 从汇编目标读取异常、IRQ 与消息中断入口表。各处理器共享 IDT，发生用户态缺页时先在故障 CPU
 读取 CR2，再把异常现场交给进程服务线程。普通版保留 APIC 初始化和 8259A PIC 回退。
+机内编译的[描述符代码](../../../kernel/src/arch/x86_64/descriptors.c)为每核设置独立 GDT、
+104 字节 TSS、32 KiB 内核栈和四个 16 KiB 的 IST 栈。辅助 CPU 另有独立的 32 KiB 启动栈。
+[APIC 驱动](../../../kernel/src/arch/x86_64/apic.c)读取 IA32_APIC_BASE，对照 MADT 选择控制器，
+配置本地定时器、IOAPIC 路由和处理器间中断。
 [内核链接器](../../../user/compiler/kernel.c)按清单读取这些目标和其余宿主 C 目标，
 合并分配输入快照的存储空间，再从同一份快照完成两轮链接，
 按现有布局生成高地址静态内核。自举回归核对宿主 LLD 结果后才把机内产物交给 Limine。

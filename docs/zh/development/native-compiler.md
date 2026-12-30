@@ -130,9 +130,9 @@ cc -static /data/sh.elf /data/start.o /data/shell.o /data/libc.o /data/strings.o
 成功时终端打印 `Linked SceneOS kernel ELF`。产物是 `/data/kernel.elf`，
 不会改写当前启动文件。任一命令失败都会停止，已成功写出的目标文件保留。
 
-脚本汇编 7 个目标，直接编译 38 份原始 C 源码，最后执行
+脚本汇编 7 个目标，直接编译 40 份原始 C 源码，最后执行
 `cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`。可用 `cat /share/sdk/kernel.rsp`
-查看 55 个有序输入路径。直接文件名和清单可以混用，详见[链接限制](../api/runtime-linking.md)。
+查看 56 个有序输入路径。直接文件名和清单可以混用，详见[链接限制](../api/runtime-linking.md)。
 在空盘上单独试编 C 源码可用以下命令。再次运行完整脚本前需腾出这些输出路径。
 
 ```text
@@ -174,6 +174,8 @@ cc -c /share/sdk/src/kernel/core/thread.c /data/thread.o -ffreestanding
 cc -c /share/sdk/src/kernel/arch/x86_64/context.c /data/ctxcore.o -ffreestanding
 cc -c /share/sdk/src/kernel/arch/x86_64/exceptions.c /data/idt.o -ffreestanding
 cc -c /share/sdk/src/kernel/arch/x86_64/interrupts.c /data/ints.o -ffreestanding
+cc -c /share/sdk/src/kernel/arch/x86_64/descriptors.c /data/gdt.o -ffreestanding
+cc -c /share/sdk/src/kernel/arch/x86_64/apic.c /data/apic.o -ffreestanding
 ```
 
 该模式不预载用户态声明。尖括号先搜索 `/share/sdk/kernel/include/`，
@@ -193,7 +195,9 @@ cc -c /share/sdk/src/kernel/arch/x86_64/interrupts.c /data/ints.o -ffreestanding
 
 - 每个源文件独立编译，程序入口 `int main(void)` 或 `int main(int argc, char **argv)`。
   支持带名字的函数声明和定义、递归、最多十二个整数、指针或结构参数、局部作用域、
-  零初始化全局对象、单维定长数组和标量局部初始化。局部标量数组支持花括号初始化和尾部补零。
+  零初始化全局对象、一维和二维定长数组、标量局部初始化。数组允许嵌套列表和尾部补零。
+  二维数组可省略最外层长度，由初始化列表推断。参数 `int a[][3]` 每次前进 12 字节，
+  `sizeof(a[0])` 和 `sizeof(*a)` 都是 12。内层长度必须固定，每个源文件最多 256 种行类型。
   文件级整数初值使用整数常量表达式，按对象宽度截断，布尔值规范为 0 或 1。
   定长数组和固定布局结构可嵌套花括号，支持成员名指定初值。未指定部分及填充字节清零。
   `static const` 初值进入只读区。指针、柔性数组结构及 TLS 暂不接受文件级显式初值。
@@ -245,6 +249,9 @@ cc -c /share/sdk/src/kernel/arch/x86_64/interrupts.c /data/ints.o -ffreestanding
   输入输出用 `a` 或 `=a` 约束，`Nd` 端口使用 DX。另支持内核使用的
   [cpuid](../../../kernel/src/arch/x86_64/cpuid.h) 和带前后屏障的
   [rdtsc](../../../kernel/src/arch/x86_64/tsc.c) 模板及[整数与布尔原子操作](../api/runtime-linking.md)。
+  [描述符表](../../../kernel/src/arch/x86_64/descriptors.c)用二维数组分配辅助 CPU 栈和每核四个 IST。
+  [APIC](../../../kernel/src/arch/x86_64/apic.c)用读写 EAX 的 `cpuid` 和固定约束的
+  `rdmsr`、`wrmsr` 访问处理器特性和 APIC 基址寄存器。
   [多核启动](../../../kernel/src/arch/x86_64/smp.c)用带 `memory` 声明的 `sfence` 发布任务。
   [页表管理](../../../kernel/src/arch/x86_64/paging.c)还使用读写 CR3 和 `invlpg` 的 64 位模板。
   [上下文初始化](../../../kernel/src/arch/x86_64/context.c)读回 CR0、CR4，并用组合模板
@@ -318,7 +325,8 @@ Shell 的两个 C 库和[内存汇编例程](../../../common/arch/x86_64/memory.
 将同一份 `tsc.o` 链入[计时测试](../../../user/compiler/tests/timing.c)，检查 CPUID、计数器、
 单字节布尔交换与相邻字节、32/64 位整数原子操作、比较失败回写、加减回绕、原子按位或、
 两种位宽的首尾零位计数、调度优先级表、时间校正、换算饱和和本地定时器舍入。
-检查 132 个编译错误和 8 组错误清单。宿主核对 38 个 C 目标的符号、重定位、
+另验稀疏二维数组、回调参数、行地址、对齐和 `+a` 输出地址仅求值一次。
+检查 143 个编译错误和 8 组错误清单。宿主核对 40 个 C 目标的符号、重定位、
 固件签名、只读 TLS 地址常量及其对齐和零填充区。后续启动检查单调时钟推进、
 PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和多份清单，加空目标至 128 个，
 保留空节引入的对齐填充。两种输入顺序都按各自的完整清单验收。
@@ -331,7 +339,7 @@ PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和�
 和 126 字节路径。`/data/full.cpi` 必须逐字节还原第二次启动的原始归档。
 另用默认运行清单生成 `/data/boot.cpi`，不携带可选的内核编译输入和测试数据。
 完整 newc 归档须与宿主独立生成的参照逐字节一致。
-第三至十七次启动由 LLD 用机内目标链接内核测试代码，保留同名的测试源文件。
+第三至十九次启动由 LLD 用机内目标链接内核测试代码，保留同名的测试源文件。
 先检查物理页保留、位图选址、对齐连续分配、碎片、耗尽与回收。第四次检查私有页表创建、
 共享分支同步、失败回滚、跨页复制和抢占。地址空间及程序测试各自用机内编译器重新编译
 `paging.c`，分别指定 `-D SCENEOS_SPACE_SELF_TEST` 和 `-D SCENEOS_PROGRAM_SELF_TEST`。
@@ -346,8 +354,10 @@ PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和�
 断点测试使用 `-D SCENEOS_EXCEPTION_SELF_TEST` 构建 `idtist.o`，检查向量 3 切换到 IST4。
 用普通 `idt.o` 验证内核缺页和线程保护页写入的故障地址、访问类型和权限。
 另用 `-D SCENEOS_FORCE_PIC` 构建 `intspic.o`，检查 PIC 与 PIT 下的抢占和输入唤醒。
-第十八至二十一次启动直接使用机内
+用八个 CPU 槽位检查本地定时器的周期、单次触发、排空与 PIT 恢复。再检查 PCI MSI-X 的占用和恢复，
+以及 xHCI 设备移除和重启。PCI 和 xHCI 驱动本轮仍由宿主编译。
+第二十至二十三次启动直接使用机内
 `bin/scene-kernel-native.elf` 和 `bin/initramfs-native.cpio`。先移除 Q35 的 HPET，
 核对 TSC 频率与 PIT 实测值一致，再恢复 HPET。两次均检查 COM1 IRQ4 输入、管道和
 Shell 重启。最后分别用 PS/2 和 USB 键鼠验收窗口、终端、拼音和 FAT32 中文路径。
-其余 34 个内核 C 目标、部分程序和外层介质仍需宿主。
+其余 32 个内核 C 目标、部分程序和外层介质仍需宿主。

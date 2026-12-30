@@ -160,7 +160,7 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
         check("cc -c /share/sdk/src/kernel/timing.c /data/timing.o -ffreestanding\r", "Compiled relocatable ELF")
         check("cc -o /data/timing.spk timing 1 /data/timing.o /data/tsc.o\r", "Compiled native package")
         check("pkg install /data/timing.spk\r", "timing 1")
-        check("pkg run timing\r", "CPUID, TSC, clock arithmetic, bit scans and 8/32/64-bit atomics verified")
+        check("pkg run timing\r", "CPUID, TSC, stack rows, clock arithmetic, bit scans and 8/32/64-bit atomics verified")
 
         def reject(line: str, reason: str, location: str = "") -> None:
             send((line + "\r").encode())
@@ -213,6 +213,13 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
             ('struct a{int x;};long n=offsetof(struct a, y);', "unknown offsetof member"),
             ('struct a{int x[2];};long n=offsetof(struct a, x.y);', "expected nested record"),
             ('int a[2]={[2]=1};', "too many array initializers"),
+            ('int a[1][2][3];', "at most two array dimensions"),
+            ('int a[2][0];', "invalid array bound"),
+            ('long a[2][2000000];', "array row too large"),
+            ('void f(void){int a[2][3]={{1,2,3,4}};}', "too many array initializers"),
+            ('int f(int a[][2]);int f(int a[][3]);', "parameter mismatch"),
+            ('void f(int a[][2]);void g(void){int a[2][3];f(a);}', "incompatible array row"),
+            ('void f(int a[][2],int b[][3]){a=b;}', "incompatible array row"),
             ('int a[]={[8388608]=1};', "array index out of range"),
             ('int a[]={[2]=};', "missing initializer"),
             ('void f(void){static const uint8_t a[1]={[1]=4};}', "too many array initializers"),
@@ -242,6 +249,10 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
             ('void f(void){__asm__ volatile ("outb %0, %1" : : "a"(1), "r"(2));}', "expected port constraint"),
             ('void f(void){static const char s[2]="abc";}', "string initializer too long"),
             ('void f(int x){__asm__ volatile ("cpuid" : "=b"(x));}', "expected 32-bit output constraint"),
+            ('void f(long x){__asm__ volatile ("cpuid":"+a"(x));}', "expected 32-bit output"),
+            ('void f(long x){__asm__ volatile ("rdmsr":"=a"(x));}', "expected 32-bit output"),
+            ('void f(long x){__asm__ volatile ("wrmsr"::"c"(x));}', "expected 32-bit input"),
+            ('void f(int x){__asm__ volatile ("wrmsr"::"c"(x),"a"(x),"d"(x):"cc");}', "expected memory clobber"),
             ('void f(long x){__asm__ volatile ("lfence; rdtsc; lfence" : "=a"(x));}', "expected 32-bit output"),
             ('void f(int x){__asm__ volatile ("mov %%cr3, %0":"=r"(x));}', "expected 64-bit output"),
             ('void f(int x){__asm__ volatile ("mov %%cr0, %0":"=r"(x));}', "expected 64-bit output"),

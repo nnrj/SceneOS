@@ -457,13 +457,13 @@ static compiler from the original tree, the shell, `mkinit` and seven assembly o
 PS/2 controller, protocols and input drivers, COM1, PIT, log, console, TSC,
 monotonic clock, local timer, timer queue, memory guard, physical page allocator, x86-64 page tables, slab allocator, kernel
 heap, input queue, text translation, archive index, ELF loader, private memory regions,
-SMP startup, parallel dispatch, thread scheduling, context initialization, exception and interrupt dispatch.
-These 38 C objects go into the kernel via
+SMP startup, parallel dispatch, thread scheduling, context initialization, exception and interrupt dispatch, GDT and TSS setup and APIC control.
+These 40 C objects go into the kernel via
 `/share/sdk/kernel.rsp`. Tests cover memory, ranges, UTF-8, graphics, ACPI,
 interrupts, input, timing, atomics, structure arguments and returns in both directions with
 Clang. A separate 128-object link precedes boot filesystem packaging.
 Inspect `toolchain-second-boot.log` and `toolchain-second-boot.raw`.
-For boots three through seventeen, LLD combines the 38 guest C objects and seven
+For boots three through nineteen, LLD combines the 40 guest C objects and seven
 assembly objects from boot two with the kernel tests.
 Check reservations, contiguous allocation, fragmentation, exhaustion and recovery
 in `toolchain-physical-boot.log`. Inspect `toolchain-address-space-boot.log`
@@ -494,7 +494,10 @@ and `toolchain-text-input-boot.log`.
 `toolchain-thread-guard-boot.log` respectively. All three halt after the expected exception.
 `toolchain-pic-boot.log` uses `INTSPIC.O` to force the 8259A PIC and check PIT preemption
 and keyboard IRQ wakeups.
-Boots eighteen through twenty-one use the same verified `bin/scene-kernel-native.elf` and
+Inspect `toolchain-lapic-timer-boot.log` for eight MADT slots, the enabled CPU count,
+one-shot and periodic delivery, pending interrupt drain and PIT recovery.
+Check MSI-X ownership and restoration, xHCI removal and restart in `toolchain-pci-boot.log`.
+Boots twenty through twenty-three use the same verified `bin/scene-kernel-native.elf` and
 `bin/initramfs-native.cpio`. Check APIC, PCI ECAM, IRQ registration, monotonic
 clock progress and the online CPU count. Test COM1 without HPET for calibrated
 TSC fallback, then with HPET. Exercise the PS/2 desktop and the USB desktop.
