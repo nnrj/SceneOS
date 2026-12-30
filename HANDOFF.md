@@ -1510,6 +1510,23 @@ python tools/scenectl.py smoke --mouse --timeout 10
   `build/verify/memory-20261229/mkifiles/` 下 Dev 双核文件系统、Shell 及普通启动通过。
   Linux CI 未跑。仍需在机内编译内核 C 和其他系统程序，并独立构建完整启动介质。
 
+## 2026-12-30 在机内编译两份内核 C 源码
+
+- `run --kernel-sdk` 的脚本使用 `cc -c SOURCE OUTPUT.o -ffreestanding` 编译原版
+  `kernel/src/boot/ranges.c` 和 `common/memory.c`。头文件直接取自源码树。
+  对应两个宿主目标不再装入 SDK 归档。普通启动和第二次启动的汇编对照不变。
+- 支持 `_Bool`、`volatile`、文件级非负具名枚举和目标头常量。修正内置宏的起始位置，
+  移除成功的 `_Static_assert` 遗留的提示字符串。用户模式和内核模式的 `mem.o`
+  逐字节一致，静态 Shell 和 `mkinit` 重建一致。
+- 第二次启动用内核即将使用的目标运行 `spans`，覆盖地址空洞、重叠、溢出及内存复制，
+  验收 7 个编译错误。宿主检查导出、依赖和重定位，独立用 LLD 核对全部装载字节。
+  第三次启动使用机内生成的内核和启动归档，USB 键鼠、窗口、终端和中文路径通过。
+- 本机 `build/verify/memory-20261229/kccreg/` 有 Dev virtio-blk 和 Release 双核
+  LAPIC AHCI 自举、Dev 双核文件系统与 Shell、Release 四核程序及两组普通启动，共 7 项通过。
+  普通 Release SDK 另验初代编译器及 LLD，两个 C 目标与机内重建编译器产物相同。
+  Clang 已核对 24 和 7424 字节的布局，Linux CI 未运行。还需替换其余 70 个 C 目标，
+  直接链接路径已用 12 个，接续有序输入清单，保留归档与参数方式和失败时不发布的检查。
+
 ## 建议下一步
 
 交互目标已达到。M1 初版完成，保留 M2 及以后未完项，并发审计随新模块持续更新。

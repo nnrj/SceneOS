@@ -91,6 +91,10 @@ long primary(void) {
         }
         return -local_type[i];
     }
+    if (enumerator[id]) {
+        constant(enum_value[id]);
+        return 2;
+    }
     if (global_type[id] <= 0) diagnostic("unknown variable");
     if (tls_value[id]) {
         /* mov rax, [fs:0] followed by add rax, symbol@tpoff */

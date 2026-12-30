@@ -1,6 +1,8 @@
 #include <scene.h>
 #include <scene.h>
 #include <errno.h>
+#include <stdbool.h>
+#include <stdbool.h>
 #ifndef SCENE_SYS_ABI
 bad header
 #else
@@ -21,12 +23,28 @@ struct record {
     struct scene_event event;
 };
 _Static_assert(sizeof(struct record) == 56, "host and guest layout");
+_Static_assert(sizeof(bool) == 1, "one byte boolean");
+enum item { FIRST = 2, NEXT, COUNT = FIRST + NEXT, };
+
+bool truth(bool value) {
+    return value;
+}
+
+int shadow(int FIRST) {
+    return FIRST + NEXT;
+}
 
 long combine(int a, int b, long c, long d, long e, long f) {
     return a + 2*b + 3*c + 4*d + 5*e + 6*f;
 }
 
 int main(void) {
+    enum item values_by_id[COUNT];
+    volatile bool flag = (uint64_t)UINT32_MAX + 1;
+    values_by_id[FIRST] = NEXT;
+    if (flag != true || truth(256) != 1 || truth(0) != false ||
+        shadow(7) != 10 || sizeof(values_by_id) != 20 || values_by_id[2] != 3 ||
+        UINT64_MAX != UINTPTR_MAX || UINT32_MAX != 4294967295U) return 8;
     if (scratch[0] || scratch[1] || errno) return 5;
     scratch[1] = 31;
     if (open("/missing", 0) != -SCENE_ENOENT || errno != SCENE_ENOENT ||

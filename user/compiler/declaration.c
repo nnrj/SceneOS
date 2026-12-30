@@ -8,7 +8,10 @@ long extent_expression(long priority) {
         n = extent_expression(1);
         need(')');
     } else if (keyword("sizeof")) n = object_size();
-    else {
+    else if (tok == 258 && enumerator[identifier] && !lookup(identifier)) {
+        n = enum_value[identifier];
+        advance();
+    } else {
         if (tok != 256 || number_value < 0 || number_value > 2147483647) diagnostic("invalid array bound");
         n = number_value;
         advance();
@@ -27,6 +30,32 @@ long extent_expression(long priority) {
     }
     depth--;
     return n;
+}
+
+/* Named enums with nonnegative int constants use the target's unsigned
+ * 32-bit storage. Keep enumerators in the file-scope ordinary namespace. */
+long file_enum;
+long enum_type(void) {
+    long id = name_token();
+    if (!take('{')) {
+        if (tag_type[id] != 6) diagnostic("unknown enum");
+        return 6;
+    }
+    if (tag_type[id] || !file_enum || depth || layout_depth) diagnostic("invalid enum definition");
+    tag_type[id] = 6;
+    long n = 0;
+    while (1) {
+        long item = name_token();
+        if (enumerator[item] || global_type[item]) diagnostic("duplicate enumerator");
+        if (take('=')) n = extent_expression(1);
+        if (n > 2147483647) diagnostic("enum value out of range");
+        enum_value[item] = n++;
+        enumerator[item] = 1;
+        if (take('}')) break;
+        need(',');
+        if (take('}')) break;
+    }
+    return 6;
 }
 
 long array_bound(void) {
@@ -271,6 +300,7 @@ void function(long id, long ret, long sdk) {
 void compile(void) {
     advance();
     while (tok) {
+        locals = 0;
         if (keyword("_Static_assert")) {
             need('(');
             if (!keyword("sizeof")) diagnostic("expected sizeof assertion");
@@ -280,8 +310,11 @@ void compile(void) {
             need('=' * 257);
             if (tok != 256 || number_value != actual) diagnostic("size assertion failed");
             advance();
+            /* A successful assertion has no run-time string object. */
+            long saved_literals = literal_size;
             need(',');
             need(257);
+            literal_size = saved_literals;
             need(')');
             need(';');
             continue;
@@ -291,9 +324,13 @@ void compile(void) {
         long private_name = keyword("static");
         long external = keyword("extern");
         long per_thread = keyword("_Thread_local");
+        long is_enum = is_word("enum");
+        file_enum = is_enum;
         long t = parse_type();
-        if (!per_thread && aggregate(t) && take(';')) continue;
+        file_enum = 0;
+        if (!per_thread && (aggregate(t) || (is_enum && t == 6)) && take(';')) continue;
         long id = name_token();
+        if (enumerator[id]) diagnostic("conflicting enumerator");
         if (private_name && (external || (global_type[id] && !internal[id]))) diagnostic("conflicting linkage");
         if (private_name) internal[id] = 1;
         if (take('(')) {

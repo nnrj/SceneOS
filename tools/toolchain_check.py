@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1] / "user"
 COMMANDS = ("cat", "echo", "ls", "pwd", "sh", "upper", "wc")
 KERNEL_ASM = {"memory": "MEMORY.O", "halt": "HALT.O", "descriptors": "DESC.O", "user": "USER.O",
               "context": "CONTEXT.O", "exceptions": "EXCEPT.O", "interrupts": "IRQ.O"}
+KERNEL_C = {"ranges.c": ("kernel/ranges.c", "RANGES.O"), "memory.c": ("memory.c", "MEM.O")}
 
 
 def sources() -> dict[str, bytes]:
@@ -212,6 +213,8 @@ def verify_objects(files: dict[str, bytes], expected: dict[str, bytes]) -> None:
         text, literals, bss, symbols, rels = object_parts(blob)
         if name == "CC" and (not bss or not literals or {r[1] for r in rels} != {2, 4}):
             raise ValueError("compiler missing relocation coverage")
+        if name == "MEM" and literals:
+            raise ValueError("unused SDK assertion strings in memory object")
         if name == "LIBC":
             if (b"last_error", 6, 9, 0) not in symbols or not any(r[1] == 23 for r in rels):
                 raise ValueError("libc missing local-exec errno")
@@ -351,16 +354,21 @@ def kernel_inputs(build: Path) -> list[Path]:
     manifest = build / "kernel" / "kernel-inputs.txt"
     paths = [Path(line).resolve() for line in manifest.read_text(encoding="utf-8").splitlines()]
     names = set()
+    native = set()
     for path in paths:
         if not path.is_relative_to(directory) or path.suffix not in (".obj", ".o"):
             raise ValueError(f"unexpected object path {path}")
         source = path.with_suffix("")
         if source.suffix == ".c":
+            if source.name in KERNEL_C:
+                if source.name in native:
+                    raise ValueError(f"ambiguous kernel unit {source.name}")
+                native.add(source.name)
             continue
         if source.suffix != ".asm" or source.stem not in KERNEL_ASM or source.stem in names:
             raise ValueError(f"unexpected kernel input {source}")
         names.add(source.stem)
-    if names != KERNEL_ASM.keys() or len(paths) > 128:
+    if names != KERNEL_ASM.keys() or native != KERNEL_C.keys() or len(paths) > 128:
         raise ValueError("incomplete or oversized kernel input set")
     return paths
 
@@ -379,7 +387,12 @@ def kernel_sdk(build: Path) -> dict[str, bytes]:
 
     for i, path in enumerate(kernel_inputs(build)):
         source = path.with_suffix("")
-        if source.suffix == ".c":
+        if source.name in KERNEL_C:
+            flush()
+            src, obj = KERNEL_C[source.name]
+            inputs.append("/data/" + obj.lower())
+            commands.append(f"cc -c /share/sdk/src/{src} {inputs[-1]} -ffreestanding")
+        elif source.suffix == ".c":
             if not archive:
                 inputs.append(f"/share/sdk/c{i}.a")
                 archive.extend(b"!<arch>\n")
@@ -400,6 +413,9 @@ def kernel_sdk(build: Path) -> dict[str, bytes]:
         raise ValueError("kernel inputs exceed guest command or archive limits")
     commands.append("cc -kernel /data/kernel.elf " + " ".join(inputs))
     result["share/sdk/kernel.sh"] = ("\n".join(commands) + "\n").encode("ascii")
+    kernel = ROOT.parent / "kernel"
+    result["share/sdk/kernel/include/scene/boot.h"] = (kernel / "include/scene/boot.h").read_bytes()
+    result["share/sdk/src/kernel/ranges.c"] = (kernel / "src/boot/ranges.c").read_bytes()
     return result
 
 
@@ -440,21 +456,54 @@ def kernel_rejections(units: dict[str, bytes]) -> dict[str, bytes]:
     return result
 
 
-def link_kernel(build: Path, units: dict[str, bytes], linker: str, guest: bytes | None = None) -> Path:
+def kernel_c_objects(files: dict[str, bytes]) -> dict[str, bytes]:
+    """Check actual exports and dependencies before using the new C units in the kernel."""
+    expected = {
+        "memory.c": ({b"memcmp", b"memmove"}, [b"memcpy"]),
+        "ranges.c": ({b"scene_boot_firmware_span", b"scene_boot_device_span"}, []),
+    }
+    result = {}
+    for source, (_, key) in KERNEL_C.items():
+        raw = files[key]
+        code, literals, bss, symbols, rels = object_parts(raw)
+        tls_size = struct.unpack_from("<Q", raw, 64 + 9 * 64 + 32)[0]
+        exports, imports = expected[source]
+        functions = symbols[2:]
+        if (not code or literals or bss or tls_size or
+                symbols[:2] != [(b"", 0, 0, 0), (b"", 3, 2, 0)] or
+                len(functions) != len(exports) + len(imports) or
+                any(info != 18 or off >= len(code) for _, info, _, off in functions) or
+                {name for name, _, sec, _ in functions if sec == 1} != exports or
+                [name for name, _, sec, _ in functions if not sec] != imports or
+                [(kind, symbols[i][0]) for _, kind, i, _ in rels] != [(4, name) for name in imports]):
+            raise ValueError(f"unexpected freestanding symbols or dependencies in {key}")
+        result[source] = raw
+    print(f"Verified {len(result)} freestanding kernel C objects from the guest")
+    return result
+
+
+def link_kernel(build: Path, units: dict[str, bytes], linker: str, guest: bytes | None = None,
+                native_c: dict[str, bytes] | None = None) -> Path:
     """Recheck guest assembly against the normal kernel, or guest linking against LLD."""
     if units.keys() != KERNEL_ASM.keys():
         raise ValueError("incomplete guest assembly")
+    if (guest is None) != (native_c is None) or (native_c is not None and native_c.keys() != KERNEL_C.keys()):
+        raise ValueError("inconsistent guest kernel C input set")
     output = build / "bin" / "scene-kernel-rebuilt.elf"
     with tempfile.TemporaryDirectory(dir=build) as temp:
         work = Path(temp)
         objects = []
         for path in kernel_inputs(build):
             source = path.with_suffix("")
-            if source.suffix == ".c":
+            if native_c is not None and source.name in native_c:
+                target = work / (source.name + ".o")
+                target.write_bytes(native_c[source.name])
+            elif source.suffix == ".c":
                 objects.append(path)
                 continue
-            target = work / (source.stem + ".o")
-            target.write_bytes(units[source.stem])
+            else:
+                target = work / (source.stem + ".o")
+                target.write_bytes(units[source.stem])
             objects.append(target)
         # The native linker preserves mergeable strings and constants in
         # input order. Disable LLD constant folding only for this comparison.

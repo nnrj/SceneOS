@@ -133,6 +133,11 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
         check("multi\r", "two files")
         check("multi | upper\r", "TWO FILES")
         check("sh -e < /share/sdk/kernel.sh\r", "Linked SceneOS kernel ELF")
+        check("cc -c /share/spans.c /data/spans.o -ffreestanding\r", "Compiled relocatable ELF")
+        check("cc -o /data/spans.spk spans 1 /data/spans.o /data/ranges.o "
+              "/data/mem.o /data/memory.o\r", "Compiled native package")
+        check("pkg install /data/spans.spk\r", "spans 1")
+        check("pkg run spans\r", "Kernel range and memory checks passed")
 
         def reject(line: str, reason: str) -> None:
             send((line + "\r").encode())
@@ -141,6 +146,16 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
                        for part in response.splitlines()):
                 raise ValueError(f"COM1 missing kernel diagnostic {reason!r}, tail {response[-140:]!r}")
 
+        for source, reason in (("int f(void){ return puts(0); }", "undeclared function"),
+                               ("enum a { X, X };", "duplicate enumerator"),
+                               ("enum a { X=2147483647, Y };", "enum value out of range"),
+                               ("enum a { X }; int X;", "conflicting enumerator"),
+                               ("enum a { X }; struct a;", "conflicting tag"),
+                               ("enum a v;", "unknown enum"),
+                               ("int f(enum a { X } x);", "invalid enum definition")):
+            check(f"echo '{source}' > /data/reject.c\r", "")
+            reject("cc -c /data/reject.c /data/bad.elf -ffreestanding", reason)
+        print("Checked kernel range and memory behavior and 7 freestanding diagnostics")
         bad = kernel_command.replace("/data/kernel.elf", "/data/bad.elf")
         reject("cc -kernel /data/bad.elf /share/short.a", "truncated kernel archive")
         reject("cc -kernel /data/bad.elf /data/memory.o", "missing kernel entry")
@@ -163,7 +178,6 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
     check("cc -c /share/sdk/src/string.c /data/string.o\r", "Compiled relocatable ELF")
     if kernel_command is not None:
         check("cc -c /share/sdk/src/sh.c /data/sh.o\r", "Compiled relocatable ELF")
-        check("cc -c /share/sdk/src/memory.c /data/mem.o\r", "Compiled relocatable ELF")
         check("cc -static /data/sh.elf /data/runtime.o /data/sh.o /data/libc.o /data/string.o "
               "/data/mem.o /data/memory.o\r", "Linked static ELF")
         check("cc -c /share/sdk/src/mkinit.c /data/mkinit.o\r", "Compiled relocatable ELF")

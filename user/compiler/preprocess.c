@@ -13,6 +13,7 @@ long conditional_stack[32];
 long conditional_depth;
 long enabled;
 long header_depth;
+long freestanding;
 
 void append_source(char c) {
     if (output_size >= 262144) diagnostic("expanded source too large");
@@ -92,6 +93,22 @@ void expand(long p, long end, long depth_) {
 
 void preprocess(char *path, long header);
 
+/* Built-in target headers use the normal macro expansion path, including
+ * #ifdef and #undef. Do not consume a file slot per primitive header. */
+void target_macro(char *name, char *replacement) {
+    long id = intern(name, (long)strlen(name));
+    if (definition[id]) diagnostic("target macro already defined");
+    long n = (long)strlen(replacement);
+    if (n >= 262144 - raw_end) diagnostic("input budget exceeded");
+    definition[id] = raw_end + 1;
+    memcpy(raw + raw_end, replacement, (size_t)n);
+    raw_end += n;
+    replacement_end[id] = raw_end;
+}
+
+long stdbool_seen;
+long stdint_seen;
+
 void include_file(long p, long end) {
     if (p >= end || raw[p] != '<') diagnostic("expected SDK include");
     long a = p + 1;
@@ -107,9 +124,36 @@ void include_file(long p, long end) {
     memcpy(path, "/share/sdk/include/", 19);
     memcpy(path + 19, raw + a, (size_t)(p - a));
     path[19 + p - a] = 0;
-    /* The target supplies primitive fixed-width types and size_t. */
-    if (!strcmp(path + 19, "stdint.h") || !strcmp(path + 19, "stddef.h")) return;
-    preprocess(path, 1);
+    if (!strcmp(path + 19, "stddef.h")) return;
+    if (!strcmp(path + 19, "stdbool.h")) {
+        if (!stdbool_seen) {
+            target_macro("bool", "_Bool");
+            target_macro("false", "0");
+            target_macro("true", "1");
+            stdbool_seen = 1;
+        }
+        return;
+    }
+    if (!strcmp(path + 19, "stdint.h")) {
+        if (!stdint_seen) {
+            target_macro("UINT64_MAX", "((uint64_t)-1)");
+            target_macro("UINTPTR_MAX", "((uintptr_t)-1)");
+            target_macro("UINT32_MAX", "4294967295U");
+            stdint_seen = 1;
+        }
+        return;
+    }
+    if (freestanding) {
+        char kernel_path[128];
+        memcpy(kernel_path, "/share/sdk/kernel/include/", 26);
+        memcpy(kernel_path + 26, path + 19, (size_t)(p - a + 1));
+        struct scene_stat st;
+        if (!stat(kernel_path, &st)) {
+            preprocess(kernel_path, 0);
+            return;
+        }
+    }
+    preprocess(path, !freestanding);
 }
 
 void directive(long p, long end, long base) {
@@ -229,8 +273,10 @@ void preprocess(char *path, long header) {
 void input(char *path, long revision) {
     revision_id = revision;
     enabled = 1;
-    preprocess("/share/sdk/include/scene.h", 1);
-    preprocess("/share/sdk/include/string.h", 1);
+    if (!freestanding) {
+        preprocess("/share/sdk/include/scene.h", 1);
+        preprocess("/share/sdk/include/string.h", 1);
+    }
     if (path) preprocess(path, 0);
     else preprocess("/share/sdk/include/errno.h", 1);
 }

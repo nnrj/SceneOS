@@ -131,8 +131,9 @@ packages or `cc -static` for boot archive executables. Use `--source FILE` to su
 your own source. `smoke --toolchain` compares compiler generations, verifies guest
 and LLVM links and reboots with a guest-built shell, compiler and static libc.
 The second boot uses all seven guest-assembled kernel objects after checking
-the entry and all four load segments. SceneOS then links the kernel itself
-using host Clang C objects. The rebuilt `mkinit` creates the boot filesystem.
+the entry and all four load segments. SceneOS compiles the original boot range
+checks and common memory operations, then links the kernel with the remaining
+host Clang objects. The rebuilt `mkinit` creates the boot filesystem.
 A third boot exercises the USB desktop with both verified guest outputs.
 Try `python tools/scenectl.py run --kernel-sdk`, then run
 `sh -e < /share/sdk/kernel.sh` and `mkinit /data/boot.cpi` in Terminal on

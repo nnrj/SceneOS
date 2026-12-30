@@ -40,13 +40,14 @@ long version_number(char *name, char *s) {
 int main(int argc, char **argv) {
     long assembly = argc > 1 && !strcmp(argv[1], "-a");
     long emit_object = argc > 1 && !strcmp(argv[1], "-c");
+    freestanding = emit_object && argc == 5 && !strcmp(argv[4], "-ffreestanding");
     long link = argc > 1 && !strcmp(argv[1], "-o");
     long standalone = argc > 1 && !strcmp(argv[1], "-static");
     long kernel = argc > 1 && !strcmp(argv[1], "-kernel");
     if (assembly ? (argc != 4 && (argc != 6 || strcmp(argv[4], "-D"))) :
-        emit_object ? argc != 4 : link ? argc < 6 : (standalone || kernel) ? argc < 4 : argc != 5) {
+        emit_object ? (argc != 4 && !freestanding) : link ? argc < 6 : (standalone || kernel) ? argc < 4 : argc != 5) {
         puts("cc SOURCE OUTPUT.spk NAME RELEASE");
-        puts("cc -c SOURCE OUTPUT.o");
+        puts("cc -c SOURCE OUTPUT.o [-ffreestanding]");
         puts("cc -a SOURCE OUTPUT.o [-D SYMBOL]");
         puts("cc -o OUTPUT.spk NAME RELEASE INPUT.o ...");
         puts("cc -static OUTPUT.elf INPUT.o ...");

@@ -216,7 +216,8 @@ long type_start(void) {
         is_word("const") || is_word("size_t") || is_word("unsigned") || is_word("struct") ||
         is_word("int64_t") || is_word("int32_t") || is_word("int16_t") || is_word("int8_t") ||
         is_word("uint64_t") || is_word("uint32_t") || is_word("uint16_t") || is_word("uint8_t") ||
-        is_word("short") || is_word("uintptr_t");
+        is_word("short") || is_word("uintptr_t") || is_word("_Bool") ||
+        is_word("enum") || is_word("volatile");
 }
 
 long name_token(void) {

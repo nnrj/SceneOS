@@ -148,9 +148,19 @@ for this build. With all listed output paths free, run
 and leaves `/data/kernel.elf` on disk. Boot files stay untouched. A failed
 command stops the script and leaves earlier successful objects in place.
 
-The script runs `cc -a` seven times followed by
-`cc -kernel OUTPUT.elf INPUT.o|INPUT.a ...`. The host packs adjacent Clang
-C objects unchanged into System V `ar` archives in CMake link order. The
+The script assembles seven objects, compiles two original C sources and runs
+`cc -kernel OUTPUT.elf INPUT.o|INPUT.a ...`. To try the C steps individually
+on an empty disk before running the full script, use these commands.
+
+```text
+cc -c /share/sdk/src/kernel/ranges.c /data/ranges.o -ffreestanding
+cc -c /share/sdk/src/memory.c /data/mem.o -ffreestanding
+```
+
+This mode skips implicit user headers. Angle brackets first search
+`/share/sdk/kernel/include/` and then the public SDK. The script uses the
+original `scene/boot.h` and `scene/memory.h`. The host packs the remaining
+adjacent Clang C objects into System V `ar` archives in CMake link order. The
 [native linker](../../../user/compiler/kernel.c) includes every member and
 records section layouts and global definitions in the first pass. It copies
 bytes and resolves relocations from the same input snapshots in the second.
@@ -168,13 +178,17 @@ and absent from a default boot.
   accept initializer lists with zero-filled tails. Bounds accept integers,
   parentheses, `sizeof` and `+ - * / %` with intermediate values from 0 through
   2147483647. Bounds must be 1 through 8388608 elements and fit in storage.
-- The [preprocessor](../../../user/compiler/preprocess.c) automatically includes
+- By default the [preprocessor](../../../user/compiler/preprocess.c) includes
   the actual `scene.h` and `string.h` from `/share/sdk/include`. Include `errno.h`
-  when needed. Angle brackets search only this tree. Object macros, `#undef`,
+  when needed. By default angle brackets search only this tree. Object macros, `#undef`,
   `#ifdef`, `#ifndef`, `#if defined(NAME)`, `#if !defined(NAME)`, `#else` and `#endif` work. Fixed-width integers, `uintptr_t`
   and `size_t` are built in. Line numbers refer to the current input file.
   Combined raw input including headers must be under 256 KiB and expanded
   source may occupy at most 256 KiB.
+- The compiler accepts `volatile`, `_Bool` and three macros from `<stdbool.h>`.
+  `<stdint.h>` supplies `UINT32_MAX`, `UINT64_MAX` and `UINTPTR_MAX`. Named
+  file-scope enums support sequential and explicit values from 0 through
+  2147483647 using the arithmetic subset for array bounds. Bounds may use enumerators.
 - Signed and unsigned 8, 16, 32 and 64-bit integers, decimal and hex numbers,
   character and string literals, pointers, same-type pointer differences,
   casts, `sizeof(type or expression)`,
@@ -247,7 +261,13 @@ duplicate and missing symbols, section permissions, relocation types, symbol
 indices, spans, overlap, overflow and pre-existing output. Check that existing
 contents survive and no failed output or temporary file remains.
 
-For the same inputs use LLD `-O0` to disable constant merging. Remove only
+Link the same `ranges.o`, `mem.o` and `memory.o` into a
+[process](../../../user/compiler/tests/spans.c) to check unordered adjacent
+ranges, gaps, non-firmware overlaps, half-open bounds, address overflow,
+incomplete maps and copies overlapping in both directions. Check seven
+compiler diagnostics. Verify symbols and relocations in both C objects.
+Only `memcpy` needs an external definition. For these kernel inputs use
+LLD `-O0` to disable constant merging. Remove only
 the reference section directory fields and the bytes after the last load.
 Every remaining byte must match the guest output.
 
@@ -257,5 +277,5 @@ an unsorted list, an empty file and replaced contents. The full newc archive
 must match the independently generated host reference byte for byte.
 The third boot uses the guest's `bin/scene-kernel-native.elf` and
 `bin/initramfs-native.cpio` directly for USB keyboard, pointer, window,
-Terminal, pinyin and Chinese FAT32 path checks. Kernel C compilation, other
-programs and the outer boot media still require host tools.
+Terminal, pinyin and Chinese FAT32 path checks. The remaining 70 kernel C
+objects, some programs and the outer boot media still require host tools.

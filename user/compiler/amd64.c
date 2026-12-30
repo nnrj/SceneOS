@@ -98,9 +98,11 @@ void compare_result(long condition) {
 }
 
 /* Signed char, int and long have codes 1, 2 and 3. Codes 5, 6 and 7
- * are their unsigned counterparts, 8 and 9 are short, 4 is void.
+ * are their unsigned counterparts, 8 and 9 are short, 4 is void, 10 is _Bool.
  * Structs start at 16. Each pointer adds 256. Lvalues have negative types. */
 long tag_type[4096];
+long enum_value[4096];
+char enumerator[4096];
 long record_count;
 long record_bytes[256];
 long record_align[256];
@@ -117,7 +119,7 @@ long aggregate(long t) {
 
 long width(long t) {
     if (t == 4) diagnostic("object of void type");
-    if (t == 1 || t == 5) return 1;
+    if (t == 1 || t == 5 || t == 10) return 1;
     if (t == 2 || t == 6) return 4;
     if (t == 8 || t == 9) return 2;
     if (aggregate(t)) {
@@ -128,7 +130,7 @@ long width(long t) {
 }
 
 long integer_rank(long t) {
-    if (t == 1 || t == 5 || t == 8 || t == 9) return 2;
+    if (t == 1 || t == 5 || t == 8 || t == 9 || t == 10) return 2;
     return t;
 }
 
@@ -145,10 +147,11 @@ long common_type(long a, long b) {
 
 long array_bound(void);
 void layout_struct(long t);
+long enum_type(void);
 
 long parse_type(void) {
     long t = 0;
-    keyword("const");
+    while (keyword("const") || keyword("volatile")) {}
     if (keyword("char") || keyword("int8_t")) t = 1;
     else if (keyword("int") || keyword("int32_t")) t = 2;
     else if (keyword("long") || keyword("int64_t")) t = 3;
@@ -158,6 +161,8 @@ long parse_type(void) {
     else if (keyword("size_t") || keyword("uint64_t") || keyword("uintptr_t")) t = 7;
     else if (keyword("int16_t") || keyword("short")) t = 8;
     else if (keyword("uint16_t")) t = 9;
+    else if (keyword("_Bool")) t = 10;
+    else if (keyword("enum")) t = enum_type();
     else if (keyword("unsigned")) {
         if (keyword("char")) t = 5;
         else if (keyword("short")) t = 9;
@@ -168,6 +173,7 @@ long parse_type(void) {
         }
     } else if (keyword("struct")) {
         long id = name_token();
+        if (tag_type[id] && !aggregate(tag_type[id])) diagnostic("conflicting tag");
         if (!tag_type[id]) {
             if (record_count >= 240) diagnostic("too many struct types");
             tag_type[id] = 16 + record_count;
@@ -179,7 +185,7 @@ long parse_type(void) {
     while (take('*')) {
         if (t >= 2048) diagnostic("pointer too deep");
         t = t + 256;
-        keyword("const");
+        while (keyword("const") || keyword("volatile")) {}
     }
     return t;
 }
@@ -264,6 +270,10 @@ void layout_struct(long t) {
 }
 
 void narrow(long t) {
+    if (t == 10) {
+        wide(0x85, 0xc0);
+        compare_result(0x95);
+    }
     if (t == 1) {
         wide(0x0f, 0xbe);
         emit(0xc0);
@@ -285,8 +295,8 @@ long value(long t) {
     if (t == 1) {
         wide(0x0f, 0xbe);
         emit(0);
-    } else if (t == 5 || t == 8 || t == 9) {
-        if (t == 5) wide(0x0f, 0xb6);
+    } else if (t == 5 || t == 8 || t == 9 || t == 10) {
+        if (t == 5 || t == 10) wide(0x0f, 0xb6);
         if (t == 8) wide(0x0f, 0xbf);
         if (t == 9) wide(0x0f, 0xb7);
         emit(0);
@@ -306,7 +316,7 @@ void store_at(long t) {
     narrow(t);
     emit(0x59); /* pop rcx */
     stacked = stacked - 1;
-    if (t == 1 || t == 5) pair(0x88, 1);
+    if (t == 1 || t == 5 || t == 10) pair(0x88, 1);
     else if (t == 2 || t == 6) pair(0x89, 1);
     else if (t == 8 || t == 9) {
         emit(0x66);
@@ -424,6 +434,7 @@ long function_call(long id) {
         emit(8);
     }
     long t = -global_type[id];
-    narrow(t);
+    /* The SysV ABI only guarantees the low byte of a _Bool result. */
+    narrow(t == 10 ? 5 : t);
     return t;
 }

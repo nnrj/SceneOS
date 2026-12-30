@@ -452,8 +452,10 @@ Use `python tools/scenectl.py smoke --toolchain --timeout 420` for
 Host LLD relinks `bin/scene-kernel-rebuilt.elf` with all seven guest assembly objects.
 After verifying its entry and four load segments, the second boot runs this kernel
 with a guest-built shell and compiler from a temporary archive. It rebuilds the
-shell, `mkinit` and seven objects, links the kernel and builds the boot filesystem
-in SceneOS. Inspect `toolchain-second-boot.log` and `toolchain-second-boot.raw`.
+shell, `mkinit` and seven assembly objects, then compiles the original `ranges.c`
+and `memory.c`. SceneOS links the kernel, tests the same objects for range checks
+and overlapping copies in a process, and packs the boot filesystem.
+Inspect `toolchain-second-boot.log` and `toolchain-second-boot.raw`.
 The third boot uses the verified `bin/scene-kernel-native.elf` and
 `bin/initramfs-native.cpio`, exercises the USB keyboard, pointer and desktop and
 saves `serial.log`. To try it manually, use `python tools/scenectl.py run --kernel-sdk`

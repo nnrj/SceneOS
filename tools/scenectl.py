@@ -569,7 +569,8 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
         raise SceneCtlError(f"kernel output is missing: {kernel}")
     if hasattr(arguments, "kernel_asm"):
         kernel = toolchain_check.link_kernel(build_directory, arguments.kernel_asm, arguments.relinker,
-                                             getattr(arguments, "guest_kernel", None))
+                                             getattr(arguments, "guest_kernel", None),
+                                             getattr(arguments, "kernel_c", None))
 
     image_root = build_directory / "media-root"
     if image_root.exists():
@@ -631,6 +632,7 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
         if hasattr(arguments, "kernel_asm"):
             programs.update(toolchain_check.kernel_rejections(arguments.kernel_asm))
             programs.update(toolchain_check.archive_lists())
+            programs["share/spans.c"] = (ROOT / "user/compiler/tests/spans.c").read_bytes()
             arguments.kernel_command = sdk["share/sdk/kernel.sh"].decode("ascii").splitlines()[-1]
     archive = initramfs_bytes(programs)
     if hasattr(arguments, "guest_archive"):
@@ -1987,6 +1989,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         third.kernel_asm = units
         third.relinker = linker
         third.guest_kernel = after["KERNEL.ELF"]
+        third.kernel_c = toolchain_check.kernel_c_objects(after)
         third.guest_archive = after["BOOT.CPI"]
         command_smoke(third)
         print("Guest-linked kernel and guest newc archive booted and passed USB desktop interaction")

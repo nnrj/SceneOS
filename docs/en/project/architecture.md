@@ -191,8 +191,10 @@ code and RELRO before running constructors or calling the entry.
 
 The [native compiler](../development/native-compiler.md) produces objects, static
 executables, PIEs and packages in a user process with SDK headers, ordinary VFS
-publication and `pkg` startup. The [kernel linker](../../../user/compiler/kernel.c)
-combines all guest assembly objects and host Clang C objects in a user process.
+publication and `pkg` startup. It compiles the firmware and device range checks
+against the original `boot.h` and builds the common memory operations.
+The [kernel linker](../../../user/compiler/kernel.c) combines those objects with
+guest assembly and the remaining host Clang C objects in a user process.
 It produces a static higher-half kernel. Bootstrap tests compare it with LLD
 before passing the guest output to Limine.
 The loader validates [directory revisions](../api/storage.md) of the consulted

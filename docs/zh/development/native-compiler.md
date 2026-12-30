@@ -130,8 +130,17 @@ cc -static /data/sh.elf /data/start.o /data/shell.o /data/libc.o /data/strings.o
 成功时终端打印 `Linked SceneOS kernel ELF`。产物是 `/data/kernel.elf`，
 不会改写当前启动文件。任一命令失败都会停止，已成功写出的目标文件保留。
 
-脚本执行 7 次 `cc -a`，再调用 `cc -kernel OUTPUT.elf INPUT.o|INPUT.a ...`。
-宿主按 CMake 实际链接顺序把相邻的 Clang C 目标原样收入 System V `ar` 归档。
+脚本汇编 7 个目标，直接编译两份原始 C 源码，最后调用 `cc -kernel OUTPUT.elf INPUT.o|INPUT.a ...`。
+例如，在未执行脚本的空盘上可以单独运行以下命令。
+
+```text
+cc -c /share/sdk/src/kernel/ranges.c /data/ranges.o -ffreestanding
+cc -c /share/sdk/src/memory.c /data/mem.o -ffreestanding
+```
+
+该模式不预载用户态声明。尖括号先搜索 `/share/sdk/kernel/include/`，
+再搜索公共 SDK。脚本使用原版 `scene/boot.h` 和 `scene/memory.h`。
+宿主只把剩余相邻的 Clang C 目标按 CMake 顺序收入 System V `ar` 归档。
 [机内链接器](../../../user/compiler/kernel.c)保留所有成员，第一轮记录节布局
 和全局定义，第二轮从同一批只读快照复制数据、解析重定位。它按
 [内核链接脚本](../../../kernel/linker/x86_64.ld)的布局生成静态 ELF，
@@ -145,11 +154,15 @@ cc -static /data/sh.elf /data/start.o /data/shell.o /data/libc.o /data/strings.o
   零初始化全局对象、单维定长数组和标量局部初始化。局部标量数组支持花括号初始化和尾部补零。
   数组长度支持整数、括号、`sizeof` 及 `+ - * / %`，中间值限 0 到 2147483647。
   最终长度在 1 到 8388608 个元素间，还受所在存储区的字节上限约束。
-- [预处理器](../../../user/compiler/preprocess.c)自动读取 `/share/sdk/include` 中实际的
-  `scene.h` 和 `string.h`，按需包含 `errno.h`。尖括号只搜索该目录。
+- [预处理器](../../../user/compiler/preprocess.c)默认自动读取 `/share/sdk/include` 中实际的
+  `scene.h` 和 `string.h`，按需包含 `errno.h`。默认尖括号只搜索该目录。
   支持对象宏、`#undef`、`#ifdef`、`#ifndef`、`#if defined(NAME)`、`#if !defined(NAME)`、`#else` 和 `#endif`。
   固定宽度整数、`uintptr_t` 与 `size_t` 由编译器提供。诊断行号来自当前输入文件。
   含头文件的原始输入总计小于 256 KiB，展开后至多 256 KiB。
+- 支持 `volatile` 限定符、`_Bool` 和 `<stdbool.h>` 的三个宏。
+  `<stdint.h>` 提供 `UINT32_MAX`、`UINT64_MAX` 和 `UINTPTR_MAX`。
+  文件级具名枚举支持隐式递增和显式值，常量表达式沿用数组长度的算术子集，
+  允许 0 到 2147483647，枚举常量也可用于数组长度。
 - 整数有 8、16、32 和 64 位，支持有符号和无符号运算、十进制与十六进制、
   字符与字符串、同类型指针相减、类型转换、`sizeof(类型或表达式)`、前后缀增减、复合赋值（含 `<<=`、`>>=`）、
   短路和条件表达式。支持 `if/else`、`while`、`do/while`、`for`、`break`、
@@ -200,11 +213,14 @@ Shell 的两个 C 库和[内存汇编例程](../../../common/arch/x86_64/memory.
 符号冲突和缺失、错误节权限、重定位类型、索引、范围、重叠、溢出及已有文件。
 检查原文件内容保持不变，失败时没有新输出或残余暂存文件。
 
-宿主对同一批输入另用 LLD `-O0` 链接，关闭常量合并。只去掉参照文件的
+将同一批 `ranges.o`、`mem.o` 和 `memory.o` 链入[用户进程](../../../user/compiler/tests/spans.c)，
+检查乱序相邻区间、空洞、非固件重叠、半开边界、地址溢出、不完整内存图和双向重叠复制。
+另验收 7 个编译错误。宿主检查两个 C 目标的符号与重定位，只有 `memcpy` 需要外部绑定。
+对同一批输入另用 LLD `-O0` 链接，关闭常量合并。只去掉参照文件的
 节目录字段及最后一个装载段之后的内容，其他字节必须与机内产物完全一致。
 
 机内构建的 [`mkinit`](user-programs.md) 从清单读取启动文件，替换为刚生成的
 Shell 与打包工具。核对 20 组无效输入、乱序清单、空文件和替换后的实际内容。
 完整 newc 归档须与宿主独立生成的参照逐字节一致。第三次启动直接使用机内
 `bin/scene-kernel-native.elf` 和 `bin/initramfs-native.cpio`，验收 USB 键鼠、
-窗口、终端、拼音和 FAT32 中文路径。内核 C 编译、其余程序和外层介质仍需宿主。
+窗口、终端、拼音和 FAT32 中文路径。其余 70 个内核 C 目标、部分程序和外层介质仍需宿主。
