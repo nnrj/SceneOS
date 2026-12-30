@@ -84,6 +84,7 @@ Other calls enable interrupts during execution and mask them again for return. T
 | 52 | DIR_REVISION | [Direct child revision for a directory](storage.md) |
 | 53 | PRESENT_SCALED | [Present a logical rectangle from the desktop](desktop.md) |
 | 54 | COMPOSE | [Submit a bounded batch of desktop layers](desktop.md) |
+| 55 | PROJECT | [Draw projected windows and a pointer overlay](desktop.md) |
 
 Pass six zeros to ABI to query the size or a writable address, capacity of at least
 32 and four zeros to read the record. Both return 32 on success. Spare space
@@ -91,7 +92,7 @@ is untouched. Invalid combinations return -22 and failed copies return -14.
 `struct scene_abi_info` contains four 16-bit fields (major 1, minor 1, machine 62,
 reserved 0), two 32-bit fields (size 32, page size 4096) and two unsigned 64-bit
 words. Bit `n%64` of `calls[n/64]`, counting from the low bit, reports whether
-call n is implemented. Currently 1–54 are set. Device presence, permissions and
+call n is implemented. Currently 1–55 are set. Device presence, permissions and
 service restrictions still apply. Older kernels may return -38 for unknown calls.
 See the [compatibility policy](../project/compatibility-policy.md).
 

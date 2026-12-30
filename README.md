@@ -28,6 +28,8 @@ keeps the firmware framebuffer. Use `.\run.ps1 --virgl` for off-screen rendering
 on a second virtual GPU, including 125% and 150% scaling. It needs a VirGL-capable
 QEMU build and a working OpenGL backend. It composites the wallpaper, windows,
 desktop controls and pointer. The software compositor remains available on loss.
+Press **F6** on VirGL to preview open and minimized windows in perspective.
+Click a preview or select it with the arrow keys and press Enter. Esc cancels.
 
 Use `ai ask 'please calculate this' '6*7'` or `ai ask calculator` in Terminal.
 [Automation](docs/en/development/automation.md) runs in user space on every boot.

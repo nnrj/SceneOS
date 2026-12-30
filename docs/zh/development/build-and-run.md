@@ -129,7 +129,8 @@ Ctrl+A 再按 X 退出虚拟机。Windows 宿主键盘编码和快速粘贴受
 验证画面、设备复位和键鼠。参见 [virtio-gpu 验收和串口回退](virtio-gpu.md)。
 用 `.\run.ps1 --virgl` 试用显卡渲染与缩放，需支持 VirGL 的 QEMU 和 OpenGL 环境。
 Windows 启动器需要 Python Tk，串口记录写入 `build/<preset>/virgl.log`。
-详见[显示验收](virtio-gpu.md)。
+支持深度绘制时按 F6 预览窗口。左右键、Tab、Shift+Tab 或滚轮选择，回车确认，
+也可直接点击窗口。Esc 取消。详见[显示验收](virtio-gpu.md)。
 
 `.\run.ps1 --usb` 关闭 i8042，改用 xHCI 键盘和绝对坐标板。加 `--usb mouse` 选择相对鼠标。
 `python tools/scenectl.py smoke --desktop --usb` 检查按键、拔插和像素。参见 [USB 验收](usb.md)。

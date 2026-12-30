@@ -1440,6 +1440,27 @@ python tools/scenectl.py smoke --mouse --timeout 10
   读回和 VGA 复制仍在，尚无性能收益结论。下一项为三维变换、遮挡深度和空间命中。
   保留内核自举、真机、直接输出和 VR Shell 等路线图余项。
 
+## 2026-12-30 VirGL 透视窗口切换器
+
+- 运行 `.\run.ps1 --virgl`，按 F6 预览已有窗口。方向键、Tab、Shift+Tab、滚轮
+  选择，回车或点击激活，Esc 取消。只列出已经提交画面的窗口，包含最小化窗口。
+  预览期间校验进程身份，输入中断或授权审查会取消预览。原有桌面默认行为不变。
+- 桌面专用调用 55 PROJECT 使用固定管线，支持带纹理的直立窗口、透视插值和 Z16
+  深度测试。首次投影及设备复位时验证近处先画、远处后画的遮挡像素。鼠标命中
+  使用物理像素中心和同一套顶点。保留原有读回及独立 VGA，尚无加速比结论。
+- `build/verify/vgl-20261230/` 下 `quad-small` 验证无效几何、末层访问失败及
+  2×2 逻辑画布的物理角点。`quad-final-eight` 在四核、USB、LAPIC 下验证点选、
+  取消、恢复最小化窗口及八窗口预览中复位和重放。`quad-loss` 在 Release、
+  PS/2、PIC、PCI 端口和 TSC 下断开渲染器，确认原焦点和应用可用。
+- `quad-settings` 和 `quad-scale-loss2` 各两次启动通过，覆盖 150% 下的点选、
+  复位或失效、配置恢复。首次 Release 启动 `quad-scale-loss` 停在 Limine 加载
+  initramfs 的输出，`quad-scale-first-serial.log` 与上次 `layers-settings-limine.log`
+  内容相同，未见内核串口标记。同一配置重试成功，尚未确定原因。保留 ANGLE 启动诊断。
+- `build/verify/memory-20261229/quadreg/` 9 组回归全部通过，含 Dev 和 Release 普通
+  启动、两条二维后端测试、窗口、USB 桌面、四核应用、授权审查和双核 Shell。
+  ABI 校验覆盖 337 个常量、21 个布局、62 个导出和 5 份历史文件。Linux CI 待运行。
+  后续先定位偶发启动停顿，保留自主重建、直接输出、自由视角、立体显示、跟踪与 VR Shell。
+
 ## 建议下一步
 
 交互目标已达到。M1 初版完成，保留 M2 及以后未完项，并发审计随新模块持续更新。

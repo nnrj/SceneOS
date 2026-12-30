@@ -141,6 +141,9 @@ reset and input. See [virtio-gpu checks and serial fallback](virtio-gpu.md).
 To test rendering and scaling, use `.\run.ps1 --virgl` with OpenGL and a
 VirGL-enabled QEMU. On Windows the launcher uses Python Tk and writes serial
 output to `build/<preset>/virgl.log`. See the [display checks](virtio-gpu.md).
+When depth rendering is available, press F6 to preview windows. Select with
+Left, Right, Tab, Shift+Tab or the wheel, then press Enter. Clicking a preview
+activates it immediately. Esc cancels.
 
 `.\run.ps1 --usb` disables i8042 and attaches an xHCI keyboard and tablet.
 Use `--usb mouse` for a relative device. `python tools/scenectl.py smoke --desktop --usb`

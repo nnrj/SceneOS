@@ -46,6 +46,15 @@ void output_absolute(int x, int y) {
     output_pointer(0, 0, 100);
 }
 
+/* A projected edge can fall between the physical pixels that share
+ * one logical desktop pixel. Use the real pointer sample for picking. */
+void output_position(int *x, int *y, int *w, int *h) {
+    *x = x100 / 100;
+    *y = y100 / 100;
+    *w = width;
+    *h = height;
+}
+
 int output_change(uint32_t scale, uint32_t theme) {
     if (!output_fits(scale) || theme > 1) {
         return SCENE_EINVAL;

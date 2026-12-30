@@ -126,12 +126,16 @@ static int64_t copy_pixels(struct scene_blit area) {
 /* The first layer defines both the damaged area and the opaque base.
  * Snapshot and validate every descriptor before touching staging memory. */
 static int64_t present(uintptr_t address, uint64_t count, uint64_t width, uint64_t height,
-        bool renderer_required) {
+        bool renderer_required, const struct scene_plane *planes) {
     if (!count || count > SCENE_LAYER_MAX) {
         return -SCENE_EINVAL;
     }
     struct scene_blit layers[SCENE_LAYER_MAX];
-    if (!scene_space_read(scene_space_current(), address, layers, count * sizeof(*layers))) {
+    if (planes) {
+        for (size_t i = 0; i < count; ++i) {
+            layers[i] = planes[i].image;
+        }
+    } else if (!scene_space_read(scene_space_current(), address, layers, count * sizeof(*layers))) {
         return -SCENE_EFAULT;
     }
     if (!width || !height || width > screen->width || height > screen->height) {
@@ -149,14 +153,14 @@ static int64_t present(uintptr_t address, uint64_t count, uint64_t width, uint64
             return -SCENE_EINVAL;
         }
     }
-    if (renderer_required && !firmware) {
+    if (renderer_required && (!firmware || (planes && !scene_virtio_gpu_spatial()))) {
         return -SCENE_ENODEV;
     }
     if (!gpu) {
         return copy_pixels(base);
     }
     const int64_t result = scene_virtio_gpu_present(layers, (uint32_t)count,
-        (uint32_t)width, (uint32_t)height, copy_pixels);
+        (uint32_t)width, (uint32_t)height, copy_pixels, planes);
     if (result != -SCENE_EIO) {
         return result;
     }
@@ -174,7 +178,26 @@ static int64_t present(uintptr_t address, uint64_t count, uint64_t width, uint64
     return -SCENE_EIO;
 }
 
-int64_t scene_display_compose(uintptr_t address, uint64_t count, uint64_t width, uint64_t height) {
+/* Keep the projection inside the framebuffer, clear of both readback
+ * probes. A positive projected width also excludes folded triangles. */
+static bool valid_plane(const struct scene_plane *p, bool flat) {
+    if (flat) {
+        return !(p->left || p->right || p->top || p->bottom || p->left_depth || p->right_depth);
+    }
+    if (p->image.x || p->image.y || p->left_depth < 768 || p->left_depth > 8192 ||
+        p->right_depth < 768 || p->right_depth > 8192) {
+        return false;
+    }
+    const int32_t l = (int32_t)p->left_depth, r = (int32_t)p->right_depth;
+    const int32_t bound = (l < r ? l : r) * 15 / 16;
+    return p->left >= -(l * 15 / 16) && p->left <= l * 15 / 16 &&
+        p->right >= -(r * 15 / 16) && p->right <= r * 15 / 16 &&
+        p->top >= -bound && p->bottom <= bound && p->top < p->bottom &&
+        p->left < p->right && p->left * r < p->right * l;
+}
+
+int64_t scene_display_compose(uintptr_t address, uint64_t count, uint64_t width,
+        uint64_t height, bool spatial) {
     if (!owner || scene_process_current() != owner) {
         return -SCENE_EACCES;
     }
@@ -182,9 +205,28 @@ int64_t scene_display_compose(uintptr_t address, uint64_t count, uint64_t width,
         return -SCENE_ENOENT;
     }
     if (!(address | count | width | height)) {
-        return firmware ? (int64_t)SCENE_LAYER_MAX : -SCENE_ENODEV;
+        return firmware && (!spatial || scene_virtio_gpu_spatial())
+            ? (int64_t)SCENE_LAYER_MAX : -SCENE_ENODEV;
     }
-    return present(address, count, width, height, true);
+    if (!spatial) {
+        return present(address, count, width, height, true, 0);
+    }
+    struct scene_plane planes[SCENE_LAYER_MAX];
+    if (count < 3 || count > SCENE_LAYER_MAX) {
+        return -SCENE_EINVAL;
+    }
+    if (!scene_space_read(scene_space_current(), address, planes, count * sizeof(*planes))) {
+        return -SCENE_EFAULT;
+    }
+    if (planes[0].image.width != width || planes[0].image.height != height) {
+        return -SCENE_EINVAL;
+    }
+    for (size_t i = 0; i < count; ++i) {
+        if (!valid_plane(&planes[i], i == 0 || i + 1 == count)) {
+            return -SCENE_EINVAL;
+        }
+    }
+    return present(address, count, width, height, true, planes);
 }
 
 static uint32_t key_value(const struct scene_input_event *raw) {
@@ -295,10 +337,10 @@ int64_t scene_display_call(uint64_t number, uintptr_t address, uint64_t deadline
         return -SCENE_ENOENT;
     }
     if (number == SCENE_SYS_PRESENT) {
-        return present(address, 1, screen->width, screen->height, false);
+        return present(address, 1, screen->width, screen->height, false, 0);
     }
     if (number == SCENE_SYS_PRESENT_SCALED) {
-        return present(address, 1, deadline, options, true);
+        return present(address, 1, deadline, options, true, 0);
     }
     if (number == SCENE_SYS_INPUT || number == SCENE_SYS_INPUT_RAW) {
         const bool raw = number == SCENE_SYS_INPUT_RAW;

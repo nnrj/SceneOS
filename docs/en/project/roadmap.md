@@ -192,4 +192,5 @@ observable completion criteria.
 - [virtio-gpu 2D display](../development/virtio-gpu.md) supports partial updates, full restoration after reset and serial fallback. The desktop uses software composition and QEMU's 2D backend.
 - [VirGL](../development/virtio-gpu.md) renders desktop damage at 100%, 125% and 150% on a second virtual GPU. It reads back into VGA and supports recovery without losing input.
 - VirGL alpha composition covers the wallpaper, eight windows, desktop controls and pointer. Test overlap, recovery and reaping with `--virgl --windows`.
-- Remaining graphics work includes 3D transforms, depth and spatial interaction, direct accelerated scanout, hardware validation and VR Shell.
+- The F6 window switcher uses perspective projection, depth testing and picking for upright windows. Check overlap, minimized clients and renderer interruptions with `--virgl --windows`.
+- Remaining graphics work includes free viewpoints, stereo and tracking, direct accelerated scanout, hardware validation and VR Shell.

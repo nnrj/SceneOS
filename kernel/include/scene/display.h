@@ -10,7 +10,8 @@ bool scene_display_init(const struct scene_framebuffer *framebuffer);
 bool scene_display_start_gpu(bool virgl);
 bool scene_display_lost(void);
 void scene_display_grant(scene_pid pid);
-int64_t scene_display_compose(uintptr_t address, uint64_t count, uint64_t width, uint64_t height);
+int64_t scene_display_compose(uintptr_t address, uint64_t count, uint64_t width, uint64_t height,
+    bool spatial);
 int64_t scene_display_call(uint64_t number, uintptr_t address, uint64_t deadline, uint64_t options);
 
 #endif

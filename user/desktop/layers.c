@@ -63,6 +63,20 @@ static int prepare(int id) {
     return 1;
 }
 
+int layer_preview(int id, struct scene_blit *image) {
+    if (!prepare(id)) {
+        release_layers();
+        return 0;
+    }
+    const struct window *w = &windows[id];
+    *image = (struct scene_blit){
+        .pixels = (uintptr_t)(w->layer.pixels + TOP * w->layer.width + LEFT),
+        .width = (uint32_t)w->client.width, .height = (uint32_t)(w->client.height + TITLE),
+        .stride = (uint32_t)w->layer.width
+    };
+    return 1;
+}
+
 struct batch {
     struct scene_blit layers[SCENE_LAYER_MAX];
     uint32_t count;

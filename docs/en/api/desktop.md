@@ -6,10 +6,10 @@ On ordinary boot `/bin/init` launches `/bin/desktop` from the immutable archive.
 The kernel checks init's identity and the archive file object. BSP scheduling
 is excluded across process publication and the grant. PIDs are never reused.
 A single process consumes global input. Each graphical client has a private
-address space and send drawing commands through [mailboxes](process.md).
+address space and sends drawing commands through [mailboxes](process.md).
 Clients have no direct access to the input queue or framebuffer.
 
-`include/scene/abi.h` defines these calls. Only the desktop can use 23–25, 28, 53 and 54.
+`include/scene/abi.h` defines these calls. Only the desktop can use 23–25, 28, 53–55.
 Missing permission returns `-EACCES`, an unavailable 32-bit RGB display returns
 `-ENOENT`, and invalid user memory returns `-EFAULT`.
 
@@ -23,6 +23,7 @@ Missing permission returns `-EACCES`, an unavailable 32-bit RGB display returns
 | 28 | INPUT_RAW | Output a 56-byte `scene_raw_event`. Same deadline and results as INPUT |
 | 53 | PRESENT_SCALED | `scene_blit` pointer, logical width and height. Return 0 after presentation |
 | 54 | COMPOSE | `scene_blit` array, count, logical width, logical height. Return 0 after presentation |
+| 55 | PROJECT | `scene_plane` array, count, logical width and height. Return 0 after presentation |
 
 INPUT_RAW accepts `SCENE_INPUT_ACCEPT_ABSOLUTE` as its third argument. Flag
 bit 3 (`SCENE_RAW_ABSOLUTE`) then marks `dx` and `dy` as framebuffer pixels
@@ -81,6 +82,24 @@ reserved fields return `-EINVAL`. Unmapped memory returns `-EFAULT`.
 No layer is copied to VGA until the entire batch and sampled readback pass.
 On `-ENODEV` or `-ENOSYS`, rebuild the scene in software. COMPOSE never accepts
 device handles or commands.
+
+PROJECT is also exclusive to the desktop. Six zeros query the current projection
+limit. If depth is unavailable, the first depth check fails or the renderer is
+lost, expect `-ENODEV` and query COMPOSE again. Submit 3–12 descriptors of 56
+bytes each, with arguments 5–6 zero. Start with an opaque full-canvas base and
+end with a pointer rectangle using COMPOSE blending. Both use zero geometry
+fields. Middle entries are opaque textured upright planes. Each image has zero
+x and y, with dimensions bounded by the canvas. COMPOSE source, stride, error
+and lifetime rules apply.
+
+Each plane holds a `scene_blit image`, signed 32-bit left, right, top, bottom and
+unsigned 32-bit left_depth and right_depth. Depth d must be in [768, 8192].
+Each vertical edge projects to (x/d, y/d) using its own depth. Top left is
+(−1, −1) and bottom right is (1, 1). Each projected component must have
+magnitude at most 15/16. Require left < right, top < bottom and strictly
+increasing projected x. Sampling uses perspective correction. The smaller
+depth wins with the first draw retained at equal quantized depth. Callers
+cannot upload shaders or access the depth buffer.
 
 A deadline of zero polls INPUT. `UINT64_MAX` waits indefinitely. Keys carry
 a printable US code point, an editing action or Ctrl+C or Ctrl+D, along with

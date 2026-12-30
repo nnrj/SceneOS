@@ -305,14 +305,15 @@ jobs:
       - name: Validate ATA PIO with PIC and TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --block --pic --tsc-clock --timeout 15
 
-      - name: Exercise VirGL scale changes, live reset and renderer loss on Mesa
+      - name: Exercise VirGL scaling, window projection, depth, reset and renderer loss on Mesa
         env:
           SCENEOS_VIRGL_DISPLAY: sdl
           SDL_VIDEODRIVER: x11
           LIBGL_ALWAYS_SOFTWARE: "1"
         run: |
           xvfb-run -a python3 tools/scenectl.py smoke --virgl --settings --usb
-          xvfb-run -a python3 tools/scenectl.py smoke --virgl --windows
+          xvfb-run -a python3 tools/scenectl.py smoke --virgl --windows --usb --timeout 200
+          xvfb-run -a python3 tools/scenectl.py smoke --preset release --virgl --windows --gpu-fallback loss --timeout 200
           xvfb-run -a python3 tools/scenectl.py smoke --virgl --programs
           xvfb-run -a python3 tools/scenectl.py smoke --preset release --virgl --desktop --gpu-fallback loss
 

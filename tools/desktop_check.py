@@ -718,6 +718,24 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         expect("existing configuration updated at 150 percent", lambda f:
                text(f, 120, 360, "Saved", 150, 0xBBD4E5, 0x16263A) and
                text(f, 580, 476, "DE", 150, 0xEAF3F3, 0x183448))
+        if virgl:
+            keys("f6")
+            expect("night projection at 150 percent", lambda f:
+                   pixel(f, 0, 0) == 0x0B1B30 and pixel(f, 855, 380) == 0x091524 and
+                   moved(f, px, py, 150), "virtio-gpu: VirGL perspective frame complete")
+            if usb == "tablet":
+                monitor.absolute(px, 385)
+            else:
+                for delta in (-80, -80, -80, -20):
+                    send(f"mouse_move 0 {delta}")
+            expect("scaled pointer on tilted Terminal", lambda f: moved(f, px, 385, 150))
+            click()
+            expect("scaled hit raised Terminal", lambda f:
+                   text(f, 88, 150, "$", 150, 0xE3EDF0, 0x091524))
+            keys("shift-tab")
+            expect("settings focus after scaled hit", lambda f:
+                   text(f, 120, 360, "Saved", 150, 0xBBD4E5, 0x16263A))
+            py = 385
         if endpoint:
             gpu_check.reset(monitor, endpoint, firmware=firmware, disconnect=lose_renderer)
             if usb == "tablet":
@@ -1097,6 +1115,59 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         keys("esc")
         expect("expired request left desktop responsive", lambda f: pixel(f, 420, 245) == TERM)
 
+    def switcher_checks():
+        def terminal_front(f):
+            # Near Terminal overlaps the far Counter at 714. A painter's
+            # algorithm in submission order would show Counter there.
+            return (pixel(f, 0, 0) == 0x0B1B30 and pixel(f, 714, 389) == TERM and
+                    pixel(f, 862, 389) == PAPER and pixel(f, 872, 310) == 0xD9E5E6 and
+                    pixel(f, 872, 285) == 0x1B3B60)
+
+        def counter_front(f):
+            return (pixel(f, 0, 0) == 0x0B1B30 and pixel(f, 690, 379) == PAPER and
+                    pixel(f, 860, 379) == TERM)
+
+        keys("f6")
+        expect("perspective, occlusion and live textures", terminal_front,
+               "virtio-gpu: VirGL perspective frame complete")
+        try:
+            send("screendump desktop-switcher.png -f png")
+        except ValueError as error:
+            print(f"Optional preview unavailable: {error}")
+        keys("right")
+        expect("projected Counter selected", counter_front)
+        keys("spc esc")
+        expect("cancel kept focus and consumed Space", lambda f: prompt(f, 3) and digit(f, "0"))
+        keys("f6")
+        expect("reopened projection", terminal_front)
+        move(714, 389)
+        click()
+        expect("nearest plane won overlapping click", lambda f: prompt(f, 3) and digit(f, "0"))
+        keys("f6")
+        expect("terminal remained selected", lambda f: pixel(f, 710, 391) == TERM and
+               pixel(f, 0, 0) == 0x0B1B30)
+        move(862, 390)
+        click()
+        keys("spc")
+        expect("tilted plane activated live Counter", lambda f: digit(f, "1"))
+        move(917, 275)
+        click()
+        expect("Counter minimized before switch", lambda f: pixel(f, 750, 400) != PAPER)
+        keys("f6")
+        expect("minimized client retained", terminal_front)
+        monitor.wheel("down")
+        expect("wheel advanced selection", counter_front)
+        keys("ret")
+        expect("Enter restored minimized Counter", lambda f: digit(f, "1"))
+        move(780, 442)
+        click()
+        expect("reset after projected selection", lambda f: digit(f, "0"))
+        keys("f6 left")
+        expect("reverse via arrow", lambda f: pixel(f, 714, 389) == TERM and
+               pixel(f, 0, 0) == 0x0B1B30)
+        keys("ret")
+        expect("selected Terminal accepted", lambda f: prompt(f, 3) and digit(f, "0"))
+
     def window_checks():
         # Use the ordinary boot. A launch is successful only after the
         # client has drawn its own first frame through IPC.
@@ -1175,8 +1246,27 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         keys("esc")
         expect("eight clients retained", lambda f: not menu_open(f) and active(f, 8, 7))
         if endpoint:
+            keys("f6")
+            expect("eight live previews", lambda f:
+                   pixel(f, 0, 0) == 0x0B1B30 and pixel(f, 690, 379) == PAPER and
+                   pixel(f, 860, 379) == TERM and pixel(f, 603, 672) == 0xFA8C62 and
+                   pixel(f, 975, 382) == PAPER)
+            try:
+                send("screendump desktop-eight.png -f png")
+            except ValueError as error:
+                print(f"Optional preview unavailable: {error}")
             gpu_check.reset(monitor, endpoint, firmware=firmware, disconnect=lose_renderer)
             keys("shift-tab")
+            if lose_renderer:
+                expect("renderer loss canceled selection and retained focus", lambda f:
+                       active(f, 8, 7) and pointer(f, x, y), recovery_marker)
+                keys("f6 shift-tab")
+            else:
+                expect("depth and textures replayed after reset", lambda f:
+                       pixel(f, 0, 0) == 0x0B1B30 and pixel(f, 860, 379) == PAPER and
+                       pixel(f, 579, 672) == 0xFA8C62 and pixel(f, 920, 382) == TERM,
+                       recovery_marker)
+                keys("ret")
             expect("eight windows survived renderer interruption", lambda f:
                    active(f, 8, 6) and not active(f, 8, 7) and pixel(f, 420, 245) == TERM and
                    pointer(f, x, y), recovery_marker)
@@ -1239,6 +1329,8 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
             file_checks()
             return
         if windows:
+            if virgl:
+                switcher_checks()
             window_checks()
             return
         if usb:

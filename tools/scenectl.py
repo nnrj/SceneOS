@@ -1400,12 +1400,17 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                 if not arguments.programs:
                     expected += ("virtio-gpu: partial VirGL draw and readback complete",)
                 if arguments.windows:
-                    expected += ("virtio-gpu: VirGL composed layers 11",)
+                    expected += ("virtio-gpu: VirGL composed layers 11",
+                                 "virtio-gpu: VirGL perspective frame complete")
+                    if output.count("VirGL near and far depth verified") != 1 + int(reset_gpu):
+                        raise SceneCtlError(f"depth verification after renderer restart failed, see {serial_log}")
+                if arguments.programs:
+                    expected += ("virtio-gpu: VirGL near and far depth verified",)
                 if arguments.settings:
                     expected += ("virtio-gpu: VirGL rendered logical width 682",)
                     if not getattr(arguments, "reboot", False):
                         expected += ("virtio-gpu: VirGL rendered logical width 819",)
-                if ("command timeout" in output or "VirGL readback mismatch" in output or
+                if ("command timeout" in output or "readback mismatch" in output or
                         output.count("VirGL lost, continuing") != int(lose_renderer) or
                         output.count("virtio-gpu: reset failed, resources remain pinned") != int(lose_renderer)):
                     raise SceneCtlError(f"VirGL transfer or recovery failure, see {serial_log}")
@@ -1672,6 +1677,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "ELF64 process trees and orphan reclamation: verified",
             "Desktop checked invalid mode and blit buffers",
             "Desktop checked composition bounds and layer faults",
+            "Desktop checked projection bounds and overlay faults",
             "Desktop pinyin candidates and bounds: verified",
             "Pinyin lookup and prefix order for 48068 phrases: verified",
             "Desktop registration and event pressure: verified",

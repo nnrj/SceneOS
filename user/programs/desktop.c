@@ -173,10 +173,13 @@ static int layered_frame(void) {
 
 static void compose(void) {
     if (review_active()) {
+        switcher_cancel();
         showing_layers = 0;
         review_paint();
         present(screen, 0, 0, screen.width, screen.height, 0, 0);
         review_presented();
+    } else if (switcher_active() && switcher_frame()) {
+        showing_layers = 0;
     } else if (layered) {
         showing_layers = layered_frame();
         if (!showing_layers) {
@@ -196,7 +199,7 @@ static void compose(void) {
     } else {
         software_frame();
     }
-    if (!showing_layers) {
+    if (!showing_layers && !switcher_active()) {
         cursor_damage(1);
     }
     dirty = -1;
@@ -427,7 +430,7 @@ static void keyboard(const struct scene_raw_event *raw) {
     }
     const int cancel_drag = code == SCENE_KEY_ESCAPE && drag_badge(mx, my);
     drag_cancel();
-    if (cancel_drag) {
+    if (cancel_drag || switcher_key(code, modifiers, repeat)) {
         return;
     }
     if (!repeat && code == SCENE_KEY_F10 && history_open()) {
@@ -542,6 +545,7 @@ static void keyboard(const struct scene_raw_event *raw) {
 static void input(const struct scene_raw_event *raw) {
     const struct scene_event *event = &raw->event;
     if (raw->flags & SCENE_RAW_GAP) {
+        switcher_cancel();
         if (review_active()) {
             review_input(raw);
         }
@@ -565,7 +569,9 @@ static void input(const struct scene_raw_event *raw) {
         }
         return;
     }
-    cursor_damage(0);
+    if (!switcher_active()) {
+        cursor_damage(0);
+    }
     if (raw->flags & SCENE_RAW_ABSOLUTE) {
         output_absolute(event->dx, event->dy);
     } else {
@@ -574,6 +580,10 @@ static void input(const struct scene_raw_event *raw) {
     if (review_active()) {
         review_input(raw);
         cursor_damage(1);
+        return;
+    }
+    if (switcher_active()) {
+        switcher_pointer(event);
         return;
     }
     if (drag_pointer(mx, my, event)) {
@@ -742,6 +752,56 @@ int main(void) {
         return 4;
     }
     puts("Desktop checked composition bounds and layer faults");
+    struct scene_plane planes[3] = {
+        {.image = batch[0]},
+        {.image = batch[0], .left = -512, .right = 512, .top = -256, .bottom = 256,
+            .left_depth = 1024, .right_depth = 1536},
+        {.image = batch[1]}
+    };
+    const uintptr_t projection = (uintptr_t)planes;
+    const int64_t spatial = scene_call(SCENE_SYS_PROJECT, 0, 0, 0, 0);
+    if ((spatial != -SCENE_ENODEV && spatial != SCENE_LAYER_MAX) ||
+        scene_call(SCENE_SYS_PROJECT, UINTPTR_MAX, 3, 2, 2) != -SCENE_EFAULT ||
+        scene_call(SCENE_SYS_PROJECT, projection, 2, 2, 2) != -SCENE_EINVAL ||
+        scene_call(SCENE_SYS_PROJECT, projection, SCENE_LAYER_MAX + 1, 2, 2) != -SCENE_EINVAL ||
+        scene_call(SCENE_SYS_PROJECT, projection, 3, 3, 2) != -SCENE_EINVAL ||
+        scene_call(SCENE_SYS_PROJECT, projection, 3, 2, 2) !=
+            (spatial == -SCENE_ENODEV ? -SCENE_ENODEV : -SCENE_EFAULT)) {
+        return 4;
+    }
+    /* The last logical texel starts at the centre of this canvas.
+     * The two real framebuffer corners must still see the backdrop. */
+    const uint32_t probe_pixels[] = {
+        0xff38728f, 0xff38728f, 0xff38728f, 0xff38728f, 0xffb23628, 0
+    };
+    planes[0].image.pixels = (uintptr_t)probe_pixels;
+    planes[1].image = (struct scene_blit){.pixels = (uintptr_t)(probe_pixels + 4),
+        .width = 1, .height = 1, .stride = 1};
+    planes[2].image.pixels = (uintptr_t)(probe_pixels + 5);
+    if (scene_call(SCENE_SYS_PROJECT, projection, 3, 2, 2) !=
+            (spatial == -SCENE_ENODEV ? -SCENE_ENODEV : 0)) {
+        return 4;
+    }
+    planes[2].right_depth = 1;
+    if (scene_call(SCENE_SYS_PROJECT, projection, 3, 2, 2) != -SCENE_EINVAL) {
+        return 4;
+    }
+    planes[2].right_depth = 0;
+    planes[1].left_depth = 0;
+    if (scene_call(SCENE_SYS_PROJECT, projection, 3, 2, 2) != -SCENE_EINVAL) {
+        return 4;
+    }
+    planes[1].left_depth = 1024;
+    planes[1].top = INT32_MIN;
+    if (scene_call(SCENE_SYS_PROJECT, projection, 3, 2, 2) != -SCENE_EINVAL) {
+        return 4;
+    }
+    planes[1].top = -256;
+    planes[1].left = 500; /* 500 / 1024 > 512 / 1536 */
+    if (scene_call(SCENE_SYS_PROJECT, projection, 3, 2, 2) != -SCENE_EINVAL) {
+        return 4;
+    }
+    puts("Desktop checked projection bounds and overlay faults");
     struct scene_raw_event first;
     struct scene_raw_event release;
     struct scene_event legacy;
@@ -820,8 +880,11 @@ int main(void) {
                 break;
             }
             const int reviewing = review_active();
+            const int switching = switcher_active();
             input(&event);
-            if (reviewing && !review_active()) {
+            /* Present each new pick map before interpreting a click. */
+            if ((reviewing && !review_active()) || switching != switcher_active() ||
+                (switching && (event.event.type == SCENE_EVENT_KEYCODE || event.event.wheel))) {
                 break;
             }
         }

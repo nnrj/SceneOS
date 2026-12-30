@@ -59,9 +59,10 @@
 #define SCENE_SYS_DIR_REVISION 52
 #define SCENE_SYS_PRESENT_SCALED 53
 #define SCENE_SYS_COMPOSE 54
+#define SCENE_SYS_PROJECT 55
 
 /* Architecture ABI family, independent of the SceneOS release number. */
-#define SCENE_ABI_LAST_CALL SCENE_SYS_COMPOSE
+#define SCENE_ABI_LAST_CALL SCENE_SYS_PROJECT
 #define SCENE_ABI_MAJOR 1U
 #define SCENE_ABI_MINOR 1U
 #define SCENE_ABI_MACHINE 62U
@@ -169,6 +170,14 @@ struct scene_blit {
     uint32_t width;
     uint32_t height;
     uint32_t reserved;
+};
+
+/* PROJECT draws opaque upright planes between a base and pointer overlay.
+ * In camera coordinates (x,y,d) projects to (x/d,y/d) in [-1,1]. */
+struct scene_plane {
+    struct scene_blit image;
+    int32_t left, right, top, bottom;
+    uint32_t left_depth, right_depth;
 };
 
 #define SCENE_EVENT_KEY 1U

@@ -54,6 +54,7 @@
     "SCENE_SYS_DIR_REVISION": 52,
     "SCENE_SYS_PRESENT_SCALED": 53,
     "SCENE_SYS_COMPOSE": 54,
+    "SCENE_SYS_PROJECT": 55,
     "SCENE_LAYER_MAX": 12,
     "SCENE_ABI_MAJOR": 1,
     "SCENE_ABI_MACHINE": 62,
@@ -423,6 +424,19 @@
         "width": "20/4",
         "height": "24/4",
         "reserved": "28/4"
+      }
+    },
+    "scene_plane": {
+      "size": 56,
+      "align": 8,
+      "fields": {
+        "image": "0/32",
+        "left": "32/4",
+        "right": "36/4",
+        "top": "40/4",
+        "bottom": "44/4",
+        "left_depth": "48/4",
+        "right_depth": "52/4"
       }
     },
     "scene_event": {

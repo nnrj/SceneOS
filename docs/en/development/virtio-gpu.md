@@ -137,5 +137,31 @@ Sensitive review screens use a separate opaque full-screen image.
 then eight clients and eleven layers. Reset or disconnect the renderer and
 verify focus cycling, process collection and commands in a reopened Terminal.
 `--programs` checks invalid lists and a fault in the second source followed by
-a fresh frame. No speedup has been established. 3D transforms, direct scanout,
-multiple outputs, hardware and VR Shell remain open.
+a fresh frame. No speedup has been established.
+
+## F6 perspective window switcher
+
+Run `.\run.ps1 --virgl`. Press F6 to preview windows, including minimized ones,
+using their most recent committed contents. Left, Right, Tab, Shift+Tab, F6 and
+the wheel change selection. Enter confirms. Clicking a visible window activates
+it directly. Esc or a click on the background cancels. Clients receive no
+keystrokes during selection. An input gap, a consent review or a stale process
+cancels the preview. Ordinary Tab cycling works without this backend.
+
+- [PROJECT](../api/desktop.md) creates a Z16 target on demand. Some devices
+  list the format only as sampleable. Draw a small near plane before a larger
+  far plane and read back both the overlap and the exposed part. Failure disables
+  projection and triggers recovery of the ordinary pipeline. A device reset
+  requires creation and verification of a new depth target.
+- The kernel encodes vertices using integers. Each upright window uses two
+  triangles with clip coordinates (x, y, d−1024, d). The GPU handles perspective
+  division, texture interpolation and depth comparison. The desktop submits
+  the central window first, then successive pairs of side windows. Picking
+  inverts the projection at the physical pixel centre in near-to-far order.
+  The base and pointer surround the projected batch.
+- `--virgl --windows` checks overlap pixels and picking, selection, cancellation,
+  restoration of a minimized client and reset with eight visible previews.
+  Add `--gpu-fallback loss` to verify cancellation and focus on disconnect.
+  `--virgl --programs` checks invalid geometry and a fault in the last overlay.
+  Direct scanout, multiple outputs, free viewpoints, stereo, tracking, hardware
+  validation and VR Shell remain open.

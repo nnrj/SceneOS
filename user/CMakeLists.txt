@@ -74,7 +74,7 @@ scene_user_program(mv)
 scene_user_program(desktop)
 target_sources(scene-user-desktop PRIVATE desktop/windows.c desktop/launcher.c desktop/review.c
     desktop/clipboard.c desktop/drag.c desktop/preferences.c desktop/output.c desktop/layers.c
-    desktop/codepoint.c graphics/draw.c graphics/cells.c graphics/pinyin.c graphics/phrases.c
+    desktop/switcher.c desktop/codepoint.c graphics/draw.c graphics/cells.c graphics/pinyin.c graphics/phrases.c
     ../common/text/keymap.c)
 scene_user_program(terminal)
 target_sources(scene-user-terminal PRIVATE graphics/cells.c graphics/text_run.c graphics/joining.c graphics/bidi.c)

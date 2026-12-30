@@ -128,6 +128,7 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
     check("abi 52\r", "implemented")
     check("abi 53\r", "implemented")
     check("abi 54\r", "implemented")
+    check("abi 55\r", "implemented")
     if rebuilt:
         check("multi\r", "two files")
         check("multi | upper\r", "TWO FILES")

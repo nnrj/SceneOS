@@ -111,7 +111,12 @@ static struct scene_framebuffer fb;
 static const struct scene_framebuffer *primary;
 static uint64_t sequence;
 static bool frame_sent, partial_sent;
+static bool depth_capable, depth_ready, depth_failed, projected;
 static uint32_t reported_width, reported_layers;
+
+bool scene_virtio_gpu_spatial(void) {
+    return primary && depth_capable && !depth_failed;
+}
 
 static bool ready(void *context) {
     return virtio_ready(context);
@@ -213,6 +218,10 @@ static bool virgl_context(void) {
         const struct capabilities *c = &page->response.caps;
         const unsigned bit = 1U << (VIRGL_RGBA8 % 32);
         scene_log_u64("virtio-gpu: VirGL GLSL ", c->glsl);
+        /* Some v1 renderers only advertise depth formats in the sampler
+         * map. Confirm actual attachment and occlusion before first use. */
+        depth_capable = ((c->depth[VIRGL_Z16 / 32] | c->sampler[VIRGL_Z16 / 32]) &
+            (1U << (VIRGL_Z16 % 32))) != 0;
         if (!c->version || !c->targets || !(c->render[VIRGL_RGBA8 / 32] & bit) ||
             !(c->sampler[VIRGL_RGBA8 / 32] & bit) ||
             !(c->primitives & (1U << 4)) || c->glsl < 130) {
@@ -265,10 +274,10 @@ static bool render(struct rendering *req) {
 }
 
 static bool resource(uint32_t id, struct rect mode) {
-    const bool buffer = id == VIRGL_VERTICES;
+    const bool buffer = id == VIRGL_VERTICES, depth = id == VIRGL_DEPTH;
     struct request create = {.header.type = CREATE_3D, .texture = {
-        .id = id, .target = buffer ? 0 : 2, .format = buffer ? 64 : VIRGL_RGBA8,
-        .bind = buffer ? 16 : 10, .width = buffer ? VIRGL_VERTEX_BYTES : mode.width,
+        .id = id, .target = buffer ? 0 : 2, .format = buffer ? 64 : depth ? VIRGL_Z16 : VIRGL_RGBA8,
+        .bind = buffer ? 16 : depth ? 1 : 10, .width = buffer ? VIRGL_VERTEX_BYTES : mode.width,
         .height = buffer ? 1 : mode.height, .depth = 1, .layers = 1
     }};
     struct request bind = {.header = {.type = CTX_ATTACH, .context = CONTEXT}, .bind.id = id};
@@ -276,7 +285,7 @@ static bool resource(uint32_t id, struct rect mode) {
         !submit(&bind, sizeof(struct header) + sizeof(bind.bind))) {
         return false;
     }
-    if (buffer) {
+    if (buffer || depth) {
         return true;
     }
     struct request attach = {.header.type = ATTACH, .attach = {
@@ -287,6 +296,7 @@ static bool resource(uint32_t id, struct rect mode) {
 }
 
 static bool setup_renderer(struct rect mode) {
+    depth_ready = false;
     if (!virgl_context() || !resource(VIRGL_SOURCE, mode) ||
         !resource(VIRGL_TARGET, mode) || !resource(VIRGL_VERTICES, mode)) {
         return false;
@@ -355,9 +365,59 @@ static struct rect scale(const struct scene_blit *src, uint32_t width, uint32_t 
         edge(src->y + src->height, height, h) - top};
 }
 
+/* Use only private textures. Draw the smaller near plane first. A device
+ * that ignores Z will return the far color at both sample positions. */
+static bool depth_test(uint32_t w, uint32_t h) {
+    if (!resource(VIRGL_DEPTH, (struct rect){0, 0, w, h})) {
+        return false;
+    }
+    struct rendering req = {.header = {.type = SUBMIT_3D, .context = CONTEXT}};
+    virgl_depth_setup(&req.stream, w, h);
+    if (!render(&req)) {
+        return false;
+    }
+    const uint32_t colors[] = {0xff38ac61U, 0xffce4931U};
+    const struct scene_plane probes[] = {
+        {.image = {.width = 1, .height = 1}, .left = -192, .right = 192, .top = -128,
+            .bottom = 128, .left_depth = 1024, .right_depth = 1024},
+        {.image = {.width = 1, .height = 1}, .left = -768, .right = 768, .top = -512,
+            .bottom = 512, .left_depth = 2048, .right_depth = 2048}
+    };
+    for (uint32_t i = 0; i < 2; ++i) {
+        *(volatile uint32_t *)fb.address = colors[i];
+        virgl_project(&req.stream, &probes[i], i == 0);
+        if (!texture_transfer((struct rect){0, 0, 1, 1}, false) || !render(&req)) {
+            return false;
+        }
+    }
+    volatile uint32_t *row = (volatile uint32_t *)(fb.address + PIXEL_BYTES + (h / 2U) * fb.pitch);
+    const uint32_t x = w / 2U, y = w * 5U / 8U;
+    row[x] = row[y] = 0;
+    if (!texture_transfer((struct rect){x, h / 2U, y - x + 1U, 1}, true)) {
+        return false;
+    }
+    if (row[x] != colors[0] || row[y] != colors[1]) {
+        scene_log_line("virtio-gpu: VirGL depth readback mismatch");
+        return false;
+    }
+    scene_log_line("virtio-gpu: VirGL near and far depth verified");
+    return true;
+}
+
 static int64_t draw(const struct scene_blit *layers, uint32_t count,
-        uint32_t width, uint32_t height, scene_gpu_stage stage) {
+        uint32_t width, uint32_t height, scene_gpu_stage stage, const struct scene_plane *planes) {
     const uint32_t w = (uint32_t)fb.width, h = (uint32_t)fb.height;
+    if (planes && !depth_ready) {
+        if (!scene_virtio_gpu_spatial()) {
+            return -SCENE_ENODEV;
+        }
+        if (!depth_test(w, h)) {
+            depth_failed = true;
+            return -SCENE_EIO;
+        }
+        depth_ready = true;
+    }
+    const uint32_t probes = planes ? 2U : count + 2U;
     const struct scene_blit base = layers[0];
     const struct rect dst = scale(&base, width, height);
     const volatile uint32_t *pixels = (const volatile uint32_t *)fb.address;
@@ -366,7 +426,7 @@ static int64_t draw(const struct scene_blit *layers, uint32_t count,
         {.x = base.x, .y = base.y},
         {.x = base.x + base.width - 1U, .y = base.y + base.height - 1U}
     };
-    for (uint32_t i = 0; i < count; ++i) {
+    for (uint32_t i = 0; i + 2U < probes; ++i) {
         points[2U + i].x = layers[i].x + layers[i].width / 2U;
         points[2U + i].y = layers[i].y + layers[i].height / 2U;
     }
@@ -378,31 +438,38 @@ static int64_t draw(const struct scene_blit *layers, uint32_t count,
         if (copied) {
             return copied;
         }
-        for (uint32_t j = 0; j < count + 2U; ++j) {
+        const bool middle = planes && i && i + 1U < count;
+        for (uint32_t j = 0; !middle && j < probes; ++j) {
             struct probe *p = &points[j];
             if (p->x - src.x < src.width && p->y - src.y < src.height) {
                 sample(p, pixels[p->y * w + p->x], i != 0);
             }
         }
         struct rendering req = {.header = {.type = SUBMIT_3D, .context = CONTEXT}};
-        virgl_draw(&req.stream, w, h, width, height, clip.x, clip.y,
-            clip.x + clip.width, clip.y + clip.height, i != 0);
+        if (middle) {
+            virgl_project(&req.stream, &planes[i], i == 1U);
+        } else {
+            virgl_draw(&req.stream, w, h, width, height, clip.x, clip.y,
+                clip.x + clip.width, clip.y + clip.height, i != 0);
+        }
         if (!texture_transfer(src, false) || !render(&req)) {
             return -SCENE_EIO;
         }
     }
     /* Do not modify the primary until every input has been validated,
      * the draw fences have retired and a fresh readback was observed. */
-    for (uint32_t j = 0; j < count + 2U; ++j) {
+    for (uint32_t j = 0; j < probes; ++j) {
         struct probe *p = &points[j];
-        p->x = edge(p->x, width, w);
-        p->y = edge(p->y, height, h);
+        /* For tiny logical canvases the first physical pixel of the last
+         * texel can fall inside a plane. Probe the actual outer corner. */
+        p->x = planes && j == 1 ? w - 1U : edge(p->x, width, w);
+        p->y = planes && j == 1 ? h - 1U : edge(p->y, height, h);
         readback[p->y * w + p->x] = p->pixel ^ 0x00808080U;
     }
     if (!texture_transfer(dst, true)) {
         return -SCENE_EIO;
     }
-    for (uint32_t j = 0; j < count + 2U; ++j) {
+    for (uint32_t j = 0; j < probes; ++j) {
         const struct probe *p = &points[j];
         if (!matches(p, readback[p->y * w + p->x])) {
             scene_log_line("virtio-gpu: VirGL readback mismatch");
@@ -414,6 +481,10 @@ static int64_t draw(const struct scene_blit *layers, uint32_t count,
         for (uint32_t x = dst.x; x < dst.x + dst.width; ++x) {
             out[x] = readback[row * w + x];
         }
+    }
+    if (planes && !projected) {
+        scene_log_line("virtio-gpu: VirGL perspective frame complete");
+        projected = true;
     }
     if (reported_width != width) {
         reported_width = width;
@@ -502,7 +573,7 @@ const struct scene_framebuffer *scene_virtio_gpu_start(const struct scene_frameb
         primary = output;
         reported_width = reported_layers = 0;
         sequence = 0;
-        frame_sent = partial_sent = false;
+        frame_sent = partial_sent = depth_failed = projected = false;
         const size_t heap = scene_heap_allocated_bytes();
         const size_t tables = scene_paging_owned_table_count();
         const uint64_t pages = scene_physical_free_pages();
@@ -528,7 +599,7 @@ const struct scene_framebuffer *scene_virtio_gpu_start(const struct scene_frameb
 }
 
 int64_t scene_virtio_gpu_present(const struct scene_blit *area, uint32_t count,
-        uint32_t width, uint32_t height, scene_gpu_stage stage) {
+        uint32_t width, uint32_t height, scene_gpu_stage stage, const struct scene_plane *planes) {
     if (!fb.address || !area || !stage || !count || count > SCENE_LAYER_MAX ||
         width > fb.width || height > fb.height || (!primary && count != 1U)) {
         return -SCENE_EINVAL;
@@ -543,7 +614,7 @@ int64_t scene_virtio_gpu_present(const struct scene_blit *area, uint32_t count,
     volatile uint32_t *config = (volatile uint32_t *)pci.config;
     int64_t result = -SCENE_EIO;
     if (virtio_healthy(&pci) && (!(config[0] & DISPLAY_EVENT) || display_info(0))) {
-        result = primary ? draw(area, count, width, height, stage) : (update(rect) ? 0 : -SCENE_EIO);
+        result = primary ? draw(area, count, width, height, stage, planes) : (update(rect) ? 0 : -SCENE_EIO);
     }
     if (result == -SCENE_EIO) {
         /* A reset discards all texture contents. Replay every layer of the
@@ -553,7 +624,7 @@ int64_t scene_virtio_gpu_present(const struct scene_blit *area, uint32_t count,
             return -SCENE_EIO;
         }
         if (primary) {
-            result = draw(area, count, width, height, stage);
+            result = draw(area, count, width, height, stage, planes);
             if (result) {
                 return result;
             }
