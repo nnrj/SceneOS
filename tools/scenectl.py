@@ -965,8 +965,9 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                           or arguments.shell or arguments.toolchain or arguments.packages or arguments.files):
         raise SceneCtlError("--usb requires a desktop boot without a conflicting device test")
     if arguments.accel != "tcg" and not (
-            arguments.process or arguments.programs or arguments.smp or arguments.ipc or arguments.shell):
-        raise SceneCtlError("hardware acceleration requires --process, --programs, --ipc, --shell or --smp")
+            arguments.process or arguments.programs or arguments.smp or arguments.ipc or arguments.shell
+            or arguments.toolchain):
+        raise SceneCtlError("hardware acceleration requires --process, --programs, --ipc, --shell, --smp or --toolchain")
     if arguments.cpus is None:
         arguments.cpus = 4 if arguments.smp else 1
     if arguments.cpu_slots is not None and arguments.cpu_slots < arguments.cpus:
@@ -1007,7 +1008,9 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         *net_options(arguments.net, "socket,connect=127.0.0.1:{port}" if arguments.network else
                      "user,restrict=on", short_reads=arguments.network),
         *audio_options("wav" if arguments.audio else None, capture),
-        "-accel", arguments.accel,
+        # A toolchain run delegates strict hardware trap checks to its
+        # process boot. Keep the bootstrap and desktop checks on TCG.
+        "-accel", "tcg" if arguments.toolchain else arguments.accel,
         "-smp", f"cpus={arguments.cpus},maxcpus={slots},sockets={slots},cores=1,threads=1"
         if arguments.cpu_slots else str(arguments.cpus),
         "-m", "256M",
@@ -2030,13 +2033,15 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         # These instrumentation builds keep the normal guest objects but
         # require a fresh LLD link with the original CMake test harnesses.
         for label in ("physical", "address-space", "heap", "threads", "thread-preempt",
-                      "thread-idle", "smp", "programs", "thread-wait", "text-input"):
+                      "thread-idle", "smp", "process", "programs", "thread-wait", "text-input"):
             stress = parser().parse_args(["smoke", "--preset", arguments.preset, "--" + label,
                                           "--cpus", str(max(4, arguments.cpus) if label == "smp" else arguments.cpus),
                                           "--timeout", str(arguments.timeout)])
             stress.disk = arguments.disk
             stress.lapic_scheduler = label == "smp" or arguments.lapic_scheduler
             stress.no_hpet = label == "smp"
+            if stress.process:
+                stress.accel = arguments.accel
             stress.rebuilt = programs
             stress.kernel_asm = units
             stress.relinker = linker
@@ -2202,7 +2207,8 @@ def parser() -> argparse.ArgumentParser:
     smoke.add_argument("--slow-disk", action="store_true",
                        help="limit disposable --block media to two write requests per second")
     smoke.add_argument("--accel", choices=("tcg", "whpx", "kvm"), default="tcg",
-                       help="use hardware for --process (all SIMD traps required), --programs, --ipc, --shell or --smp")
+                       help="use hardware for --process (also within --toolchain, all SIMD traps required), "
+                            "--programs, --ipc, --shell or --smp")
     fault_tests = smoke.add_mutually_exclusive_group()
     fault_tests.add_argument("--console", action="store_true",
                              help="exercise COM1 and the shell with a usable framebuffer")

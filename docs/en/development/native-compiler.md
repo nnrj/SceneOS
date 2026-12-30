@@ -148,8 +148,8 @@ for this build. With all listed output paths free, run
 and leaves `/data/kernel.elf` on disk. Boot files stay untouched. A failed
 command stops the script and leaves earlier successful objects in place.
 
-The script assembles seven objects, compiles 35 original C sources and runs
-`cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 53 ordered
+The script assembles seven objects, compiles 36 original C sources and runs
+`cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 55 ordered
 input paths with `cat /share/sdk/kernel.rsp`. The linker accepts a mix of direct
 paths and lists under the [input limits](../api/runtime-linking.md).
 To try the C steps individually on an empty disk, use these commands.
@@ -191,6 +191,7 @@ cc -c /share/sdk/src/kernel/arch/x86_64/paging.c /data/paging.o -ffreestanding
 cc -c /share/sdk/src/kernel/arch/x86_64/smp.c /data/smp.o -ffreestanding
 cc -c /share/sdk/src/kernel/core/parallel.c /data/parallel.o -ffreestanding
 cc -c /share/sdk/src/kernel/core/thread.c /data/thread.o -ffreestanding
+cc -c /share/sdk/src/kernel/arch/x86_64/context.c /data/ctxcore.o -ffreestanding
 ```
 
 This mode skips implicit user headers. Angle brackets first search
@@ -276,7 +277,11 @@ and absent from a default boot.
   designator such as `.backlog.capacity = n` requires a new designator for the
   next item. Omitted fields start at zero. A flexible array must follow other fields at the
   end of a record. Its elements do not contribute to the record size.
-  Member `_Alignas` accepts up to 16 bytes. TLS alignment remains limited to eight.
+  Members and file-scope object definitions accept `_Alignas` up to 16 bytes.
+  TLS alignment remains limited to eight. Built-in `offsetof` accepts a complete
+  structure and a member path with optional nested fields separated by dots.
+  Braced array lists accept `[constant index] = value`. The next item follows that
+  index. The highest index determines an inferred length. Gaps are zero-filled.
 - Local and file-scope arrays infer lengths from braced initializers. Local
   `static const` integer and enum arrays use aligned read-only storage.
   Byte arrays also accept strings. The compiler accepts anonymous structures
@@ -290,7 +295,10 @@ and absent from a default boot.
   [integer and boolean atomics](../api/runtime-linking.md).
   [SMP startup](../../../kernel/src/arch/x86_64/smp.c) uses `sfence` with a `memory` clobber.
   [Page table management](../../../kernel/src/arch/x86_64/paging.c) uses
-  64-bit CR3 reads, writes and `invlpg`. These instructions run only in kernel mode.
+  64-bit CR3 reads, writes and `invlpg`. [Context initialization](../../../kernel/src/arch/x86_64/context.c)
+  reads CR0 and CR4. A single template writes both registers, executes `fninit`
+  and runs `fxrstor64`. The C object is `ctxcore.o` and the stack switch assembly
+  is `context.o`. Privileged instructions run only in kernel mode.
   Other templates and constraints fail compilation.
 - Braced `switch` statements support top-level labels in the body, fallthrough,
   nesting, `break` and `continue` into an enclosing loop. Case constants use
@@ -387,8 +395,8 @@ overflow rejection and horizontal scroll. Link the kernel's `tsc.o` into the
 byte-sized boolean exchanges with adjacent sentinels, 32/64-bit integer atomics,
 compare failure writeback, add and subtract wraparound, atomic OR and bit scans
 at both widths. Check priority tables, clock corrections, saturation and timer rounding.
-Verify 109 compiler diagnostics and eight list failures.
-Inspect symbols and relocations in all 35 C objects, firmware signatures, read-only
+Verify 125 compiler diagnostics and eight list failures.
+Inspect symbols and relocations in all 36 C objects, firmware signatures, read-only
 TLS address and alignment, and zero-filled data. Later boots check monotonic progress,
 PCI ECAM, MADT discovery, IRQ registration and all requested CPUs online.
 For a second link mix multiple lists and direct paths, adding empty objects up
@@ -406,7 +414,7 @@ directories and 126-byte paths. `/data/full.cpi` must match that boot's
 archive exactly. The default runtime list omits optional kernel build inputs
 and test data from `/data/boot.cpi`. This runtime archive
 must match the independently generated host reference byte for byte.
-For boots three through twelve, LLD links the guest C and assembly objects with
+For boots three through thirteen, LLD links the guest C and assembly objects with
 the original kernel tests. Keep test files with the same basenames as production
 sources. Check reservations, bitmap placement, aligned allocation, fragmentation,
 exhaustion and recovery. Boot four checks shared kernel branches, rollback,
@@ -423,10 +431,13 @@ Exercise archive capacity and rollback, input wakeups and subscriptions, and PS/
 adds `/bin/lifecycle` to the boot archive.
 The guest-built ELF loader and private region manager handle TLS guards,
 legacy binaries, allocation rollback, image collisions and anonymous page isolation.
-Boots thirteen through sixteen reuse the guest's `bin/scene-kernel-native.elf` and
+The process test checks the 512-byte starting image and the isolation of x87, MMX,
+XMM0 through XMM15, FS bases and GS selectors. Use [hardware acceleration](build-and-run.md)
+to require both SIMD exceptions.
+Boots fourteen through seventeen reuse the guest's `bin/scene-kernel-native.elf` and
 `bin/initramfs-native.cpio`. Remove the Q35 HPET and check the TSC frequency
 against the PIT measurement. Restore HPET and check for a stable clock.
 Both boots test COM1 IRQ4 input, pipes and shell respawn. Then exercise
 windows, Terminal, pinyin and Chinese FAT32 paths with PS/2 and USB input
-separately. The remaining 37 kernel C objects, some programs and the outer
+separately. The remaining 36 kernel C objects, some programs and the outer
 boot media still require host tools.

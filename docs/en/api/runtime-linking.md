@@ -166,6 +166,13 @@ The [page table code](../../../kernel/src/arch/x86_64/paging.c) uses
 and `invlpg (%0)` require a 64-bit `r` input and a `"memory"` clobber.
 The compiler uses RAX for the operand. The ordinary page table object exports
 neither the test allocation limit nor the shared branch check.
+[Context initialization](../../../kernel/src/arch/x86_64/context.c) reads CR0 and CR4
+with the same constraints as CR3. The combined template takes two 64-bit integers
+and a byte pointer with `r` constraints and a `"memory"` clobber. It writes CR0 from RDX
+and CR4 from RCX, runs `fninit`, then executes `fxrstor64` at the address in RAX.
+The caller must supply a 16-byte-aligned 512-byte state image. The read-only
+`initial_fx` image has x87 control word `0x037f` at offset zero, MXCSR `0x1f80`
+at offset 24 and zeros elsewhere.
 
 The separate [static kernel linker](../../../user/compiler/kernel.c) accepts
 up to 13 arguments after `cc -kernel OUTPUT`. Each is a file or an `@LIST`

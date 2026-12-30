@@ -136,11 +136,11 @@ checks, memory operations, UTF-8 codec, boot graphics, ACPI lookup,
 HPET clock, MADT routing, IRQ registry, keyboard state, PS/2 controller,
 keyboard and mouse drivers, COM1, PIT, log, console, TSC, monotonic clock, local timer,
 timer queue, memory guard, physical page allocator, x86-64 page tables, slab allocator, heap, input queue, text translation,
-archive index, ELF loader, private regions, SMP startup, parallel dispatch and thread scheduling.
-It links these 35 C objects and the assembly with 37 host Clang objects in the order given by `/share/sdk/kernel.rsp`.
+archive index, ELF loader, private regions, SMP startup, parallel dispatch, thread scheduling and context initialization.
+It links these 36 C objects and the assembly with 36 host Clang objects in the order given by `/share/sdk/kernel.rsp`.
 The rebuilt `mkinit` creates the boot filesystem.
-Ten LLD-linked test kernels check physical allocation, private roots, heap, timers,
-thread growth, preemption, SMP, archives, ELF and input. Only address space and
+Eleven LLD-linked test kernels check physical allocation, private roots, heap, timers,
+thread growth, preemption, register isolation, SMP, archives, ELF and input. Only address space and
 program tests use guest-built paging objects with fault injection. Only the SMP
 test uses a thread object instrumented for wakeups during a stack switch.
 Four more boots use both verified guest outputs to test COM1 with and without HPET,

@@ -130,9 +130,9 @@ cc -static /data/sh.elf /data/start.o /data/shell.o /data/libc.o /data/strings.o
 成功时终端打印 `Linked SceneOS kernel ELF`。产物是 `/data/kernel.elf`，
 不会改写当前启动文件。任一命令失败都会停止，已成功写出的目标文件保留。
 
-脚本汇编 7 个目标，直接编译 35 份原始 C 源码，最后执行
+脚本汇编 7 个目标，直接编译 36 份原始 C 源码，最后执行
 `cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`。可用 `cat /share/sdk/kernel.rsp`
-查看 53 个有序输入路径。直接文件名和清单可以混用，详见[链接限制](../api/runtime-linking.md)。
+查看 55 个有序输入路径。直接文件名和清单可以混用，详见[链接限制](../api/runtime-linking.md)。
 在空盘上单独试编 C 源码可用以下命令。再次运行完整脚本前需腾出这些输出路径。
 
 ```text
@@ -171,6 +171,7 @@ cc -c /share/sdk/src/kernel/arch/x86_64/paging.c /data/paging.o -ffreestanding
 cc -c /share/sdk/src/kernel/arch/x86_64/smp.c /data/smp.o -ffreestanding
 cc -c /share/sdk/src/kernel/core/parallel.c /data/parallel.o -ffreestanding
 cc -c /share/sdk/src/kernel/core/thread.c /data/thread.o -ffreestanding
+cc -c /share/sdk/src/kernel/arch/x86_64/context.c /data/ctxcore.o -ffreestanding
 ```
 
 该模式不预载用户态声明。尖括号先搜索 `/share/sdk/kernel/include/`，
@@ -231,7 +232,9 @@ cc -c /share/sdk/src/kernel/core/thread.c /data/thread.o -ffreestanding
 - 局部结构支持位置及成员名指定的初始化、嵌套花括号、同类型赋值和块内复合字面量。
   允许 `.backlog.capacity = n` 这样的嵌套成员路径。其后的下一个初始化项须重新指定成员。
   未指定部分清零。柔性数组只能放在有其他成员的结构末尾，不计入结构大小。
-  成员 `_Alignas` 支持到 16 字节，TLS 仍至多 8 字节对齐。
+  结构成员和文件级对象定义可用 `_Alignas` 将对齐提高至 16 字节。TLS 仍至多 8 字节对齐。
+  内置 `offsetof` 读取完整结构的成员偏移，支持点分隔的嵌套路径。
+  数组花括号列表可写 `[常量下标] = 值`。后续位置从该下标递增，长度由最大下标决定，空位清零。
 - 局部和文件级数组支持从花括号推断长度。块内 `static const` 整数和枚举数组
   按元素对齐存入只读区，字节数组还可用字符串初始化。支持匿名结构、匿名枚举、
   逗号分隔的声明、`static inline` 和 `static _Noreturn` 函数。`for` 的迭代部分可写多个逗号分隔的表达式。
@@ -241,6 +244,8 @@ cc -c /share/sdk/src/kernel/core/thread.c /data/thread.o -ffreestanding
   [rdtsc](../../../kernel/src/arch/x86_64/tsc.c) 模板及[整数与布尔原子操作](../api/runtime-linking.md)。
   [多核启动](../../../kernel/src/arch/x86_64/smp.c)用带 `memory` 声明的 `sfence` 发布任务。
   [页表管理](../../../kernel/src/arch/x86_64/paging.c)还使用读写 CR3 和 `invlpg` 的 64 位模板。
+  [上下文初始化](../../../kernel/src/arch/x86_64/context.c)读回 CR0、CR4，并用组合模板
+  写入两个控制寄存器、执行 `fninit` 与 `fxrstor64`。C 目标为 `ctxcore.o`，切栈汇编为 `context.o`。
   这些特权指令只在内核执行。其他模板和约束拒绝。
 - `switch` 需要花括号，标签放在该块的顶层，支持贯穿、嵌套、`break` 与外层循环的 `continue`。
   `case` 使用数组长度的常量表达式子集，也允许在前面写负号。
@@ -307,7 +312,7 @@ Shell 的两个 C 库和[内存汇编例程](../../../common/arch/x86_64/memory.
 将同一份 `tsc.o` 链入[计时测试](../../../user/compiler/tests/timing.c)，检查 CPUID、计数器、
 单字节布尔交换与相邻字节、32/64 位整数原子操作、比较失败回写、加减回绕、原子按位或、
 两种位宽的首尾零位计数、调度优先级表、时间校正、换算饱和和本地定时器舍入。
-检查 109 个编译错误和 8 组错误清单。宿主核对 35 个 C 目标的符号、重定位、
+检查 125 个编译错误和 8 组错误清单。宿主核对 36 个 C 目标的符号、重定位、
 固件签名、只读 TLS 地址常量及其对齐和零填充区。后续启动检查单调时钟推进、
 PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和多份清单，加空目标至 128 个，
 保留空节引入的对齐填充。两种输入顺序都按各自的完整清单验收。
@@ -320,7 +325,7 @@ PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和�
 和 126 字节路径。`/data/full.cpi` 必须逐字节还原第二次启动的原始归档。
 另用默认运行清单生成 `/data/boot.cpi`，不携带可选的内核编译输入和测试数据。
 完整 newc 归档须与宿主独立生成的参照逐字节一致。
-第三至十二次启动由 LLD 用机内目标链接内核测试代码，保留同名的测试源文件。
+第三至十三次启动由 LLD 用机内目标链接内核测试代码，保留同名的测试源文件。
 先检查物理页保留、位图选址、对齐连续分配、碎片、耗尽与回收。第四次检查私有页表创建、
 共享分支同步、失败回滚、跨页复制和抢占。地址空间及程序测试各自用机内编译器重新编译
 `paging.c`，分别指定 `-D SCENEOS_SPACE_SELF_TEST` 和 `-D SCENEOS_PROGRAM_SELF_TEST`。
@@ -330,8 +335,10 @@ PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和�
 至少四核下的并发分配、远程 TLB 失效和迁移、
 启动归档容量与回滚、输入队列唤醒与订阅、PS/2 文本输入。程序测试另带 `/bin/lifecycle`。
 用机内编译的 ELF 加载器和私有区域代码检查 TLS 保护页、旧程序、分配回滚、映像冲突及匿名页隔离。
-第十三至十六次启动直接使用机内
+进程测试核对 512 字节初始浮点映像、x87、MMX、XMM0 至 XMM15、FS 基址与 GS 选择子隔离。
+在支持硬件虚拟化的环境可[严格检查两种 SIMD 异常](build-and-run.md)。
+第十四至十七次启动直接使用机内
 `bin/scene-kernel-native.elf` 和 `bin/initramfs-native.cpio`。先移除 Q35 的 HPET，
 核对 TSC 频率与 PIT 实测值一致，再恢复 HPET。两次均检查 COM1 IRQ4 输入、管道和
 Shell 重启。最后分别用 PS/2 和 USB 键鼠验收窗口、终端、拼音和 FAT32 中文路径。
-其余 37 个内核 C 目标、部分程序和外层介质仍需宿主。
+其余 36 个内核 C 目标、部分程序和外层介质仍需宿主。

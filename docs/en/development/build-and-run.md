@@ -457,12 +457,13 @@ static compiler from the original tree, the shell, `mkinit` and seven assembly o
 PS/2 controller, protocols and input drivers, COM1, PIT, log, console, TSC,
 monotonic clock, local timer, timer queue, memory guard, physical page allocator, x86-64 page tables, slab allocator, kernel
 heap, input queue, text translation, archive index, ELF loader, private memory regions,
-SMP startup, parallel dispatch and thread scheduling. These 35 C objects go into the kernel via
+SMP startup, parallel dispatch, thread scheduling and context initialization.
+These 36 C objects go into the kernel via
 `/share/sdk/kernel.rsp`. Tests cover memory, ranges, UTF-8, graphics, ACPI,
 interrupts, input, timing, atomics, structure arguments and returns in both directions with
 Clang. A separate 128-object link precedes boot filesystem packaging.
 Inspect `toolchain-second-boot.log` and `toolchain-second-boot.raw`.
-For boots three through twelve, LLD combines the 35 guest C objects and seven
+For boots three through thirteen, LLD combines the 36 guest C objects and seven
 assembly objects from boot two with the kernel tests.
 Check reservations, contiguous allocation, fragmentation, exhaustion and recovery
 in `toolchain-physical-boot.log`. Inspect `toolchain-address-space-boot.log`
@@ -476,11 +477,18 @@ exercise remote wakeups before the stack switch. Check slab reclamation,
 timer growth and SMP allocation and preemption with at least four CPUs and
 no HPET in the SMP run. Inspect `toolchain-heap-boot.log`,
 `toolchain-thread-idle-boot.log` and `toolchain-smp-boot.log`.
+Inspect `toolchain-process-boot.log` for x87, MMX, XMM, FS and GS isolation during
+preemption. On Windows with WHPX, run
+`python tools/scenectl.py smoke --toolchain --virtio-disk --accel whpx`
+to require DIVSD #XM and LDMXCSR #GP in both rounds. Use `--accel kvm` on Linux
+with KVM. Only the process test uses hardware acceleration. Other boots use
+TCG. In a default TCG run, only the known alternative result in both rounds
+can produce a warning instead of a trap verification failure.
 Check archive capacity and rollback, ELF loading, TLS guards, anonymous page isolation,
 input wakeups and subscriptions, and
 text input in `toolchain-programs-boot.log`, `toolchain-thread-wait-boot.log`
 and `toolchain-text-input-boot.log`.
-Boots thirteen through sixteen use the same verified `bin/scene-kernel-native.elf` and
+Boots fourteen through seventeen use the same verified `bin/scene-kernel-native.elf` and
 `bin/initramfs-native.cpio`. Check APIC, PCI ECAM, IRQ registration, monotonic
 clock progress and the online CPU count. Test COM1 without HPET for calibrated
 TSC fallback, then with HPET. Exercise the PS/2 desktop and the USB desktop.

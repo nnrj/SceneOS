@@ -54,6 +54,7 @@ KERNEL_C = {
     "smp.c": ("kernel/arch/x86_64/smp.c", "SMP.O", "kernel/src/arch/x86_64/smp.c"),
     "parallel.c": ("kernel/core/parallel.c", "PARALLEL.O", "kernel/src/core/parallel.c"),
     "thread.c": ("kernel/core/thread.c", "THREAD.O", "kernel/src/core/thread.c"),
+    "context.c": ("kernel/arch/x86_64/context.c", "CTXCORE.O", "kernel/src/arch/x86_64/context.c"),
 }
 
 
@@ -423,7 +424,7 @@ def kernel_inputs(build: Path, *, tests: bool = False) -> list[Path]:
         relative = source.relative_to(directory).as_posix()
         if tests and (relative.startswith("src/tests/") and source.suffix == ".c" or
                       relative in ("src/arch/x86_64/thread_test.asm", "src/arch/x86_64/parallel_test.asm",
-                                   "src/arch/x86_64/preempt_test.asm")):
+                                   "src/arch/x86_64/preempt_test.asm", "src/arch/x86_64/process_test.asm")):
             continue
         if source.suffix == ".c":
             if source.name in KERNEL_C:
@@ -484,7 +485,7 @@ def kernel_sdk(build: Path) -> dict[str, bytes]:
     commands.append("cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp")
     result["share/sdk/kernel.sh"] = ("\n".join(commands) + "\n").encode("ascii")
     for header in ("kernel/include/scene/boot.h", "kernel/include/scene/framebuffer.h", "include/scene/utf8.h",
-                   "kernel/include/scene/paging.h", "kernel/include/scene/physical.h",
+                   "kernel/include/scene/paging.h", "kernel/include/scene/physical.h", "kernel/include/scene/descriptors.h",
                    "kernel/include/scene/irq.h", "kernel/include/scene/arch.h", "include/scene/keys.h",
                    "kernel/include/scene/input.h", "kernel/include/scene/wait.h", "kernel/include/scene/timer.h",
                    "kernel/include/scene/ps2_controller.h", "kernel/include/scene/ps2_keyboard.h",
@@ -644,6 +645,12 @@ def check_instructions(code: bytes, symbols: list, source: str, key: str) -> Non
         "parallel.c": {
             b"\xf0\x0f\xb1\x39": [b"scene_parallel_dispatch"],  # LOCK CMPXCHG
             b"\x59\x87\x01\x89\xc0": [b"scene_parallel_collect"],
+        },
+        "context.c": {
+            b"\x0f\x20\xc0": [b"scene_arch_context_init"] * 2,
+            b"\x0f\x20\xe0": [b"scene_arch_context_init"] * 2,
+            # Restore CR0, CR4, then initialize and load the FXSAVE64 image.
+            bytes.fromhex("59 5a 0f 22 c2 0f 22 e1 db e3 48 0f ae 08"): [b"scene_arch_context_init"],
         },
         "thread.c": {
             b"\x0f\xbc\xc0": [b"accept_notifications"],
@@ -842,6 +849,10 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
              b"release_frame", b"allocate_zeroed", b"index_at", b"find_clone", b"clone_table", b"mirror_kernel_link",
              b"map_page", b"map_new_page", b"empty_table", b"unmap_page", b"translate_page", b"find_space",
              b"free_private_tables", b"copy_range"}),
+        "context.c": (
+            {b"scene_arch_context_init", b"scene_arch_context_prepare", b"scene_arch_context_switch"},
+            {b"scene_arch_interrupts_enabled", b"scene_arch_select_kernel_stack", b"memcpy", b"scene_arch_swap_stacks"},
+            {b"read_cpuid", b"x86_physical_bits"}),
         "smp.c": (
             {b"scene_smp_invalidate", b"scene_secondary_main", b"scene_cpu_init", b"scene_cpu_count",
              b"scene_cpu_current", b"scene_cpu_identity", b"scene_cpu_run_all", b"scene_arch_secondary_entry",
@@ -993,6 +1004,7 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
     readonly_data = {
         "elf.c": ({b"thread_pointer": 0}, struct.pack("<Q", (1 << 47) - 19 * 4096), 8, set()),
         "thread.c": ({b"minimum_priority": 0}, priorities, 4, set()),
+        "context.c": ({b"initial_fx": 0}, struct.pack("<H22xI484x", 0x037f, 0x1f80), 16, set()),
         "parallel.c": ({}, b"Parallel worker still executing\0" + priorities, 4, {0, 32}),
     }
     constants = {
@@ -1042,7 +1054,7 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
         offsets = references | ({len(prefix)} if strings else set())
         offsets.update(len(prefix) + i + 1 for i, byte in enumerate(strings[:-1]) if not byte)
         callees = imports | private | local_export_calls.get(source, set())
-        if source == "tsc.c":
+        if source in ("tsc.c", "context.c"):
             # cpuid.h also defines this unused static inline function.
             callees.remove(b"x86_physical_bits")
         if source == "parallel.c":
@@ -1180,11 +1192,16 @@ def verify(path: Path, linker: str) -> tuple[dict[str, bytes], dict[str, bytes]]
                 or image[512:526] != b"/bin/ld-scene\0"):
             raise ValueError(f"invalid native PIE layout for {name}")
         if name in ("multi", "layout"):
-            # The packaged link deliberately reverses the static input
-            # order. The second section must start at an eight-byte boundary.
-            writable = (USER_DATA["SECOND.O"].ljust(16, b"\0") + USER_DATA["FIRST.O"]
-                        if name == "multi" else struct.pack("<BxH4xQI4xQQQQ24x",
-                                                           1, 511, 0xfedcba9876543210, 2, 0, 256, 512, 1 << 41))
+            if name == "multi":
+                # The packaged link reverses the static input order. Align the second section to eight bytes.
+                writable = USER_DATA["SECOND.O"].ljust(16, b"\0") + USER_DATA["FIRST.O"]
+            else:
+                # The sparse state and the table both require 16-byte alignment.
+                writable = (struct.pack("<BxH4xQ", 1, 511, 0xfedcba9876543210) +
+                            struct.pack("<2xBB2xBB8x", 9, 4, 31, 17) +
+                            struct.pack("<I4xQQQQ24x", 2, 0, 256, 512, 1 << 41))
+                if ph[3][6] != 8192 + 24:  # 17-byte zero_area rounded to a whole BSS slot
+                    raise ValueError("bad aligned BSS for layout")
             if (ph[3][5] != 8192 or ph[3][2] != ph[5][2] or
                     image[ph[3][2] + 4096:] != writable.ljust(4096, b"\0")):
                 raise ValueError(f"bad writable data after RELRO for {name}")

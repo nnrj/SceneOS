@@ -1736,6 +1736,24 @@ python tools/scenectl.py smoke --mouse --timeout 10
   Linux CI 未运行。
 - 接续原始 `context.c`，补上下文对齐、初始浮点映像、控制寄存器和抢占状态验收。
 
+## 2026-12-31 机内构建线程上下文
+
+- 普通内核 `context.c` 交给机内编译器生成 `CTXCORE.O`，与机内汇编的 `CONTEXT.O` 配套。
+  当前覆盖 36/72 个普通内核 C 目标和 7 个汇编目标，55 条清单路径，仍需 36 个宿主 C 目标。
+  支持 `offsetof` 嵌套成员、文件级定义对齐、数组下标指定初值、读 CR0 和 CR4 及写控制寄存器
+  后初始化浮点现场的组合模板。保持原版内核文件和用户 ABI。
+- `build/verify/vgl-20261230/ctx-seed1.log`、`ctx-stress1.log`、`ctx-hw1.log` 通过。
+  初轮全量验证发现 layout 新增数组后参照布局过期，独立核对两个 FAT32 盘上的整页，
+  更新宿主的字节参照并增加 BSS 长度检查。初代和两套自举的 36 个普通及 3 个测试目标一致。
+  改动初始浮点映像末字节、MXCSR、节对齐或恢复指令的四种反例均被拒绝。
+- `ctx-dev2.log` 虚拟块设备、`ctx-rel2.log` 双核 LAPIC AHCI 各 125 组诊断和 17 次启动。
+  十一次 LLD 专项新增 `toolchain-process-boot.log`，验证 x87、MMX、XMM0–15、FS、GS、
+  用户态异常隔离和资源回收。Dev 默认 TCG 仍对 DIVSD #XM 与 LDMXCSR #GP 告警。
+  Release 追加 `--accel whpx`，只在进程测试使用硬件加速，两轮均严格收到两种异常。
+  WHPX 报性能监控不可用及忽略向量 0 请求，串口验收通过。KVM 和 Linux CI 未运行。
+  最后四次机内产物普通启动覆盖双时钟、COM1、PS/2 和 USB 桌面。
+- 接续异常与中断分发，保留普通入口表、用户态故障处理、原版驱动和测试变体的边界。
+
 ## 建议下一步
 
 交互目标已达到。M1 初版完成，保留 M2 及以后未完项，并发审计随新模块持续更新。

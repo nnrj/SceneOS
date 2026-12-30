@@ -9,6 +9,7 @@ long extent_expression(long priority) {
         need(')');
     } else if (keyword("sizeof")) n = object_size();
     else if (keyword("_Alignof")) n = type_alignment();
+    else if (keyword("offsetof")) n = member_offset();
     else if (tok == 258 && enumerator[identifier] && !lookup(identifier)) {
         n = enum_value[identifier];
         advance();
@@ -143,19 +144,34 @@ void initialize_record(long t, long offset, char *image) {
     --depth;
 }
 
+long array_designator(void) {
+    need('[');
+    long index = extent_expression(1);
+    need(']');
+    need('=');
+    if (index >= 8388608) diagnostic("array index out of range");
+    return index;
+}
+
 void initialize_slot(long t, long count, long offset, char *image) {
     if (count) {
         need('{');
         long i = 0;
         long bytes = width(t);
+        /* An index may jump ahead or resume inside an earlier gap.
+         * Clear only unvisited ranges so backtracking preserves the tail. */
+        long filled = 0;
         while (!take('}')) {
-            if (i == count) diagnostic("too many array initializers");
+            if (tok == '[') i = array_designator();
+            if (i >= count) diagnostic("too many array initializers");
+            if (i > filled) zero_initializer(offset + filled * bytes, (i - filled) * bytes, image);
             initialize_slot(t, 0, offset + i * bytes, image);
             ++i;
+            if (i > filled) filled = i;
             if (take('}')) break;
             need(',');
         }
-        if (i < count) zero_initializer(offset + i * bytes, bytes * (count - i), image);
+        if (filled < count) zero_initializer(offset + filled * bytes, bytes * (count - filled), image);
     } else if (aggregate(t) && tok == '{') initialize_record(t, offset, image);
     else if (image) {
         if (aggregate(t)) diagnostic("expected struct initializer list");
@@ -179,14 +195,20 @@ long inferred_count(void) {
     long literals = literal_size;
     long nesting = 0;
     long count = 0;
+    long next = 0;
     long element = 0;
     while (1) {
         advance();
+        if (!nesting && !element && tok == '[') {
+            next = array_designator();
+            if (tok == ',' || tok == '}') diagnostic("missing initializer");
+        }
         if (!tok) diagnostic("unterminated initializer");
-        if (!nesting && tok == '}') break;
-        if (!nesting && tok == ',') {
+        if (!nesting && (tok == ',' || tok == '}')) {
+            if (element && ++next > count) count = next;
+            if (count > 8388608) diagnostic("invalid array bound");
+            if (tok == '}') break;
             if (!element) diagnostic("missing initializer");
-            ++count;
             element = 0;
         } else {
             element = 1;
@@ -195,7 +217,6 @@ long inferred_count(void) {
             if (nesting < 0) diagnostic("invalid initializer");
         }
     }
-    count += element;
     if (!count) diagnostic("empty inferred array");
     literal_size = literals;
     cursor = start;
@@ -208,20 +229,21 @@ long inferred_count(void) {
 void constant_bytes(long id, long t, long count) {
     if (t != 5 && t != 1) diagnostic("expected constant byte array");
     if (count > 131072 - literal_size) diagnostic("literal pool full");
-    local_symbol(id, t, count, literal_size, 1);
+    long start = literal_size;
+    local_symbol(id, t, count, start, 1);
+    while (literal_size < start + count) literal_byte(0);
     need('{');
     long i = 0;
     while (!take('}')) {
-        if (i == count) diagnostic("too many array initializers");
+        if (tok == '[') i = array_designator();
+        if (i >= count) diagnostic("too many array initializers");
         if (tok != 256 || number_value < 0 || number_value > (t == 5 ? 255 : 127))
             diagnostic("expected byte constant");
-        literal_byte(number_value);
-        ++i;
+        literal[start + i++] = (char)number_value;
         advance();
         if (take('}')) break;
         need(',');
     }
-    while (i++ < count) literal_byte(0);
 }
 
 void declaration(void) {
@@ -495,8 +517,8 @@ void read_cycles(void) {
 
 /* The compiler emits memory operations in source order. Use RAX for
  * the 64-bit register operand and require the original memory clobber
- * on writes to CR3 and TLB invalidations. */
-void read_page_root(void) {
+ * on control register writes and TLB invalidations. */
+void read_control(long reg) {
     need(':');
     if (!asm_string("=r")) diagnostic("expected register output");
     need('(');
@@ -505,8 +527,39 @@ void read_page_root(void) {
     need(')');
     push_value();
     pair(0x0f, 0x20);
-    emit(0xd8); /* mov rax, cr3 */
+    emit(0xc0 + reg * 8); /* mov rax, crN */
     store_at(-t);
+}
+
+/* Evaluate the two control words and the address of the FXSAVE64 image
+ * before touching any control register. All three registers are volatile. */
+void restore_initial_fx(void) {
+    need(':');
+    need(':');
+    for (long i = 0; i < 3; ++i) {
+        if (i) need(',');
+        if (!asm_string("r")) diagnostic("expected register input");
+        need('(');
+        long t = operand(expression(1));
+        if (i == 2) {
+            if (t != 257 && t != 261) diagnostic("expected FX byte pointer");
+        } else {
+            if (t != 7 && t != 3) diagnostic("expected 64-bit input");
+            push_value();
+        }
+        need(')');
+    }
+    need(':');
+    if (!asm_string("memory")) diagnostic("expected memory clobber");
+    pair(0x59, 0x5a); /* pop rcx (CR4), pop rdx (CR0), image in rax */
+    stacked -= 2;
+    pair(0x0f, 0x22);
+    emit(0xc2); /* mov cr0, rdx */
+    pair(0x0f, 0x22);
+    emit(0xe1); /* mov cr4, rcx */
+    pair(0xdb, 0xe3); /* fninit */
+    wide(0x0f, 0xae);
+    emit(0x08); /* fxrstor64 [rax] */
 }
 
 void page_control(long invalidate) {
@@ -531,7 +584,10 @@ void page_control(long invalidate) {
 void inline_statement(void) {
     if (!freestanding || !keyword("volatile")) diagnostic("expected freestanding volatile asm");
     need('(');
-    if (asm_string("mov %%cr3, %0")) read_page_root();
+    if (asm_string("mov %%cr0, %0")) read_control(0);
+    else if (asm_string("mov %%cr3, %0")) read_control(3);
+    else if (asm_string("mov %%cr4, %0")) read_control(4);
+    else if (asm_string("mov %0, %%cr0; mov %1, %%cr4; fninit; fxrstor64 (%2)")) restore_initial_fx();
     else if (asm_string("mov %0, %%cr3")) page_control(0);
     else if (asm_string("invlpg (%0)")) page_control(1);
     else if (asm_string("cpuid")) read_cpu_fields();
@@ -788,6 +844,9 @@ uint64_t fold_integer(long priority) {
     } else if (keyword("sizeof")) {
         n = (uint64_t)object_size();
         t = 7;
+    } else if (keyword("offsetof")) {
+        n = (uint64_t)member_offset();
+        t = 7;
     } else if (keyword("_Alignof")) {
         n = (uint64_t)type_alignment();
         t = 7;
@@ -868,8 +927,7 @@ uint64_t fold_integer(long priority) {
 
 /* Reserve the complete object before parsing any initializer. Only integer
  * leaves are accepted. File-backed addresses need data relocations. */
-void global_initializer(long id, long t, long readonly) {
-    long alignment = alignment_of(t);
+void global_initializer(long id, long t, long readonly, long alignment) {
     long bytes = symbol_size[id];
     if (aggregate(t) && flexible[t]) diagnostic("initialized flexible struct");
     if (readonly) {
@@ -890,6 +948,14 @@ void global_initializer(long id, long t, long readonly) {
         writable_size = start + bytes;
         initialize_slot(t, array_value[id], start, writable_data);
     }
+}
+
+long object_alignment(void) {
+    need('(');
+    long requested = extent_expression(1);
+    need(')');
+    if (requested > 16 || (requested & (requested - 1))) diagnostic("invalid object alignment");
+    return requested;
 }
 
 void compile(void) {
@@ -919,18 +985,24 @@ void compile(void) {
             continue;
         }
         long sdk = system_source[token_start];
+        long requested = keyword("_Alignas") ? object_alignment() : -1;
         long no_return = keyword("_Noreturn");
         long private_name = keyword("static");
         long inline_hint = private_name && keyword("inline");
         long external = keyword("extern");
+        if (requested < 0 && keyword("_Alignas")) requested = object_alignment();
         if (!no_return) no_return = keyword("_Noreturn");
         long per_thread = keyword("_Thread_local");
+        if (requested >= 0 && (external || per_thread)) diagnostic("expected aligned object definition");
         long readonly = private_name && is_word("const");
         long is_enum = is_word("enum");
         file_enum = is_enum;
         long shared = base_type();
         file_enum = 0;
-        if (!per_thread && (aggregate(shared) || (is_enum && shared == 6)) && take(';')) continue;
+        if (!per_thread && (aggregate(shared) || (is_enum && shared == 6)) && take(';')) {
+            if (requested >= 0) diagnostic("expected aligned object definition");
+            continue;
+        }
         while (1) {
             long t = pointer_declarator(shared);
             long id = 0;
@@ -942,6 +1014,7 @@ void compile(void) {
             if (inline_hint && tok != '(') diagnostic("expected inline function");
             if (no_return && tok != '(') diagnostic("expected _Noreturn function");
             if (take('(')) {
+                if (requested >= 0) diagnostic("aligned function");
                 if (per_thread) diagnostic("thread-local function");
                 function(id, t, sdk);
                 break;
@@ -961,19 +1034,24 @@ void compile(void) {
                 if (!count) count = 1;
                 symbol_size[id] = width(t) * count;
                 if (!external) {
+                    long alignment = alignment_of(t);
+                    if (requested > 0) {
+                        if (requested < alignment) diagnostic("weakened object alignment");
+                        alignment = requested;
+                    }
                     if (defined[id]) diagnostic("duplicate global");
                     defined[id] = 1;
                     if (init) {
                         if (per_thread) diagnostic("initialized TLS unsupported");
-                        global_initializer(id, t, readonly);
+                        global_initializer(id, t, readonly, alignment);
                     } else if (per_thread) {
                         if (alignment_of(t) > 8) diagnostic("unsupported TLS layout");
                         address[id] = tls_size;
                         tls_size = aligned(tls_size + symbol_size[id], 8);
                         if (tls_size > 65536) diagnostic("thread-local storage too large");
                     } else {
-                        if (alignment_of(t) > bss_alignment) bss_alignment = alignment_of(t);
-                        zero_size = aligned(zero_size, alignment_of(t));
+                        if (alignment > bss_alignment) bss_alignment = alignment;
+                        zero_size = aligned(zero_size, alignment);
                         address[id] = zero_size;
                         zero_size = aligned(zero_size + symbol_size[id], 8);
                         if (zero_size > 12582912) diagnostic("global storage too large");

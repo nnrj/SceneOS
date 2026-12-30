@@ -32,6 +32,26 @@ long type_alignment(void) {
     return alignment_of(t);
 }
 
+/* The freestanding stddef.h is built into cc. Use the layout already
+ * computed for member access, including packed and anonymous members. */
+long member_offset(void) {
+    need('(');
+    long t = parse_type();
+    need(',');
+    long offset = 0;
+    while (1) {
+        if (!aggregate(t) || !record_bytes[t]) diagnostic("offsetof requires complete struct");
+        long i = member(t, name_token());
+        if (!i) diagnostic("unknown offsetof member");
+        offset += field_offset[i];
+        if (!take('.')) break;
+        if (field_array[i]) diagnostic("expected nested record");
+        t = field_type[i];
+    }
+    need(')');
+    return offset;
+}
+
 long update_value(long type, long op, long postfix) {
     if (type >= 0) diagnostic("update requires lvalue");
     push_value();
@@ -213,6 +233,11 @@ long primary(void) {
         long grouped = expression(1);
         need(')');
         return grouped;
+    }
+    if (keyword("offsetof")) {
+        constant(member_offset());
+        array_bytes = 0;
+        return 7;
     }
     if (keyword("_Alignof")) {
         constant(type_alignment());

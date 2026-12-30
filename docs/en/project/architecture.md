@@ -224,6 +224,11 @@ and [parallel dispatcher](../../../kernel/src/core/parallel.c) read matching pri
 tables from read-only storage. Secondary processors publish completions with
 atomic OR. The bootstrap processor collects the bitmap with one exchange.
 The ordinary thread object has no wait test callback.
+The guest builds [context initialization](../../../kernel/src/arch/x86_64/context.c)
+and the [stack switch](../../../kernel/src/arch/x86_64/context.asm). The C source
+uses `offsetof` to check the assembly offsets of the saved stack pointer,
+floating-point state, FS and GS. Each new thread receives a copy of the read-only
+512-byte initial image. Each switch saves and restores floating-point state eagerly.
 The [kernel linker](../../../user/compiler/kernel.c) reads an
 ordered list of these objects, guest assembly and the remaining host objects.
 It groups input snapshots in shared allocations and uses the same bytes in both

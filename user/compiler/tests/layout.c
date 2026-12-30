@@ -42,6 +42,32 @@ struct __attribute__((packed)) packed_outer {
     uint32_t suffix;
 };
 _Static_assert(sizeof(struct packed_outer) == 61, "packed nested record");
+_Static_assert(offsetof(struct packed_outer, nested.values) == 9 &&
+    offsetof(struct packed_outer, suffix) == 57, "packed member offsets");
+
+static _Alignas(16) uint8_t zero_area[17];
+_Alignas(16) static uint8_t state[] = { [6] = 31, 17, [2] = 9, 4 };
+_Alignas(16) static const uint8_t defaults[512] = {
+    [24] = 0x80, 0x1f, [0] = 0x7f, 3
+};
+static int check_alignment(void) {
+    static const uint8_t little[] = { [4] = 6, [0] = 42 };
+    int calls = 0;
+    int local[] = { [FIRST + 2] = ++calls, [1] = 2, 7 };
+    uint8_t pad[offsetof(struct packed_outer, nested.values)];
+    if (((uintptr_t)defaults & 15) || ((uintptr_t)zero_area & 15) ||
+            ((uintptr_t)state & 15) || sizeof(pad) != 9) return 16;
+    if (sizeof(state) != 8 || state[0] || state[2] != 9 || state[3] != 4 ||
+            state[4] || state[6] != 31 || state[7] != 17 || zero_area[16]) return 17;
+    if (sizeof(local) != 20 || calls != 1 || local[0] || local[1] != 2 ||
+            local[2] != 7 || local[3] || local[4] != 1 || sizeof(little) != 5 ||
+            little[0] != 42 || little[1] || little[4] != 6) return 18;
+    for (size_t i = 0; i < sizeof(defaults); ++i) {
+        int expected = i == 0 ? 0x7f : i == 1 ? 3 : i == 24 ? 0x80 : i == 25 ? 0x1f : 0;
+        if (defaults[i] != expected) return 19;
+    }
+    return 0;
+}
 
 struct bounds { uint64_t first, end; };
 struct table {
@@ -66,6 +92,8 @@ long combine(int a, int b, long c, long d, long e, long f) {
 }
 
 int main(void) {
+    int error = check_alignment();
+    if (error) return error;
     if (((uintptr_t)&ranges & 15) || ranges.count != 2 || ranges.items[0].end != 256 ||
         ranges.items[1].first != 512 || ranges.items[1].end != UINT64_C(0x20000000000) ||
         ranges.items[2].first || ranges.items[2].end || packed[0].prefix != 7 ||
@@ -83,7 +111,7 @@ int main(void) {
             initial_address != UINT64_C(0xfedcba9876543211)) return 12;
     struct packed_outer obj;
     obj.nested.values[1] = UINT64_C(0x8000000000000001);
-    if (PAIR != 18 || (uint8_t *)&obj.suffix - (uint8_t *)&obj != 57 ||
+    if (PAIR != 18 || (uint8_t *)&obj.suffix - (uint8_t *)&obj != offsetof(struct packed_outer, suffix) ||
         (uint8_t *)&obj.nested.values[1] - (uint8_t *)&obj != 17 ||
         obj.nested.values[1] != UINT64_C(0x8000000000000001)) return 10;
     if (UINT64_C(0xffffffffffffffff) != 18446744073709551615U ||
