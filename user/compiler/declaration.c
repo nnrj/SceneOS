@@ -626,8 +626,7 @@ void function(long id, long ret, long sdk) {
         while (1) {
             long t = parse_type();
             if (t == 4 && !i && take(')')) break;
-            if (i == 6) diagnostic("at most six parameters");
-            if (hidden && i == 5) diagnostic("too many arguments for struct result");
+            if (i == PARAM_LIMIT) diagnostic("at most twelve parameters");
             long parameter = 0;
             if (tok == '(') t = callback_declarator(t, &parameter);
             else parameter = name_token();
@@ -636,8 +635,8 @@ void function(long id, long ret, long sdk) {
                 t = t + 256;
             }
             if (aggregate(t)) diagnostic("struct parameter unsupported");
-            if (global_type[id] && signature[id * 6 + i] != t) diagnostic("parameter mismatch");
-            signature[id * 6 + i] = t;
+            if (global_type[id] && signature[id * PARAM_LIMIT + i] != t) diagnostic("parameter mismatch");
+            signature[id * PARAM_LIMIT + i] = t;
             local(parameter, t, 0);
             i = i + 1;
             if (take(')')) break;
@@ -677,21 +676,138 @@ void function(long id, long ret, long sdk) {
     symbol_size[id] = pc - address[id];
 }
 
+/* Static assertions and integer initializers use the target's arithmetic
+ * conversions. Array extents retain the separate non-wrapping evaluator. */
+uint64_t constant_bits(uint64_t n, long t) {
+    if (t == 2) return (uint64_t)(int32_t)n;
+    if (t == 6) return (uint32_t)n;
+    return n;
+}
+
+long folded_type;
+uint64_t fold_integer(long priority) {
+    descend();
+    uint64_t n = 0;
+    long t = 2;
+    if (take('(')) {
+        n = fold_integer(1);
+        t = folded_type;
+        need(')');
+    } else if (tok == '+' || tok == '-' || tok == '!' || tok == '~') {
+        long op = tok;
+        advance();
+        n = fold_integer(12);
+        t = folded_type;
+        if (op == '-') {
+            if ((t == 2 && n == UINT64_C(0xffffffff80000000)) ||
+                (t == 3 && n == UINT64_C(0x8000000000000000))) diagnostic("constant overflow");
+            n = 0U - n;
+        }
+        if (op == '~') n = ~n;
+        if (op == '!') {
+            n = !n;
+            t = 2;
+        }
+        n = constant_bits(n, t);
+    } else if (keyword("sizeof")) {
+        n = (uint64_t)object_size();
+        t = 7;
+    } else if (keyword("_Alignof")) {
+        n = (uint64_t)type_alignment();
+        t = 7;
+    } else if (tok == 258 && enumerator[identifier]) {
+        n = (uint64_t)enum_value[identifier];
+        advance();
+    } else {
+        if (tok != 256) diagnostic("expected integer initializer");
+        n = (uint64_t)number_value;
+        t = integer_type;
+        advance();
+    }
+    while (precedence(tok) >= priority && precedence(tok) > 1) {
+        long op = tok;
+        long rank = precedence(op);
+        advance();
+        uint64_t b = fold_integer(rank + 1);
+        if (rank == 2 || rank == 3) {
+            n = rank == 2 ? (n || b) : (n && b);
+            t = 2;
+            continue;
+        }
+        if (rank != 9) {
+            t = common_type(t, folded_type);
+            b = constant_bits(b, t);
+        }
+        uint64_t a = constant_bits(n, t);
+        long uns = t == 6 || t == 7;
+        long bits = width(t) * 8;
+        uint64_t sign = UINT64_C(1) << (bits - 1);
+        if (rank == 7 || rank == 8) {
+            long less = uns ? a < b : (int64_t)a < (int64_t)b;
+            if (op == '<') n = (uint64_t)less;
+            if (op == '>') n = !less && a != b;
+            if (op == '<' + '=' * 256) n = less || a == b;
+            if (op == '>' + '=' * 256) n = !less;
+            if (op == '=' * 257) n = a == b;
+            if (op == '!' + '=' * 256) n = a != b;
+            t = 2;
+            continue;
+        }
+        if (op == '+') {
+            n = a + b;
+            if (!uns && ((n ^ a) & (n ^ b) & sign)) diagnostic("constant overflow");
+        } else if (op == '-') {
+            n = a - b;
+            if (!uns && ((a ^ b) & (n ^ a) & sign)) diagnostic("constant overflow");
+        } else if (op == '*') {
+            if (!uns) {
+                uint64_t x = a & sign ? 0U - a : a;
+                uint64_t y = b & sign ? 0U - b : b;
+                uint64_t limit = (a ^ b) & sign ? sign : sign - 1U;
+                if (y && x > limit / y) diagnostic("constant overflow");
+            }
+            n = a * b;
+        } else if (op == '/' || op == '%') {
+            if (!b) diagnostic("zero divisor in constant");
+            if (!uns && a == constant_bits(sign, t) && b == UINT64_MAX) diagnostic("constant overflow");
+            if (uns) n = op == '/' ? a / b : a % b;
+            else if (op == '/') n = (uint64_t)((int64_t)a / (int64_t)b);
+            else n = (uint64_t)((int64_t)a % (int64_t)b);
+        } else if (rank == 9) {
+            if (b >= (uint64_t)bits) diagnostic("invalid constant shift");
+            if (op == '<' * 257) {
+                if (!uns && a > ((sign - 1U) >> b)) diagnostic("constant overflow");
+                n = a << b;
+            } else n = uns ? a >> b : (uint64_t)((int64_t)a >> b);
+        } else if (op == '&') n = a & b;
+        else if (op == '|') n = a | b;
+        else if (op == '^') n = a ^ b;
+        else diagnostic("invalid constant operator");
+        n = constant_bits(n, t);
+    }
+    folded_type = t;
+    --depth;
+    return n;
+}
+
 /* Initialized integer definitions use file-backed storage. Preserve the
  * full target bit pattern for high addresses and truncate at the object
  * width just as a scalar store would. No address relocations here. */
-void global_integer(long id, long t) {
+void global_integer(long id, long t, long readonly) {
     if (t >= 256 || aggregate(t) || array_value[id]) diagnostic("expected scalar integer definition");
-    long negative = take('-');
-    if (!negative) take('+');
-    if (tok != 256) diagnostic("expected integer initializer");
-    uint64_t bits = (uint64_t)number_value;
-    if (negative) {
-        bits = 0U - bits;
-        if (integer_type == 6) bits = (uint32_t)bits;
-    }
-    advance();
+    uint64_t bits = fold_integer(1);
     if (t == 10) bits = bits != 0;
+    if (readonly) {
+        if (literal_alignment < alignment_of(t)) literal_alignment = alignment_of(t);
+        long start = aligned(literal_size, alignment_of(t));
+        if (start > 131072 - width(t)) diagnostic("literal pool full");
+        while (literal_size < start) literal_byte(0);
+        readonly_symbol[id] = 1;
+        address[id] = start;
+        little(literal + start, width(t), (long)bits);
+        literal_size += width(t);
+        return;
+    }
     long start = aligned(writable_size, alignment_of(t));
     if (start > 131072 - width(t)) diagnostic("initialized data too large");
     writable_symbol[id] = 1;
@@ -706,7 +822,7 @@ void compile(void) {
         locals = 0;
         if (keyword("_Static_assert")) {
             need('(');
-            if (!extent_expression(1)) diagnostic("static assertion failed");
+            if (!fold_integer(1)) diagnostic("static assertion failed");
             /* A successful assertion has no run-time string object. */
             long saved_literals = literal_size;
             need(',');
@@ -732,6 +848,7 @@ void compile(void) {
         long inline_hint = private_name && keyword("inline");
         long external = keyword("extern");
         long per_thread = keyword("_Thread_local");
+        long readonly = private_name && is_word("const");
         long is_enum = is_word("enum");
         file_enum = is_enum;
         long shared = base_type();
@@ -765,7 +882,7 @@ void compile(void) {
                     defined[id] = 1;
                     if (take('=')) {
                         if (per_thread) diagnostic("initialized TLS unsupported");
-                        global_integer(id, t);
+                        global_integer(id, t, readonly);
                     } else if (per_thread) {
                         if (alignment_of(t) > 8) diagnostic("unsupported TLS layout");
                         address[id] = tls_size;
@@ -789,6 +906,6 @@ void compile(void) {
     long entry = intern("main", 4);
     if (!defined[entry]) return;
     if (internal[entry] || global_type[entry] != -2 ||
-        (arity[entry] && (arity[entry] != 2 || signature[entry * 6] != 2 ||
-         signature[entry * 6 + 1] != 513))) diagnostic("expected int main(void) or int main(int argc, char **argv)");
+        (arity[entry] && (arity[entry] != 2 || signature[entry * PARAM_LIMIT] != 2 ||
+         signature[entry * PARAM_LIMIT + 1] != 513))) diagnostic("expected int main(void) or int main(int argc, char **argv)");
 }

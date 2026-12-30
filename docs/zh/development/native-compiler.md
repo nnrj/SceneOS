@@ -130,9 +130,9 @@ cc -static /data/sh.elf /data/start.o /data/shell.o /data/libc.o /data/strings.o
 成功时终端打印 `Linked SceneOS kernel ELF`。产物是 `/data/kernel.elf`，
 不会改写当前启动文件。任一命令失败都会停止，已成功写出的目标文件保留。
 
-脚本汇编 7 个目标，直接编译 28 份原始 C 源码，最后执行
+脚本汇编 7 个目标，直接编译 30 份原始 C 源码，最后执行
 `cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`。可用 `cat /share/sdk/kernel.rsp`
-查看 49 个有序输入路径。直接文件名和清单可以混用，详见[链接限制](../api/runtime-linking.md)。
+查看 51 个有序输入路径。直接文件名和清单可以混用，详见[链接限制](../api/runtime-linking.md)。
 在空盘上单独试编 C 源码可用以下命令。再次运行完整脚本前需腾出这些输出路径。
 
 ```text
@@ -164,13 +164,15 @@ cc -c /share/sdk/src/kernel/heap.c /data/heap.o -ffreestanding
 cc -c /share/sdk/src/kernel/input.c /data/input.o -ffreestanding
 cc -c /share/sdk/src/kernel/initramfs.c /data/newc.o -ffreestanding
 cc -c /share/sdk/src/kernel/text_input.c /data/textkey.o -ffreestanding
+cc -c /share/sdk/src/kernel/elf.c /data/loader.o -ffreestanding
+cc -c /share/sdk/src/kernel/regions.c /data/regions.o -ffreestanding
 ```
 
 该模式不预载用户态声明。尖括号先搜索 `/share/sdk/kernel/include/`，
 再搜索公共 SDK。脚本使用原版 `scene/boot.h`、`scene/memory.h`、
 `scene/utf8.h`、`scene/framebuffer.h`、`scene/physical.h`、`scene/paging.h`、
-`scene/irq.h`、`scene/arch.h` 和 `scene/clock.h`。`irqcore.o` 对应 C 注册表，`irq.o` 对应中断入口汇编。
-双引号可读取私有头，例如 `"acpi.h"` 和 `"apic.h"`。下文的相对路径规则适用于两种编译模式。
+`scene/irq.h`、`scene/arch.h`、`scene/clock.h` 和 `scene/process.h`。`irqcore.o` 对应 C 注册表，`irq.o` 对应中断入口汇编。
+双引号可读取私有头，例如 `"acpi.h"`、`"apic.h"` 和 `"regions.h"`。下文的相对路径规则适用于两种编译模式。
 宿主只把剩余相邻的 Clang C 目标按 CMake 顺序收入 System V `ar` 归档。
 [机内链接器](../../../user/compiler/kernel.c)保留所有成员，第一轮记录节布局
 和全局定义，第二轮从同一批只读快照复制数据、解析重定位。它按
@@ -181,9 +183,9 @@ cc -c /share/sdk/src/kernel/text_input.c /data/textkey.o -ffreestanding
 ## 语言和链接边界
 
 - 每个源文件独立编译，程序入口 `int main(void)` 或 `int main(int argc, char **argv)`。
-  支持带名字的函数声明和定义、递归、最多六个整数或指针参数、局部作用域、
+  支持带名字的函数声明和定义、递归、最多十二个整数或指针参数、局部作用域、
   零初始化全局对象、单维定长数组和标量局部初始化。局部标量数组支持花括号初始化和尾部补零。
-  文件级整数可直接用整数或字符常量初始化，可带正负号。写入对象宽度的低位，
+  文件级整数初值使用整数常量表达式，`static const` 初值放入只读区。写入对象宽度的低位，
   布尔值规范为 0 或 1。指针、数组、结构和 TLS 暂不接受文件级显式初值。
   数组长度支持整数、括号、`sizeof` 及 `+ - * / % << >> & | ^`，位移量为 0 至 31，
   中间值限 0 到 2147483647。
@@ -209,11 +211,13 @@ cc -c /share/sdk/src/kernel/text_input.c /data/textkey.o -ffreestanding
   字符与字符串、同类型指针相减、类型转换、`sizeof(类型或表达式)`、前后缀增减、复合赋值（含 `<<=`、`>>=`）、
   短路和条件表达式。支持 `if/else`、`while`、`do/while`、`for`、`break`、
   `continue` 和 `return`。支持具名结构、嵌套成员、匿名联合、`long long`、
-  `_Alignof(类型)` 和 `_Static_assert(常量表达式, "说明")`。断言沿用数组长度的范围，
-  支持比较与逻辑运算，逻辑两侧都须在范围内。
+  `_Alignof(类型)` 和 `_Static_assert(常量表达式, "说明")`。断言和整数初值按目标平台的
+  32/64 位有符号或无符号类型计算，支持算术、移位、按位、比较和逻辑运算。
+  无符号运算按位宽回绕。拒绝有符号溢出、超出位宽的移位、负移位量及零除数。
+  逻辑运算的两侧均须有效。数组长度和枚举仍使用前述范围。
 - 支持文件级 `typedef`、函数指针声明和间接调用，覆盖以参数、变量和结构成员保存的回调。
-  直接和间接调用最多六个标量参数。支持[按值返回结构](../api/runtime-linking.md)，
-  返回值走内存时最多五个显式参数。先声明原型。
+  直接和间接调用最多十二个显式标量参数。[按值返回结构](../api/runtime-linking.md)时，
+  隐藏结果地址优先占用参数寄存器，超出寄存器的参数通过栈传递。调用前先声明原型。
 - 局部结构支持位置及成员名指定的初始化、嵌套花括号、同类型赋值和块内复合字面量。
   允许 `.backlog.capacity = n` 这样的嵌套成员路径。其后的下一个初始化项须重新指定成员。
   未指定部分清零。柔性数组只能放在有其他成员的结构末尾，不计入结构大小。
@@ -244,7 +248,7 @@ cc -c /share/sdk/src/kernel/text_input.c /data/textkey.o -ffreestanding
 机内直接生成 AMD64 指令、PC 相对引用、[ELF64 PIE 和应用包](../api/runtime-linking.md)。
 没有运行期编译服务或可写可执行映射。应用经[包管理器](packages.md)启动。
 
-`python tools/scenectl.py smoke --toolchain --virtio-disk --timeout 420` 在独立测试盘上
+`python tools/scenectl.py smoke --toolchain --virtio-disk --timeout 480` 在独立测试盘上
 逐字节比较两代自编译包和两份素数程序，安装并执行，检查参数、退出码、递归、管道、
 机内新增源码、29 组错误 C 输入与发布冲突。用自举编译器重建六个命令和 Shell，
 以 `-c` 和标准输入检查引号、管道、追加、目录继承、错误码及 `exit`，
@@ -284,12 +288,13 @@ Shell 的两个 C 库和[内存汇编例程](../../../common/arch/x86_64/memory.
 检查 LAPIC、x2APIC、双 I/O APIC、覆盖路由、超 4 GiB 地址和 15 处逐项损坏的记录。
 用可控的中断屏蔽状态验证注册失败回滚、间接回调、注销和状态恢复。
 另将机内生成的键盘状态和两份协议目标与 Clang 生成的[测试代码](../../../user/compiler/tests/devices.c)
-链接，双向验收结构返回、Pause 序列、重复按键、LED 重试、鼠标协商、溢出丢弃和横向滚动。
+链接，双向验收结构返回、十二个混合宽度参数、栈对齐、隐藏返回地址和嵌套调用。
+还检查 Pause 序列、重复按键、LED 重试、鼠标协商、溢出丢弃和横向滚动。
 将同一份 `tsc.o` 链入[计时测试](../../../user/compiler/tests/timing.c)，检查 CPUID、计数器、
 32/64 位原子操作、比较失败回写、原子加法回绕、64 个位位置的首尾零位计数、
 时间校正、换算饱和和本地定时器舍入。
-检查 73 个编译错误和 8 组错误清单。宿主核对 28 个 C 目标的符号、重定位、
-固件签名、只读常量和零填充区。后续启动检查单调时钟推进、
+检查 82 个编译错误和 8 组错误清单。宿主核对 30 个 C 目标的符号、重定位、
+固件签名、只读 TLS 地址常量及其对齐和零填充区。后续启动检查单调时钟推进、
 PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和多份清单，加空目标至 128 个，
 保留空节引入的对齐填充。两种输入顺序都按各自的完整清单验收。
 对同一批输入另用 LLD `-O0` 链接，关闭常量合并。只去掉参照文件的
@@ -304,8 +309,9 @@ PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和�
 第三至八次启动由 LLD 将相同的机内 C 和汇编目标与内核测试代码链接，保留同名的测试源文件。
 依次验证 slab 分配与回收、定时队列扩容与取消、至少四核下的并发分配和抢占、
 启动归档容量与回滚、输入队列唤醒与订阅、PS/2 文本输入。程序测试另带 `/bin/lifecycle`。
+用机内编译的 ELF 加载器和私有区域代码检查 TLS 保护页、旧程序、分配回滚、映像冲突及匿名页隔离。
 第九至十二次启动直接使用机内
 `bin/scene-kernel-native.elf` 和 `bin/initramfs-native.cpio`。先移除 Q35 的 HPET，
 核对 TSC 频率与 PIT 实测值一致，再恢复 HPET。两次均检查 COM1 IRQ4 输入、管道和
 Shell 重启。最后分别用 PS/2 和 USB 键鼠验收窗口、终端、拼音和 FAT32 中文路径。
-其余 44 个内核 C 目标、部分程序和外层介质仍需宿主。
+其余 42 个内核 C 目标、部分程序和外层介质仍需宿主。

@@ -20,6 +20,11 @@ static _Thread_local int scratch[2];
 static bool initial_flag = 1;
 static uint16_t initial_mode = 0777U;
 static uint64_t initial_address = UINT64_C(0xfedcba9876543210);
+static const uint64_t tls_address = (UINT64_C(1) << 47) - (16U + 3U) * 4096U;
+static const uint32_t wrapped = (0xffffffffU + 3U) * 21U;
+_Static_assert(sizeof("invisible") == 10 && (UINT64_C(1) << 63) > 0xffffffffU, "wide constants");
+_Static_assert(-7 / 3 == -2 && -7 % 3 == -1 && -1 < 2L && -1U > 2, "signed arithmetic");
+_Static_assert(~UINT64_C(0) + 1U == 0 && (0x80000000U >> 31) == 1, "unsigned arithmetic");
 
 struct record {
     char c;
@@ -51,6 +56,8 @@ long combine(int a, int b, long c, long d, long e, long f) {
 }
 
 int main(void) {
+    if (tls_address != UINT64_C(0x7ffffffed000) || ((uintptr_t)&tls_address & 7) || wrapped != 42)
+        return 13;
     if (!initial_flag || initial_mode != 511 ||
             initial_address != UINT64_C(0xfedcba9876543210)) return 11;
     initial_flag = false;

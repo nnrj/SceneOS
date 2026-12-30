@@ -209,6 +209,9 @@ objects to check reclamation, growth and contention across CPUs.
 The heap base and first input subscription ID load from writable data.
 Guest-built input dispatch, text translation and newc indexing retain the
 original IRQ, wait queue and boot archive interfaces.
+Guest-built code also validates ELF files, initializes TLS and maps, unmaps and
+seals private regions. The loader reads its thread pointer constant from
+read-only storage and calls host-compiled page table code.
 The [kernel linker](../../../user/compiler/kernel.c) reads an
 ordered list of these objects, guest assembly and the remaining host objects.
 It groups input snapshots in shared allocations and uses the same bytes in both

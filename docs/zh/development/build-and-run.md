@@ -365,21 +365,21 @@ Dev 使用无日志旧盘，Release 使用带日志新盘。只在首轮核验�
 
 运行 `.\run.ps1 --source .\example.c` 后，在 Terminal 运行
 `cc /share/input.c /data/app.spk app 1`、`pkg install /data/app.spk` 和 `pkg run app`。
-[机内自举](native-compiler.md)回归用 `python tools/scenectl.py smoke --toolchain --timeout 420`。
+[机内自举](native-compiler.md)回归用 `python tools/scenectl.py smoke --toolchain --timeout 480`。
 第一轮串口保存在 `toolchain-first-boot.log`。宿主用全部 7 个机内汇编目标重链接
 `bin/scene-kernel-rebuilt.elf`，核对入口和 4 个装载段。第二轮用该内核和临时归档
 运行机内生成的 Shell 和编译器，从原始目录重建静态编译器、Shell、`mkinit` 及 7 个汇编目标。
 脚本还编译原版 `ranges.c`、`memory.c`、`utf8.c`、`framebuffer.c`、
 `acpi.c`、`hpet.c`、`madt.c`、`irq.c`、按键状态、PS/2 控制器与两种协议及驱动、
-串口、PIT、日志、控制台、TSC、单调时钟、本地定时器、定时队列、内存锁、slab、内核堆、输入队列、文本输入和启动归档索引，共 28 份。
+串口、PIT、日志、控制台、TSC、单调时钟、本地定时器、定时队列、内存锁、slab、内核堆、输入队列、文本输入、启动归档索引、ELF 加载器和私有内存区域，共 30 份。
 按 `/share/sdk/kernel.rsp` 链接内核，核对 128 项边界。同一批目标用于内存、UTF-8、
-画面、ACPI、输入和计时测试。与 Clang 双向检查结构返回，检查原子操作后生成启动归档。
+画面、ACPI、输入和计时测试。与 Clang 双向检查栈参数和结构返回，检查原子操作后生成启动归档。
 串口保存在 `toolchain-second-boot.log`，盘保存在 `toolchain-second-boot.raw`。
-第三至八轮用 LLD 将第二轮机内生成的 28 个 C 目标、7 个汇编目标与内核测试代码链接。
+第三至八轮用 LLD 将第二轮机内生成的 30 个 C 目标、7 个汇编目标与内核测试代码链接。
 查看 `toolchain-heap-boot.log`、`toolchain-thread-idle-boot.log` 和 `toolchain-smp-boot.log`，
 分别核对 slab 回收、定时队列扩容和至少四核无 HPET 下的并发分配与抢占。
 另查 `toolchain-programs-boot.log`、`toolchain-thread-wait-boot.log` 和
-`toolchain-text-input-boot.log`，核对归档容量和错误回滚、输入队列唤醒与订阅、文本输入。
+`toolchain-text-input-boot.log`，核对归档容量和错误回滚、ELF 装载、TLS 保护页、匿名页隔离、输入队列唤醒与订阅、文本输入。
 第九至十二轮用同一份 `bin/scene-kernel-native.elf` 和 `bin/initramfs-native.cpio`，
 检查 APIC、PCI ECAM、中断注册、单调时钟推进和上线 CPU 数。先移除 HPET 核对 TSC 回退，
 再恢复 HPET，两次都验收 COM1，最后依次验收 PS/2 桌面和 USB 桌面。

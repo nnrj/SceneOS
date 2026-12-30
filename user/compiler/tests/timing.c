@@ -14,8 +14,10 @@
 _Static_assert(ADVANCE(PLUS_ONE(2)) == 7 && PLUS_ONE(PLUS_ONE(3)) == 5, "macro forwarding");
 _Static_assert(sizeof(unsigned long long) == 8 && _Alignof(long long int) == 8, "AMD64 integers");
 _Static_assert(1U << 5 >= 32 && 5 != 7 && (8 & 3) == 0, "constant precedence");
+static const uint64_t high_bit = UINT64_C(1) << 63;
 
 static int check_bits(void) {
+    if (high_bit != UINT64_C(0x8000000000000000) || ((uintptr_t)&high_bit & 7)) return 24;
     struct scene_slab_cache cache = SCENE_SLAB_CACHE(struct scene_slab_stats);
     if (cache.size != 16 || cache.alignment != 8 || cache.partial || cache.full) return 19;
     for (int i = 0; i < 64; ++i) {

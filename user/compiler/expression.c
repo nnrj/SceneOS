@@ -3,13 +3,13 @@
  * an unevaluated operand, including calls in an index or argument. */
 long array_bytes;
 long object_size(void) {
+    long saved_literals = literal_size;
     need('(');
     long size = 0;
     if (type_start()) size = width(parse_type());
     else {
         long saved_pc = pc;
         long saved_fixes = fixes;
-        long saved_literals = literal_size;
         long saved_frame = frame;
         long t = expression(1);
         if (array_bytes < 0) diagnostic("sizeof flexible array");
@@ -17,9 +17,9 @@ long object_size(void) {
         else size = width(t < 0 ? -t : t);
         pc = saved_pc;
         fixes = saved_fixes;
-        literal_size = saved_literals;
         frame = saved_frame;
     }
+    literal_size = saved_literals;
     need(')');
     return size;
 }
@@ -253,7 +253,7 @@ long primary(void) {
     if (global_type[id] < 0) {
         wide(0x8d, 5);
         reference(3, id);
-        return callback_type(-global_type[id], arity[id], signature + 6 * id);
+        return callback_type(-global_type[id], arity[id], signature + PARAM_LIMIT * id);
     }
     if (!global_type[id]) diagnostic("unknown variable");
     if (tls_value[id]) {

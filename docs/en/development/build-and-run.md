@@ -447,7 +447,7 @@ Run `python tools/scenectl.py smoke --block --slow-disk --timeout 20` for delaye
 
 Launch `.\run.ps1 --source .\example.c`. In Terminal run
 `cc /share/input.c /data/app.spk app 1`, `pkg install /data/app.spk` and `pkg run app`.
-Use `python tools/scenectl.py smoke --toolchain --timeout 420` for
+Use `python tools/scenectl.py smoke --toolchain --timeout 480` for
 [native bootstrap checks](native-compiler.md). The first boot saves `toolchain-first-boot.log`.
 Host LLD relinks `bin/scene-kernel-rebuilt.elf` with all seven guest assembly objects.
 After verifying its entry and four load segments, the second boot runs this kernel
@@ -456,17 +456,19 @@ static compiler from the original tree, the shell, `mkinit` and seven assembly o
 `memory.c`, `utf8.c`, `framebuffer.c`, `acpi.c`, `hpet.c`, `madt.c`, `irq.c`, key state,
 PS/2 controller, protocols and input drivers, COM1, PIT, log, console, TSC,
 monotonic clock, local timer, timer queue, memory guard, slab allocator, kernel
-heap, input queue, text translation and archive index. These 28 C objects go into the kernel via
+heap, input queue, text translation, archive index, ELF loader and private memory regions.
+These 30 C objects go into the kernel via
 `/share/sdk/kernel.rsp`. Tests cover memory, ranges, UTF-8, graphics, ACPI,
-interrupts, input, timing, atomics and structure returns in both directions with
+interrupts, input, timing, atomics, stack arguments and structure returns in both directions with
 Clang. A separate 128-object link precedes boot filesystem packaging.
 Inspect `toolchain-second-boot.log` and `toolchain-second-boot.raw`.
-For boots three through eight, LLD combines the 28 guest C objects and seven
+For boots three through eight, LLD combines the 30 guest C objects and seven
 assembly objects from boot two with the kernel tests. Check slab reclamation,
 timer growth and SMP allocation and preemption with at least four CPUs and
 no HPET in the SMP run. Inspect `toolchain-heap-boot.log`,
 `toolchain-thread-idle-boot.log` and `toolchain-smp-boot.log`.
-Check archive capacity and rollback, input wakeups and subscriptions, and
+Check archive capacity and rollback, ELF loading, TLS guards, anonymous page isolation,
+input wakeups and subscriptions, and
 text input in `toolchain-programs-boot.log`, `toolchain-thread-wait-boot.log`
 and `toolchain-text-input-boot.log`.
 Boots nine through twelve use the same verified `bin/scene-kernel-native.elf` and

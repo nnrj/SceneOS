@@ -48,7 +48,8 @@ void write_object(void) {
     if (asm_entries && writable_size) diagnostic("mixed assembly and C data");
     long section_count_out = asm_entries || writable_size ? 11 : 10;
     long text_start = 64 + section_count_out * 64;
-    long rodata = aligned(text_start + pc, asm_entries ? 4 : 1);
+    long alignment = asm_entries ? 4 : literal_alignment ? literal_alignment : 1;
+    long rodata = aligned(text_start + pc, alignment);
     long data = aligned(rodata + literal_size, 8);
     long reloc = aligned(data + writable_size, 8);
     long pointers = reloc + fixes * 24;
@@ -74,6 +75,7 @@ void write_object(void) {
     object_section(1, 1, 1, 6, text_start, pc);
     little(object + 128 + 48, 8, 16);
     object_section(2, 7, 1, 2, rodata, literal_size);
+    little(object + 192 + 48, 8, alignment);
     if (writable_size) {
         object_section(10, pointer_name, 1, 3, data, writable_size);
         little(object + 64 + 10 * 64 + 48, 8, 8);
@@ -81,7 +83,6 @@ void write_object(void) {
         memcpy(object + data, writable_data, (size_t)writable_size);
     }
     if (asm_entries) {
-        little(object + 192 + 48, 8, 4);
         object_section(10, pointer_name, 4, 0, pointers, asm_entries * 24);
         table_info(10, 5, 2);
         memcpy(object + sections + pointer_name, ".rela.rodata", sizeof(".rela.rodata"));
@@ -116,7 +117,8 @@ void write_object(void) {
         little(p, 4, offset);
         p[4] = (char)((internal[id] ? 0 : 16) + (fun ? 2 : tls_value[id] ? 6 : 1));
         if (defined[id]) {
-            little(p + 6, 2, fun ? 1 : asm_ro[id] ? 2 : tls_value[id] ? 9 : writable_symbol[id] ? 10 : 3);
+            long section = asm_ro[id] || readonly_symbol[id] ? 2 : tls_value[id] ? 9 : writable_symbol[id] ? 10 : 3;
+            little(p + 6, 2, fun ? 1 : section);
             little(p + 8, 8, address[id]);
             little(p + 16, 8, symbol_size[id]);
         }

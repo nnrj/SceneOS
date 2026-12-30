@@ -95,6 +95,8 @@ initialized writable `.data` and zero-filled `.bss` with alignments up to 4096.
 The compiler emits little-endian integers with natural object alignment in
 an eight-byte-aligned `.data`. User links allow 128 KiB of initialized data
 including inter-object padding and use RIP-relative references.
+Initialized file-scope `static const` integers occupy `.rodata`. Local symbols
+record their offsets and the strictest object alignment sets the section alignment.
 Zero-filled `.tbss` allows alignment
 up to 8. The linker accepts section and file-local
 symbols, global functions and objects and untyped NASM code definitions.
@@ -123,14 +125,17 @@ Function pointers occupy eight bytes. Indirect calls use the same System V
 AMD64 argument registers and stack alignment as direct calls. Each of the 16
 [IRQ registry](../../../kernel/src/core/irq.c) entries holds a callback and its
 context, for 256 bytes in total. Record assignments copy the fixed-size object.
-Six general-purpose argument registers carry scalars or pointers. For the
-supported integer and pointer structures of at most 16 bytes with naturally
+Direct and indirect calls take up to twelve explicit scalars or pointers. The
+first six slots use RDI, RSI, RDX, RCX, R8 and R9. Each remaining slot occupies
+eight bytes on the stack. RSP is 16-byte aligned before a call. At callee entry
+the first stack argument is at `[RSP+8]`, with any padding after the last argument.
+For supported integer and pointer structures of at most 16 bytes with naturally
 aligned fields, RAX carries the first eight bytes and RDX any remainder.
 For larger records or unaligned members the caller passes result storage
 in RDI, shifting the explicit arguments. RAX returns the same address.
 [Bidirectional tests](../../../user/compiler/tests/devices.c) cover key events,
-two-register results, an unaligned record and a 24-byte result. Structure
-parameters still require an explicit pointer.
+two-register results, an unaligned record, a 24-byte result, mixed-width stack
+arguments and nested calls. Structure parameters still require an explicit pointer.
 
 [Atomic operations](../../../user/compiler/expression.c) take pointers to naturally
 aligned 32-bit or 64-bit integers. `__atomic_load_n`, `__atomic_store_n`,

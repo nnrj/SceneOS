@@ -79,7 +79,7 @@ long resolve(long standalone) {
         if (fix_kind[i] == 5 || fix_kind[i] == 7) {
             if (!defined[id] || global_type[id] <= 0 || tls_value[id] != (fix_kind[i] == 7))
                 diagnostic("undefined variable or TLS mismatch");
-            fix_kind[i] = tls_value[id] ? 8 : writable_symbol[id] ? 11 : 2;
+            fix_kind[i] = tls_value[id] ? 8 : writable_symbol[id] ? 11 : readonly_symbol[id] ? 1 : 2;
             fix_target[i] = address[id];
         } else if (fix_kind[i] == 3 && !defined[id]) {
             if (standalone || imported[id] != -1 || internal[id]) diagnostic("undefined function");

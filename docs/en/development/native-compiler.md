@@ -148,8 +148,8 @@ for this build. With all listed output paths free, run
 and leaves `/data/kernel.elf` on disk. Boot files stay untouched. A failed
 command stops the script and leaves earlier successful objects in place.
 
-The script assembles seven objects, compiles 28 original C sources and runs
-`cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 49 ordered
+The script assembles seven objects, compiles 30 original C sources and runs
+`cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 51 ordered
 input paths with `cat /share/sdk/kernel.rsp`. The linker accepts a mix of direct
 paths and lists under the [input limits](../api/runtime-linking.md).
 To try the C steps individually on an empty disk, use these commands.
@@ -184,14 +184,16 @@ cc -c /share/sdk/src/kernel/heap.c /data/heap.o -ffreestanding
 cc -c /share/sdk/src/kernel/input.c /data/input.o -ffreestanding
 cc -c /share/sdk/src/kernel/initramfs.c /data/newc.o -ffreestanding
 cc -c /share/sdk/src/kernel/text_input.c /data/textkey.o -ffreestanding
+cc -c /share/sdk/src/kernel/elf.c /data/loader.o -ffreestanding
+cc -c /share/sdk/src/kernel/regions.c /data/regions.o -ffreestanding
 ```
 
 This mode skips implicit user headers. Angle brackets first search
 `/share/sdk/kernel/include/` and then the public SDK. The script uses the
 original `scene/boot.h`, `scene/memory.h`, `scene/utf8.h`, `scene/framebuffer.h`,
-`scene/physical.h`, `scene/paging.h`, `scene/irq.h`, `scene/arch.h` and `scene/clock.h`.
+`scene/physical.h`, `scene/paging.h`, `scene/irq.h`, `scene/arch.h`, `scene/clock.h` and `scene/process.h`.
 `irqcore.o` contains the C registry and `irq.o` the interrupt entry assembly.
-Quoted private headers such as `"acpi.h"` and `"apic.h"` follow the same
+Quoted private headers such as `"acpi.h"`, `"apic.h"` and `"regions.h"` follow the same
 relative path rules in both modes. The host packs the remaining adjacent
 Clang C objects into System V `ar` archives in CMake link order. The
 [native linker](../../../user/compiler/kernel.c) includes every member and
@@ -205,12 +207,13 @@ and absent from a default boot.
 ## Language and linkage limits
 
 - Compile each file independently. The program entry is `int main(void)` or `int main(int argc, char **argv)`.
-  Named declarations and definitions, recursion, up to six integer or pointer
+  Named declarations and definitions, recursion, up to twelve integer or pointer
   parameters, block scope, zero-initialized globals, fixed-size one-dimensional
   arrays and local scalar initializers are available. Local arrays of scalars
-  accept initializer lists with zero-filled tails. File-scope integers accept integer
-  or character literals with an optional sign. Values truncate to the object width
-  and booleans normalize to zero or one. Explicit file-scope initializers for
+  accept initializer lists with zero-filled tails. File-scope integers accept constant
+  expressions. Initialized `static const` integers go into read-only storage.
+  Values truncate to the object width and booleans normalize to zero or one.
+  Explicit file-scope initializers for
   pointers, arrays, structures and TLS remain unsupported. Bounds accept integers,
   parentheses, `sizeof` and `+ - * / % << >> & | ^` with shifts from 0 through
   31 and intermediate values from 0 through
@@ -247,13 +250,15 @@ and absent from a default boot.
   `for`, `break`, `continue` and `return`. Named structures, nested members,
   anonymous unions, `long long`, `_Alignof(type)` and
   `_Static_assert(constant expression, "message")` are available. Assertions
-  use the array bound evaluator with comparisons and logical operations.
-  Both operands of a logical operator must be within range.
+  and integer initializers use signed or unsigned 32/64-bit target arithmetic,
+  shifts, bitwise operations, comparisons and logic. Unsigned arithmetic wraps.
+  Signed overflow, negative or out-of-width shifts and zero divisors fail.
+  Both logical operands must be valid. Bounds and enums retain the limits above.
 - File-scope `typedef` and function pointers support indirect calls through
   parameters, variables and record fields. Declare prototypes before use.
-  Direct and indirect calls take up to six scalar arguments. A
-  [structure return](../api/runtime-linking.md) through memory leaves
-  room for five explicit arguments.
+  Direct and indirect calls accept up to twelve explicit scalar arguments.
+  [Structure returns](../api/runtime-linking.md) through memory reserve the first
+  argument register. Arguments beyond the register limit go on the stack.
 - Local structures support positional and designated initializers, nested
   braces, same-type assignment and block-scope compound literals. A nested
   designator such as `.backlog.capacity = n` requires a new designator for the
@@ -299,7 +304,7 @@ and translation unit limits independently. The guest emits AMD64 instructions, P
 neither a compiler service nor writable executable mappings. The
 [package manager](packages.md) starts installed programs.
 
-`python tools/scenectl.py smoke --toolchain --virtio-disk --timeout 420` compares
+`python tools/scenectl.py smoke --toolchain --virtio-disk --timeout 480` compares
 two compiler generations and two sieve builds byte for byte on an isolated
 test volume. It checks installation, arguments, exit status, recursion, pipes,
 new guest source, 29 invalid C inputs and publication conflicts. The guest-built
@@ -357,15 +362,16 @@ Check LAPIC, x2APIC, dual I/O APICs, overrides, an address above 4 GiB and
 15 individually damaged entries. Control interrupt masking to verify failed
 registration rollback, indirect dispatch, detach and state restoration.
 Link keyboard state and both protocol objects with a Clang-built
-[peer](../../../user/compiler/tests/devices.c). Check structure returns in
-both directions, Pause, repeated keys, LED retry, mouse negotiation,
+[peer](../../../user/compiler/tests/devices.c). Check structure returns,
+twelve mixed-width arguments, stack alignment, hidden result pointers and
+nested calls in both directions. Check Pause, repeated keys, LED retry, mouse negotiation,
 overflow rejection and horizontal scroll. Link the kernel's `tsc.o` into the
 [timing test](../../../user/compiler/tests/timing.c). Check CPUID, counter reads,
 32/64-bit atomics, compare failure writeback, clock corrections, saturation
 and local timer rounding. Exercise atomic fetch-add wraparound and bit scans at
-all 64 positions. Verify 73 compiler diagnostics and eight list failures.
-Inspect symbols and relocations in all 28 C objects, firmware signatures, read-only
-constants and zero-filled data. Later boots check monotonic progress,
+all 64 positions. Verify 82 compiler diagnostics and eight list failures.
+Inspect symbols and relocations in all 30 C objects, firmware signatures, read-only
+TLS address and alignment, and zero-filled data. Later boots check monotonic progress,
 PCI ECAM, MADT discovery, IRQ registration and all requested CPUs online.
 For a second link mix multiple lists and direct paths, adding empty objects up
 to 128 inputs. Account for alignment padding even for empty sections.
@@ -388,10 +394,12 @@ production sources. Check slab reclamation, timer growth and cancellation,
 concurrent allocation and preemption with at least four CPUs, archive capacity
 and rollback, input wakeups and subscriptions, and PS/2 text. The program test
 adds `/bin/lifecycle` to the boot archive.
+The guest-built ELF loader and private region manager handle TLS guards,
+legacy binaries, allocation rollback, image collisions and anonymous page isolation.
 Boots nine through twelve reuse the guest's `bin/scene-kernel-native.elf` and
 `bin/initramfs-native.cpio`. Remove the Q35 HPET and check the TSC frequency
 against the PIT measurement. Restore HPET and check for a stable clock.
 Both boots test COM1 IRQ4 input, pipes and shell respawn. Then exercise
 windows, Terminal, pinyin and Chinese FAT32 paths with PS/2 and USB input
-separately. The remaining 44 kernel C objects, some programs and the outer
+separately. The remaining 42 kernel C objects, some programs and the outer
 boot media still require host tools.

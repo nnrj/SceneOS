@@ -1,5 +1,5 @@
 /* Compile the same type definitions with Clang and with SceneOS cc. The
- * two objects call each other across the AMD64 aggregate return boundary. */
+ * two objects exercise AMD64 stack arguments and aggregate returns in both directions. */
 #include "ps2_keyboard_protocol.h"
 #include "ps2_mouse_protocol.h"
 
@@ -26,7 +26,45 @@ typedef struct odd (*odd_fn)(uint32_t n);
 typedef struct large (*large_fn)(uint64_t a, uint64_t b, uint64_t c);
 typedef struct scene_key_event (*key_fn)(struct key_state *state, enum scene_key_code code, bool pressed);
 
+typedef int (*wide_fn)(int, int, int, int, int, int, uint64_t, int, uint8_t, int16_t, int *, uint64_t);
+typedef struct large (*six_fn)(int, int, int, int, int, uint64_t);
+
 #ifdef __clang__
+#define WIDE host_wide
+#define SIX host_six
+#else
+#define WIDE guest_wide
+#define SIX guest_six
+#endif
+
+struct probe { _Alignas(16) int value; };
+
+int WIDE(int a, int b, int c, int d, int e, int f, uint64_t g, int h,
+         uint8_t i, int16_t j, int *k, uint64_t l) {
+    struct probe local;
+    volatile uintptr_t address = (uintptr_t)&local;
+    return (address & 15) == 0 && a == 1 && b == 2 && c == 3 && d == 4 && e == 5 && f == 6 &&
+        g == UINT64_C(0xfedcba9876543210) && h == -8 && i == 250 && j == -300 &&
+        *k == 11 && l == UINT64_C(0x10000000c);
+}
+
+struct large SIX(int a, int b, int c, int d, int e, uint64_t f) {
+    return (struct large){a * 10 + b, c * 100 + d * 10 + e, f};
+}
+
+static int check_stack(wide_fn wide, six_fn six) {
+    int value = 11;
+    if (17 + wide(1, 2, 3, 4, 5, 6, UINT64_C(0xfedcba9876543210), -8, 250, -300,
+                  &value, UINT64_C(0x10000000c)) != 18) return 0;
+    struct large r = six(1, 2, 3, 4, 5, UINT64_C(0xfedcba9876543210));
+    return r.first == 12 && r.second == 345 && r.third == UINT64_C(0xfedcba9876543210);
+}
+
+#ifdef __clang__
+int host_stack(wide_fn wide, six_fn six) {
+    return check_stack(wide, six);
+}
+
 struct two_words host_pair(uint64_t a, uint64_t b) {
     return (struct two_words){a, b};
 }
@@ -50,6 +88,10 @@ int host_check(pair_fn pair, odd_fn odd_result, large_fn large_result, key_fn ke
         e.pressed && !e.repeat;
 }
 #elif defined(UINT8_MAX)
+int host_stack(wide_fn wide, six_fn six);
+int host_wide(int a, int b, int c, int d, int e, int f, uint64_t g, int h,
+              uint8_t i, int16_t j, int *k, uint64_t l);
+struct large host_six(int a, int b, int c, int d, int e, uint64_t f);
 struct two_words host_pair(uint64_t a, uint64_t b);
 struct odd host_odd(uint32_t n);
 struct large host_large(uint64_t a, uint64_t b, uint64_t c);
@@ -68,6 +110,10 @@ static struct large guest_large(uint64_t a, uint64_t b, uint64_t c) {
 }
 
 static int check_results(void) {
+    if (!host_stack(guest_wide, guest_six) || !check_stack(host_wide, host_six)) return 22;
+    int value = 11;
+    if (!host_wide(1, 2, 3, 4, 5, 6, UINT64_C(0xfedcba9876543210), -8, 250, -300, &value,
+                   host_six(1, 2, 3, 4, 5, UINT64_C(0x10000000c)).third)) return 23;
     struct key_state state;
     for (int i = 0; i < SCENE_KEY_COUNT; ++i) state.down[i] = false;
     state.locks = 0;
@@ -167,7 +213,7 @@ int main(void) {
     if (!error) error = check_keyboard();
     if (!error) error = check_mouse();
     if (error) return error;
-    puts("Clang return ABI, key state, PS/2 keyboard and pointer verified");
+    puts("Clang stack and return ABI, key state, PS/2 keyboard and pointer verified");
     return 0;
 }
 #elif defined(UINT16_MAX)

@@ -147,7 +147,7 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
         check("cc -o /data/devices.spk devices 1 /data/devices.o /share/peer.o /data/keys.o "
               "/data/ps2key.o /data/ps2ptr.o\r", "Compiled native package")
         check("pkg install /data/devices.spk\r", "devices 1")
-        check("pkg run devices\r", "Clang return ABI, key state, PS/2 keyboard and pointer verified")
+        check("pkg run devices\r", "Clang stack and return ABI, key state, PS/2 keyboard and pointer verified")
         check("cc -c /share/sdk/src/kernel/timing.c /data/timing.o -ffreestanding\r", "Compiled relocatable ELF")
         check("cc -o /data/timing.spk timing 1 /data/timing.o /data/tsc.o\r", "Compiled native package")
         check("pkg install /data/timing.spk\r", "timing 1")
@@ -203,7 +203,9 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
             ('void f(void){static int v[3];}', "expected static const"),
             ('void f(void){static const uint8_t s[]={256};}', "expected byte constant"),
             ('struct a{int x;}; struct a f(void){return 0;}', "incompatible struct assignment"),
-            ('struct a{long a[3];}; struct a f(int a,int b,int c,int d,int e,int f);', "too many arguments for struct result"),
+            ('int f(int a,int b,int c,int d,int e,int f,int g,int h,int i,int j,int k,int l,int m);',
+             "at most twelve parameters"),
+            ('typedef int (*cb)(int,int,int,int,int,int,int,int,int,int,int,int,int);', "at most twelve parameters"),
             ('void f(void){__asm__ volatile ("unknown");}', "unsupported inline assembly"),
             ('void f(void){__asm__ volatile ("pause" : : : "cc");}', "unsupported asm clobber"),
             ('void f(int x){__asm__ volatile ("inb %1, %0" : "=a"(x) : "Nd"(12));}', "expected byte output"),
@@ -221,6 +223,14 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
             ('void f(int *p){__atomic_fetch_add(p,1,8);}', "invalid memory order"),
             ('void f(int *p){__builtin_ctzll(p);}', "expected integer for bit scan"),
             ('_Static_assert(4 > 2 && 1 == 2,"no");', "static assertion failed"),
+            ('int x=1/(2-2);', "zero divisor in constant"),
+            ('int x=1U<<32;', "invalid constant shift"),
+            ('long x=1UL>>-1;', "invalid constant shift"),
+            ('int x=2147483647+1;', "constant overflow"),
+            ('long x=-9223372036854775807L-2;', "constant overflow"),
+            ('int x=50000*50000;', "constant overflow"),
+            ('long x=(-9223372036854775807L-1)/-1;', "constant overflow"),
+            ('int x=1<<31;', "constant overflow"),
             ('_Static_assert(_Alignof(struct incomplete) == 8,"no");', "incomplete type"),
             ('#define BAD(x,y) x', "expected one macro parameter"),
             ('#include <scene/slab.h>\nint x=SCENE_SLAB_CACHE();', "missing macro argument"),

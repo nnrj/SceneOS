@@ -976,7 +976,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         raise SceneCtlError("--smp requires APIC and at least two CPUs")
     if arguments.timeout is None:
         if arguments.toolchain:
-            arguments.timeout = 420
+            arguments.timeout = 480
         elif arguments.virgl:
             arguments.timeout = 240
         elif desktop_test:
@@ -2194,7 +2194,7 @@ def parser() -> argparse.ArgumentParser:
     smoke.add_argument("--cpus", type=int, choices=range(1, 9), help="QEMU CPUs (1, or 4 for --smp)")
     smoke.add_argument("--lapic-scheduler", action="store_true",
                        help="prefer local APIC slices and one-shot idle wakeups, with PIT fallback")
-    smoke.add_argument("--timeout", type=int, help="seconds per boot (10, 25 for USB, net, GPU, multiple CPUs, programs or serial console, 45 for packages, files, shell, audio or network, 75 for graphical tests, 240 for VirGL, 420 for toolchain)")
+    smoke.add_argument("--timeout", type=int, help="seconds per boot (10, 25 for USB, net, GPU, multiple CPUs, programs or serial console, 45 for packages, files, shell, audio or network, 75 for graphical tests, 240 for VirGL, 480 for toolchain)")
     smoke.add_argument("--slow-disk", action="store_true",
                        help="limit disposable --block media to two write requests per second")
     smoke.add_argument("--accel", choices=("tcg", "whpx", "kvm"), default="tcg",

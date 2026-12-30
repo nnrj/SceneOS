@@ -165,23 +165,24 @@ long callback(long t) {
 }
 
 /* Callback types are interned separately from ordinary symbol names. */
+#define PARAM_LIMIT 12
 long callback_count;
 long callback_return[256];
 long callback_arity[256];
-long callback_param[1536];
+long callback_param[256 * PARAM_LIMIT];
 
 long callback_type(long ret, long count, long *types) {
     long index = 0;
     while (index < callback_count) {
         if (callback_return[index] == ret && callback_arity[index] == count &&
-            !memcmp(callback_param + 6 * index, types, (size_t)count * sizeof(long))) return 3072 + index;
+            !memcmp(callback_param + PARAM_LIMIT * index, types, (size_t)count * sizeof(long))) return 3072 + index;
         index++;
     }
     if (index == 256) diagnostic("too many callback types");
     callback_count++;
     callback_return[index] = ret;
     callback_arity[index] = count;
-    memcpy(callback_param + 6 * index, types, (size_t)count * sizeof(long));
+    memcpy(callback_param + PARAM_LIMIT * index, types, (size_t)count * sizeof(long));
     return 3072 + index;
 }
 void layout_struct(long t, long packed);
@@ -265,13 +266,13 @@ long callback_declarator(long ret, long *name) {
     *name = name_token();
     need(')');
     need('(');
-    long types[6];
+    long types[PARAM_LIMIT];
     long count = 0;
     if (!take(')')) {
         while (1) {
             long t = parse_type();
             if (t == 4 && !count && take(')')) break;
-            if (count == 6) diagnostic("at most six parameters");
+            if (count == PARAM_LIMIT) diagnostic("at most twelve parameters");
             if (aggregate(t) || t == 4) diagnostic("invalid callback parameter");
             if (tok == 258) name_token();
             if (tok == '[') {
@@ -473,6 +474,13 @@ void pop_argument(long i) {
 }
 
 void save_parameter(long i, long offset) {
+    if (i >= 6) {
+        wide(0x8b, 0x85); /* mov rax, [rbp+16+(i-6)*8] */
+        displacement(16 + (i - 6) * 8);
+        wide(0x89, 0x85);
+        displacement(-offset);
+        return;
+    }
     if (i >= 4) emit(0x4c);
     else emit(0x48);
     pair(0x89, 0x85 + argreg(i) * 8);
@@ -490,11 +498,13 @@ void scale_index(long size) {
  * Global names are indexed by intern ID. */
 long global_type[4096];
 char writable_symbol[4096];
+char readonly_symbol[4096];
+long literal_alignment;
 long tls_value[4096];
 long array_value[4096];
 long address[4096];
 long arity[4096];
-long signature[24576];
+long signature[4096 * PARAM_LIMIT];
 long imported[4096];
 long internal[4096];
 long symbol_size[4096];
@@ -551,15 +561,44 @@ void convert_argument(long to, long from) {
     narrow(to);
 }
 
+/* Arguments have already been evaluated left to right. Read the first
+ * six into ABI registers, then copy overflow arguments right to left.
+ * Padding belongs above argument seven, never between it and the return PC. */
+long stacked_arguments(long words, long indirect) {
+    for (long j = 0; j < 6; ++j) {
+        emit(j >= 4 ? 0x4c : 0x48);
+        pair(0x8b, 0x84 + argreg(j) * 8);
+        emit(0x24);
+        displacement((words - j - 1) * 8);
+    }
+    if (indirect) {
+        wide(0x8b, 0x84); /* mov rax, [rsp+words*8] */
+        emit(0x24);
+        displacement(words * 8);
+    }
+    long padding = (stacked + words - 6) & 1;
+    if (padding) {
+        wide(0x83, 0xec);
+        emit(8);
+    }
+    for (long i = 0; i < words - 6; ++i) {
+        pair(0xff, 0xb4); /* push qword [rsp+disp32] */
+        emit(0x24);
+        displacement((padding + i * 2) * 8);
+    }
+    stacked -= words + (indirect != 0);
+    return padding + 2 * words - 6 + (indirect != 0);
+}
+
 long function_call(long id, long indirect) {
     long i = 0;
     long count = arity[id];
-    long *types = signature + id * 6;
+    long *types = signature + id * PARAM_LIMIT;
     long t = -global_type[id];
     if (indirect) {
         if (!callback(indirect)) diagnostic("not a callback");
         count = callback_arity[indirect - 3072];
-        types = callback_param + (indirect - 3072) * 6;
+        types = callback_param + (indirect - 3072) * PARAM_LIMIT;
         t = callback_return[indirect - 3072];
         push_value();
     } else if (global_type[id] >= 0 || lookup(id)) diagnostic("undeclared function");
@@ -569,7 +608,6 @@ long function_call(long id, long indirect) {
         slot = reserve_local(t, 0);
         hidden = memory_result[t];
         if (hidden) {
-            if (count == 6) diagnostic("too many arguments for struct result");
             local_address(slot);
             push_value();
         }
@@ -586,26 +624,31 @@ long function_call(long id, long indirect) {
     }
     if (i != count) diagnostic("missing argument");
     i += hidden;
-    while (i) {
-        i = i - 1;
-        pop_argument(i);
-    }
-    if (indirect) {
-        emit(0x58); /* pop rax after the arguments, before stack alignment */
-        --stacked;
-    }
-    if (stacked & 1) {
-        wide(0x83, 0xec);
-        emit(8);
+    long cleanup = 0;
+    if (i > 6) cleanup = stacked_arguments(i, indirect);
+    else {
+        while (i) pop_argument(--i);
+        if (indirect) {
+            emit(0x58); /* pop rax after the arguments */
+            --stacked;
+        }
+        if (stacked & 1) {
+            wide(0x83, 0xec);
+            emit(8);
+            cleanup = 1;
+        }
     }
     if (indirect) pair(0xff, 0xd0);
     else {
         emit(0xe8);
         reference(3, id);
     }
-    if (stacked & 1) {
+    if (cleanup == 1) {
         wide(0x83, 0xc4);
         emit(8);
+    } else if (cleanup) {
+        wide(0x81, 0xc4);
+        displacement(cleanup * 8);
     }
     if (aggregate(t)) {
         if (!hidden) {

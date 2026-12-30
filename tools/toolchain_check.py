@@ -47,6 +47,8 @@ KERNEL_C = {
     "input.c": ("kernel/input.c", "INPUT.O", "kernel/src/core/input.c"),
     "initramfs.c": ("kernel/initramfs.c", "NEWC.O", "kernel/src/core/initramfs.c"),
     "text_input.c": ("kernel/text_input.c", "TEXTKEY.O", "kernel/src/core/text_input.c"),
+    "elf.c": ("kernel/elf.c", "LOADER.O", "kernel/src/core/elf.c"),
+    "regions.c": ("kernel/regions.c", "REGIONS.O", "kernel/src/memory/regions.c"),
 }
 
 
@@ -486,9 +488,9 @@ def kernel_sdk(build: Path) -> dict[str, bytes]:
                    "kernel/include/scene/address_space.h", "kernel/include/scene/timer_queue.h",
                    "kernel/include/scene/slab.h", "kernel/include/scene/heap.h",
                    "kernel/include/scene/image.h", "kernel/include/scene/text_input.h",
-                   "include/scene/newc.h", "include/scene/keymap.h"):
+                   "include/scene/newc.h", "include/scene/keymap.h", "kernel/include/scene/process.h"):
         result[f"share/sdk/{header}"] = (ROOT.parent / header).read_bytes()
-    for header in ("guard.h", "slab_internal.h"):
+    for header in ("guard.h", "slab_internal.h", "regions.h"):
         result[f"share/sdk/src/kernel/{header}"] = (ROOT.parent / "kernel/src/memory" / header).read_bytes()
     for header in ("key_state.h", "ps2_keyboard_protocol.h", "ps2_mouse_protocol.h"):
         result[f"share/sdk/src/kernel/{header}"] = (ROOT.parent / "kernel/src/drivers/input" / header).read_bytes()
@@ -724,6 +726,15 @@ def kernel_c_objects(files: dict[str, bytes]) -> dict[str, bytes]:
             {b"scene_initramfs_mount", b"scene_initramfs_lookup", b"scene_initramfs_child", b"scene_initramfs_open"},
             set(), {b"equal", b"hex", b"valid_name", b"component_length", b"child", b"index_path", b"index_files"}),
         "text_input.c": ({b"scene_text_input_translate"}, {b"scene_key_symbol"}, set()),
+        "elf.c": (
+            {b"scene_elf_interpreted", b"scene_elf_load"},
+            {b"scene_space_map", b"scene_space_write", b"memcmp"},
+            {b"tls_begin", b"valid_tls", b"header_valid", b"validate", b"install_tls"}),
+        "regions.c": (
+            {b"scene_region_map", b"scene_region_unmap", b"scene_region_seal"},
+            {b"scene_space_map", b"scene_space_unmap", b"scene_space_seal", b"scene_space_query",
+             b"scene_memory_guard_enter", b"scene_memory_guard_leave", b"scene_panic", b"scene_physical_free_pages"},
+            {b"slot_base", b"release_pages", b"mapped"}),
     }
     globals_by_unit = {
         "hpet.c": {b"hpet_base": 0, b"hpet_frequency_hz": 8, b"hpet_ready": 16},
@@ -783,6 +794,8 @@ def kernel_c_objects(files: dict[str, bytes]) -> dict[str, bytes]:
         "input.c": (b"Input subscription rollback failed\0Input subscription storage lost\0"
                     b"Input storage ownership lost\0Input queue already initialized\0"),
         "initramfs.c": b"070701\0TRAILER!!!\0",
+        "regions.c": b"Lost private region mapping\0Linker region changed during sealing\0",
+        "elf.c": b"/bin/ld-scene\0",
         "clock.c": (b"CPU clock survey timeout\0HPET\0calibrated TSC\0unavailable\0invalid frequency\0"
                     b"unmeasured\0within tolerance\0mismatch\0unknown\0"),
     }
@@ -795,22 +808,27 @@ def kernel_c_objects(files: dict[str, bytes]) -> dict[str, bytes]:
         exports, imports, private = expected[source]
         variables = globals_by_unit.get(source, {})
         strings = constants.get(source, b"")
-        offsets = {0} if strings else set()
-        offsets.update(i + 1 for i, byte in enumerate(strings[:-1]) if not byte)
+        readonly = {b"thread_pointer": 0} if source == "elf.c" else {}
+        prefix = struct.pack("<Q", (1 << 47) - 19 * 4096) if readonly else b""
+        alignment = struct.unpack_from("<Q", raw, 64 + 2 * 64 + 48)[0]
+        offsets = {len(prefix)} if strings else set()
+        offsets.update(len(prefix) + i + 1 for i, byte in enumerate(strings[:-1]) if not byte)
         callees = imports | private | local_export_calls.get(source, set())
         if source == "tsc.c":
             # cpuid.h also defines this unused static inline function.
             callees.remove(b"x86_physical_bits")
         calls = {(4, n) for n in callees}
         expected_bss = bss_sizes.get(source, max(variables.values(), default=-8) + 8)
-        data = {(2, n) for n in variables.keys() | writable.keys()}
-        if (not code or literals != strings or bss != expected_bss or tls_size or
+        data = {(2, n) for n in variables.keys() | writable.keys() | readonly.keys()}
+        if (not code or literals != prefix + strings or alignment != (8 if readonly else 1) or
+                bss != expected_bss or tls_size or
                 symbols[:2] != [(b"", 0, 0, 0), (b"", 3, 2, 0)] or
-                len(symbols) != 2 + len(exports) + len(imports) + len(private) + len(variables) + len(writable) or
+                len(symbols) != 2 + sum(map(len, (exports, imports, private, variables, writable, readonly))) or
                 any(off >= len(code) for _, _, sec, off in symbols if sec == 1) or
                 {n for n, binding, sec, _ in symbols if (binding, sec) == (18, 1)} != exports or
                 {n for n, binding, sec, _ in symbols if (binding, sec) == (2, 1)} != private or
                 {n for n, binding, sec, _ in symbols if (binding, sec) == (18, 0)} != imports or
+                {n: off for n, binding, sec, off in symbols if (binding, sec) == (1, 2)} != readonly or
                 {n: off for n, binding, sec, off in symbols if (binding, sec) == (1, 3)} != variables or
                 {n: off for n, binding, sec, off in symbols if (binding, sec) == (1, 10)} != writable or
                 {(kind, symbols[i][0]) for _, kind, i, _ in rels if i != 1} != calls | data or
