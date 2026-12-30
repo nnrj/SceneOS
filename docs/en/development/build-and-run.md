@@ -457,13 +457,13 @@ static compiler from the original tree, the shell, `mkinit` and seven assembly o
 PS/2 controller, protocols and input drivers, COM1, PIT, log, console, TSC,
 monotonic clock, local timer, timer queue, memory guard, physical page allocator, x86-64 page tables, slab allocator, kernel
 heap, input queue, text translation, archive index, ELF loader, private memory regions,
-SMP startup, parallel dispatch, thread scheduling, context initialization, exception and interrupt dispatch, GDT and TSS setup, APIC control, PCI configuration and enumeration, device resource management, the block service, ATA, the virtio PCI transport, virtio-blk, AHCI, virtio-rng, virtio-net, e1000, the NIC service, HDA driver and mixer, xHCI, USB input service, HID decoder and keyboard layouts.
-These 58 C objects go into the kernel via
+SMP startup, parallel dispatch, thread scheduling, context initialization, exception and interrupt dispatch, GDT and TSS setup, APIC control, PCI configuration and enumeration, device resource management, the block service, ATA, the virtio PCI transport, virtio-blk, AHCI, virtio-rng, virtio-net, e1000, the NIC service, HDA driver and mixer, xHCI, USB input service, HID decoder, keyboard layouts, display service, virtio-gpu and VirGL.
+These 61 C objects go into the kernel via
 `/share/sdk/kernel.rsp`. Tests cover memory, ranges, UTF-8, graphics, ACPI,
 interrupts, input, timing, atomics, structure arguments and returns in both directions with
 Clang. A separate 128-object link with a sparse callback table and empty objects precedes boot filesystem packaging.
 Inspect `toolchain-second-boot.log` and `toolchain-second-boot.raw`.
-For boots three through thirty-two, LLD combines the 58 guest C objects and seven
+For boots three through thirty-three, LLD combines the 61 guest C objects and seven
 assembly objects from boot two with the kernel tests.
 Check reservations, contiguous allocation, fragmentation, exhaustion and recovery
 in `toolchain-physical-boot.log`. Inspect `toolchain-address-space-boot.log`
@@ -521,12 +521,19 @@ Inspect `toolchain-usb-pic-boot.log`. With i8042 disabled, use a USB keyboard an
 relative mouse over CF8/CFC with the PIC. Check the lock LED and reconnect each
 device separately. Expect zero interrupts on all three announcements. The normal
 USB desktop uses an absolute pointer and requires MSI-X counts to rise after each reconnect.
-Boots thirty-three through thirty-six use the same verified `bin/scene-kernel-native.elf` and
+Inspect `toolchain-gpu-pic-boot.log`. Boot 33 uses PS/2 and the PIC. Expect zero
+completion interrupts on the initial 2D scanout and after reset.
+Boots thirty-four through thirty-eight use the same verified `bin/scene-kernel-native.elf` and
 `bin/initramfs-native.cpio`. Check APIC, PCI ECAM, IRQ registration, monotonic
 clock progress and the online CPU count. Test COM1 without HPET for calibrated
-TSC fallback, then with HPET. Exercise the PS/2 desktop and the USB desktop.
-Inspect `toolchain-tsc-boot.log`, `toolchain-serial-boot.log`, `toolchain-ps2-boot.log`
-and `toolchain-usb-boot.log` respectively. The last log is also available as `serial.log`.
+TSC fallback, then with HPET. Exercise PS/2, USB and 2D virtio-gpu with MSI-X.
+Inspect `toolchain-tsc-boot.log`, `toolchain-serial-boot.log`, `toolchain-ps2-boot.log`,
+`toolchain-usb-boot.log` and `toolchain-gpu-boot.log` respectively.
+With host OpenGL, add `--toolchain-virgl` to `--toolchain` and inspect
+`toolchain-virgl-boot.log` and `toolchain-virgl-loss-boot.log`. The USB boot checks
+depth before and after reset. The PS/2 boot checks firmware fallback, focus and
+application use after renderer loss. Both exercise eleven layers and eight live
+previews. The last serial log is also available as `serial.log`.
 To try it manually, use `python tools/scenectl.py run --kernel-sdk`
 and then run `sh -e < /share/sdk/kernel.sh` and [`mkinit /data/boot.cpi`](user-programs.md)
 in Terminal with unused output paths.

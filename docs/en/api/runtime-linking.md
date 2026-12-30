@@ -128,6 +128,9 @@ The [HID keyboard decoder](../../../kernel/src/drivers/input/usb_hid.c) uses 101
 key codes and eight four-byte modifiers. These local tables use the read-only section
 symbol at offsets 0 and 404. The [keymap](../../../common/text/keymap.c) uses local
 object symbols for file-scope tables and section offset 3708 for keypad navigation.
+The four read-only [VirGL](../../../kernel/src/drivers/virgl.c) shader strings start at
+offsets 0, 59, 356 and 466. Each includes its terminator. Two zero bytes align the
+six 32-bit triangle indices at 676. Block enumerators consume no stack slots.
 Members use natural alignment by default. A member `_Alignas` can raise the
 record alignment to 16 bytes. Stack slots and `.bss` preserve this alignment.
 A flexible array contributes padding for its starting offset but no elements.

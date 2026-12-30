@@ -77,6 +77,9 @@ KERNEL_C = {
     "usb.c": ("kernel/drivers/usb.c", "USB.O", "kernel/src/drivers/usb.c"),
     "xhci.c": ("kernel/drivers/xhci.c", "XHCI.O", "kernel/src/drivers/xhci.c"),
     "keymap.c": ("text/keymap.c", "KEYMAP.O", "common/text/keymap.c"),
+    "virgl.c": ("kernel/drivers/virgl.c", "VIRGL.O", "kernel/src/drivers/virgl.c"),
+    "virtio_gpu.c": ("kernel/drivers/virtio_gpu.c", "VGPU.O", "kernel/src/drivers/virtio_gpu.c"),
+    "display.c": ("kernel/graphics/display.c", "DISPLAY.O", "kernel/src/graphics/display.c"),
 }
 
 
@@ -552,6 +555,7 @@ def kernel_sdk(build: Path) -> dict[str, bytes]:
                    "kernel/include/scene/ahci.h", "kernel/include/scene/virtio_block.h",
                    "kernel/include/scene/entropy.h", "kernel/include/scene/nic.h",
                    "kernel/include/scene/audio.h", "kernel/include/scene/usb.h",
+                   "kernel/include/scene/display.h", "kernel/include/scene/virtio_gpu.h",
                    "kernel/include/scene/pci.h", "kernel/include/scene/pci_driver.h",
                    "include/scene/newc.h", "include/scene/keymap.h", "kernel/include/scene/process.h"):
         result[f"share/sdk/{header}"] = (ROOT.parent / header).read_bytes()
@@ -560,6 +564,7 @@ def kernel_sdk(build: Path) -> dict[str, bytes]:
                    "tests/address_space.h", "tests/smp.h", "drivers/pci_internal.h", "drivers/virtio_pci.h",
                    "drivers/ethernet.h", "core/ipc_internal.h", "drivers/hda.h",
                    "drivers/xhci.h", "drivers/input/usb_hid.h", "drivers/input/key_state.h",
+                   "drivers/virgl.h",
                    "arch/x86_64/user.h", "core/process_internal.h", "core/clock_internal.h",
                    "core/thread_internal.h", "core/thread_private.h",
                    "core/local_timer_math.h", "core/local_timer_internal.h"):
@@ -626,6 +631,11 @@ def archive_lists() -> dict[str, bytes]:
     result["share/demo/second.h"] = b" " * 70000 + b"\n#define VALUE (FIRST_VALUE + 2)\n"
     result["share/demo/err.c"] = b'#include "sub/error.h"\nint main(void){return 0;}\n'
     result["share/demo/sub/error.h"] = b"\nint wrong(void){return absent;}\n"
+    result["share/demo/splice.c"] = b"int f(void){return \\\r\nnot_present;}\n"
+    result["share/demo/cont.c"] = (
+        b'#define ADD(x,y) ((x) + \\\r\n(y))\r\n_Static_assert(ADD(1,2)==3,"yes");\r\n'
+        b'static const char line[4]="12" "34";\n'
+        b'int main(void){char s[3]="ab" "c";return line[3]==52 && s[2]==99 ? puts("exact arrays verified") : 1;}\n')
     result["share/sdk/src/kernel/escape.c"] = b'#include "../../include/scene.h"\n'
     result["share/sdk/src/kernel/parent.c"] = (
         b'#include "../flag.h"\n'
@@ -819,13 +829,15 @@ def check_instructions(code: bytes, symbols: list, source: str, key: str) -> Non
             raise ValueError(f"unexpected {opcode.hex()} instructions in {key}")
 
 
-def keyboard_tables(build: Path, clang: str) -> dict[str, bytes]:
+def reference_tables(build: Path, clang: str) -> dict[str, bytes]:
     """Reassemble each read-only pool from individually named Clang tables."""
     layouts = {
         "usb_hid.c": (("key.codes", 404), ("hid_keyboard_decode.modifiers", 32)),
         "keymap.c": (("us_symbols", 824), ("de_symbols", 824), ("de_altgr", 412),
                      ("ar_symbols", 824), ("intl_altgr", 824), ("scene_key_action.navigation", 44),
                      ("latin", 432)),
+        "virgl.c": (("vertex", 59), ("fragment", 297), ("quad_vertex", 110), ("quad_fragment", 208),
+                    ("virgl_project.indices", 24)),
     }
     result = {}
     with tempfile.TemporaryDirectory(dir=build) as temp:
@@ -848,12 +860,18 @@ def keyboard_tables(build: Path, clang: str) -> dict[str, bytes]:
                 if name.startswith(b".rodata.") and kind == 1 and flags == 2:
                     tables[name[8:]] = raw[pos:pos + size]
             if any(len(tables.get(name.encode(), b"")) != size for name, size in layout):
-                raise ValueError(f"missing or malformed Clang keyboard tables in {unit}")
-            result[unit] = b"".join(tables[name.encode()] for name, _ in layout)
+                raise ValueError(f"missing or malformed Clang constants in {unit}")
+            pool = bytearray()
+            for name, _ in layout:
+                if name == "virgl_project.indices":
+                    # The four byte strings are followed by six uint32_t indices.
+                    pool.extend(bytes(-len(pool) % 4))
+                pool.extend(tables[name.encode()])
+            result[unit] = bytes(pool)
     return result
 
 
-def kernel_c_objects(files: dict[str, bytes], keyboard: dict[str, bytes], *, test: str = "") -> dict[str, bytes]:
+def kernel_c_objects(files: dict[str, bytes], pools: dict[str, bytes], *, test: str = "") -> dict[str, bytes]:
     """Check actual exports and dependencies before using the new C units in the kernel."""
     methods = (b"start", b"stop", b"link", b"receive", b"transmit", b"interrupts")
     drivers = {"virtio_net.c": (b"virtio_net", 56), "e1000.c": (b"e1000", 24)}
@@ -873,10 +891,33 @@ def kernel_c_objects(files: dict[str, bytes], keyboard: dict[str, bytes], *, tes
         paging_image += b"\xff" * 8
         if test == "address-space":
             paging_exports.add(b"scene_test_kernel_branch")
+    virgl = {b"virgl_pipeline", b"virgl_depth_setup", b"virgl_project", b"virgl_draw"}
+    gpu = {b"scene_virtio_gpu_start", b"scene_virtio_gpu_spatial", b"scene_virtio_gpu_present", b"scene_virtio_gpu_stop"}
     hid = {b"hid_pointer_parse", b"hid_pointer_decode", b"hid_keyboard_decode", b"hid_keyboard_tick", b"hid_leds"}
     xhci = {b"xhci_start", b"xhci_stop", b"xhci_connected", b"xhci_address", b"xhci_disable", b"xhci_packet",
             b"xhci_configure", b"xhci_control", b"xhci_interrupt_in", b"xhci_poll"}
     expected = {
+        "virgl.c": (virgl, {b"memcpy", b"memset"}, {b"half_extent", b"coordinate"}),
+        "virtio_gpu.c": (
+            gpu,
+            virgl | {b"scene_arch_cpu_relax", b"scene_arch_interrupts_enabled", b"scene_pci_count", b"scene_pci_at",
+                     b"scene_cpu_current", b"scene_thread_sleep_until", b"scene_thread_wait_until", b"virtio_begin",
+                     b"virtio_restart", b"virtio_queue_init", b"virtio_start", b"virtio_submit", b"virtio_take",
+                     b"virtio_ready", b"virtio_healthy", b"virtio_generation", b"virtio_stop", b"scene_thread_can_wait",
+                     b"scene_thread_bootstrap", b"scene_clock_monotonic_ns", b"scene_heap_allocated_bytes",
+                     b"scene_log_line", b"scene_log_u64", b"memcpy", b"memset", b"scene_paging_owned_table_count",
+                     b"scene_physical_free_pages"},
+            {b"command", b"render", b"ready", b"submit", b"virgl_context", b"display_info", b"resource",
+             b"setup_renderer", b"texture_transfer", b"edge", b"sample", b"matches", b"scale", b"depth_test",
+             b"draw", b"update", b"setup_scanout", b"configure"}),
+        "display.c": (
+            {b"scene_display_init", b"scene_display_start_gpu", b"scene_display_lost", b"scene_display_grant",
+             b"scene_display_compose", b"scene_display_call"},
+            gpu | {b"scene_cpu_count", b"scene_space_current", b"scene_space_read", b"scene_space_write",
+                   b"scene_process_current", b"scene_process_parent", b"scene_input_wait_until", b"scene_input_dropped",
+                   b"scene_log_line", b"scene_log_u64", b"scene_key_action", b"scene_text_input_translate",
+                   b"scene_thread_parallel_for"},
+            {b"input", b"present_rows", b"copy_pixels", b"present", b"valid_plane", b"key_value", b"coordinate"}),
         "usb_hid.c": (
             hid, {b"scene_input_push_key", b"key_transition"},
             {b"key", b"sign_extend", b"fields", b"extract", b"normalized", b"repeatable", b"transition"}),
@@ -1324,6 +1365,12 @@ def kernel_c_objects(files: dict[str, bytes], keyboard: dict[str, bytes], *, tes
     # Eight CPU descriptor blocks, each with a 32 KiB ring 0 stack and four 16 KiB ISTs.
     ap_stacks = 8 * (160 + 32768 + 4 * 16384)
     globals_by_unit = {
+        "virtio_gpu.c": {b"pci": 0, b"controlq": 120, b"cursorq": 144, b"fb": 168, b"primary": 208,
+                         b"sequence": 216, b"frame_sent": 224, b"partial_sent": 232, b"depth_capable": 240,
+                         b"depth_ready": 248, b"depth_failed": 256, b"projected": 264, b"reported_width": 272,
+                         b"reported_layers": 280},
+        "display.c": {b"screen": 0, b"firmware": 8, b"gpu": 16, b"owner": 24, b"pending": 32,
+                      b"parallel_reported": 40, b"buffered": 48, b"pointer_x": 88, b"pointer_y": 96},
         "usb.c": {b"host": 0, b"worker": 1112, b"retiring": 1120, b"inputs": 1128, b"keyboard": 2568,
                   b"keys": 2688, b"pointer": 2696, b"debounce": 2704, b"retries": 3224},
         "audio.c": {b"output": 0, b"voices": 112, b"worker": 688, b"online": 696, b"retiring": 704,
@@ -1399,6 +1446,8 @@ def kernel_c_objects(files: dict[str, bytes], keyboard: dict[str, bytes], *, tes
                  "virtio_block.c": 184, "ahci.c": 128, "usb.c": 3296,
                  "drivers/pci.c": 32, "block.c": 96 if test == "block" else 64}
     local_export_calls = {
+        "virtio_gpu.c": {b"scene_virtio_gpu_spatial", b"scene_virtio_gpu_stop"},
+        "display.c": {b"scene_display_init"},
         "keymap.c": {b"scene_key_action", b"scene_key_symbol"},
         "xhci.c": {b"xhci_disable", b"xhci_interrupt_in"},
         "hda.c": {b"hda_stop"},
@@ -1435,15 +1484,32 @@ def kernel_c_objects(files: dict[str, bytes], keyboard: dict[str, bytes], *, tes
     # File-scope arrays have their own symbol. The local threshold table
     # in choose() instead shares a section symbol with the diagnostics.
     readonly_data = {
-        "usb_hid.c": ({}, keyboard["usb_hid.c"], 4, {0, 404}),
+        "virgl.c": ({b"vertex": 0, b"fragment": 59, b"quad_vertex": 356, b"quad_fragment": 466},
+                    pools["virgl.c"], 4, {676}),
+        "usb_hid.c": ({}, pools["usb_hid.c"], 4, {0, 404}),
         "keymap.c": ({b"us_symbols": 0, b"de_symbols": 824, b"de_altgr": 1648, b"ar_symbols": 2060,
-                      b"intl_altgr": 2884, b"latin": 3752}, keyboard["keymap.c"], 4, {3708}),
+                      b"intl_altgr": 2884, b"latin": 3752}, pools["keymap.c"], 4, {3708}),
         "elf.c": ({b"thread_pointer": 0}, struct.pack("<Q", (1 << 47) - 19 * 4096), 8, set()),
         "thread.c": ({b"minimum_priority": 0}, priorities, 4, set()),
         "context.c": ({b"initial_fx": 0}, struct.pack("<H22xI484x", 0x037f, 0x1f80), 16, set()),
         "parallel.c": ({}, b"Parallel worker still executing\0" + priorities, 4, {0, 32}),
     }
     constants = {
+        "display.c": (b"Display copy CPUs: \0Display worker threads joined\0"
+                      b"VirGL lost, continuing on firmware framebuffer\0virtio-gpu: presentation failed\0"),
+        "virtio_gpu.c": (b"virtio-gpu: command timeout \0virtio-gpu: invalid completion for \0"
+                         b"virtio-gpu: rejected response \0virtio-gpu: VirGL GLSL \0SceneOS\0"
+                         b"virtio-gpu: VirGL depth readback mismatch\0virtio-gpu: VirGL near and far depth verified\0"
+                         b"virtio-gpu: VirGL readback mismatch\0virtio-gpu: VirGL perspective frame complete\0"
+                         b"virtio-gpu: VirGL rendered logical width \0virtio-gpu: VirGL composed layers \0"
+                         b"virtio-gpu: reset failed, resources remain pinned\0virtio-gpu: MSI-X ready\0"
+                         b"virtio-gpu: polling ready\0virtio-gpu: scanout width \0virtio-gpu: scanout height \0"
+                         b"virtio-gpu: device released, heap, tables and pages restored\0"
+                         b"virtio-gpu: initialization failed\0virtio-gpu: non-VGA device absent\0"
+                         b"virtio-gpu: recovery MSI-X interrupts \0virtio-gpu: reset recovered, VirGL region replayed\0"
+                         b"virtio-gpu: reset recovered, full scanout restored\0"
+                         b"virtio-gpu: partial VirGL draw and readback complete\0"
+                         b"virtio-gpu: partial transfer and flush complete\0virtio-gpu: first present, MSI-X interrupts \0"),
         "usb.c": (b"USB HID keyboard port: \0USB HID mouse port: \0USB HID absolute pointer port: \0"
                   b"USB detached port: \0USB unsupported or failed port: \0USB keyboard LED state: \0"
                   b"USB input online, MSI-X interrupts: \0USB input controller failed\0"

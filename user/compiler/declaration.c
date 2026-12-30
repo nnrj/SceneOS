@@ -1,3 +1,11 @@
+/* Local enumerators share the block's ordinary namespace and need no
+ * stack space. A local object can hide an outer constant. */
+long enum_constant(long id) {
+    long i = lookup(id);
+    if (i) return local_storage[i] == LOCAL_ENUM ? local_slot[i] : -1;
+    return enumerator[id] ? enum_value[id] : -1;
+}
+
 /* A deliberately bounded integer subset for array sizes. Reject any
  * intermediate value outside the positive signed-int range (zero is
  * allowed before the final check) instead of wrapping the allocation. */
@@ -10,8 +18,8 @@ long extent_expression(long priority) {
     } else if (keyword("sizeof")) n = object_size();
     else if (keyword("_Alignof")) n = type_alignment();
     else if (keyword("offsetof")) n = member_offset();
-    else if (tok == 258 && enumerator[identifier] && !lookup(identifier)) {
-        n = enum_value[identifier];
+    else if (tok == 258 && enum_constant(identifier) >= 0) {
+        n = enum_constant(identifier);
         advance();
     } else {
         if (tok != 256 || number_value < 0 || number_value > 2147483647) diagnostic("invalid array bound");
@@ -48,25 +56,32 @@ long extent_expression(long priority) {
     return n;
 }
 
-/* Named enums with nonnegative int constants use the target's unsigned
- * 32-bit storage. Keep enumerators in the file-scope ordinary namespace. */
+/* Named enums use unsigned 32-bit storage. An anonymous block enum
+ * lives only until the current scope restores the local symbol count. */
 long file_enum;
+long block_enum;
 long enum_type(void) {
     long id = tok == '{' ? 0 : name_token();
+    long in_block = block_enum && !id;
+    block_enum = 0;
     if (!take('{')) {
         if (tag_type[id] != 6) diagnostic("unknown enum");
         return 6;
     }
-    if (tag_type[id] || !file_enum || depth || layout_depth) diagnostic("invalid enum definition");
+    if (tag_type[id] || (!in_block && (!file_enum || depth)) || layout_depth) diagnostic("invalid enum definition");
     if (id) tag_type[id] = 6;
     long n = 0;
     while (1) {
         long item = name_token();
-        if (enumerator[item] || global_type[item]) diagnostic("duplicate enumerator");
+        if (in_block ? lookup(item) > scope : enumerator[item] || global_type[item])
+            diagnostic("duplicate enumerator");
         if (take('=')) n = extent_expression(1);
         if (n > 2147483647) diagnostic("enum value out of range");
-        enum_value[item] = n++;
-        enumerator[item] = 1;
+        if (in_block) local_symbol(item, 2, 0, n++, LOCAL_ENUM);
+        else {
+            enum_value[item] = n++;
+            enumerator[item] = 1;
+        }
         if (take('}')) break;
         need(',');
         if (take('}')) break;
@@ -199,8 +214,50 @@ long array_designator(void) {
     return index;
 }
 
+long byte_string(long t) {
+    return tok == 257 && (t == 1 || t == 5);
+}
+
+/* Store embedded zeros. Only the terminator may fall outside the array.
+ * A standalone read-only string already occupies the tail of the pool. */
+long constant_string(long count, long alignment) {
+    long length = literal_size - number_value;
+    if (length > count + 1) diagnostic("string initializer too long");
+    long at = aligned(number_value, alignment);
+    if (at > 131072 - count) diagnostic("literal pool full");
+    if (at != number_value) {
+        memmove(literal + at, literal + number_value, (size_t)(length > count ? count : length));
+        memset(literal + number_value, 0, (size_t)(at - number_value));
+    }
+    if (length < count) memset(literal + at + length, 0, (size_t)(count - length));
+    literal_size = at + count;
+    return at;
+}
+
+void string_slot(long count, long offset, char *image) {
+    long size = literal_size - number_value;
+    if (size > count + 1) diagnostic("string initializer too long");
+    if (size > count) size = count;
+    if (image) {
+        if (image == literal) clear_targets(offset, count);
+        memcpy(image + offset, literal + number_value, (size_t)size);
+        literal_size = number_value;
+    } else {
+        local_address(-offset);
+        wide(0x89, 0xc7);
+        wide(0x8d, 0x35); /* lea rsi, [rip + literal] */
+        reference(1, number_value);
+        emit(0xb9);
+        displacement(size);
+        pair(0xf3, 0xa4); /* rep movsb */
+    }
+    if (size < count) zero_initializer(offset + size, count - size, image);
+    advance();
+}
+
 void initialize_slot(long t, long count, long offset, char *image) {
-    if (count) {
+    if (count && byte_string(t)) string_slot(count, offset, image);
+    else if (count) {
         need('{');
         long i = 0;
         long bytes = width(t);
@@ -287,7 +344,7 @@ void constant_bytes(long id, long t, long count) {
     if (t != 5 && t != 1) diagnostic("expected constant byte array");
     if (count > 131072 - literal_size) diagnostic("literal pool full");
     long start = literal_size;
-    local_symbol(id, t, count, start, 1);
+    local_symbol(id, t, count, start, LOCAL_LITERAL);
     while (literal_size < start + count) literal_byte(0);
     need('{');
     long i = 0;
@@ -303,10 +360,30 @@ void constant_bytes(long id, long t, long count) {
     }
 }
 
+void static_assertion(void) {
+    need('(');
+    if (!fold_integer(1)) diagnostic("static assertion failed");
+    /* A successful assertion has no run-time string object. */
+    long saved_literals = literal_size;
+    need(',');
+    need(257);
+    literal_size = saved_literals;
+    need(')');
+    need(';');
+}
+
 void declaration(void) {
+    if (keyword("_Static_assert")) {
+        static_assertion();
+        return;
+    }
     long readonly = keyword("static");
     if (readonly && !keyword("const")) diagnostic("expected static const");
+    long is_enum = is_word("enum");
+    block_enum = is_enum;
     long shared = base_type();
+    block_enum = 0;
+    if (is_enum && take(';')) return;
     while (1) {
         long t = pointer_declarator(shared);
         long id = 0;
@@ -315,20 +392,16 @@ void declaration(void) {
         long count = array_length(1);
         t = trailing_dimension(t);
         long init = take('=');
-        if (readonly && count && tok == 257 && init && (t == 1 || t == 5)) {
-            long length = literal_size - number_value;
-            if (count < 0) count = length;
-            if (length > count + 1) diagnostic("string initializer too long");
-            if (count > 131072 - number_value) diagnostic("literal pool full");
-            local_symbol(id, t, count, number_value, 1);
-            while (literal_size < number_value + count) literal_byte(0);
+        if (readonly && count && init && byte_string(t)) {
+            if (count < 0) count = literal_size - number_value;
+            local_symbol(id, t, count, constant_string(count, 1), LOCAL_LITERAL);
             advance();
             if (!take(',')) break;
             continue;
         }
         if (count < 0) {
             if (!init) diagnostic("missing array initializer");
-            count = inferred_count();
+            count = byte_string(t) ? literal_size - number_value : inferred_count();
         }
         if (readonly) {
             if (!count || !init) diagnostic("expected constant byte array");
@@ -340,7 +413,7 @@ void declaration(void) {
                 if (count > (131072 - start) / width(t)) diagnostic("literal pool full");
                 if (literal_alignment < alignment_of(t)) literal_alignment = alignment_of(t);
                 while (literal_size < start) literal_byte(0);
-                local_symbol(id, t, count, start, 1);
+                local_symbol(id, t, count, start, LOCAL_LITERAL);
                 literal_size += count * width(t);
                 initialize_slot(t, count, start, literal);
             }
@@ -363,7 +436,7 @@ long loop_top;
 void statement(void);
 
 long local_declaration(void) {
-    return type_start() || is_word("static");
+    return type_start() || is_word("static") || is_word("_Static_assert");
 }
 
 void block(void) {
@@ -998,8 +1071,8 @@ uint64_t fold_integer(long priority) {
     } else if (keyword("_Alignof")) {
         n = (uint64_t)type_alignment();
         t = 7;
-    } else if (tok == 258 && enumerator[identifier]) {
-        n = (uint64_t)enum_value[identifier];
+    } else if (tok == 258 && enum_constant(identifier) >= 0) {
+        n = (uint64_t)enum_constant(identifier);
         advance();
     } else {
         if (tok != 256) diagnostic("expected integer initializer");
@@ -1080,6 +1153,12 @@ void global_initializer(long id, long t, long readonly, long alignment) {
     if (aggregate(t) && flexible[t]) diagnostic("initialized flexible struct");
     if (readonly) {
         if (literal_alignment < alignment) literal_alignment = alignment;
+        if (array_value[id] && byte_string(t)) {
+            readonly_symbol[id] = 1;
+            address[id] = constant_string(bytes, alignment);
+            advance();
+            return;
+        }
         long start = aligned(literal_size, alignment);
         if (start > 131072 - bytes) diagnostic("literal pool full");
         while (literal_size < start) literal_byte(0);
@@ -1111,15 +1190,7 @@ void compile(void) {
     while (tok) {
         locals = 0;
         if (keyword("_Static_assert")) {
-            need('(');
-            if (!fold_integer(1)) diagnostic("static assertion failed");
-            /* A successful assertion has no run-time string object. */
-            long saved_literals = literal_size;
-            need(',');
-            need(257);
-            literal_size = saved_literals;
-            need(')');
-            need(';');
+            static_assertion();
             continue;
         }
         if (keyword("typedef")) {
@@ -1172,7 +1243,7 @@ void compile(void) {
                 long init = !external && take('=');
                 if (count < 0) {
                     if (!init) diagnostic("missing array initializer");
-                    count = inferred_count();
+                    count = byte_string(t) ? literal_size - number_value : inferred_count();
                 }
                 if (global_type[id] && (global_type[id] != t || array_value[id] != count || tls_value[id] != per_thread))
                     diagnostic("conflicting global type");

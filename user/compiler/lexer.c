@@ -117,14 +117,11 @@ void literal_byte(long value) {
     literal_size = literal_size + 1;
 }
 
-/* Token 256 is an integer, 257 a string, 258 an identifier. Operators
- * pack up to three ASCII characters, least significant byte first. */
-void advance(void) {
+long skip_trivia(void) {
     long c = 0;
     while (1) {
         c = source[cursor];
         if (c == ' ' || c == '\r' || c == '\t' || c == '\n') {
-            if (c == '\n') line_no = line_no + 1;
             cursor = cursor + 1;
         } else if (c == '/' && source[cursor + 1] == '/') {
             while (source[cursor] && source[cursor] != '\n') cursor = cursor + 1;
@@ -138,6 +135,13 @@ void advance(void) {
             cursor = cursor + 2;
         } else break;
     }
+    return c;
+}
+
+/* Token 256 is an integer, 257 a string, 258 an identifier. Operators
+ * pack up to three ASCII characters, least significant byte first. */
+void advance(void) {
+    long c = skip_trivia();
     if (c || cursor) {
         long location = source_line[c ? cursor : cursor - 1];
         line_no = location & 262143;
@@ -193,9 +197,14 @@ void advance(void) {
         tok = 256;
     } else if (c == '"') {
         number_value = literal_size;
-        while (source[cursor] != '"') literal_byte(escaped());
+        /* Adjacent strings form one array, even across comments or lines. */
+        do {
+            while (source[cursor] != '"') literal_byte(escaped());
+            ++cursor;
+            if (skip_trivia() != '"') break;
+            ++cursor;
+        } while (1);
         literal_byte(0);
-        cursor = cursor + 1;
         tok = 257;
     } else if ((d == '=' && (c == '=' || c == '!' || c == '<' || c == '>' ||
         c == '+' || c == '-' || c == '/' || c == '*' || c == '%' || c == '&' || c == '|' || c == '^')) ||

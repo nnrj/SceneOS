@@ -309,7 +309,11 @@ long primary(void) {
         return result;
     }
     if (i) {
-        if (local_constant[i]) {
+        if (local_storage[i] == LOCAL_ENUM) {
+            constant(local_slot[i]);
+            return 2;
+        }
+        if (local_storage[i] == LOCAL_LITERAL) {
             wide(0x8d, 5);
             reference(1, local_slot[i]);
         } else local_address(local_slot[i]);

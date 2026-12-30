@@ -1873,6 +1873,28 @@ python tools/scenectl.py smoke --mouse --timeout 10
 - 接续显示与 GPU。原版 VirGL 依赖宏续行、相邻字符串、函数内匿名枚举和静态断言，
   virtio-gpu 还使用嵌套结构内字符数组的字符串初值。
 
+## 2026-12-31 自举显示服务、virtio-gpu 与 VirGL
+
+- 机内编译普通内核的 61/72 个 C 目标和全部 7 个汇编目标，清单 72 项。
+  剩余宿主对象为入口、Limine、四份文件系统和五份进程与系统调用源码。
+  支持反斜杠续行、相邻字符串、块内枚举和静态断言、自动与静态字节数组的字符串初值。
+  字符数组覆盖内嵌零、恰好放下正文、尾部填零、嵌套字段和对齐。
+- 独立 SDK 构建与 Dev、Release 两次自举的 61 个普通 C 目标、8 个变体逐字节一致。
+  从 Clang 分别提取 4 个着色器文本和 6 个索引，检查完整 700 字节和两字节对齐间隙。
+  每套另对键盘、着色器和索引修改 25 个位置，错换普通和测试目标，均拒绝。
+- `build/verify/vgl-20261230/gpu-strings1.log`、`gpu-seed1.log`、`gpu-stress2.log`、
+  `gpu-stress3.log`、`gpu-dev1.log` 和 `gpu-rel1.log`。Dev virtio-blk 38 次启动，
+  Release 双核 AHCI 开启 `--toolchain-virgl` 共 40 次。每套含 192 项编译诊断、31 轮
+  LLD 专项、两种时钟下的 COM1、PS/2 和 USB 桌面、中文文件读回。二维显示在 PIC
+  下首次显示与复位后中断数为 0/0，普通机内内核的 MSI-X 计数为 8/6。
+  VirGL 窗口合成到 11 层，USB 轮在复位前后均通过深度遮挡，MSI-X 为 24/42。
+  PS/2 轮断开渲染器后资源保持锁定，回退固件显示，关闭原窗口并重新打开终端计算。
+- Windows ANGLE 两轮各输出两条已知 `texImage2D 0x00000501` 诊断。Dev TCG 的 DIVSD #XM
+  与 LDMXCSR #GP 仍有已知告警。Release WHPX 进程测试两轮均严格通过。Linux Mesa CI、
+  KVM 和真机未运行。
+- 接续 FAT32 和 VFS。原始源码需要双 L 后缀、块内静态只读数组的默认清零、
+  可写对象指针的绝对重定位，并保留文件系统和 Shell 各自的观测代码。
+
 ## 建议下一步
 
 交互目标已达到。M1 初版完成，保留 M2 及以后未完项，并发审计随新模块持续更新。

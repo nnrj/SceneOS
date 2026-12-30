@@ -104,9 +104,20 @@ long argument_end(long p, long end) {
 }
 
 long comment;
+/* A 128 KiB file can contain at most 65536 backslash-LF pairs.
+ * Directives process any nested include before we begin the next line. */
+int splice_at[65536];
+long splice_count;
 void expand(long p, long end, long depth_, long binding) {
     if (depth_ > 24) diagnostic("macro expansion limit");
+    long splice = 0;
     while (p < end) {
+        if (!depth_) {
+            while (splice < splice_count && p >= splice_at[splice]) {
+                ++line_no;
+                ++splice;
+            }
+        }
         char c = raw[p];
         if (comment) {
             if (c == '*' && p + 1 < end && raw[p + 1] == '/') {
@@ -449,17 +460,37 @@ void preprocess(char *path, long header) {
     read_source(path);
     long end = raw_end;
     while (p < end) {
+        /* Compact just this logical line in place. Keep the raw byte
+         * budget, macro spans and offsets of later lines unchanged. */
         long q = p;
-        while (q < end && raw[q] != '\n') {
-            if (!raw[q]) diagnostic("zero byte in source");
-            q = q + 1;
+        long next = p;
+        long physical = line_no;
+        splice_count = 0;
+        while (next < end) {
+            char c = raw[next++];
+            if (c == '\n') break;
+            if (!c) {
+                line_no = physical;
+                diagnostic("zero byte in source");
+            }
+            if (c == '\\') {
+                long eol = next;
+                if (eol < end && raw[eol] == '\r') ++eol;
+                if (eol < end && raw[eol] == '\n') {
+                    next = eol + 1;
+                    splice_at[splice_count++] = (int)q;
+                    ++physical;
+                    continue;
+                }
+            }
+            raw[q++] = c;
         }
         long start = blanks(p, q);
         if (!comment && start < q && raw[start] == '#') directive(start + 1, q, base);
         else if (enabled) expand(p, q, 0, 0);
         append_source('\n');
-        p = q + 1;
-        line_no = line_no + 1;
+        p = next;
+        line_no = physical + 1;
     }
     if (conditional_depth != base) diagnostic("unterminated conditional");
     if (comment) diagnostic("unterminated comment");

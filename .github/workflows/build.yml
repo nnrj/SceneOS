@@ -385,11 +385,15 @@ jobs:
       - name: Check aligned objects and sparse initializers against Clang
         run: clang -target x86_64-unknown-none-elf -ffreestanding -Iinclude -Iuser/include -fsyntax-only -Wall -Wextra -Werror -Wno-unevaluated-expression user/compiler/tests/layout.c
 
-      - name: Check guest PCI, disks, network, HDA mixing and xHCI input with virtio-blk boots
+      - name: Check guest PCI, disks, network, HDA mixing, xHCI input and 2D scanout with virtio-blk
         run: python3 tools/scenectl.py smoke --toolchain --virtio-disk --timeout 480
 
-      - name: Check guest disk, network, HDA and USB polling, keyboard tables and process switching with AHCI boots
-        run: python3 tools/scenectl.py smoke --preset release --toolchain --cpus 2 --lapic-scheduler --ahci-disk --timeout 480
+      - name: Verify guest-linked AHCI boots, device polling, keyboard and shader tables and VirGL recovery
+        env:
+          SCENEOS_VIRGL_DISPLAY: sdl
+          SDL_VIDEODRIVER: x11
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: xvfb-run -a python3 tools/scenectl.py smoke --preset release --toolchain --toolchain-virgl --cpus 2 --lapic-scheduler --ahci-disk --timeout 480
 
       - name: Verify the ABI, historical binaries, TLS, RELRO, dynamic dependencies and pipelines
         run: python3 tools/scenectl.py smoke --shell --timeout 45

@@ -278,6 +278,18 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
             ('void f(long x){__asm__ volatile ("outl %0, %1"::"a"(x),"Nd"(2));}', "expected 32-bit input"),
             ('void f(int x){__asm__ volatile ("outl %0, %1"::"a"(x),"Nd"(2):"cc");}', "unsupported asm clobber"),
             ('void f(void){static const char s[2]="abc";}', "string initializer too long"),
+            ('char s[2]="a" "bc";', "string initializer too long"),
+            ('static const char s[2]="a" "bc";', "string initializer too long"),
+            ('void f(void){char s[2]="ab" "c";}', "string initializer too long"),
+            ('struct s{char a[2];};struct s v={.a="xyz"};', "string initializer too long"),
+            ('void f(void){char a[2][2]={"x","abc"};}', "string initializer too long"),
+            ('void f(void){enum { X=1, X=2 };}', "duplicate enumerator"),
+            ('void f(int n){enum { n=2 };}', "duplicate enumerator"),
+            ('void f(void){enum { X=2147483647, Y };}', "enum value out of range"),
+            ('void f(void){enum { X=2 };_Static_assert(X==3,"wrong");}', "static assertion failed"),
+            ('int f(void){{enum { X=1 };}return X;}', "unknown variable"),
+            ('enum {X=4};void f(int X){_Static_assert(X==4,"hidden");}', "expected integer initializer"),
+            ('int f(void){enum {X=2}; X=1; return X;}', "assignment requires an object"),
             ('void f(int x){__asm__ volatile ("cpuid" : "=b"(x));}', "expected 32-bit output constraint"),
             ('void f(long x){__asm__ volatile ("cpuid":"+a"(x));}', "expected 32-bit output"),
             ('void f(long x){__asm__ volatile ("rdmsr":"=a"(x));}', "expected 32-bit output"),
@@ -379,6 +391,10 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
         check("pkg install /data/demo.spk\r", "demo 1")
         check("pkg run demo\r", "nested source verified")
         reject("cc /share/demo/err.c /data/bad.spk demo 1", "unknown variable", "/share/demo/sub/error.h:2 ")
+        reject("cc -c /share/demo/splice.c /data/bad.o -ffreestanding", "unknown variable", "/share/demo/splice.c:2 ")
+        check("cc /share/demo/cont.c /data/exact.spk exact 1\r", "Compiled native package")
+        check("pkg install /data/exact.spk\r", "exact 1")
+        check("pkg run exact\r", "exact arrays verified")
         check("echo 'int private_api(void);' > /data/local.h\r", "")
         check("echo '#include \"local.h\"' > /data/local.c\r", "")
         check("echo 'int main(void){return private_api();}' >> /data/local.c\r", "")

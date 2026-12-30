@@ -148,8 +148,8 @@ for this build. With all listed output paths free, run
 and leaves `/data/kernel.elf` on disk. Boot files stay untouched. A failed
 command stops the script and leaves earlier successful objects in place.
 
-The script assembles seven objects, compiles 58 original C sources and runs
-`cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 71 ordered
+The script assembles seven objects, compiles 61 original C sources and runs
+`cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 72 ordered
 input paths with `cat /share/sdk/kernel.rsp`. The linker accepts a mix of direct
 paths and lists under the [input limits](../api/runtime-linking.md).
 To try the C steps individually on an empty disk, use these commands.
@@ -214,6 +214,9 @@ cc -c /share/sdk/src/kernel/drivers/input/usb_hid.c /data/usbhid.o -ffreestandin
 cc -c /share/sdk/src/kernel/drivers/usb.c /data/usb.o -ffreestanding
 cc -c /share/sdk/src/kernel/drivers/xhci.c /data/xhci.o -ffreestanding
 cc -c /share/sdk/src/text/keymap.c /data/keymap.o -ffreestanding
+cc -c /share/sdk/src/kernel/drivers/virgl.c /data/virgl.o -ffreestanding
+cc -c /share/sdk/src/kernel/drivers/virtio_gpu.c /data/vgpu.o -ffreestanding
+cc -c /share/sdk/src/kernel/graphics/display.c /data/display.o -ffreestanding
 ```
 
 This mode skips implicit user headers. Angle brackets first search
@@ -262,8 +265,10 @@ and absent from a default boot.
   User links report malformed objects by path and whole-program errors as `cc link`.
   Each file may occupy up to 128 KiB. Raw input, including headers and predefined
   macro values, must stay under 256 KiB. Expanded source may occupy up to 256 KiB.
-- Function-like macros accept one to twelve named parameters. Single-line arguments
-  support nested parentheses, forwarding and reordering. Commas in character and string
+- C splices a backslash immediately followed by LF or CRLF before expansion. The raw
+  byte budget and subsequent line numbers are preserved. Function-like macros accept
+  one to twelve named parameters on a logical line. Arguments support nested
+  parentheses, forwarding and reordering. Commas in character and string
   literals do not split arguments. Empty arguments, comments in arguments, variadic
   parameters, stringification and token pasting are unsupported.
 - `#include "sub/local.h"` resolves relative to the file containing the directive.
@@ -320,6 +325,11 @@ and absent from a default boot.
   Byte arrays also accept strings. The compiler accepts anonymous structures
   and enums, comma-separated declarations, `static inline` and `static _Noreturn`
   functions, and comma-separated expressions in the iteration part of a `for` loop.
+- Adjacent string literals concatenate. Local, file-scope and member byte arrays
+  preserve embedded zeros. An inferred length includes the final zero. A fixed array
+  may omit just that terminator, and any remaining space is zero-filled. Anonymous
+  block enums can use `sizeof`. Local objects can hide outer enumerators. Static
+  assertions also work inside blocks.
 - Freestanding code accepts `__asm__ volatile` for `pause`, `inb/inw/inl` and
   `outb/outw/outl`. The `Nd` port operand uses DX and the data operand uses
   AL, AX or EAX. It also supports the kernel's
@@ -440,8 +450,8 @@ single evaluation of the `+a` output address.
 Check union layout, evaluation of just the selected branch and the independence
 of the returned record. Check single-zero initializers for arrays of records and rows,
 all six fence orders and the neighbors of failed 8- and 16-bit compare operands.
-Verify 180 compiler diagnostics and eight list failures.
-Inspect symbols and relocations in all 58 C objects, firmware signatures, read-only
+Verify 192 compiler diagnostics and eight list failures.
+Inspect symbols and relocations in all 61 C objects, firmware signatures, read-only
 TLS address and alignment, and zero-filled data. Later boots check monotonic progress,
 PCI ECAM, MADT discovery, IRQ registration and all requested CPUs online.
 For a second link combine multiple lists and direct paths. Include the
@@ -465,7 +475,8 @@ must match the independently generated host reference byte for byte.
 Compile HID and keymap sources separately with Clang without optimization. Reorder
 the nine named arrays into guest order and compare all 4,620 bytes, including empty
 entries, modifier keys, keypad navigation and composed letters.
-For boots three through thirty-two, LLD links the guest C and assembly objects with
+Compare all 700 bytes of the four VirGL shaders, padding and six triangle indices.
+For boots three through thirty-three, LLD links the guest C and assembly objects with
 the original kernel tests. Keep test files with the same basenames as production
 sources. Check reservations, bitmap placement, aligned allocation, fragmentation,
 exhaustion and recovery. Boot four checks shared kernel branches, rollback,
@@ -511,10 +522,16 @@ Ordinary boots use `audio.o` without the test instrumentation.
 Boot 32 uses `intspic.o`, CF8/CFC, a USB keyboard and a relative mouse. Disable
 i8042, unplug and reconnect each device separately and require zero MSI-X interrupts
 on all three announcements.
-Boots thirty-three through thirty-six reuse the guest's `bin/scene-kernel-native.elf` and
+Boot 33 tests the 2D virtio-gpu desktop with the same PIC and PCI ports, using
+PS/2 input and checking full scanout restoration after reset.
+Boots thirty-four through thirty-eight reuse the guest's `bin/scene-kernel-native.elf` and
 `bin/initramfs-native.cpio`. Remove the Q35 HPET and check the TSC frequency
 against the PIT measurement. Restore HPET and check for a stable clock.
 Both boots test COM1 IRQ4 input, pipes and shell respawn. Then exercise
 windows, Terminal, pinyin and Chinese FAT32 paths with PS/2 and USB input
-separately. The remaining 14 kernel C objects, some programs and the outer
+separately. Boot 38 adds USB and virtio-gpu, requiring MSI-X on initial display and
+after reset. On a host with OpenGL, add `--toolchain-virgl` to `--toolchain` for two
+more boots with the same kernel and archive. Exercise eight previews during reset
+and verify firmware display fallback on renderer loss.
+The remaining 11 kernel C objects, some programs and the outer
 boot media still require host tools.

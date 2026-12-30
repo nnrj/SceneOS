@@ -570,7 +570,8 @@ long local_id[1024];
 long local_type[1024];
 long local_slot[1024];
 long local_array[1024];
-char local_constant[1024];
+enum { LOCAL_STACK, LOCAL_LITERAL, LOCAL_ENUM };
+char local_storage[1024];
 long return_address_slot;
 long locals;
 long scope;
@@ -594,18 +595,18 @@ long reserve_local(long t, long count) {
     return frame;
 }
 
-void local_symbol(long id, long t, long count, long slot, long readonly) {
+void local_symbol(long id, long t, long count, long slot, long storage) {
     if (locals >= 1023 || lookup(id) > scope) diagnostic("duplicate or excessive local");
     locals = locals + 1;
     local_id[locals] = id;
     local_type[locals] = t;
     local_array[locals] = count;
-    local_constant[locals] = (char)readonly;
+    local_storage[locals] = (char)storage;
     local_slot[locals] = slot;
 }
 
 void local(long id, long t, long count) {
-    local_symbol(id, t, count, reserve_local(t, count), 0);
+    local_symbol(id, t, count, reserve_local(t, count), LOCAL_STACK);
 }
 
 long expression(long priority);

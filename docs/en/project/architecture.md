@@ -260,6 +260,10 @@ The guest-built [xHCI driver](../../../kernel/src/drivers/xhci.c) issues a memor
 after publishing transfers. The [USB service](../../../kernel/src/drivers/usb.c) handles
 hotplug and keyboard LEDs. The [HID decoder](../../../kernel/src/drivers/input/usb_hid.c)
 produces key and pointer events. USB and PS/2 share the [keymap](../../../common/text/keymap.c).
+The guest-built [display service](../../../kernel/src/graphics/display.c) and
+[virtio-gpu driver](../../../kernel/src/drivers/virtio_gpu.c) retain the desktop interface.
+[VirGL](../../../kernel/src/drivers/virgl.c) stores fixed shaders in read-only data.
+Block enums compute command offsets and static assertions check buffer capacity.
 The [kernel linker](../../../user/compiler/kernel.c) reads an
 ordered list of these objects, guest assembly and the remaining host objects.
 It groups input snapshots in shared allocations and uses the same bytes in both

@@ -924,6 +924,8 @@ def disk_options(image: Path, serial: str, kind: str, slow: bool = False, *,
 
 
 def command_smoke(arguments: argparse.Namespace) -> None:
+    if arguments.toolchain_virgl and not arguments.toolchain:
+        raise SceneCtlError("--toolchain-virgl requires --toolchain")
     console = arguments.console or arguments.headless
     gpu_loss = arguments.gpu_fallback == "loss" and not arguments.virgl
     desktop_test = (arguments.desktop or arguments.windows or arguments.file_manager
@@ -2038,35 +2040,41 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             raise SceneCtlError("missing guest-linked kernel")
         if not after.get("CHECK.ELF") or not after.get("EMPTY.O") or not after.get("TABLE.O"):
             raise SceneCtlError("missing boundary kernel link")
-        keyboard = toolchain_check.keyboard_tables(build_directory, find_tool("clang"))
-        native_c = toolchain_check.kernel_c_objects(after, keyboard)
+        pools = toolchain_check.reference_tables(build_directory, find_tool("clang"))
+        native_c = toolchain_check.kernel_c_objects(after, pools)
         toolchain_check.link_kernel(build_directory, units, linker, after["CHECK.ELF"],
                                     native_c, extra=(after["TABLE.O"], after["EMPTY.O"]))
         shutil.copy2(serial_log, build_directory / "toolchain-second-boot.log")
         # These instrumentation builds keep the normal guest objects but
         # require a fresh LLD link with the original CMake test harnesses.
-        variants = {name: toolchain_check.kernel_c_objects(after, keyboard, test=name)
+        variants = {name: toolchain_check.kernel_c_objects(after, pools, test=name)
                     for name in toolchain_check.TEST_OBJECTS}
         for label in ("physical", "address-space", "heap", "threads", "thread-preempt",
                       "thread-idle", "smp", "process", "programs", "thread-wait", "text-input",
                       "exception", "page-fault", "thread-guard", "pic", "lapic-timer",
                       "pci", "pci-ports", "block-ata", "block-virtio", "block-ahci",
                       "block-virtio-pic", "block-ahci-pic", "network-virtio", "network-e1000",
-                      "network-virtio-pic", "network-e1000-pic", "audio", "audio-pic", "usb-pic"):
+                      "network-virtio-pic", "network-e1000-pic", "audio", "audio-pic", "usb-pic", "gpu-pic"):
             # Several boots share one instrumented object. Keep all other
             # production units, including the PCI bus driver, unchanged.
             family, _, device = label.partition("-")
-            test = family if family in ("block", "network", "pci", "audio", "usb") else label
-            flags = ["--pic", "--thread-preempt"] if test == "pic" else ["--" + test]
-            if test == "usb":
+            devices = ("block", "network", "pci", "audio", "usb", "gpu")
+            test = family if family in devices else label
+            if test == "pic":
+                flags = ["--pic", "--thread-preempt"]
+            elif test == "usb":
                 flags = ["--desktop", "--usb", "mouse"]
+            elif test == "gpu":
+                flags = ["--desktop", "--virtio-gpu"]
+            else:
+                flags = ["--" + test]
             if test == "network":
                 flags.extend(("--net", device.removesuffix("-pic")))
             if label == "pci-ports":
                 flags.append("--pci-ports")
             if label.endswith("-pic"):
                 flags.extend(("--pic", "--pci-ports"))
-            minimum = 2 if test in ("pci", "block", "network", "audio", "usb") else 1
+            minimum = 2 if test in devices else 1
             if label in ("smp", "block-ata", "network-virtio", "audio"):
                 minimum = 4
             stress = parser().parse_args(["smoke", "--preset", arguments.preset, *flags,
@@ -2102,8 +2110,15 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         # disables i8042, so it cannot cover the PS/2 or COM1 receive paths.
         # Remove the HPET device on the first COM1 boot to test runtime fallback
         # without recompiling the guest kernel with a different configuration.
-        for label, flags in (("tsc", ["--console"]), ("serial", ["--console"]),
-                             ("ps2", ["--desktop"]), ("usb", ["--desktop", "--usb"])):
+        boots = [("tsc", ["--console"]), ("serial", ["--console"]),
+                 ("ps2", ["--desktop"]), ("usb", ["--desktop", "--usb"]),
+                 ("gpu", ["--desktop", "--virtio-gpu", "--usb"])]
+        # Neither the ordinary compiler bootstrap nor 2D scanout needs a
+        # host OpenGL context. The CI graphics job provides one via Mesa.
+        if arguments.toolchain_virgl:
+            boots.extend([("virgl", ["--windows", "--virgl", "--usb"]),
+                          ("virgl-loss", ["--windows", "--virgl", "--gpu-fallback", "loss"])])
+        for label, flags in boots:
             native = parser().parse_args(["smoke", "--preset", arguments.preset, *flags,
                                           "--cpus", str(arguments.cpus), "--timeout", str(arguments.timeout)])
             native.disk = arguments.disk
@@ -2117,7 +2132,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             native.guest_archive = after["BOOT.CPI"]
             command_smoke(native)
             shutil.copy2(serial_log, build_directory / f"toolchain-{label}-boot.log")
-        print("Guest-linked kernel and guest newc archive passed TSC/HPET, COM1, PS/2 and USB interaction")
+        print("Guest-linked kernel and guest newc archive passed TSC/HPET, COM1, PS/2, USB and virtio-gpu" +
+              (", VirGL reset and renderer loss" if arguments.toolchain_virgl else ""))
         return
     if arguments.packages or arguments.files or arguments.settings:
         if arguments.packages:
@@ -2235,6 +2251,8 @@ def parser() -> argparse.ArgumentParser:
     )
     smoke.add_argument("--preset", choices=("dev", "release"), default="dev")
     add_device_arguments(smoke)
+    smoke.add_argument("--toolchain-virgl", action="store_true",
+                       help="extend --toolchain with VirGL window reset and loss tests using host OpenGL")
     smoke.add_argument("--gpu-fallback", choices=("memory", "firmware", "loss"),
                        help="limit GPU memory with --headless, keep VGA or lose the live GPU with --desktop, "
                             "or lose VirGL with --settings or --windows")

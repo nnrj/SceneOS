@@ -306,13 +306,59 @@ static int check_hardware(void) {
     return 0;
 }
 
+#define JOINED(x,y) ((x) + \
+    (y))
+#define CAPTION "Sc" /* adjacent */ "ene" \
+    "OS"
+enum { TITLE_SIZE = 15 };
+struct caption {
+    uint8_t marker;
+    char name[8];
+    uint8_t end;
+};
+static const char prefix[] = "a";
+static _Alignas(16) const char caption[] = CAPTION;
+static const struct caption fixed = {0x5a, "A\0" "BC", 0xa5};
+static char writable[5] = "x" "y";
+static const char lines[][4] = {"a" "b", "123"};
+
+static int check_strings(void) {
+    char partial[] = "a\0" "b";
+    char exact[3] = "a" "b";
+    uint8_t bytes[6] = "xy";
+    struct caption item = {.marker = 7, .name = CAPTION, .end = 9};
+    enum { TITLE_SIZE = sizeof(item.name), LAST = TITLE_SIZE - 1, MORE };
+    _Static_assert(TITLE_SIZE == JOINED(3, 5) && MORE == 8, "local " "constant");
+    _Static_assert(sizeof("a" "b") == 3 && sizeof(caption) == 8, "adjacent length");
+    if (sizeof(partial) != 4 || partial[1] || partial[2] != 'b' || partial[3] ||
+            sizeof(exact) != 3 || exact[1] != 'b' || exact[2] || bytes[1] != 'y' || bytes[5]) return 54;
+    if (prefix[1] || ((uintptr_t)caption & 15U) || fixed.marker != 0x5a || fixed.end != 0xa5 ||
+            fixed.name[1] || fixed.name[2] != 'B' || fixed.name[7] ||
+            writable[1] != 'y' || writable[4] || lines[0][3] || lines[1][2] != '3' || lines[1][3]) return 55;
+    writable[4] = 9;
+    if (item.name[LAST]) return 59;
+    if (writable[4] != 9 || item.marker != 7 || item.end != 9 ||
+            caption[6] != 'S' || caption[LAST]) return 56;
+    for (unsigned i = 0; i < TITLE_SIZE; ++i) if (item.name[i] != caption[i]) return 57;
+    {
+        enum { LAST = 3, LIMIT = LAST + 1 };
+        int a[LIMIT] = {[LAST] = 42};
+        _Static_assert(sizeof(a) == 16, "inner size");
+        if (a[3] != 42) return 58;
+    }
+    return LAST == 7 ? 0 : 59;
+}
+
+_Static_assert(TITLE_SIZE == 15, "outer scope");
+
 int puts(const char *text);
 
 int main(void) {
     static const char literal[] = "ab\b", padded[6] = "ab", exact[3] = "xy";
     if (sizeof(literal) != 4 || literal[2] != 8 || literal[3] ||
             padded[5] || sizeof(exact) != 3 || exact[1] != 'y') return 18;
-    int error = check_atomic();
+    int error = check_strings();
+    if (!error) error = check_atomic();
     if (!error) error = check_bits();
     if (!error) error = check_workers();
     if (!error) error = check_stacks();
