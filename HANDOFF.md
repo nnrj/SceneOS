@@ -1651,6 +1651,24 @@ python tools/scenectl.py smoke --mouse --timeout 10
 - 后续接续普通可写初始化数据、内核堆和输入队列。保持原始内核源码、重定位检查和
   自举重启验收，保留尚未消除的宿主依赖。
 
+## 2026-12-30 可写初值、内核堆、输入及启动归档索引自举
+
+- 机内 cc 为文件级整数生成可写 `.data`，用户链接器处理局部、跨文件和直接编译的
+  可写初值。PIE 将其放在 RELRO 页之后，静态 ELF 将其放在可写段首部，尾部补齐后再放 BSS。
+  新增八进制整数、嵌套成员指定初始化，73 组错误输入被拒绝。保留 TLS 显式初值限制。
+- 新增原版 `heap.c`、`input.c`、`initramfs.c`、`text_input.c`。普通内核共
+  28/72 个机内 C 目标、全部 7 个汇编目标、44 个宿主 C 目标，清单共 49 项。
+- `build/verify/vgl-20261230/data-seed1.log`、`data-stress1.log`、`data-dev1.log`、
+  `data-rel1.log` 通过。初代和两套自举的 28 个目标逐字节一致。静态和 PIE 反序链接后
+  核对所有初值与对齐，运行验证读写、跨文件共享、同名私有符号和 TLS。
+- Dev virtio-blk 及双核 Release LAPIC AHCI 各 12 次启动。第三至八次为 LLD 链接的
+  专项内核，在 heap、thread-idle、smp 后加 programs、thread-wait 和 text-input。
+  `toolchain-programs-boot.log` 覆盖归档满容量及回滚，`toolchain-thread-wait-boot.log`
+  覆盖输入订阅与唤醒，`toolchain-text-input-boot.log` 覆盖 PS/2 文本。最后四次仍从机内
+  内核和归档启动。Linux CI 未运行。
+- 接续原版 ELF 加载器和私有区域，补齐调用参数与常量表达式所需能力。继续核对内核、
+  应用及启动归档，保持普通启动和键鼠桌面。
+
 ## 建议下一步
 
 交互目标已达到。M1 初版完成，保留 M2 及以后未完项，并发审计随新模块持续更新。

@@ -160,7 +160,7 @@ void advance(void) {
             cursor = cursor + 1;
             radix = 16;
             if (hex_value(source[cursor]) >= 16) diagnostic("expected hex digit");
-        } else if (c == '0' && digit(d)) diagnostic("octal numbers unsupported");
+        } else if (c == '0' && digit(d)) radix = 8;
         while ((uint64_t)hex_value(source[cursor]) < radix) {
             uint64_t x = (uint64_t)hex_value(source[cursor]);
             if (bits > ((uint64_t)-1 - x) / radix) diagnostic("integer overflow");
@@ -175,10 +175,11 @@ void advance(void) {
             suffix_u = 1;
             ++cursor;
         }
+        if (radix == 8 && digit(source[cursor])) diagnostic("invalid octal digit");
         if (bits > 9223372036854775807 && !suffix_u && radix == 10) diagnostic("integer overflow");
         if (suffix_u) integer_type = suffix_l || bits > 4294967295 ? 7 : 6;
         else if (!suffix_l && bits <= 2147483647) integer_type = 2;
-        else if (!suffix_l && radix == 16 && bits <= 4294967295) integer_type = 6;
+        else if (!suffix_l && radix != 10 && bits <= 4294967295) integer_type = 6;
         else integer_type = bits > 9223372036854775807 ? 7 : 3;
         number_value = (long)bits;
         if (letter(source[cursor])) diagnostic("invalid integer suffix");

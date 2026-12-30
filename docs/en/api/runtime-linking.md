@@ -74,7 +74,8 @@ archive. `pkg run` uses the search order above.
 an optional `PT_TLS`. Linked images omit the section table. The entry is `main`. The header, dynamic symbols, single-bucket
 SysV hash, relocations and strings are read-only. Code uses RIP-relative
 addressing. RELRO seals the dynamic table and GOT in the first writable page
-after binding. Zero-filled pages follow for globals. The package pins the system
+after binding. Initialized data follows RELRO, padded to a page boundary,
+then zero-filled globals. The package pins the system
 `scene-c@1` and resolves functions with GLOB_DAT. Calls used only inside
 `sizeof` emit no code, relocations or new imports.
 
@@ -89,8 +90,12 @@ All references must resolve within the input objects.
 `cc -c` and `cc -a` produce little-endian ELF64 AMD64 ET_REL. The [linker](../../../user/compiler/object.c)
 checks section headers, file spans, symbol names and binding groups, relocation
 sites and targets. Each file is limited to 2560 KiB, 64 sections and 4097 symbols
-including null entries. It combines executable `.text`, read-only `.rodata` and
-zero-filled `.bss` with alignments up to 4096. Zero-filled `.tbss` allows alignment
+including null entries. It combines executable `.text`, read-only `.rodata`,
+initialized writable `.data` and zero-filled `.bss` with alignments up to 4096.
+The compiler emits little-endian integers with natural object alignment in
+an eight-byte-aligned `.data`. User links allow 128 KiB of initialized data
+including inter-object padding and use RIP-relative references.
+Zero-filled `.tbss` allows alignment
 up to 8. The linker accepts section and file-local
 symbols, global functions and objects and untyped NASM code definitions.
 For kernel entry tables the assembler can also produce `.rela.rodata`. Each

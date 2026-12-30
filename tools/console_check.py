@@ -227,6 +227,13 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
             ('#include <scene/slab.h>\nint x=SCENE_SLAB_CACHE(int,int);', "extra macro argument"),
             ('#include <scene/slab.h>\nint x=SCENE_SLAB_CACHE(int;', "unterminated macro argument"),
             ('#elif defined(A)', "unmatched conditional"),
+            ('int x=018;', "invalid octal digit"),
+            ('_Thread_local int x=7;', "initialized TLS unsupported"),
+            ('int x[3]={1};', "expected scalar integer definition"),
+            ('int *x=0;', "expected scalar integer definition"),
+            ('int x; int y=x;', "expected integer initializer"),
+            ('struct a{int x;};void f(void){struct a v={.x.a=2};}', "expected nested record"),
+            ('struct a{int x;};void f(void){struct a v={.x 1};}', "unexpected token or missing delimiter"),
         )
         for source, reason in invalid:
             for i, line in enumerate(source.splitlines()):

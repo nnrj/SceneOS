@@ -206,6 +206,9 @@ The local timer uses the same clock interface.
 The guest-built memory guard uses atomic fetch-add for tickets. Bit scans
 locate free slab slots and timer segments. Instrumented kernels reuse the same
 objects to check reclamation, growth and contention across CPUs.
+The heap base and first input subscription ID load from writable data.
+Guest-built input dispatch, text translation and newc indexing retain the
+original IRQ, wait queue and boot archive interfaces.
 The [kernel linker](../../../user/compiler/kernel.c) reads an
 ordered list of these objects, guest assembly and the remaining host objects.
 It groups input snapshots in shared allocations and uses the same bytes in both

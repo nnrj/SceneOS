@@ -148,8 +148,8 @@ for this build. With all listed output paths free, run
 and leaves `/data/kernel.elf` on disk. Boot files stay untouched. A failed
 command stops the script and leaves earlier successful objects in place.
 
-The script assembles seven objects, compiles 24 original C sources and runs
-`cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 45 ordered
+The script assembles seven objects, compiles 28 original C sources and runs
+`cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 49 ordered
 input paths with `cat /share/sdk/kernel.rsp`. The linker accepts a mix of direct
 paths and lists under the [input limits](../api/runtime-linking.md).
 To try the C steps individually on an empty disk, use these commands.
@@ -180,6 +180,10 @@ cc -c /share/sdk/src/kernel/local_timer.c /data/lapic.o -ffreestanding
 cc -c /share/sdk/src/kernel/timer_queue.c /data/timers.o -ffreestanding
 cc -c /share/sdk/src/kernel/guard.c /data/guard.o -ffreestanding
 cc -c /share/sdk/src/kernel/slab.c /data/slab.o -ffreestanding
+cc -c /share/sdk/src/kernel/heap.c /data/heap.o -ffreestanding
+cc -c /share/sdk/src/kernel/input.c /data/input.o -ffreestanding
+cc -c /share/sdk/src/kernel/initramfs.c /data/newc.o -ffreestanding
+cc -c /share/sdk/src/kernel/text_input.c /data/textkey.o -ffreestanding
 ```
 
 This mode skips implicit user headers. Angle brackets first search
@@ -204,7 +208,10 @@ and absent from a default boot.
   Named declarations and definitions, recursion, up to six integer or pointer
   parameters, block scope, zero-initialized globals, fixed-size one-dimensional
   arrays and local scalar initializers are available. Local arrays of scalars
-  accept initializer lists with zero-filled tails. Bounds accept integers,
+  accept initializer lists with zero-filled tails. File-scope integers accept integer
+  or character literals with an optional sign. Values truncate to the object width
+  and booleans normalize to zero or one. Explicit file-scope initializers for
+  pointers, arrays, structures and TLS remain unsupported. Bounds accept integers,
   parentheses, `sizeof` and `+ - * / % << >> & | ^` with shifts from 0 through
   31 and intermediate values from 0 through
   2147483647. Bounds must be 1 through 8388608 elements and fit in storage.
@@ -232,7 +239,7 @@ and absent from a default boot.
   and the full unsigned 64-bit range. Named
   file-scope enums support sequential and explicit values from 0 through
   2147483647 using the arithmetic subset for array bounds. Bounds may use enumerators.
-- Signed and unsigned 8, 16, 32 and 64-bit integers, decimal and hex numbers,
+- Signed and unsigned 8, 16, 32 and 64-bit integers, decimal, octal and hex numbers,
   character and string literals, pointers, same-type pointer differences,
   casts, `sizeof(type or expression)`,
   prefix and postfix updates, compound assignments including `<<=` and `>>=`, short-circuit and conditional
@@ -247,9 +254,10 @@ and absent from a default boot.
   Direct and indirect calls take up to six scalar arguments. A
   [structure return](../api/runtime-linking.md) through memory leaves
   room for five explicit arguments.
-- Local structures support positional and single-member designators, nested
-  braces, same-type assignment and block-scope compound literals. Omitted
-  members start at zero. A flexible array must follow other fields at the
+- Local structures support positional and designated initializers, nested
+  braces, same-type assignment and block-scope compound literals. A nested
+  designator such as `.backlog.capacity = n` requires a new designator for the
+  next item. Omitted fields start at zero. A flexible array must follow other fields at the
   end of a record. Its elements do not contribute to the record size.
   Member `_Alignas` accepts up to 16 bytes. TLS alignment remains limited to eight.
 - Local arrays infer lengths from braced initializers. Block-scope
@@ -275,8 +283,9 @@ and absent from a default boot.
   [runtime declarations](../../../user/include/scene.h). Type checking is partial
   and `const` is unenforced. The user stack is 64 KiB. Runtime recursion,
   pointers and array bounds are unchecked.
-- Parsing depth is limited to 56, function frames to 32 KiB, global storage
-  to 12 MiB and machine code to 1 MiB. Full preprocessing, structure arguments
+- Parsing depth is limited to 56, function frames to 32 KiB, zero-filled globals
+  to 12 MiB, initialized data to 128 KiB and machine code to 1 MiB.
+  Full preprocessing, structure arguments
   and floating point remain open. Rebuilding
   the kernel or boot media independently is further work.
 
@@ -314,6 +323,9 @@ runtime variants and all seven normal kernel units (`memory`, `halt`, `descripto
 16 IRQ and 32 MSI entries each resolve to the same code offset.
 Tests check duplicate file-local names, shared globals,
 missing and duplicate definitions, malformed objects and publication conflicts.
+Reverse the object order between the PIE and static links. Check writable bytes,
+section alignment and padding independently. Run both programs to verify updates
+across files, same-named private variables and TLS.
 The host independently checks the objects and final imports, then links the guest
 compiler, shell and cross-file program as both PIE and static ELF with LLVM LLD.
 
@@ -351,8 +363,8 @@ overflow rejection and horizontal scroll. Link the kernel's `tsc.o` into the
 [timing test](../../../user/compiler/tests/timing.c). Check CPUID, counter reads,
 32/64-bit atomics, compare failure writeback, clock corrections, saturation
 and local timer rounding. Exercise atomic fetch-add wraparound and bit scans at
-all 64 positions. Verify 66 compiler diagnostics and eight list failures.
-Inspect symbols and relocations in all 24 C objects, firmware signatures, read-only
+all 64 positions. Verify 73 compiler diagnostics and eight list failures.
+Inspect symbols and relocations in all 28 C objects, firmware signatures, read-only
 constants and zero-filled data. Later boots check monotonic progress,
 PCI ECAM, MADT discovery, IRQ registration and all requested CPUs online.
 For a second link mix multiple lists and direct paths, adding empty objects up
@@ -370,14 +382,16 @@ directories and 126-byte paths. `/data/full.cpi` must match that boot's
 archive exactly. The default runtime list omits optional kernel build inputs
 and test data from `/data/boot.cpi`. This runtime archive
 must match the independently generated host reference byte for byte.
-For boots three through five, LLD links the same guest C and assembly objects
+For boots three through eight, LLD links the same guest C and assembly objects
 with the original kernel tests. Keep test files with the same basenames as
 production sources. Check slab reclamation, timer growth and cancellation,
-then concurrent allocation and preemption with at least four CPUs.
-Boots six through nine reuse the guest's `bin/scene-kernel-native.elf` and
+concurrent allocation and preemption with at least four CPUs, archive capacity
+and rollback, input wakeups and subscriptions, and PS/2 text. The program test
+adds `/bin/lifecycle` to the boot archive.
+Boots nine through twelve reuse the guest's `bin/scene-kernel-native.elf` and
 `bin/initramfs-native.cpio`. Remove the Q35 HPET and check the TSC frequency
 against the PIT measurement. Restore HPET and check for a stable clock.
 Both boots test COM1 IRQ4 input, pipes and shell respawn. Then exercise
 windows, Terminal, pinyin and Chinese FAT32 paths with PS/2 and USB input
-separately. The remaining 48 kernel C objects, some programs and the outer
+separately. The remaining 44 kernel C objects, some programs and the outer
 boot media still require host tools.

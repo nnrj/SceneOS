@@ -17,6 +17,10 @@ bad conditional
 static _Thread_local int scratch[2];
 #endif
 
+static bool initial_flag = 1;
+static uint16_t initial_mode = 0777U;
+static uint64_t initial_address = UINT64_C(0xfedcba9876543210);
+
 struct record {
     char c;
     uint16_t n;
@@ -47,6 +51,13 @@ long combine(int a, int b, long c, long d, long e, long f) {
 }
 
 int main(void) {
+    if (!initial_flag || initial_mode != 511 ||
+            initial_address != UINT64_C(0xfedcba9876543210)) return 11;
+    initial_flag = false;
+    initial_mode &= 0111U;
+    ++initial_address;
+    if (initial_flag || initial_mode != 73 ||
+            initial_address != UINT64_C(0xfedcba9876543211)) return 12;
     struct packed_outer obj;
     obj.nested.values[1] = UINT64_C(0x8000000000000001);
     if (PAIR != 18 || (uint8_t *)&obj.suffix - (uint8_t *)&obj != 57 ||

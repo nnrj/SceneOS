@@ -6,6 +6,8 @@ long pc;
 long stacked;
 long frame;
 long zero_size;
+char writable_data[131072];
+long writable_size;
 long tls_size;
 long fixes;
 long fix_pc[32768];
@@ -48,7 +50,8 @@ long displacement(long value) {
 /* Fixups describe PC-relative displacements or local-exec TLS offsets.
  * 1 = literal, 2 = BSS, 3 = named function, 4 = imported GOT slot,
  * 5 = named variable, 6 = local code offset, 7 = named TLS, 8 = TLS offset.
- * Assembly layout also uses 9 = short branch and 10 = near branch. */
+ * Assembly layout also uses 9 = short branch and 10 = near branch.
+ * 11 = initialized writable data offset. */
 void reference(long kind, long target) {
     if (fixes == 32768) diagnostic("too many references");
     fix_kind[fixes] = kind;
@@ -486,6 +489,7 @@ void scale_index(long size) {
 /* Keep all entries for a function until their lexical scope ends.
  * Global names are indexed by intern ID. */
 long global_type[4096];
+char writable_symbol[4096];
 long tls_value[4096];
 long array_value[4096];
 long address[4096];

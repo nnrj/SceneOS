@@ -382,10 +382,10 @@ jobs:
       - name: Check boot, MADT, IRQ, CPU context and timing sources against Clang
         run: clang -target x86_64-unknown-none-elf -ffreestanding -Ikernel/include -Ikernel/src/arch/x86_64 -Ikernel/src/core -Iinclude -fsyntax-only -Wall -Wextra -Werror user/compiler/tests/spans.c user/compiler/tests/routes.c user/compiler/tests/timing.c
 
-      - name: Test guest-built memory, timer and SMP code and boot native I/O on virtio-blk
+      - name: Check native writable data, heap, archives, timers, SMP and input on virtio-blk
         run: python3 tools/scenectl.py smoke --toolchain --virtio-disk --timeout 420
 
-      - name: Check native slab, timer growth, SMP and input with local preemption on AHCI
+      - name: Check native heap, input queues and archives with local preemption on AHCI
         run: python3 tools/scenectl.py smoke --preset release --toolchain --cpus 2 --lapic-scheduler --ahci-disk --timeout 420
 
       - name: Verify the ABI, historical binaries, TLS, RELRO, dynamic dependencies and pipelines

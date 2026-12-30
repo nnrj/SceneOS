@@ -104,18 +104,32 @@ void initialize_record(long t, long offset) {
     need('{');
     clear_slot(offset, width(t));
     long item = 1;
+    long nested = 0;
     while (!take('}')) {
-        if (take('.')) {
+        long designated = take('.');
+        if (designated) {
             item = member(t, name_token());
             if (!item) diagnostic("unknown initializer member");
-            need('=');
         } else {
+            if (nested) diagnostic("expected member after nested designator");
             while (item <= field_count && field_owner[item] != t) ++item;
             if (item > field_count) diagnostic("too many struct initializers");
         }
         if (field_array[item] < 0) diagnostic("cannot initialize flexible array");
         long at = field_offset[item];
-        initialize_slot(field_type[item], field_array[item], offset - at);
+        long leaf = item;
+        long position = offset - at;
+        nested = 0;
+        while (designated && take('.')) {
+            if (field_array[leaf] || !aggregate(field_type[leaf])) diagnostic("expected nested record");
+            leaf = member(field_type[leaf], name_token());
+            if (!leaf) diagnostic("unknown initializer member");
+            if (field_array[leaf] < 0) diagnostic("cannot initialize flexible array");
+            position -= field_offset[leaf];
+            nested = 1;
+        }
+        if (designated) need('=');
+        initialize_slot(field_type[leaf], field_array[leaf], position);
         ++item;
         /* An anonymous union contributes one positional initializer. */
         while (item <= field_count && (field_owner[item] != t || field_offset[item] == at)) ++item;
@@ -663,6 +677,29 @@ void function(long id, long ret, long sdk) {
     symbol_size[id] = pc - address[id];
 }
 
+/* Initialized integer definitions use file-backed storage. Preserve the
+ * full target bit pattern for high addresses and truncate at the object
+ * width just as a scalar store would. No address relocations here. */
+void global_integer(long id, long t) {
+    if (t >= 256 || aggregate(t) || array_value[id]) diagnostic("expected scalar integer definition");
+    long negative = take('-');
+    if (!negative) take('+');
+    if (tok != 256) diagnostic("expected integer initializer");
+    uint64_t bits = (uint64_t)number_value;
+    if (negative) {
+        bits = 0U - bits;
+        if (integer_type == 6) bits = (uint32_t)bits;
+    }
+    advance();
+    if (t == 10) bits = bits != 0;
+    long start = aligned(writable_size, alignment_of(t));
+    if (start > 131072 - width(t)) diagnostic("initialized data too large");
+    writable_symbol[id] = 1;
+    address[id] = start;
+    little(writable_data + start, width(t), (long)bits);
+    writable_size = start + width(t);
+}
+
 void compile(void) {
     advance();
     while (tok) {
@@ -726,7 +763,10 @@ void compile(void) {
                 if (!external) {
                     if (defined[id]) diagnostic("duplicate global");
                     defined[id] = 1;
-                    if (per_thread) {
+                    if (take('=')) {
+                        if (per_thread) diagnostic("initialized TLS unsupported");
+                        global_integer(id, t);
+                    } else if (per_thread) {
                         if (alignment_of(t) > 8) diagnostic("unsupported TLS layout");
                         address[id] = tls_size;
                         tls_size = aligned(tls_size + symbol_size[id], 8);

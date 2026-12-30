@@ -45,10 +45,12 @@ void write_object(void) {
             strings += (long)strlen(spelling[id]) + 1;
         }
     }
-    long section_count_out = asm_entries ? 11 : 10;
+    if (asm_entries && writable_size) diagnostic("mixed assembly and C data");
+    long section_count_out = asm_entries || writable_size ? 11 : 10;
     long text_start = 64 + section_count_out * 64;
     long rodata = aligned(text_start + pc, asm_entries ? 4 : 1);
-    long reloc = aligned(rodata + literal_size, 8);
+    long data = aligned(rodata + literal_size, 8);
+    long reloc = aligned(data + writable_size, 8);
     long pointers = reloc + fixes * 24;
     long symtab = pointers + asm_entries * 24;
     long strtab = symtab + symbols * 24;
@@ -56,6 +58,7 @@ void write_object(void) {
     object_bytes = sections + (long)sizeof("\0.text\0.rodata\0.bss\0.rela.text\0.symtab\0.strtab\0.shstrtab\0.note.GNU-stack\0.tbss");
     long pointer_name = object_bytes - sections;
     if (asm_entries) object_bytes += (long)sizeof(".rela.rodata");
+    if (writable_size) object_bytes += (long)sizeof(".data");
     object = scene_map((size_t)object_bytes);
     if (!object) diagnostic("cannot allocate object");
     object[0] = 127;
@@ -71,6 +74,12 @@ void write_object(void) {
     object_section(1, 1, 1, 6, text_start, pc);
     little(object + 128 + 48, 8, 16);
     object_section(2, 7, 1, 2, rodata, literal_size);
+    if (writable_size) {
+        object_section(10, pointer_name, 1, 3, data, writable_size);
+        little(object + 64 + 10 * 64 + 48, 8, 8);
+        memcpy(object + sections + pointer_name, ".data", sizeof(".data"));
+        memcpy(object + data, writable_data, (size_t)writable_size);
+    }
     if (asm_entries) {
         little(object + 192 + 48, 8, 4);
         object_section(10, pointer_name, 4, 0, pointers, asm_entries * 24);
@@ -107,7 +116,7 @@ void write_object(void) {
         little(p, 4, offset);
         p[4] = (char)((internal[id] ? 0 : 16) + (fun ? 2 : tls_value[id] ? 6 : 1));
         if (defined[id]) {
-            little(p + 6, 2, fun ? 1 : asm_ro[id] ? 2 : tls_value[id] ? 9 : 3);
+            little(p + 6, 2, fun ? 1 : asm_ro[id] ? 2 : tls_value[id] ? 9 : writable_symbol[id] ? 10 : 3);
             little(p + 8, 8, address[id]);
             little(p + 16, 8, symbol_size[id]);
         }
@@ -253,6 +262,12 @@ void read_sections(void) {
             if (s->size > 131072 - s->base) diagnostic("linked literals too large");
             memcpy(literal + s->base, object + s->offset, (size_t)s->size);
             literal_size = s->base + s->size;
+        } else if (s->type == 1 && s->flags == 3 && !strcmp(name, ".data")) {
+            s->kind = 11;
+            s->base = aligned(writable_size, s->alignment);
+            if (s->size > 131072 - s->base) diagnostic("linked data too large");
+            memcpy(writable_data + s->base, object + s->offset, (size_t)s->size);
+            writable_size = s->base + s->size;
         } else if (s->type == 8 && s->flags == 3 && !strcmp(name, ".bss")) {
             s->kind = 2;
             s->base = aligned(zero_size, s->alignment);
@@ -344,6 +359,7 @@ void read_symbols(void) {
         if (section) {
             if (defined[id]) diagnostic("duplicate symbol");
             defined[id] = 1;
+            writable_symbol[id] = kind == 11;
             address[id] = parts[section].base + value_at;
         }
         item->kind = function_symbol ? 3 : per_thread ? 7 : 5;

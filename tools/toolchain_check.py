@@ -43,6 +43,10 @@ KERNEL_C = {
     "timer_queue.c": ("kernel/timer_queue.c", "TIMERS.O", "kernel/src/core/timer_queue.c"),
     "guard.c": ("kernel/guard.c", "GUARD.O", "kernel/src/memory/guard.c"),
     "slab.c": ("kernel/slab.c", "SLAB.O", "kernel/src/memory/slab.c"),
+    "heap.c": ("kernel/heap.c", "HEAP.O", "kernel/src/memory/heap.c"),
+    "input.c": ("kernel/input.c", "INPUT.O", "kernel/src/core/input.c"),
+    "initramfs.c": ("kernel/initramfs.c", "NEWC.O", "kernel/src/core/initramfs.c"),
+    "text_input.c": ("kernel/text_input.c", "TEXTKEY.O", "kernel/src/core/text_input.c"),
 }
 
 
@@ -116,25 +120,30 @@ def rejected(binary_dir: Path) -> dict[str, bytes]:
         b"#include <errno.h>\n"
         b"extern long scene_raw_call(long number, long a, long b, long c, long d); "
         b"extern long n; long update(long value); static long local; "
+        b"extern long seed; static uint8_t code=07; static int bias=-17; "
         b"extern _Thread_local long cell; static _Thread_local int tag; "
         b"static long step(void){return ++local;}"
         b"int main(void){if(scene_raw_call(SCENE_SYS_GETPID,0,0,0,0)!=getpid()) return 2; "
         b"if(cell || tag || errno) return 3; cell=9; tag=5; n=37; "
+        b"if(seed!=34 || code++!=7 || ++bias!=-16) return 5; seed+=3; "
         b"if(step()!=1 || update(4)!=42 || n!=42 || step()!=2) return 1;"
+        b"if(seed!=41 || code!=8 || bias!=-16) return 6; "
         b"if(open(\"/missing\",0)!=-SCENE_ENOENT || errno!=SCENE_ENOENT || cell!=14 || tag!=5) return 4;"
         b'return puts("two files");}')
     bad["share/second.c"] = (
         b"long n; static long local; static long step(void){return ++local;}"
+        b"long seed=042; static uint16_t code=0xcdef; "
         b"_Thread_local long cell; static _Thread_local int tag; "
-        b"long update(long value){cell+=++tag+value; n+=step()+value; return n;}")
+        b"long update(long value){if(code++!=0xcdef || seed!=37) return 0; "
+        b"seed+=value; cell+=++tag+value; n+=step()+value; return n;}")
     bad["share/arch.o"] = (binary_dir / "memory.o").read_bytes()
     return {**bad, "share/layout.c": (ROOT / "compiler/tests/layout.c").read_bytes()}
 
 
-def object_parts(raw: bytes, *, pointers: int = 0) -> tuple[bytes, bytes, int, list, list]:
+def object_parts(raw: bytes, *, pointers: int = 0, initialized: bytes = b"") -> tuple[bytes, bytes, int, list, list]:
     """Independently decode the compiler's ET_REL layout from the data disk."""
     h = struct.unpack_from("<16sHHIQQQIHHHHHH", raw)
-    count = 11 if pointers else 10
+    count = 11 if pointers or initialized else 10
     if (h[0][:7] != b"\x7fELF\x02\x01\x01" or
             h[1:] != (1, 62, 1, 0, 0, 64, 0, 64, 0, 0, 64, count, 7)):
         raise ValueError("bad compiler object header")
@@ -156,10 +165,18 @@ def object_parts(raw: bytes, *, pointers: int = 0) -> tuple[bytes, bytes, int, l
             sh[9][8] != 8 or sh[9][5] > 65536 or sh[9][5] % 8 or
             sh[4][6:] != (5, 1, 8, 24) or sh[5][6] != 6 or sh[5][8:] != (8, 24)):
         raise ValueError("bad compiler object sections")
+    if initialized:
+        extra = struct.unpack_from("<II4QIIQQ", raw, 64 + 10 * 64)
+        sh.append(extra)
+        if (pointers or names[extra[0]:] != b".data\0" or extra[1:4] != (1, 3, 0) or extra[4] % 8 or
+                extra[4] < sh[2][4] + sh[2][5] or extra[4] + extra[5] > sh[4][4] or
+                extra[6:] != (0, 0, 8, 0) or data(10) != initialized):
+            raise ValueError("invalid writable data section")
     strings = data(6)
     symbols = []
     for i, (off, info, other, sec, val, size) in enumerate(struct.iter_unpack("<IBBHQQ", data(5))):
-        if (off >= len(strings) or other or sec not in (0, 1, 2, 3, 9) or info >> 4 != int(i >= sh[5][7])
+        if (off >= len(strings) or other or (sec not in (0, 1, 2, 3, 9) and not (sec == 10 and initialized))
+                or info >> 4 != int(i >= sh[5][7])
                 or val + size > sh[sec][5] or (sec and (sec == 9) != (info & 15 == 6))):
             raise ValueError("invalid symbol in guest object")
         symbols.append((strings[off:].split(b"\0", 1)[0], info, sec, val))
@@ -235,11 +252,14 @@ def verify_assembly(files: dict[str, bytes], expected: dict[str, bytes], binary_
     print("NASM parity for code, labels, visibility, calls and 80 vector addresses")
 
 
+USER_DATA = {"FIRST.O": struct.pack("<B3xi", 7, -17), "SECOND.O": struct.pack("<QH", 34, 0xcdef)}
+
+
 def verify_objects(files: dict[str, bytes], expected: dict[str, bytes]) -> None:
     for name in ("CC", "SH", "MKINIT", "STR", "MEM", "FIRST", "SECOND", "LIBC"):
         key = name + ".O"
         blob = files[key]
-        text, literals, bss, symbols, rels = object_parts(blob)
+        text, literals, bss, symbols, rels = object_parts(blob, initialized=USER_DATA.get(key, b""))
         if name == "CC" and (not bss or not literals or {r[1] for r in rels} != {2, 4}):
             raise ValueError("compiler missing relocation coverage")
         if name == "MEM" and literals:
@@ -249,6 +269,9 @@ def verify_objects(files: dict[str, bytes], expected: dict[str, bytes]) -> None:
                 raise ValueError("libc missing local-exec errno")
         if name in ("FIRST", "SECOND"):
             if ((b"local", 1, 3, 0 if name == "FIRST" else 8) not in symbols or
+                    (b"code", 1, 10, 0 if name == "FIRST" else 8) not in symbols or
+                    (b"seed", 17, 0 if name == "FIRST" else 10, 0) not in symbols or
+                    (name == "FIRST" and (b"bias", 1, 10, 4) not in symbols) or
                     (b"tag", 6, 9, 0 if name == "FIRST" else 8) not in symbols or
                     (b"cell", 22, 0 if name == "FIRST" else 9, 0) not in symbols or
                     {symbols[r[2]][0] for r in rels if r[1] == 23} != {b"tag", b"cell"} or
@@ -295,7 +318,7 @@ def verify_static(files: dict[str, bytes], expected: dict[str, bytes]) -> dict[s
         references = []
         for unit in ["RUNTIME.O", *units, *LIBC]:
             raw = files[unit]
-            code, pool, zeros, symbols, fixes = object_parts(raw)
+            code, pool, zeros, symbols, fixes = object_parts(raw, initialized=USER_DATA.get(unit, b""))
             code_len = (code_len + 15) & -16
             for sym, info, section, value in symbols:
                 if info == 22 and section == 9:
@@ -310,13 +333,15 @@ def verify_static(files: dict[str, bytes], expected: dict[str, bytes]) -> dict[s
             literals.extend(pool)
         start = (4096 + len(literals) + 4095) & -4096
         end = (start + code_len + 4095) & -4096
+        writable = (USER_DATA["FIRST.O"] + USER_DATA["SECOND.O"]).ljust(4096, b"\0") if name == "multi" else b""
+        limit = end + len(writable)
         base = 0x400000
-        if (h[4] != base + start or len(image) != end or
+        if (h[4] != base + start or len(image) != limit or image[end:] != writable or
                 ro != (1, 4, 0, base, base, start, start, 4096) or
                 rx != (1, 5, start, h[4], h[4], code_len, code_len, 4096) or
-                rw != (1, 6, end, base + end, base + end, 0, bss, 4096) or
+                rw != (1, 6, end, base + end, base + end, len(writable), len(writable) + bss, 4096) or
                 stack[:2] != (0x6474e551, 6) or tls_len != (32 if name == "multi" else 8) or
-                tls != (7, 4, end, base + end, base + end, 0, tls_len, 8) or
+                tls != (7, 4, limit, base + limit, base + limit, 0, tls_len, 8) or
                 image[4096:4096 + len(literals)] != literals or not references):
             raise ValueError(f"invalid static layout: {name}")
         for pos, symbol in references:
@@ -459,7 +484,9 @@ def kernel_sdk(build: Path) -> dict[str, bytes]:
                    "kernel/include/scene/thread.h", "kernel/include/scene/log.h", "kernel/include/scene/console.h",
                    "kernel/include/scene/clock.h", "kernel/include/scene/local_timer.h", "kernel/include/scene/cpu.h",
                    "kernel/include/scene/address_space.h", "kernel/include/scene/timer_queue.h",
-                   "kernel/include/scene/slab.h", "kernel/include/scene/heap.h"):
+                   "kernel/include/scene/slab.h", "kernel/include/scene/heap.h",
+                   "kernel/include/scene/image.h", "kernel/include/scene/text_input.h",
+                   "include/scene/newc.h", "include/scene/keymap.h"):
         result[f"share/sdk/{header}"] = (ROOT.parent / header).read_bytes()
     for header in ("guard.h", "slab_internal.h"):
         result[f"share/sdk/src/kernel/{header}"] = (ROOT.parent / "kernel/src/memory" / header).read_bytes()
@@ -675,6 +702,28 @@ def kernel_c_objects(files: dict[str, bytes]) -> dict[str, bytes]:
             {b"scene_panic", b"scene_memory_guard_enter", b"scene_memory_guard_leave",
              b"scene_slab_page_acquire", b"scene_slab_page_release"},
             {b"layout_for", b"move_page", b"allocate", b"find_page", b"release"}),
+        "heap.c": (
+            {b"scene_heap_init", b"scene_heap_allocate", b"scene_heap_free", b"scene_heap_committed_pages",
+             b"scene_heap_allocated_bytes"},
+            {b"scene_panic", b"scene_paging_map_new", b"scene_paging_unmap", b"scene_physical_free",
+             b"scene_memory_guard_enter", b"scene_memory_guard_leave"},
+            {b"block_end", b"release_pages", b"grow_to", b"page_end", b"tail_start", b"trim_tail", b"layout",
+             b"split_block", b"merge_next", b"allocate_block", b"free_block"}),
+        "input.c": (
+            {b"scene_input_backlog", b"scene_input_init", b"scene_input_reserve", b"scene_input_trim",
+             b"scene_input_maintain", b"scene_input_capacity", b"scene_input_push_key", b"scene_input_push_pointer",
+             b"scene_input_pop", b"scene_input_wait", b"scene_input_wait_until", b"scene_input_pending",
+             b"scene_input_dropped", b"scene_input_subscribe", b"scene_input_unsubscribe", b"scene_input_read",
+             b"scene_input_read_until"},
+            {b"scene_arch_interrupts_save", b"scene_arch_interrupts_restore", b"scene_arch_interrupts_enabled",
+             b"scene_heap_allocate", b"scene_heap_free", b"scene_panic", b"scene_thread_wait_until",
+             b"scene_wait_queue_wake_one", b"scene_wait_queue_wake_all", b"scene_timer_ticks"},
+            {b"find_subscriber", b"take", b"readable", b"distribute", b"link_slots", b"release_blocks",
+             b"push_event", b"input_available"}),
+        "initramfs.c": (
+            {b"scene_initramfs_mount", b"scene_initramfs_lookup", b"scene_initramfs_child", b"scene_initramfs_open"},
+            set(), {b"equal", b"hex", b"valid_name", b"component_length", b"child", b"index_path", b"index_files"}),
+        "text_input.c": ({b"scene_text_input_translate"}, {b"scene_key_symbol"}, set()),
     }
     globals_by_unit = {
         "hpet.c": {b"hpet_base": 0, b"hpet_frequency_hz": 8, b"hpet_ready": 16},
@@ -695,10 +744,19 @@ def kernel_c_objects(files: dict[str, bytes]) -> dict[str, bytes]:
                           b"capacity": 2552, b"timer_count": 2560, b"next_serial": 2568},
         "guard.c": {b"next_ticket": 0, b"serving": 8, b"depth": 16},
         "slab.c": {b"usage": 0},
+        "heap.c": {b"first_block": 0, b"last_block": 8, b"allocated_bytes": 16, b"heap_ready": 24},
+        "input.c": {b"initial": 0, b"extras": 3080, b"available": 3088, b"head": 3096, b"tail": 3104,
+                    b"capacity": 3112, b"pending": 3120, b"next_sequence": 3128, b"dropped_events": 3136,
+                    b"primary_gap": 3144, b"input_waiters": 3152, b"resizing": 3168, b"pressure": 3176,
+                    b"last_activity": 3184, b"subscribers": 3192},
+    }
+    initialized = {
+        "heap.c": ({b"committed_end": 0}, struct.pack("<Q", 0xffffc00000000000)),
+        "input.c": ({b"next_id": 0}, struct.pack("<Q", 1)),
     }
     # Most final variables occupy one rounded scalar slot. These units
     # instead end with arrays or records whose full extent is required.
-    bss_sizes = {"console.c": 12400, "guard.c": 48, "slab.c": 16}
+    bss_sizes = {"console.c": 12400, "guard.c": 48, "slab.c": 16, "input.c": 3768}
     local_export_calls = {
         "madt.c": {b"madt_locate"},
         "key_state.c": {b"key_modifiers"},
@@ -707,6 +765,8 @@ def kernel_c_objects(files: dict[str, bytes]) -> dict[str, bytes]:
         "clock.c": {b"scene_clock_monotonic_ns"},
         "local_timer.c": {b"scene_local_timer_stop"},
         "timer_queue.c": {b"scene_timer_schedule_at", b"scene_timer_run_due_limit"},
+        "input.c": {b"scene_input_reserve", b"scene_input_trim", b"scene_input_pop", b"scene_input_wait_until"},
+        "initramfs.c": {b"scene_initramfs_lookup"},
     }
     constants = {
         "acpi.c": b"RSD PTR \0XSDT\0RSDT\0",
@@ -719,13 +779,18 @@ def kernel_c_objects(files: dict[str, bytes]) -> dict[str, bytes]:
         "guard.c": (b"Memory scheduling exclusion failed\0Unbalanced memory lock\0"
                     b"Unbalanced memory scheduling exclusion\0"),
         "slab.c": b"Full slab on partial list\0Slab bitmap out of range\0Slab frame ownership lost\0",
+        "heap.c": b"Kernel heap page ownership lost\0",
+        "input.c": (b"Input subscription rollback failed\0Input subscription storage lost\0"
+                    b"Input storage ownership lost\0Input queue already initialized\0"),
+        "initramfs.c": b"070701\0TRAILER!!!\0",
         "clock.c": (b"CPU clock survey timeout\0HPET\0calibrated TSC\0unavailable\0invalid frequency\0"
                     b"unmeasured\0within tolerance\0mismatch\0unknown\0"),
     }
     result = {}
     for source, (_, key, _) in KERNEL_C.items():
         raw = files[key]
-        code, literals, bss, symbols, rels = object_parts(raw)
+        writable, image = initialized.get(source, ({}, b""))
+        code, literals, bss, symbols, rels = object_parts(raw, initialized=image)
         tls_size = struct.unpack_from("<Q", raw, 64 + 9 * 64 + 32)[0]
         exports, imports, private = expected[source]
         variables = globals_by_unit.get(source, {})
@@ -738,15 +803,16 @@ def kernel_c_objects(files: dict[str, bytes]) -> dict[str, bytes]:
             callees.remove(b"x86_physical_bits")
         calls = {(4, n) for n in callees}
         expected_bss = bss_sizes.get(source, max(variables.values(), default=-8) + 8)
-        data = {(2, n) for n in variables}
+        data = {(2, n) for n in variables.keys() | writable.keys()}
         if (not code or literals != strings or bss != expected_bss or tls_size or
                 symbols[:2] != [(b"", 0, 0, 0), (b"", 3, 2, 0)] or
-                len(symbols) != 2 + len(exports) + len(imports) + len(private) + len(variables) or
+                len(symbols) != 2 + len(exports) + len(imports) + len(private) + len(variables) + len(writable) or
                 any(off >= len(code) for _, _, sec, off in symbols if sec == 1) or
                 {n for n, binding, sec, _ in symbols if (binding, sec) == (18, 1)} != exports or
                 {n for n, binding, sec, _ in symbols if (binding, sec) == (2, 1)} != private or
                 {n for n, binding, sec, _ in symbols if (binding, sec) == (18, 0)} != imports or
                 {n: off for n, binding, sec, off in symbols if (binding, sec) == (1, 3)} != variables or
+                {n: off for n, binding, sec, off in symbols if (binding, sec) == (1, 10)} != writable or
                 {(kind, symbols[i][0]) for _, kind, i, _ in rels if i != 1} != calls | data or
                 {(kind, add + 4) for _, kind, i, add in rels if i == 1} != {(2, i) for i in offsets}):
             raise ValueError(f"unexpected freestanding symbols or dependencies in {key}")
@@ -865,6 +931,14 @@ def verify(path: Path, linker: str) -> tuple[dict[str, bytes], dict[str, bytes]]
                 or ph[3][3] != ph[5][3] or ph[5][6] != 4096
                 or image[512:526] != b"/bin/ld-scene\0"):
             raise ValueError(f"invalid native PIE layout for {name}")
+        if name in ("multi", "layout"):
+            # The packaged link deliberately reverses the static input
+            # order. The second section must start at an eight-byte boundary.
+            writable = (USER_DATA["SECOND.O"].ljust(16, b"\0") + USER_DATA["FIRST.O"]
+                        if name == "multi" else struct.pack("<BxH4xQ", 1, 511, 0xfedcba9876543210))
+            if (ph[3][5] != 8192 or ph[3][2] != ph[5][2] or
+                    image[ph[3][2] + 4096:] != writable.ljust(4096, b"\0")):
+                raise ValueError(f"bad writable data after RELRO for {name}")
         for key in outputs:
             expected[key + ".SPK"] = data
         expected[saved] = b""

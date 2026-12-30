@@ -130,9 +130,9 @@ cc -static /data/sh.elf /data/start.o /data/shell.o /data/libc.o /data/strings.o
 成功时终端打印 `Linked SceneOS kernel ELF`。产物是 `/data/kernel.elf`，
 不会改写当前启动文件。任一命令失败都会停止，已成功写出的目标文件保留。
 
-脚本汇编 7 个目标，直接编译 24 份原始 C 源码，最后执行
+脚本汇编 7 个目标，直接编译 28 份原始 C 源码，最后执行
 `cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`。可用 `cat /share/sdk/kernel.rsp`
-查看 45 个有序输入路径。直接文件名和清单可以混用，详见[链接限制](../api/runtime-linking.md)。
+查看 49 个有序输入路径。直接文件名和清单可以混用，详见[链接限制](../api/runtime-linking.md)。
 在空盘上单独试编 C 源码可用以下命令。再次运行完整脚本前需腾出这些输出路径。
 
 ```text
@@ -160,6 +160,10 @@ cc -c /share/sdk/src/kernel/local_timer.c /data/lapic.o -ffreestanding
 cc -c /share/sdk/src/kernel/timer_queue.c /data/timers.o -ffreestanding
 cc -c /share/sdk/src/kernel/guard.c /data/guard.o -ffreestanding
 cc -c /share/sdk/src/kernel/slab.c /data/slab.o -ffreestanding
+cc -c /share/sdk/src/kernel/heap.c /data/heap.o -ffreestanding
+cc -c /share/sdk/src/kernel/input.c /data/input.o -ffreestanding
+cc -c /share/sdk/src/kernel/initramfs.c /data/newc.o -ffreestanding
+cc -c /share/sdk/src/kernel/text_input.c /data/textkey.o -ffreestanding
 ```
 
 该模式不预载用户态声明。尖括号先搜索 `/share/sdk/kernel/include/`，
@@ -179,6 +183,8 @@ cc -c /share/sdk/src/kernel/slab.c /data/slab.o -ffreestanding
 - 每个源文件独立编译，程序入口 `int main(void)` 或 `int main(int argc, char **argv)`。
   支持带名字的函数声明和定义、递归、最多六个整数或指针参数、局部作用域、
   零初始化全局对象、单维定长数组和标量局部初始化。局部标量数组支持花括号初始化和尾部补零。
+  文件级整数可直接用整数或字符常量初始化，可带正负号。写入对象宽度的低位，
+  布尔值规范为 0 或 1。指针、数组、结构和 TLS 暂不接受文件级显式初值。
   数组长度支持整数、括号、`sizeof` 及 `+ - * / % << >> & | ^`，位移量为 0 至 31，
   中间值限 0 到 2147483647。
   最终长度在 1 到 8388608 个元素间，还受所在存储区的字节上限约束。
@@ -199,7 +205,7 @@ cc -c /share/sdk/src/kernel/slab.c /data/slab.o -ffreestanding
   支持 `U`、`L`、`UL` 和 `LU` 后缀及其小写形式，可表示完整 64 位无符号范围。
   文件级具名枚举支持隐式递增和显式值，常量表达式沿用数组长度的算术子集，
   允许 0 到 2147483647，枚举常量也可用于数组长度。
-- 整数有 8、16、32 和 64 位，支持有符号和无符号运算、十进制与十六进制、
+- 整数有 8、16、32 和 64 位，支持有符号和无符号运算、十进制、八进制与十六进制、
   字符与字符串、同类型指针相减、类型转换、`sizeof(类型或表达式)`、前后缀增减、复合赋值（含 `<<=`、`>>=`）、
   短路和条件表达式。支持 `if/else`、`while`、`do/while`、`for`、`break`、
   `continue` 和 `return`。支持具名结构、嵌套成员、匿名联合、`long long`、
@@ -208,7 +214,8 @@ cc -c /share/sdk/src/kernel/slab.c /data/slab.o -ffreestanding
 - 支持文件级 `typedef`、函数指针声明和间接调用，覆盖以参数、变量和结构成员保存的回调。
   直接和间接调用最多六个标量参数。支持[按值返回结构](../api/runtime-linking.md)，
   返回值走内存时最多五个显式参数。先声明原型。
-- 局部结构支持位置或单层成员名指定的初始化、嵌套花括号、同类型赋值和块内复合字面量。
+- 局部结构支持位置及成员名指定的初始化、嵌套花括号、同类型赋值和块内复合字面量。
+  允许 `.backlog.capacity = n` 这样的嵌套成员路径。其后的下一个初始化项须重新指定成员。
   未指定部分清零。柔性数组只能放在有其他成员的结构末尾，不计入结构大小。
   成员 `_Alignas` 支持到 16 字节，TLS 仍至多 8 字节对齐。
 - 支持从花括号推断局部数组长度。块内 `static const` 字节数组可用花括号或字符串初始化，
@@ -226,7 +233,7 @@ cc -c /share/sdk/src/kernel/slab.c /data/slab.o -ffreestanding
 - 包模式从 SDK 原型导入系统 `scene-c@1`，例如 `puts`、`write_all`、`memcpy` 和 `scene_call`。
   遵守实际[运行库声明](../../../user/include/scene.h)。仅部分类型检查，`const` 不强制只读。
   栈为 64 KiB，不检查运行期递归深度、指针或数组下标。
-- 解析深度限 56，函数局部存储限 32 KiB，全局存储限 12 MiB，机器码限 1 MiB。
+- 解析深度限 56，函数局部存储限 32 KiB，零填充全局区限 12 MiB，带初值的数据限 128 KiB，机器码限 1 MiB。
   暂缺完整预处理、结构按值传参和浮点。尚不能独立构建内核或启动介质。
 
 ## 自举验收
@@ -253,7 +260,9 @@ Shell 的两个 C 库和[内存汇编例程](../../../common/arch/x86_64/memory.
 `descriptors`、`user`、`context`、`exceptions`、`interrupts`）和用户态
 普通及共享入口的机器码、可见符号、调用重定位和入口表。32 个异常、16 个 IRQ
 和 32 个 MSI 向量的引用必须逐一指向相同的代码偏移。另验文件内同名符号、
-共享全局变量、缺失与重复定义、损坏目标及发布冲突。宿主独立解析目标文件与
+共享全局变量、缺失与重复定义、损坏目标及发布冲突。PIE 和静态链接用相反的文件顺序，
+独立核对可写初值、节间对齐和填充。分别启动两种程序，验证跨文件修改、同名私有变量和 TLS。
+宿主独立解析目标文件与
 最终导入符号，再用 LLVM LLD 分别将机内生成的编译器、Shell 和跨文件程序链接成 PIE 和静态 ELF。
 
 宿主按 CMake 输出的 `kernel/kernel-inputs.txt` 顺序，将全部 7 个内核汇编目标
@@ -279,7 +288,7 @@ Shell 的两个 C 库和[内存汇编例程](../../../common/arch/x86_64/memory.
 将同一份 `tsc.o` 链入[计时测试](../../../user/compiler/tests/timing.c)，检查 CPUID、计数器、
 32/64 位原子操作、比较失败回写、原子加法回绕、64 个位位置的首尾零位计数、
 时间校正、换算饱和和本地定时器舍入。
-检查 66 个编译错误和 8 组错误清单。宿主核对 24 个 C 目标的符号、重定位、
+检查 73 个编译错误和 8 组错误清单。宿主核对 28 个 C 目标的符号、重定位、
 固件签名、只读常量和零填充区。后续启动检查单调时钟推进、
 PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和多份清单，加空目标至 128 个，
 保留空节引入的对齐填充。两种输入顺序都按各自的完整清单验收。
@@ -292,10 +301,11 @@ PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和�
 和 126 字节路径。`/data/full.cpi` 必须逐字节还原第二次启动的原始归档。
 另用默认运行清单生成 `/data/boot.cpi`，不携带可选的内核编译输入和测试数据。
 完整 newc 归档须与宿主独立生成的参照逐字节一致。
-第三至五次启动由 LLD 将相同的机内 C 和汇编目标与内核测试代码链接，保留同名的测试源文件。
-依次验证 slab 分配与回收、定时队列扩容与取消、至少四核下的并发分配和抢占。
-第六至九次启动直接使用机内
+第三至八次启动由 LLD 将相同的机内 C 和汇编目标与内核测试代码链接，保留同名的测试源文件。
+依次验证 slab 分配与回收、定时队列扩容与取消、至少四核下的并发分配和抢占、
+启动归档容量与回滚、输入队列唤醒与订阅、PS/2 文本输入。程序测试另带 `/bin/lifecycle`。
+第九至十二次启动直接使用机内
 `bin/scene-kernel-native.elf` 和 `bin/initramfs-native.cpio`。先移除 Q35 的 HPET，
 核对 TSC 频率与 PIT 实测值一致，再恢复 HPET。两次均检查 COM1 IRQ4 输入、管道和
 Shell 重启。最后分别用 PS/2 和 USB 键鼠验收窗口、终端、拼音和 FAT32 中文路径。
-其余 48 个内核 C 目标、部分程序和外层介质仍需宿主。
+其余 44 个内核 C 目标、部分程序和外层介质仍需宿主。

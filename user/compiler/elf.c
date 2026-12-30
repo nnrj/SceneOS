@@ -79,7 +79,7 @@ long resolve(long standalone) {
         if (fix_kind[i] == 5 || fix_kind[i] == 7) {
             if (!defined[id] || global_type[id] <= 0 || tls_value[id] != (fix_kind[i] == 7))
                 diagnostic("undefined variable or TLS mismatch");
-            fix_kind[i] = tls_value[id] ? 8 : 2;
+            fix_kind[i] = tls_value[id] ? 8 : writable_symbol[id] ? 11 : 2;
             fix_target[i] = address[id];
         } else if (fix_kind[i] == 3 && !defined[id]) {
             if (standalone || imported[id] != -1 || internal[id]) diagnostic("undefined function");
@@ -118,7 +118,10 @@ long native_image(long standalone) {
     long pool = standalone ? 4096 : 8192;
     long text = (pool + literal_size + 4095) & -4096;
     long rw = (text + pc + 4095) & -4096;
-    long bss = standalone ? rw : rw + 4096;
+    /* Keep initialized variables out of the loader's RELRO page and
+     * preserve the full section alignment of the following BSS. */
+    long data = standalone ? rw : rw + 4096;
+    long bss = aligned(data + writable_size, 4096);
     if (prefix + bss > 1228800) diagnostic("image too large");
     /* scene-c@1 also needs its errno cell in the loader's 64 KiB area. */
     if (!standalone && tls_size > 65528) diagnostic("insufficient TLS for runtime");
@@ -149,6 +152,7 @@ long native_image(long standalone) {
         }
         if (fix_kind[i] == 1) target = target + pool;
         else if (fix_kind[i] == 2) target = target + bss;
+        else if (fix_kind[i] == 11) target = target + data;
         else if (fix_kind[i] == 6) target = target + text;
         else if (fix_kind[i] == 3) {
             if (!defined[target]) diagnostic("undefined function");
@@ -159,6 +163,7 @@ long native_image(long standalone) {
     }
     memcpy(elf + pool, literal, (size_t)literal_size);
     memcpy(elf + text, code, (size_t)pc);
+    memcpy(elf + data, writable_data, (size_t)writable_size);
     return bss;
 }
 
