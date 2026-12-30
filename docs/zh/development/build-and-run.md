@@ -371,19 +371,21 @@ Dev 使用无日志旧盘，Release 使用带日志新盘。只在首轮核验�
 运行机内生成的 Shell 和编译器，从原始目录重建静态编译器、Shell、`mkinit` 及 7 个汇编目标。
 脚本还编译原版 `ranges.c`、`memory.c`、`utf8.c`、`framebuffer.c`、
 `acpi.c`、`hpet.c`、`madt.c`、`irq.c`、按键状态、PS/2 控制器与两种协议及驱动、
-串口、PIT、日志、控制台、TSC、单调时钟、本地定时器、定时队列、内存锁、物理页分配器、x86-64 页表、slab、内核堆、输入队列、文本输入、启动归档索引、ELF 加载器和私有内存区域，共 32 份。
+串口、PIT、日志、控制台、TSC、单调时钟、本地定时器、定时队列、内存锁、物理页分配器、x86-64 页表、slab、内核堆、输入队列、文本输入、启动归档索引、ELF 加载器和私有内存区域，以及多核启动、并行分发和线程调度，共 35 份。
 按 `/share/sdk/kernel.rsp` 链接内核，核对 128 项边界。同一批目标用于内存、UTF-8、
 画面、ACPI、输入和计时测试。与 Clang 双向检查栈参数、结构按值传递和返回，检查原子操作后生成启动归档。
 串口保存在 `toolchain-second-boot.log`，盘保存在 `toolchain-second-boot.raw`。
-第三至十轮用 LLD 将第二轮机内生成的 32 个 C 目标、7 个汇编目标与内核测试代码链接。
+第三至十二轮用 LLD 将第二轮机内生成的 35 个 C 目标、7 个汇编目标与内核测试代码链接。
 查看 `toolchain-physical-boot.log`，核对保留区、对齐连续分配、碎片、耗尽和恢复。
 `toolchain-address-space-boot.log` 检查共享分支、页表回滚、跨页复制及跨地址空间抢占。
 从第二轮测试盘读取 `PTSPACE.O` 和 `PTPROG.O`，分别用于地址空间和程序测试。其余内核使用 `PAGING.O`。
+`toolchain-threads-boot.log` 覆盖 96 个工作线程的运行和回收，`toolchain-thread-preempt-boot.log`
+覆盖繁忙线程间的加权抢占、延迟抢占和输入唤醒。只有多核测试用 `THRSMP.O` 替换 `THREAD.O`，检查切栈前的远程唤醒。
 查看 `toolchain-heap-boot.log`、`toolchain-thread-idle-boot.log` 和 `toolchain-smp-boot.log`，
 分别核对 slab 回收、定时队列扩容和至少四核无 HPET 下的并发分配与抢占。
 另查 `toolchain-programs-boot.log`、`toolchain-thread-wait-boot.log` 和
 `toolchain-text-input-boot.log`，核对归档容量和错误回滚、ELF 装载、TLS 保护页、匿名页隔离、输入队列唤醒与订阅、文本输入。
-第十一至十四轮用同一份 `bin/scene-kernel-native.elf` 和 `bin/initramfs-native.cpio`，
+第十三至十六轮用同一份 `bin/scene-kernel-native.elf` 和 `bin/initramfs-native.cpio`，
 检查 APIC、PCI ECAM、中断注册、单调时钟推进和上线 CPU 数。先移除 HPET 核对 TSC 回退，
 再恢复 HPET，两次都验收 COM1，最后依次验收 PS/2 桌面和 USB 桌面。
 对应日志为 `toolchain-tsc-boot.log`、`toolchain-serial-boot.log`、`toolchain-ps2-boot.log`、`toolchain-usb-boot.log`，

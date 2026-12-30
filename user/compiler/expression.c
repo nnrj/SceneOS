@@ -69,7 +69,7 @@ void assign_value(long to, long from) {
 
 void initialize_record(long t, long offset, char *image);
 
-/* Aligned 32/64-bit integers in ordinary cacheable RAM. Code is emitted
+/* Aligned integers and byte flags in ordinary cacheable RAM. Code is emitted
  * in evaluation order. On AMD64 an ordinary load acquires and an ordinary
  * store releases. Sequentially consistent stores use locked exchange. */
 long atomic_order(void) {
@@ -82,7 +82,9 @@ long atomic_order(void) {
 long atomic_builtin(long operation) {
     long ptr = operand(expression(1));
     long t = ptr - 256;
-    if (t != 2 && t != 3 && t != 6 && t != 7) diagnostic("expected 32-bit or 64-bit atomic pointer");
+    if (t == 10) {
+        if (operation != 1 && operation != 2 && operation != 5) diagnostic("invalid boolean atomic operation");
+    } else if (t != 2 && t != 3 && t != 6 && t != 7) diagnostic("expected integer or boolean atomic pointer");
     need(',');
     if (operation == 1) {
         long order = atomic_order();
@@ -100,11 +102,30 @@ long atomic_builtin(long operation) {
     narrow(t);
     need(',');
     long bytes = width(t);
-    if (operation == 4) {
+    if (operation == 4 || operation == 6 || operation == 7) {
         atomic_order();
         need(')');
         emit(0x59); /* pop rcx */
         --stacked;
+        if (operation == 7) {
+            /* Compute old | mask in RDI. A failed CMPXCHG updates RAX
+             * with the observed value, so retry without losing the mask. */
+            wide(0x89, 0xc2);
+            if (bytes == 8) emit(0x48);
+            pair(0x8b, 1);
+            long retry = pc;
+            wide(0x89, 0xc7);
+            wide(0x09, 0xd7);
+            emit(0xf0);
+            if (bytes == 8) emit(0x48);
+            pair(0x0f, 0xb1);
+            emit(0x39);
+            pair(0x0f, 0x85);
+            bind(displacement(0), retry);
+            narrow(t);
+            return t;
+        }
+        if (operation == 6) wide(0xf7, 0xd8); /* fetch_sub adds the modular negative */
         emit(0xf0);
         if (bytes == 8) emit(0x48);
         pair(0x0f, 0xc1);
@@ -112,15 +133,19 @@ long atomic_builtin(long operation) {
         narrow(t);
         return t;
     }
-    if (operation == 2) {
+    if (operation == 2 || operation == 5) {
         long order = atomic_order();
-        if (order != 0 && order != 3 && order != 5) diagnostic("invalid store order");
+        if (operation == 2 && order != 0 && order != 3 && order != 5) diagnostic("invalid store order");
         need(')');
-        if (order == 5) {
+        if (operation == 5 || order == 5) {
             emit(0x59); /* pop rcx */
             --stacked;
             if (bytes == 8) emit(0x48);
-            pair(0x87, 1); /* xchg [rcx], eax/rax */
+            pair(bytes == 1 ? 0x86 : 0x87, 1); /* xchg [rcx], al/eax/rax */
+            if (operation == 5) {
+                narrow(t == 10 ? 5 : t);
+                return t;
+            }
         } else store_at(t);
         return 4;
     }
@@ -201,17 +226,19 @@ long primary(void) {
     long id = name_token();
     long i = lookup(id);
     if (!i && global_type[id] <= 0 && take('(')) {
-        long leading = !strcmp(spelling[id], "__builtin_clzll");
-        if (leading || !strcmp(spelling[id], "__builtin_ctzll")) {
+        long bits32 = !strcmp(spelling[id], "__builtin_ctz") || !strcmp(spelling[id], "__builtin_clz");
+        long leading = !strcmp(spelling[id], "__builtin_clzll") || !strcmp(spelling[id], "__builtin_clz");
+        if (bits32 || leading || !strcmp(spelling[id], "__builtin_ctzll")) {
             if (operand(expression(1)) >= 256) diagnostic("expected integer for bit scan");
             need(')');
             /* The C builtins require nonzero input. Baseline AMD64 has
              * BSF/BSR, so these do not depend on BMI1 or LZCNT. */
-            wide(0x0f, leading ? 0xbd : 0xbc);
+            if (!bits32) emit(0x48);
+            pair(0x0f, leading ? 0xbd : 0xbc);
             emit(0xc0);
             if (leading) {
-                pair(0x83, 0xf0); /* xor eax, 63 */
-                emit(63);
+                pair(0x83, 0xf0);
+                emit(bits32 ? 31 : 63);
             }
             array_bytes = 0;
             return 2;
@@ -221,6 +248,9 @@ long primary(void) {
         if (!strcmp(spelling[id], "__atomic_store_n")) operation = 2;
         if (!strcmp(spelling[id], "__atomic_compare_exchange_n")) operation = 3;
         if (!strcmp(spelling[id], "__atomic_fetch_add")) operation = 4;
+        if (!strcmp(spelling[id], "__atomic_exchange_n")) operation = 5;
+        if (!strcmp(spelling[id], "__atomic_fetch_sub")) operation = 6;
+        if (!strcmp(spelling[id], "__atomic_fetch_or")) operation = 7;
         if (operation) {
             long atomic_type = atomic_builtin(operation);
             array_bytes = 0;

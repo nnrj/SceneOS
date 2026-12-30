@@ -1,5 +1,5 @@
 /* Run with the same TSC object and inline helpers as the native kernel.
- * Only the user-accessible CPUID and RDTSC instructions are executed here. */
+ * Exercise CPUID, RDTSC and memory ordering without privileged instructions. */
 #include <scene/arch.h>
 #include <scene/slab.h>
 
@@ -15,6 +15,47 @@ _Static_assert(ADVANCE(PLUS_ONE(2)) == 7 && PLUS_ONE(PLUS_ONE(3)) == 5, "macro f
 _Static_assert(sizeof(unsigned long long) == 8 && _Alignof(long long int) == 8, "AMD64 integers");
 _Static_assert(1U << 5 >= 32 && 5 != 7 && (8 & 3) == 0, "constant precedence");
 static const uint64_t high_bit = UINT64_C(1) << 63;
+
+enum priority { LOW = 1, NORMAL, HIGH };
+static const enum priority minimum[] = { LOW, HIGH, NORMAL, HIGH };
+
+struct flags { uint8_t before; bool ready; uint8_t after; };
+
+static int check_workers(void) {
+    struct flags f = { 0xa5, false, 0x5a };
+    uint64_t mask = UINT64_C(1) << 44;
+    __atomic_store_n(&f.ready, mask, __ATOMIC_RELEASE);
+    if (!__atomic_load_n(&f.ready, __ATOMIC_ACQUIRE) ||
+            !__atomic_exchange_n(&f.ready, false, __ATOMIC_ACQ_REL) ||
+            __atomic_exchange_n(&f.ready, true, __ATOMIC_RELAXED)) return 25;
+    __atomic_store_n(&f.ready, false, __ATOMIC_SEQ_CST);
+    __asm__ volatile("sfence" ::: "memory");
+    if (f.before != 0xa5 || f.ready || f.after != 0x5a) return 26;
+
+    uint32_t bits = 0;
+    uint32_t bit = 1U << 31;
+    for (int i = 0; bit; ++i, bit >>= 1U) {
+        if (__builtin_clz(bit) != i || __builtin_ctz(bit) != 31 - i ||
+                __atomic_fetch_or(&bits, bit, __ATOMIC_ACQ_REL) != ~(bit | (bit - 1U))) return 27;
+    }
+    if (__atomic_exchange_n(&bits, 0, __ATOMIC_ACQUIRE) != UINT32_MAX ||
+            __atomic_fetch_sub(&bits, 1, __ATOMIC_RELEASE) != 0 || bits != UINT32_MAX) return 28;
+    if (__atomic_fetch_or(&mask, high_bit, __ATOMIC_SEQ_CST) != UINT64_C(0x100000000000) ||
+            __atomic_fetch_sub(&mask, high_bit, __ATOMIC_RELAXED) != (high_bit | UINT64_C(0x100000000000)) ||
+            __atomic_exchange_n(&mask, 0, __ATOMIC_RELEASE) != UINT64_C(0x100000000000) || mask) return 29;
+    int signed_bits = -7;
+    if (__atomic_fetch_or(&signed_bits, 2, __ATOMIC_ACQUIRE) != -7 ||
+            __atomic_fetch_sub(&signed_bits, -6, __ATOMIC_RELAXED) != -5 || signed_bits != 1) return 30;
+
+    static const enum priority choices[] = { 1, 3, 2, 3, };
+    static const uint64_t table[3] = { 1, UINT64_C(1) << 63 };
+    if (sizeof(minimum) != 16 || sizeof(choices) != 16 || ((uintptr_t)choices & 3) ||
+            ((uintptr_t)table & 7) || table[1] != high_bit || table[2]) return 31;
+    for (int i = 0; i < 4; ++i) {
+        if (choices[i] != minimum[i]) return 32;
+    }
+    return 0;
+}
 
 static int check_bits(void) {
     if (high_bit != UINT64_C(0x8000000000000000) || ((uintptr_t)&high_bit & 7)) return 24;
@@ -109,9 +150,10 @@ int main(void) {
             padded[5] || sizeof(exact) != 3 || exact[1] != 'y') return 18;
     int error = check_atomic();
     if (!error) error = check_bits();
+    if (!error) error = check_workers();
     if (!error) error = check_math();
     if (!error) error = check_hardware();
     if (error) return error;
-    puts("CPUID, TSC, clock arithmetic, bit scans and 32/64-bit atomics verified");
+    puts("CPUID, TSC, clock arithmetic, bit scans and 8/32/64-bit atomics verified");
     return 0;
 }

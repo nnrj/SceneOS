@@ -82,10 +82,6 @@ long array_length(long incomplete) {
     return count;
 }
 
-long array_bound(void) {
-    return array_length(0);
-}
-
 /* Aggregates live in a stable stack slot. An initializer expression can
  * allocate further compound literals, so never infer its base from frame. */
 void clear_slot(long offset, long size) {
@@ -256,7 +252,17 @@ void declaration(void) {
         }
         if (readonly) {
             if (!count || !init) diagnostic("expected constant byte array");
-            constant_bytes(id, t, count);
+            if (t == 1 || t == 5) constant_bytes(id, t, count);
+            else {
+                if (t >= 256 || aggregate(t)) diagnostic("expected constant integer array");
+                long start = aligned(literal_size, alignment_of(t));
+                if (count > (131072 - start) / width(t)) diagnostic("literal pool full");
+                if (literal_alignment < alignment_of(t)) literal_alignment = alignment_of(t);
+                while (literal_size < start) literal_byte(0);
+                local_symbol(id, t, count, start, 1);
+                literal_size += count * width(t);
+                initialize_slot(t, count, start, literal);
+            }
         } else {
             local(id, t, count);
             if (init) initialize_slot(t, count, -frame, 0);
@@ -530,7 +536,14 @@ void inline_statement(void) {
     else if (asm_string("invlpg (%0)")) page_control(1);
     else if (asm_string("cpuid")) read_cpu_fields();
     else if (asm_string("lfence; rdtsc; lfence")) read_cycles();
-    else if (asm_string("pause")) {
+    else if (asm_string("sfence")) {
+        need(':');
+        need(':');
+        need(':');
+        if (!asm_string("memory")) diagnostic("expected memory clobber");
+        pair(0x0f, 0xae);
+        emit(0xf8);
+    } else if (asm_string("pause")) {
         if (take(':')) {
             need(':');
             need(':');
@@ -630,7 +643,9 @@ void parse_statement(void) {
         long body = jump();
         long step = pc;
         if (!take(')')) {
-            value(expression(1));
+            do {
+                value(expression(1));
+            } while (take(','));
             need(')');
         }
         bind(jump(), test);
@@ -904,10 +919,11 @@ void compile(void) {
             continue;
         }
         long sdk = system_source[token_start];
-        keyword("_Noreturn");
+        long no_return = keyword("_Noreturn");
         long private_name = keyword("static");
         long inline_hint = private_name && keyword("inline");
         long external = keyword("extern");
+        if (!no_return) no_return = keyword("_Noreturn");
         long per_thread = keyword("_Thread_local");
         long readonly = private_name && is_word("const");
         long is_enum = is_word("enum");
@@ -924,12 +940,18 @@ void compile(void) {
             if (private_name && (external || (global_type[id] && !internal[id]))) diagnostic("conflicting linkage");
             if (private_name) internal[id] = 1;
             if (inline_hint && tok != '(') diagnostic("expected inline function");
+            if (no_return && tok != '(') diagnostic("expected _Noreturn function");
             if (take('(')) {
                 if (per_thread) diagnostic("thread-local function");
                 function(id, t, sdk);
                 break;
             } else {
-                long count = array_bound();
+                long count = array_length(1);
+                long init = !external && take('=');
+                if (count < 0) {
+                    if (!init) diagnostic("missing array initializer");
+                    count = inferred_count();
+                }
                 if (global_type[id] && (global_type[id] != t || array_value[id] != count || tls_value[id] != per_thread))
                     diagnostic("conflicting global type");
                 if (count && aggregate(t) && flexible[t]) diagnostic("array of flexible records");
@@ -941,7 +963,7 @@ void compile(void) {
                 if (!external) {
                     if (defined[id]) diagnostic("duplicate global");
                     defined[id] = 1;
-                    if (take('=')) {
+                    if (init) {
                         if (per_thread) diagnostic("initialized TLS unsupported");
                         global_initializer(id, t, readonly);
                     } else if (per_thread) {

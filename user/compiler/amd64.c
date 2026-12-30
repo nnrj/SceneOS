@@ -153,7 +153,6 @@ long common_type(long a, long b) {
     return 2;
 }
 
-long array_bound(void);
 long array_length(long incomplete);
 long extent_expression(long priority);
 

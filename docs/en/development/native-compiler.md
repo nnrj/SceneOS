@@ -148,8 +148,8 @@ for this build. With all listed output paths free, run
 and leaves `/data/kernel.elf` on disk. Boot files stay untouched. A failed
 command stops the script and leaves earlier successful objects in place.
 
-The script assembles seven objects, compiles 32 original C sources and runs
-`cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 52 ordered
+The script assembles seven objects, compiles 35 original C sources and runs
+`cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 53 ordered
 input paths with `cat /share/sdk/kernel.rsp`. The linker accepts a mix of direct
 paths and lists under the [input limits](../api/runtime-linking.md).
 To try the C steps individually on an empty disk, use these commands.
@@ -188,6 +188,9 @@ cc -c /share/sdk/src/kernel/elf.c /data/loader.o -ffreestanding
 cc -c /share/sdk/src/kernel/regions.c /data/regions.o -ffreestanding
 cc -c /share/sdk/src/kernel/physical.c /data/physical.o -ffreestanding
 cc -c /share/sdk/src/kernel/arch/x86_64/paging.c /data/paging.o -ffreestanding
+cc -c /share/sdk/src/kernel/arch/x86_64/smp.c /data/smp.o -ffreestanding
+cc -c /share/sdk/src/kernel/core/parallel.c /data/parallel.o -ffreestanding
+cc -c /share/sdk/src/kernel/core/thread.c /data/thread.o -ffreestanding
 ```
 
 This mode skips implicit user headers. Angle brackets first search
@@ -197,7 +200,7 @@ original `scene/boot.h`, `scene/memory.h`, `scene/utf8.h`, `scene/framebuffer.h`
 `irqcore.o` contains the C registry and `irq.o` the interrupt entry assembly.
 Private headers such as `"acpi.h"`, `"apic.h"` and `"regions.h"` use quoted includes.
 After `-ffreestanding`, an optional `-D SYMBOL` defines one identifier as 1.
-The normal page table build has no test macro. The host packs the remaining adjacent
+Normal page table and thread builds have no test macro. The host packs the remaining adjacent
 Clang C objects into System V `ar` archives in CMake link order. The
 [native linker](../../../user/compiler/kernel.c) includes every member and
 records section layouts and global definitions in the first pass. It copies
@@ -274,16 +277,18 @@ and absent from a default boot.
   next item. Omitted fields start at zero. A flexible array must follow other fields at the
   end of a record. Its elements do not contribute to the record size.
   Member `_Alignas` accepts up to 16 bytes. TLS alignment remains limited to eight.
-- Local arrays infer lengths from braced initializers. Block-scope
-  `static const` byte arrays accept lists or strings and occupy read-only storage.
-  The compiler accepts anonymous structures and enums, comma-separated
-  declarations and `static inline` functions.
+- Local and file-scope arrays infer lengths from braced initializers. Local
+  `static const` integer and enum arrays use aligned read-only storage.
+  Byte arrays also accept strings. The compiler accepts anonymous structures
+  and enums, comma-separated declarations, `static inline` and `static _Noreturn`
+  functions, and comma-separated expressions in the iteration part of a `for` loop.
 - Freestanding code accepts `__asm__ volatile` for `pause`, `inb %1, %0` and
   `outb %0, %1`. The accumulator constraints are `a` and `=a`. The `Nd`
   port operand uses DX. It also supports the kernel's
   [cpuid](../../../kernel/src/arch/x86_64/cpuid.h) and fenced
   [rdtsc](../../../kernel/src/arch/x86_64/tsc.c) templates, and
-  [integer atomics](../api/runtime-linking.md).
+  [integer and boolean atomics](../api/runtime-linking.md).
+  [SMP startup](../../../kernel/src/arch/x86_64/smp.c) uses `sfence` with a `memory` clobber.
   [Page table management](../../../kernel/src/arch/x86_64/paging.c) uses
   64-bit CR3 reads, writes and `invlpg`. These instructions run only in kernel mode.
   Other templates and constraints fail compilation.
@@ -379,10 +384,11 @@ next scalar still uses the free register. Reject a truncated Clang constant
 pool. Check Pause, repeated keys, LED retry, mouse negotiation,
 overflow rejection and horizontal scroll. Link the kernel's `tsc.o` into the
 [timing test](../../../user/compiler/tests/timing.c). Check CPUID, counter reads,
-32/64-bit atomics, compare failure writeback, clock corrections, saturation
-and local timer rounding. Exercise atomic fetch-add wraparound and bit scans at
-all 64 positions. Verify 99 compiler diagnostics and eight list failures.
-Inspect symbols and relocations in all 32 C objects, firmware signatures, read-only
+byte-sized boolean exchanges with adjacent sentinels, 32/64-bit integer atomics,
+compare failure writeback, add and subtract wraparound, atomic OR and bit scans
+at both widths. Check priority tables, clock corrections, saturation and timer rounding.
+Verify 109 compiler diagnostics and eight list failures.
+Inspect symbols and relocations in all 35 C objects, firmware signatures, read-only
 TLS address and alignment, and zero-filled data. Later boots check monotonic progress,
 PCI ECAM, MADT discovery, IRQ registration and all requested CPUs online.
 For a second link mix multiple lists and direct paths, adding empty objects up
@@ -400,7 +406,7 @@ directories and 126-byte paths. `/data/full.cpi` must match that boot's
 archive exactly. The default runtime list omits optional kernel build inputs
 and test data from `/data/boot.cpi`. This runtime archive
 must match the independently generated host reference byte for byte.
-For boots three through ten, LLD links the guest C and assembly objects with
+For boots three through twelve, LLD links the guest C and assembly objects with
 the original kernel tests. Keep test files with the same basenames as production
 sources. Check reservations, bitmap placement, aligned allocation, fragmentation,
 exhaustion and recovery. Boot four checks shared kernel branches, rollback,
@@ -408,16 +414,19 @@ cross-page copies and preemption across private roots. The guest compiler builds
 `paging.c` with `-D SCENEOS_SPACE_SELF_TEST` and `-D SCENEOS_PROGRAM_SELF_TEST`
 for the address space and program tests respectively. Only these objects have
 allocation failure injection. Other boots use the ordinary page table object.
-Check slab reclamation, timer growth and cancellation, allocation, remote TLB
-invalidation and preemption with at least four CPUs, archive capacity
-and rollback, input wakeups and subscriptions, and PS/2 text. The program test
+Only the SMP test uses `thrsmp.o`, built with `-D SCENEOS_SMP_SELF_TEST` to
+exercise wakeup and cancellation before a waiting thread switches stacks.
+Check slab reclamation, rotation and stack recovery for 96 workers, weighted
+and deferred preemption, timer growth and cancellation. Check concurrent
+allocation, remote TLB invalidation and migration with at least four CPUs.
+Exercise archive capacity and rollback, input wakeups and subscriptions, and PS/2 text. The program test
 adds `/bin/lifecycle` to the boot archive.
 The guest-built ELF loader and private region manager handle TLS guards,
 legacy binaries, allocation rollback, image collisions and anonymous page isolation.
-Boots eleven through fourteen reuse the guest's `bin/scene-kernel-native.elf` and
+Boots thirteen through sixteen reuse the guest's `bin/scene-kernel-native.elf` and
 `bin/initramfs-native.cpio`. Remove the Q35 HPET and check the TSC frequency
 against the PIT measurement. Restore HPET and check for a stable clock.
 Both boots test COM1 IRQ4 input, pipes and shell respawn. Then exercise
 windows, Terminal, pinyin and Chinese FAT32 paths with PS/2 and USB input
-separately. The remaining 40 kernel C objects, some programs and the outer
+separately. The remaining 37 kernel C objects, some programs and the outer
 boot media still require host tools.

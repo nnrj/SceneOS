@@ -146,15 +146,19 @@ in RDI, shifting the explicit arguments. RAX returns the same address.
 two-register results, an unaligned record, a 24-byte result, mixed-width stack
 arguments, separate copies of stack parameters and nested calls.
 
-[Atomic operations](../../../user/compiler/expression.c) take pointers to naturally
-aligned 32-bit or 64-bit integers. `__atomic_load_n`, `__atomic_store_n`,
-`__atomic_fetch_add` and `__atomic_compare_exchange_n` require constant memory orders.
-The memory guard uses `lock xadd` to return the old ticket value on increment.
-`__builtin_ctzll` and `__builtin_clzll` require nonzero inputs and use 64-bit BSF
-or BSR. AMD64 uses width-matched loads and stores, `xchg` for sequentially consistent stores and
-`lock cmpxchg` for both weak and strong requests. Failure writes the observed
-value to the caller's expected operand. The failure order cannot exceed the
-success order or include release semantics. No external atomic runtime is needed.
+[Atomic operations](../../../user/compiler/expression.c) require naturally aligned
+objects in ordinary RAM and constant memory orders. `__atomic_load_n`,
+`__atomic_store_n` and `__atomic_exchange_n` accept byte-sized `_Bool` and 32/64-bit integers.
+AMD64 matches the object width and uses `xchg` for exchanges and sequentially consistent stores.
+The following operations accept 32/64-bit integers only. `__atomic_fetch_add` and
+`__atomic_fetch_sub` use `lock xadd`, negating the operand for subtraction.
+`__atomic_fetch_or` merges completion bits in a `lock cmpxchg` loop. All three
+return the original value. `__atomic_compare_exchange_n` uses a strong comparison
+for both variants. Failure updates the expected operand with the observed value.
+The failure order cannot exceed the success order or include release semantics.
+The freestanding `sfence` template requires a `"memory"` clobber. `__builtin_ctz`
+and `__builtin_clz` scan nonzero 32-bit inputs or 64 bits with the `ll` suffix.
+BSF and BSR need no runtime support.
 The `cpuid` template preserves RBX and writes four 32-bit results. The timer
 template executes `lfence` on either side of `rdtsc`.
 The [page table code](../../../kernel/src/arch/x86_64/paging.c) uses

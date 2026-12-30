@@ -218,6 +218,12 @@ read-only storage. Guest-built [paging code](../../../kernel/src/arch/x86_64/pag
 takes ownership of the boot mappings, switches private roots, synchronizes shared
 kernel branches and calls the SMP layer to invalidate stale translations before
 frame reuse. Only instrumented page table objects carry allocation failure injection.
+The guest builds the [SMP code](../../../kernel/src/arch/x86_64/smp.c) for secondary
+processor startup and TLB invalidation. The [scheduler](../../../kernel/src/core/thread.c)
+and [parallel dispatcher](../../../kernel/src/core/parallel.c) read matching priority
+tables from read-only storage. Secondary processors publish completions with
+atomic OR. The bootstrap processor collects the bitmap with one exchange.
+The ordinary thread object has no wait test callback.
 The [kernel linker](../../../user/compiler/kernel.c) reads an
 ordered list of these objects, guest assembly and the remaining host objects.
 It groups input snapshots in shared allocations and uses the same bytes in both

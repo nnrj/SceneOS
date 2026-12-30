@@ -136,6 +136,8 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
         for output, macro in (("ptprog", "SCENEOS_PROGRAM_SELF_TEST"), ("ptspace", "SCENEOS_SPACE_SELF_TEST")):
             check(f"cc -c /share/sdk/src/kernel/arch/x86_64/paging.c /data/{output}.o -ffreestanding -D {macro}\r",
                   "Compiled relocatable ELF")
+        check("cc -c /share/sdk/src/kernel/core/thread.c /data/thrsmp.o -ffreestanding -D SCENEOS_SMP_SELF_TEST\r",
+              "Compiled relocatable ELF")
         check("cc -c /share/sdk/src/kernel/spans.c /data/spans.o -ffreestanding\r", "Compiled relocatable ELF")
         check("cc -o /data/spans.spk spans 1 /data/spans.o /data/ranges.o "
               "/data/mem.o /data/memory.o /data/utf8.o /data/frame.o /data/acpi.o\r", "Compiled native package")
@@ -154,7 +156,7 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
         check("cc -c /share/sdk/src/kernel/timing.c /data/timing.o -ffreestanding\r", "Compiled relocatable ELF")
         check("cc -o /data/timing.spk timing 1 /data/timing.o /data/tsc.o\r", "Compiled native package")
         check("pkg install /data/timing.spk\r", "timing 1")
-        check("pkg run timing\r", "CPUID, TSC, clock arithmetic, bit scans and 32/64-bit atomics verified")
+        check("pkg run timing\r", "CPUID, TSC, clock arithmetic, bit scans and 8/32/64-bit atomics verified")
 
         def reject(line: str, reason: str, location: str = "") -> None:
             send((line + "\r").encode())
@@ -234,7 +236,17 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
             ('#if defined(A) && 1', "identifier expected in directive"),
             ('#if !defined(A) || defined(B', "missing closing parenthesis"),
             ('#include "../local.h"', "invalid include path"),
-            ('void f(char *p){__atomic_load_n(p,0);}', "expected 32-bit or 64-bit atomic pointer"),
+            ('void f(char *p){__atomic_load_n(p,0);}', "expected integer or boolean atomic pointer"),
+            ('void f(_Bool *p){__atomic_fetch_or(p,1,0);}', "invalid boolean atomic operation"),
+            ('void f(_Bool *p){__atomic_compare_exchange_n(p,p,1,0,0,0);}', "invalid boolean atomic operation"),
+            ('void f(_Bool *p){__atomic_exchange_n(p,1,6);}', "invalid memory order"),
+            ('void f(void){__asm__ volatile("sfence" ::: "cc");}', "expected memory clobber"),
+            ('void f(int *p){__builtin_clz(p);}', "expected integer for bit scan"),
+            ('static _Noreturn int x;', "expected _Noreturn function"),
+            ('static const int x[]={};', "empty inferred array"),
+            ('static int x[];', "missing array initializer"),
+            ('void f(int n){static const int a[]={n};}', "expected integer initializer"),
+            ('void f(void){static const int a[1]={1,2};}', "too many array initializers"),
             ('void f(long *p){__atomic_load_n(p,3);}', "invalid load order"),
             ('void f(int *p){__atomic_store_n(p,1,2);}', "invalid store order"),
             ('void f(int *p){__atomic_load_n(p,6);}', "invalid memory order"),

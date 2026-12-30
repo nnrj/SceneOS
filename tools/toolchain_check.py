@@ -51,6 +51,9 @@ KERNEL_C = {
     "regions.c": ("kernel/regions.c", "REGIONS.O", "kernel/src/memory/regions.c"),
     "physical.c": ("kernel/physical.c", "PHYSICAL.O", "kernel/src/memory/physical.c"),
     "paging.c": ("kernel/arch/x86_64/paging.c", "PAGING.O", "kernel/src/arch/x86_64/paging.c"),
+    "smp.c": ("kernel/arch/x86_64/smp.c", "SMP.O", "kernel/src/arch/x86_64/smp.c"),
+    "parallel.c": ("kernel/core/parallel.c", "PARALLEL.O", "kernel/src/core/parallel.c"),
+    "thread.c": ("kernel/core/thread.c", "THREAD.O", "kernel/src/core/thread.c"),
 }
 
 
@@ -419,7 +422,8 @@ def kernel_inputs(build: Path, *, tests: bool = False) -> list[Path]:
         source = path.with_suffix("")
         relative = source.relative_to(directory).as_posix()
         if tests and (relative.startswith("src/tests/") and source.suffix == ".c" or
-                      relative in ("src/arch/x86_64/thread_test.asm", "src/arch/x86_64/parallel_test.asm")):
+                      relative in ("src/arch/x86_64/thread_test.asm", "src/arch/x86_64/parallel_test.asm",
+                                   "src/arch/x86_64/preempt_test.asm")):
             continue
         if source.suffix == ".c":
             if source.name in KERNEL_C:
@@ -490,10 +494,13 @@ def kernel_sdk(build: Path) -> dict[str, bytes]:
                    "kernel/include/scene/address_space.h", "kernel/include/scene/timer_queue.h",
                    "kernel/include/scene/slab.h", "kernel/include/scene/heap.h",
                    "kernel/include/scene/image.h", "kernel/include/scene/text_input.h",
+                   "kernel/include/scene/exceptions.h", "kernel/include/scene/interrupts.h",
                    "include/scene/newc.h", "include/scene/keymap.h", "kernel/include/scene/process.h"):
         result[f"share/sdk/{header}"] = (ROOT.parent / header).read_bytes()
     for header in ("memory/guard.h", "memory/space_internal.h", "arch/x86_64/cpuid.h",
-                   "arch/x86_64/smp.h", "tests/address_space.h"):
+                   "arch/x86_64/smp.h", "arch/x86_64/apic.h", "tests/address_space.h", "tests/smp.h",
+                   "core/clock_internal.h", "core/thread_internal.h", "core/thread_private.h",
+                   "core/local_timer_math.h", "core/local_timer_internal.h"):
         result[f"share/sdk/src/kernel/{header}"] = (ROOT.parent / "kernel/src" / header).read_bytes()
     for header in ("guard.h", "slab_internal.h", "regions.h"):
         result[f"share/sdk/src/kernel/{header}"] = (ROOT.parent / "kernel/src/memory" / header).read_bytes()
@@ -613,14 +620,40 @@ def kernel_cases(units: dict[str, bytes], response: bytes, count: int) -> tuple[
     return result, command
 
 
-PAGING_TESTS = {"programs": "PTPROG.O", "address-space": "PTSPACE.O"}
+TEST_OBJECTS = {
+    "programs": ("paging.c", "PTPROG.O"),
+    "address-space": ("paging.c", "PTSPACE.O"),
+    "smp": ("thread.c", "THRSMP.O"),
+}
 
 
-def check_paging_instructions(code: bytes, symbols: list, key: str) -> None:
+def check_instructions(code: bytes, symbols: list, source: str, key: str) -> None:
+    checks = {
+        "paging.c": {
+            b"\x0f\x20\xd8": [b"scene_paging_init"],
+            b"\x0f\x22\xd8": [b"scene_paging_take_ownership", b"scene_space_switch"],
+            b"\x0f\x01\x38": [b"map_page"],
+        },
+        "smp.c": {
+            b"\x0f\x20\xd8": [b"scene_cpu_init"],
+            b"\x0f\x01\x38": [b"scene_arch_poll_invalidation", b"scene_smp_invalidate"],
+            b"\x0f\xae\xf8": [b"scene_arch_store_fence", b"scene_cpu_run_all"],
+            b"\x59\x86\x01": [b"scene_cpu_run_all"],  # store pending with XCHG byte
+            b"\x59\x48\x87\x01": [b"scene_smp_invalidate"],
+        },
+        "parallel.c": {
+            b"\xf0\x0f\xb1\x39": [b"scene_parallel_dispatch"],  # LOCK CMPXCHG
+            b"\x59\x87\x01\x89\xc0": [b"scene_parallel_collect"],
+        },
+        "thread.c": {
+            b"\x0f\xbc\xc0": [b"accept_notifications"],
+            b"\x48\xf7\xd8\xf0\x0f\xc1\x01": [b"unblock"],  # NEG and LOCK XADD
+        },
+    }
+    if source not in checks:
+        return
     functions = sorted((offset, name) for name, _, section, offset in symbols if section == 1)
-    for opcode, names in ((b"\x0f\x20\xd8", [b"scene_paging_init"]),
-                          (b"\x0f\x22\xd8", [b"scene_paging_take_ownership", b"scene_space_switch"]),
-                          (b"\x0f\x01\x38", [b"map_page"])):
+    for opcode, names in checks[source].items():
         owners = []
         for index, (start, name) in enumerate(functions):
             end = functions[index + 1][0] if index + 1 < len(functions) else len(code)
@@ -629,7 +662,7 @@ def check_paging_instructions(code: bytes, symbols: list, key: str) -> None:
             raise ValueError(f"unexpected {opcode.hex()} instructions in {key}")
 
 
-def kernel_c_objects(files: dict[str, bytes], *, paging_test: str = "") -> dict[str, bytes]:
+def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, bytes]:
     """Check actual exports and dependencies before using the new C units in the kernel."""
     paging_exports = {
         b"scene_paging_init", b"scene_paging_take_ownership", b"scene_paging_map", b"scene_paging_map_new",
@@ -640,11 +673,12 @@ def kernel_c_objects(files: dict[str, bytes], *, paging_test: str = "") -> dict[
     }
     paging_data = {b"next_space_id": 0}
     paging_image = struct.pack("<Q", 1)
-    if paging_test:
+    variant, alternate = TEST_OBJECTS[test] if test else ("", "")
+    if variant == "paging.c":
         paging_exports.add(b"scene_test_space_allocation_limit")
         paging_data[b"allocation_limit"] = 8
         paging_image += b"\xff" * 8
-        if paging_test == "address-space":
+        if test == "address-space":
             paging_exports.add(b"scene_test_kernel_branch")
     expected = {
         "memory.c": ({b"memcmp", b"memmove"}, {b"memcpy"}, set()),
@@ -808,7 +842,82 @@ def kernel_c_objects(files: dict[str, bytes], *, paging_test: str = "") -> dict[
              b"release_frame", b"allocate_zeroed", b"index_at", b"find_clone", b"clone_table", b"mirror_kernel_link",
              b"map_page", b"map_new_page", b"empty_table", b"unmap_page", b"translate_page", b"find_space",
              b"free_private_tables", b"copy_range"}),
+        "smp.c": (
+            {b"scene_smp_invalidate", b"scene_secondary_main", b"scene_cpu_init", b"scene_cpu_count",
+             b"scene_cpu_current", b"scene_cpu_identity", b"scene_cpu_run_all", b"scene_arch_secondary_entry",
+             b"scene_arch_cpu_relax", b"scene_arch_poll_invalidation", b"scene_arch_kick_cpu",
+             b"scene_arch_job_pending", b"scene_arch_store_fence"},
+            {b"scene_arch_apic_ready", b"scene_arch_apic_uid", b"scene_arch_apic_secondary",
+             b"scene_arch_apic_current", b"scene_arch_apic_send", b"scene_arch_apic_id",
+             b"scene_secondary_stack", b"scene_secondary_descriptors", b"scene_secondary_switch",
+             b"scene_clock_join_cpus", b"scene_thread_preempt_disable", b"scene_thread_preempt_enable",
+             b"scene_parallel_init", b"scene_parallel_dispatch", b"scene_arch_context_init",
+             b"scene_arch_interrupts_enabled", b"scene_arch_enable_and_wait", b"scene_arch_halt_forever",
+             b"scene_boot_start_cpu", b"scene_clock_ready", b"scene_clock_monotonic_ns", b"scene_arch_idt_load",
+             b"scene_arch_interrupts_enable", b"scene_arch_interrupts_disable", b"scene_log_u64",
+             b"scene_panic", b"scene_paging_is_owned"},
+            set()),
+        "parallel.c": (
+            {b"scene_parallel_info", b"scene_thread_parallel_cpus", b"scene_thread_set_affinity",
+             b"scene_thread_parallel_for", b"scene_parallel_publish", b"scene_parallel_priority",
+             b"scene_parallel_state", b"scene_parallel_remove", b"scene_parallel_current",
+             b"scene_parallel_suspend", b"scene_parallel_service", b"scene_parallel_block",
+             b"scene_parallel_wake", b"scene_parallel_defer_end", b"scene_parallel_start",
+             b"scene_parallel_init", b"scene_parallel_dispatch", b"scene_parallel_tick",
+             b"scene_parallel_collect", b"scene_parallel_watchdog"},
+            {b"scene_arch_cpu_relax", b"scene_arch_poll_invalidation", b"scene_arch_kick_cpu",
+             b"scene_arch_store_fence", b"scene_arch_context_switch", b"scene_arch_interrupts_save",
+             b"scene_arch_interrupts_restore", b"scene_arch_interrupts_enabled",
+             b"scene_arch_local_timer_configure", b"scene_arch_local_timer_current_count",
+             b"scene_arch_local_timer_stop", b"scene_cpu_count", b"scene_cpu_current", b"scene_cpu_run_all",
+             b"scene_thread_create_parallel", b"scene_thread_preempt_depth", b"scene_thread_exit",
+             b"scene_thread_join_until", b"scene_thread_current", b"scene_parallel_complete",
+             b"scene_space_switch", b"scene_clock_monotonic_ns", b"scene_panic", b"scene_timer_frequency"},
+            {b"scene_local_timer_measure_frequency", b"scene_local_timer_one_shot_count",
+             b"scene_local_timer_periodic_count", b"lock_queue", b"unlock_queue", b"wake_idle", b"calibrate",
+             b"choose", b"run_slice"}),
+        "thread.c": (
+            {b"scene_thread_create_parallel", b"scene_thread_get_parallel_info", b"scene_thread_init",
+             b"scene_thread_create", b"scene_thread_create_with_priority", b"scene_thread_create_in_space",
+             b"scene_thread_set_priority", b"scene_thread_preempt_disable", b"scene_thread_preempt_enable",
+             b"scene_thread_preempt_depth", b"scene_thread_use_local_timer", b"scene_thread_uses_local_timer",
+             b"scene_thread_preemption_start", b"scene_thread_preemption_stop",
+             b"scene_thread_preemption_get_info", b"scene_thread_yield", b"scene_thread_idle_once",
+             b"scene_thread_exit", b"scene_thread_reap", b"scene_thread_sleep_until",
+             b"scene_thread_join_until", b"scene_thread_join", b"scene_thread_get_info",
+             b"scene_thread_current", b"scene_thread_count", b"scene_thread_worker_capacity",
+             b"scene_thread_wait", b"scene_thread_wait_until", b"scene_thread_cancel_wait",
+             b"scene_wait_queue_wake_one", b"scene_wait_queue_wake_all", b"scene_wait_queue_pending",
+             b"scene_thread_create_process", b"scene_thread_reap_process", b"scene_condition_lock",
+             b"scene_condition_unlock", b"scene_thread_can_wait", b"scene_thread_bootstrap",
+             b"scene_thread_on_wait_ipi", b"scene_thread_on_wait_tick", b"scene_thread_on_timer_return",
+             b"scene_thread_user_cpus", b"scene_thread_user_affinity", b"scene_thread_user_service",
+             b"scene_thread_user_return", b"scene_thread_user_set_affinity", b"scene_thread_exit_locked",
+             b"scene_parallel_complete"},
+            {b"scene_arch_cpu_relax", b"scene_arch_poll_invalidation", b"scene_arch_kick_cpu",
+             b"scene_arch_context_init", b"scene_arch_context_prepare", b"scene_arch_context_switch",
+             b"scene_arch_interrupts_save", b"scene_arch_interrupts_restore", b"scene_arch_interrupts_enabled",
+             b"scene_arch_enable_and_wait", b"scene_clock_ready", b"scene_clock_monotonic_ns",
+             b"scene_cpu_current", b"scene_heap_allocate", b"scene_heap_free", b"scene_panic",
+             b"scene_paging_map_new", b"scene_paging_unmap", b"scene_paging_translate",
+             b"scene_paging_is_owned", b"scene_physical_free", b"scene_parallel_info",
+             b"scene_thread_parallel_cpus", b"scene_timer_frequency", b"scene_timer_due",
+             b"scene_timer_next_deadline", b"scene_timer_run_due_limit", b"scene_parallel_collect",
+             b"scene_parallel_publish", b"scene_parallel_priority", b"scene_parallel_state",
+             b"scene_parallel_remove", b"scene_parallel_current", b"scene_parallel_suspend",
+             b"scene_parallel_service", b"scene_parallel_block", b"scene_parallel_wake",
+             b"scene_parallel_defer_end", b"scene_parallel_start", b"scene_local_timer_claim",
+             b"scene_local_timer_owned", b"scene_local_timer_begin_idle", b"scene_local_timer_end_idle",
+             b"scene_space_pin", b"scene_space_unpin", b"scene_space_switch"},
+            {b"local_thread", b"thread_at", b"grow_workers", b"trim_workers", b"stack_guard", b"find_slot",
+             b"lock_waits", b"unlock_waits", b"accept_notifications", b"unblock", b"expire_locked",
+             b"expire_waits", b"first_ready", b"next_ready", b"switch_to", b"release_stack", b"thread_start",
+             b"valid_priority", b"create_worker", b"create_in_space", b"can_schedule", b"can_change_preemption",
+             b"rotate_worker", b"export_user", b"idle_deadline", b"reap_locked", b"reap_owned", b"queue_valid",
+             b"block_locked", b"join_locked", b"notify_waiters"}),
     }
+    if test == "smp":
+        expected["thread.c"][1].add(b"scene_test_wait_gap")
     globals_by_unit = {
         "hpet.c": {b"hpet_base": 0, b"hpet_frequency_hz": 8, b"hpet_ready": 16},
         "irq.c": {b"registrations": 0, b"registration_count": 256},
@@ -838,6 +947,15 @@ def kernel_c_objects(files: dict[str, bytes], *, paging_test: str = "") -> dict[
         "paging.c": {b"direct_map_offset": 0, b"physical_limit": 8, b"root_physical_address": 16,
                      b"root_control_flags": 24, b"paging_ready": 32, b"paging_owned": 40, b"clone_records": 48,
                      b"clone_record_count": 24624, b"owned_tables": 24632, b"spaces": 24640, b"active": 24648},
+        "smp.c": {b"cpus": 0, b"index_by_id": 192, b"kernel_cr3": 448, b"initialized": 456, b"running": 464,
+                  b"current_job": 472, b"current_context": 480},
+        "parallel.c": {b"dispatchers": 0, b"workers": 4864, b"available": 7424, b"completed": 7432,
+                       b"lock_next": 7440, b"lock_owner": 7448},
+        "thread.c": {b"bootstrap": 0, b"initial_workers": 720, b"groups": 6480, b"worker_capacity": 6512,
+                     b"initialized": 6520, b"in_idle": 6528, b"current_slot": 6536, b"pending_export": 6544,
+                     b"thread_count": 6552, b"next_id": 6560, b"preemption": 6568, b"sleepers": 6632, b"phase": 6648,
+                     b"next_wait_ticket": 6656, b"serving_wait_ticket": 6664, b"wait_depth": 6672, b"waiting": 6704,
+                     b"bsp_notifications": 6968, b"finite_waits": 6976, b"finite_ap_waits": 6984},
     }
     initialized = {
         "heap.c": ({b"committed_end": 0}, struct.pack("<Q", 0xffffc00000000000)),
@@ -845,6 +963,7 @@ def kernel_c_objects(files: dict[str, bytes], *, paging_test: str = "") -> dict[
         # The initial range excludes the low MiB. All 63 unused slots must be zero.
         "physical.c": ({b"early": 0, b"early_count": 1024}, struct.pack("<QQ1008xQ", 0, 256, 1)),
         "paging.c": (paging_data, paging_image),
+        "smp.c": ({b"online": 0}, struct.pack("<Q", 1)),
     }
     # Most final variables occupy one rounded scalar slot. These units
     # instead end with arrays or records whose full extent is required.
@@ -861,6 +980,20 @@ def kernel_c_objects(files: dict[str, bytes], *, paging_test: str = "") -> dict[
         "initramfs.c": {b"scene_initramfs_lookup"},
         "physical.c": {b"scene_physical_allocate_contiguous", b"scene_physical_free_contiguous"},
         "paging.c": {b"scene_space_current"},
+        "smp.c": {b"scene_cpu_current", b"scene_arch_cpu_relax", b"scene_arch_job_pending", b"scene_arch_store_fence"},
+        "parallel.c": {b"scene_thread_parallel_cpus", b"scene_parallel_current", b"scene_parallel_suspend"},
+        "thread.c": {b"scene_thread_create_with_priority", b"scene_thread_create_in_space", b"scene_thread_yield",
+                     b"scene_thread_exit", b"scene_thread_join_until", b"scene_thread_wait_until",
+                     b"scene_wait_queue_wake_one", b"scene_thread_can_wait", b"scene_thread_on_wait_ipi",
+                     b"scene_thread_user_cpus", b"scene_thread_exit_locked"},
+    }
+    priorities = struct.pack("<4I", 1, 3, 2, 3)
+    # File-scope arrays have their own symbol. The local threshold table
+    # in choose() instead shares a section symbol with the diagnostics.
+    readonly_data = {
+        "elf.c": ({b"thread_pointer": 0}, struct.pack("<Q", (1 << 47) - 19 * 4096), 8, set()),
+        "thread.c": ({b"minimum_priority": 0}, priorities, 4, set()),
+        "parallel.c": ({}, b"Parallel worker still executing\0" + priorities, 4, {0, 32}),
     }
     constants = {
         "acpi.c": b"RSD PTR \0XSDT\0RSDT\0",
@@ -879,6 +1012,14 @@ def kernel_c_objects(files: dict[str, bytes], *, paging_test: str = "") -> dict[
         "initramfs.c": b"070701\0TRAILER!!!\0",
         "regions.c": b"Lost private region mapping\0Linker region changed during sealing\0",
         "elf.c": b"/bin/ld-scene\0",
+        "smp.c": b"Skipping CPU absent or disabled in MADT: \0TLB shootdown timeout\0CPU job failed to join\0",
+        "parallel.c": b"Invalid AP continuation\0Unmatched AP wake\0Unsafe AP context switch\0Parallel slice join lost\0",
+        "thread.c": (b"Thread group release failed\0Unexpected BSP wait notification\0Process export missed bootstrap\0"
+                     b"Thread stack release failed\0Invalid initial thread continuation\0Invalid parallel completion\0"
+                     b"Invalid preemption state\0Invalid user migration\0Invalid process service handoff\0"
+                     b"Process returned on wrong CPU\0Exit with interrupts disabled\0Exited AP worker resumed\0"
+                     b"Invalid thread exit context\0Invalid locked exit context\0Thread exit has no runnable successor\0"
+                     b"Exited thread resumed\0Invalid wait transition\0Invalid join notification\0"),
         "paging.c": (b"Page table ownership mismatch\0Cannot roll back address space\0Invalid private mapping\0"
                      b"Address space release failed\0Address space reference underflow\0"),
         "clock.c": (b"CPU clock survey timeout\0HPET\0calibrated TSC\0unavailable\0invalid frequency\0"
@@ -886,30 +1027,30 @@ def kernel_c_objects(files: dict[str, bytes], *, paging_test: str = "") -> dict[
     }
     result = {}
     for source, (_, key, _) in KERNEL_C.items():
-        if source == "paging.c" and paging_test:
-            key = PAGING_TESTS[paging_test]
+        if source == variant:
+            key = alternate
         raw = files[key]
         writable, image = initialized.get(source, ({}, b""))
         code, literals, bss, symbols, rels = object_parts(raw, initialized=image)
-        if source == "paging.c":
-            check_paging_instructions(code, symbols, key)
+        check_instructions(code, symbols, source, key)
         tls_size = struct.unpack_from("<Q", raw, 64 + 9 * 64 + 32)[0]
         exports, imports, private = expected[source]
         variables = globals_by_unit.get(source, {})
         strings = constants.get(source, b"")
-        readonly = {b"thread_pointer": 0} if source == "elf.c" else {}
-        prefix = struct.pack("<Q", (1 << 47) - 19 * 4096) if readonly else b""
+        readonly, prefix, required_align, references = readonly_data.get(source, ({}, b"", 1, set()))
         alignment = struct.unpack_from("<Q", raw, 64 + 2 * 64 + 48)[0]
-        offsets = {len(prefix)} if strings else set()
+        offsets = references | ({len(prefix)} if strings else set())
         offsets.update(len(prefix) + i + 1 for i, byte in enumerate(strings[:-1]) if not byte)
         callees = imports | private | local_export_calls.get(source, set())
         if source == "tsc.c":
             # cpuid.h also defines this unused static inline function.
             callees.remove(b"x86_physical_bits")
+        if source == "parallel.c":
+            callees.remove(b"scene_local_timer_one_shot_count")
         calls = {(4, n) for n in callees}
         expected_bss = bss_sizes.get(source, max(variables.values(), default=-8) + 8)
         data = {(2, n) for n in variables.keys() | writable.keys() | readonly.keys()}
-        if (not code or literals != prefix + strings or alignment != (8 if readonly else 1) or
+        if (not code or literals != prefix + strings or alignment != required_align or
                 bss != expected_bss or tls_size or
                 symbols[:2] != [(b"", 0, 0, 0), (b"", 3, 2, 0)] or
                 len(symbols) != 2 + sum(map(len, (exports, imports, private, variables, writable, readonly))) or
@@ -924,7 +1065,7 @@ def kernel_c_objects(files: dict[str, bytes], *, paging_test: str = "") -> dict[
                 {(kind, add + 4) for _, kind, i, add in rels if i == 1} != {(2, i) for i in offsets}):
             raise ValueError(f"unexpected freestanding symbols or dependencies in {key}")
         result[source] = raw
-    print(f"Verified {len(result)} freestanding kernel C objects from the guest ({paging_test or 'normal'})")
+    print(f"Verified {len(result)} freestanding kernel C objects from the guest ({test or 'normal'})")
     return result
 
 
