@@ -900,7 +900,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     gpu_loss = arguments.gpu_fallback == "loss" and not arguments.virgl
     desktop_test = (arguments.desktop or arguments.windows or arguments.file_manager
                     or arguments.clipboard or arguments.drag_drop or arguments.settings
-                    or arguments.codepoints or arguments.phrases or arguments.bidi or arguments.automation)
+                    or arguments.codepoints or arguments.phrases or arguments.bidi or arguments.automation
+                    or (arguments.virgl and arguments.programs))
     if arguments.network:
         arguments.net = arguments.net or "virtio"
     if arguments.virgl and (console or not desktop_test or arguments.gpu_fallback not in (None, "loss")):
@@ -909,12 +910,12 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         if arguments.gpu_fallback == "memory" and not arguments.headless:
             raise SceneCtlError("--gpu-fallback memory requires --headless")
         if (arguments.gpu_fallback in ("firmware", "loss") and not arguments.desktop and
-                not (arguments.virgl and arguments.settings)):
-            raise SceneCtlError(f"--gpu-fallback {arguments.gpu_fallback} requires --desktop or --virgl --settings")
+                not (arguments.virgl and (arguments.settings or arguments.windows))):
+            raise SceneCtlError("use --desktop for GPU loss or firmware, or --virgl with --settings or --windows for loss")
         arguments.virtio_gpu = not arguments.virgl
     gpu = arguments.virtio_gpu or arguments.virgl
-    interrupt_gpu = gpu and (arguments.desktop or (arguments.virgl and arguments.settings and
-                                                  not getattr(arguments, "reboot", False)))
+    first_settings = arguments.settings and not getattr(arguments, "reboot", False)
+    interrupt_gpu = gpu and (arguments.desktop or (arguments.virgl and (first_settings or arguments.windows)))
     reset_gpu = interrupt_gpu and not arguments.gpu_fallback
     lose_renderer = interrupt_gpu and arguments.virgl and arguments.gpu_fallback == "loss"
     if gpu and (
@@ -946,8 +947,18 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     if arguments.smp and (arguments.cpus < 2 or arguments.pic):
         raise SceneCtlError("--smp requires APIC and at least two CPUs")
     if arguments.timeout is None:
-        arguments.timeout = (420 if arguments.toolchain else 75 if desktop_test else 45 if arguments.packages or arguments.files or arguments.shell or arguments.audio or arguments.network else
-                             25 if arguments.cpus > 1 or console or arguments.programs or arguments.usb or arguments.net or arguments.virtio_gpu else 10)
+        if arguments.toolchain:
+            arguments.timeout = 420
+        elif arguments.virgl:
+            arguments.timeout = 240
+        elif desktop_test:
+            arguments.timeout = 75
+        elif arguments.packages or arguments.files or arguments.shell or arguments.audio or arguments.network:
+            arguments.timeout = 45
+        elif arguments.cpus > 1 or console or arguments.programs or arguments.usb or arguments.net or arguments.virtio_gpu:
+            arguments.timeout = 25
+        else:
+            arguments.timeout = 10
     emulator = find_tool("qemu")
     if emulator is None:
         raise SceneCtlError("QEMU was not found; run doctor for details")
@@ -1039,6 +1050,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         pci_check.verify(command, serial_log, arguments.timeout)
     elif desktop_test:
         desktop_check.verify(command, serial_log, arguments.timeout, windows=arguments.windows,
+                             programs=arguments.programs,
                              file_manager=arguments.file_manager, clipboard=arguments.clipboard,
                              drag_drop=arguments.drag_drop, settings=arguments.settings,
                              reboot=getattr(arguments, "reboot", False), codepoints=arguments.codepoints,
@@ -1380,11 +1392,15 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         else:
             expected += ("virtio-gpu: polling ready" if arguments.pic else "virtio-gpu: MSI-X ready",
                          "virtio-gpu: scanout width 1024", "virtio-gpu: scanout height 768",
-                         "virtio-gpu: partial VirGL draw and readback complete" if arguments.virgl else
+                         "virtio-gpu: VirGL composed layers 5" if arguments.virgl else
                          "virtio-gpu: partial transfer and flush complete")
             if arguments.virgl:
                 expected += ("Framebuffer width: 1024", "virtio-gpu: VirGL GLSL ",
                              "virtio-gpu: VirGL rendered logical width 1024")
+                if not arguments.programs:
+                    expected += ("virtio-gpu: partial VirGL draw and readback complete",)
+                if arguments.windows:
+                    expected += ("virtio-gpu: VirGL composed layers 11",)
                 if arguments.settings:
                     expected += ("virtio-gpu: VirGL rendered logical width 682",)
                     if not getattr(arguments, "reboot", False):
@@ -1655,6 +1671,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "Adopted user child completed",
             "ELF64 process trees and orphan reclamation: verified",
             "Desktop checked invalid mode and blit buffers",
+            "Desktop checked composition bounds and layer faults",
             "Desktop pinyin candidates and bounds: verified",
             "Pinyin lookup and prefix order for 48068 phrases: verified",
             "Desktop registration and event pressure: verified",
@@ -2024,7 +2041,7 @@ def parser() -> argparse.ArgumentParser:
     add_device_arguments(smoke)
     smoke.add_argument("--gpu-fallback", choices=("memory", "firmware", "loss"),
                        help="limit GPU memory with --headless, keep VGA or lose the live GPU with --desktop, "
-                            "or lose VirGL at 150 percent scale with --virgl --settings")
+                            "or lose VirGL with --settings or --windows")
     smoke.add_argument("--usb", nargs="?", choices=("tablet", "mouse"), const="tablet",
                        help="use only xHCI HID keyboard and tablet or relative mouse")
     smoke.add_argument("--pci-ports", action="store_true", help="force legacy PCI configuration access")
@@ -2033,7 +2050,7 @@ def parser() -> argparse.ArgumentParser:
     smoke.add_argument("--cpus", type=int, choices=range(1, 9), help="QEMU CPUs (1, or 4 for --smp)")
     smoke.add_argument("--lapic-scheduler", action="store_true",
                        help="prefer local APIC slices and one-shot idle wakeups, with PIT fallback")
-    smoke.add_argument("--timeout", type=int, help="seconds per boot (10, 25 for USB, net, GPU, multiple CPUs, programs or serial console, 45 for packages, files, shell, audio or network, 75 for graphical tests, 420 for toolchain)")
+    smoke.add_argument("--timeout", type=int, help="seconds per boot (10, 25 for USB, net, GPU, multiple CPUs, programs or serial console, 45 for packages, files, shell, audio or network, 75 for graphical tests, 240 for VirGL, 420 for toolchain)")
     smoke.add_argument("--slow-disk", action="store_true",
                        help="limit disposable --block media to two write requests per second")
     smoke.add_argument("--accel", choices=("tcg", "whpx", "kvm"), default="tcg",

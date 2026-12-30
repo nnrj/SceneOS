@@ -255,8 +255,9 @@ keep the original bytes. Kernel filename case folding is unchanged.
 and synchronizes clients that request theme updates. Composition, hit testing
 and damage share a logical-to-physical mapping. The optional
 [VirGL renderer](../development/virtio-gpu.md) consumes rectangles from the
-desktop through PRESENT or PRESENT_SCALED. A kernel-owned shader performs
-the final sampling. Clients still submit drawing commands to the desktop.
+desktop through PRESENT, PRESENT_SCALED and COMPOSE. The desktop owns window
+stacking, decoration and clipping. A kernel-defined pipeline handles sampling
+and alpha blending. Clients still submit drawing commands to the desktop.
 The firmware display remains live if this second PCI endpoint fails.
 An explicit console request or an unusable framebuffer skips PS/2 probing
 and display grants. COM1 wakes readers through IRQ4. Init launches, reaps

@@ -1,6 +1,7 @@
 #ifndef SCENE_VIRGL_H
 #define SCENE_VIRGL_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 /* Private resource namespace, independent of context-local object handles. */
@@ -19,6 +20,6 @@ struct virgl_stream {
 void virgl_pipeline(struct virgl_stream *stream, uint32_t width, uint32_t height);
 void virgl_draw(struct virgl_stream *stream, uint32_t width, uint32_t height,
     uint32_t source_width, uint32_t source_height,
-    uint32_t x, uint32_t y, uint32_t right, uint32_t bottom);
+    uint32_t x, uint32_t y, uint32_t right, uint32_t bottom, bool blend);
 
 #endif

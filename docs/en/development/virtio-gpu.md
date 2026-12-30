@@ -83,15 +83,16 @@ commands. At 1024×768 the serial marker `VirGL rendered logical width` reports
   triangle support, RGBA8 sampling and rendering. VGA survives a failed probe.
 - Use the [VirGL command format](https://android.googlesource.com/platform/external/virglrenderer/+/68429e8e1106d0861d9f9f180583bd8381b8bf96/src/virgl_protocol.h) for a private context, two textures
   and a vertex buffer. Only kernel-defined [TGSI shaders](https://docs.mesa3d.org/gallium/tgsi.html) and
-  resource handles reach the device. The desktop supplies composited rectangles
-  via [PRESENT and PRESENT_SCALED](../api/desktop.md). Upload the changed
-  source, clip the covering triangle with a scissor and fetch texels using the
+  resource handles reach the device. The desktop supplies clipped layers via
+  [COMPOSE](../api/desktop.md) or precomposed rectangles via PRESENT and
+  PRESENT_SCALED. Upload one source at a time,
+  clip the covering triangle with a scissor and fetch texels using the
   same integer mapping as pointer hit testing, even for partial updates.
 - [QEMU VirGL processing](https://github.com/qemu/qemu/blob/master/hw/display/virtio-gpu-virgl.c) includes asynchronous completion.
   Serialize commands, waiting on individual upload, draw and readback fences.
-  Use separate DMA regions, poison opposite readback corners and compare both
-  pixels before copying to VGA at its own pitch. The corner check covers only
-  those two pixels. Each command has a two-second timeout. Rebuild once and
+  Use separate DMA regions. Poison and check two corners and a sample per
+  layer before copying to VGA at its own pitch. These samples cover only part
+  of the rendered frame. Each command has a two-second timeout. Rebuild once and
   replay the damaged region. On failure detach the renderer, quarantine DMA
   if reset is uncertain and retry from the original desktop image in software.
   Input and display permissions survive.
@@ -108,13 +109,16 @@ commands. At 1024×768 the serial marker `VirGL rendered logical width` reports
   `LIBGL_ALWAYS_SOFTWARE=1` and `xvfb-run -a`.
 
 ```powershell
-python tools/scenectl.py smoke --virgl --desktop --usb --cpus 4 --lapic-scheduler --virtio-disk --timeout 140
-python tools/scenectl.py smoke --virgl --settings --timeout 135
-python tools/scenectl.py smoke --preset release --virgl --settings --usb --gpu-fallback loss --timeout 135
-python tools/scenectl.py smoke --preset release --virgl --desktop --gpu-fallback loss --timeout 145
+python tools/scenectl.py smoke --virgl --desktop --usb --cpus 4 --lapic-scheduler --virtio-disk
+python tools/scenectl.py smoke --virgl --settings
+python tools/scenectl.py smoke --preset release --virgl --settings --usb --gpu-fallback loss
+python tools/scenectl.py smoke --preset release --virgl --desktop --gpu-fallback loss
+python tools/scenectl.py smoke --virgl --windows --usb --cpus 4 --lapic-scheduler
+python tools/scenectl.py smoke --preset release --virgl --windows --gpu-fallback loss
+python tools/scenectl.py smoke --virgl --programs
 ```
 
-Check both PCI displays, actual pixels and serial output. On Windows
+Allow 240 seconds per boot by default. Check both PCI displays, actual pixels and serial output. On Windows
 `--desktop` also checks pixels, key events and pointer movement through the
 launcher's private display channel. Reset the second device after incrementing
 the counter or saving 150% scale on the first boot. Require one recovery and
@@ -122,6 +126,16 @@ continued interaction. With `loss`, disable memory decoding and bus mastering
 on the renderer instead. Require further commands to work in software without a
 desktop restart. The second Settings boot checks persistence and file conflicts.
 
-The desktop still composites windows. VirGL performs final sampling with an
-extra readback and VGA copy. No speedup has been established. 3D window
-composition, direct scanout, multiple outputs, hardware and VR Shell remain open.
+COMPOSE draws the wallpaper, transparent decorated windows, desktop controls
+and pointer back to front. Each new upload reuses a source texture after the
+previous draw fence. [Gallium blend factors](https://dri.freedesktop.org/doxygen/gallium/p__defines_8h.html)
+use straight alpha. The destination stays on the device until one readback of
+the damaged region. Pointer movements recompose the old and new footprints.
+Sensitive review screens use a separate opaque full-screen image.
+
+`--windows` checks the exposed Terminal, shadow and opaque Calculator pixels,
+then eight clients and eleven layers. Reset or disconnect the renderer and
+verify focus cycling, process collection and commands in a reopened Terminal.
+`--programs` checks invalid lists and a fault in the second source followed by
+a fresh frame. No speedup has been established. 3D transforms, direct scanout,
+multiple outputs, hardware and VR Shell remain open.

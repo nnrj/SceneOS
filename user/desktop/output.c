@@ -56,7 +56,11 @@ int output_change(uint32_t scale, uint32_t theme) {
     if (scale != 100 && !band) {
         band = scene_map((size_t)width * BAND * sizeof(*band));
         if (!band) {
-            return SCENE_ENOMEM;
+            release_layers();
+            band = scene_map((size_t)width * BAND * sizeof(*band));
+            if (!band) {
+                return SCENE_ENOMEM;
+            }
         }
     }
     current = scale;
@@ -96,6 +100,10 @@ int output_init(int w, int h) {
     x100 = width / 2 * 100;
     y100 = height / 2 * 100;
     return !output_change(100, 0);
+}
+
+struct surface background_surface(void) {
+    return (struct surface){background, screen.width, screen.height};
 }
 
 void paint_background(void) {

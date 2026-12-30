@@ -174,7 +174,12 @@ static int allocate_window(int id, struct window *w, uint32_t width,
     const size_t area = (size_t)width * height;
     uint32_t *buffer = scene_map(area * 2U * sizeof(*buffer));
     if (!buffer) {
-        return SCENE_ENOMEM;
+        /* Optional composition caches never take priority over a client. */
+        release_layers();
+        buffer = scene_map(area * 2U * sizeof(*buffer));
+        if (!buffer) {
+            return SCENE_ENOMEM;
+        }
     }
     w->client = (struct surface){buffer, (int)width, (int)height};
     w->staging = buffer + area;
@@ -290,7 +295,8 @@ void service(int id) {
     if (scene_call(SCENE_SYS_TRY_WAIT, w->pid, (uintptr_t)&status, 0, 0) > 0) {
         if (w->open) {
             positions[w->app] = (struct position){1, w->x, w->y};
-            if (scene_unmap(w->client.pixels) < 0) {
+            if (scene_unmap(w->client.pixels) < 0 ||
+                (w->layer.pixels && scene_unmap(w->layer.pixels) < 0)) {
                 _Exit(9);
             }
         }

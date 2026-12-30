@@ -311,8 +311,10 @@ jobs:
           SDL_VIDEODRIVER: x11
           LIBGL_ALWAYS_SOFTWARE: "1"
         run: |
-          xvfb-run -a python3 tools/scenectl.py smoke --virgl --settings --usb --timeout 160
-          xvfb-run -a python3 tools/scenectl.py smoke --preset release --virgl --desktop --gpu-fallback loss --timeout 160
+          xvfb-run -a python3 tools/scenectl.py smoke --virgl --settings --usb
+          xvfb-run -a python3 tools/scenectl.py smoke --virgl --windows
+          xvfb-run -a python3 tools/scenectl.py smoke --virgl --programs
+          xvfb-run -a python3 tools/scenectl.py smoke --preset release --virgl --desktop --gpu-fallback loss
 
       - name: Restore virtio-gpu scanout on four CPUs with MSI-X and USB
         run: python3 tools/scenectl.py smoke --virtio-gpu --desktop --usb --cpus 4 --lapic-scheduler --virtio-disk --timeout 100

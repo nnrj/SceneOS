@@ -65,12 +65,14 @@ python tools/scenectl.py smoke --desktop --gpu-fallback loss
   RGBA8 采样及渲染支持。初始化失败仍可使用原来的 VGA。
 - 按 [VirGL 命令格式](https://android.googlesource.com/platform/external/virglrenderer/+/68429e8e1106d0861d9f9f180583bd8381b8bf96/src/virgl_protocol.h) 创建独立上下文、两个纹理和一个顶点缓冲。
   内核构建固定的 [TGSI 着色器](https://docs.mesa3d.org/gallium/tgsi.html)，应用无法提交命令流或指定设备资源。
-  桌面通过 [PRESENT 和 PRESENT_SCALED](../api/desktop.md) 提交已合成的矩形。
+  桌面通过 [COMPOSE](../api/desktop.md) 提交裁好的图层，PRESENT 和
+  PRESENT_SCALED 仍可提交已合成的矩形。
   上传源纹理的变更区域，以裁剪矩形限制三角形覆盖范围，片元着色器按整数坐标取样，
   使缩放边缘、局部更新和指针命中使用同一映射。
 - [QEMU 的 VirGL 命令处理](https://github.com/qemu/qemu/blob/master/hw/display/virtio-gpu-virgl.c)涉及异步完成。每次只发一条命令，
   分别等待上传、绘制、读回的栅栏。源和目标使用不同的 DMA 区域，预先改写读回区
-  两个对角像素并核对结果，成功才按固件行距复制到 VGA。此检查只覆盖两个端点。
+  两个对角像素及每层一个采样点并核对结果，成功才按固件行距复制到 VGA。
+  抽检仅覆盖部分像素。
   单条命令超时为两秒，失败时重建一次上下文并重放受影响区域。若仍失败则停用渲染器，
   无法确认复位时隔离 DMA。桌面从用户态原图重新提交，显示与输入授权不变。
 - Windows 需要带 VirGL、EGL 和 OpenGL 后端的 QEMU 以及 Python Tk。
@@ -83,16 +85,27 @@ python tools/scenectl.py smoke --desktop --gpu-fallback loss
   `SCENEOS_VIRGL_DISPLAY=sdl`、`LIBGL_ALWAYS_SOFTWARE=1` 和 `xvfb-run -a`。
 
 ```powershell
-python tools/scenectl.py smoke --virgl --desktop --usb --cpus 4 --lapic-scheduler --virtio-disk --timeout 140
-python tools/scenectl.py smoke --virgl --settings --timeout 135
-python tools/scenectl.py smoke --preset release --virgl --settings --usb --gpu-fallback loss --timeout 135
-python tools/scenectl.py smoke --preset release --virgl --desktop --gpu-fallback loss --timeout 145
+python tools/scenectl.py smoke --virgl --desktop --usb --cpus 4 --lapic-scheduler --virtio-disk
+python tools/scenectl.py smoke --virgl --settings
+python tools/scenectl.py smoke --preset release --virgl --settings --usb --gpu-fallback loss
+python tools/scenectl.py smoke --preset release --virgl --desktop --gpu-fallback loss
+python tools/scenectl.py smoke --virgl --windows --usb --cpus 4 --lapic-scheduler
+python tools/scenectl.py smoke --preset release --virgl --windows --gpu-fallback loss
+python tools/scenectl.py smoke --virgl --programs
 ```
 
-检查两块显示控制器、真实图像和串口状态。Windows 的 `--desktop` 还核对本机窗口
+每次启动默认限时 240 秒。检查两块显示控制器、真实图像和串口状态。
+Windows 的 `--desktop` 还核对本机窗口
 通道的图像、按键及指针回显。默认在计数器加一或首次保存 150% 设置后复位第二块设备，
 要求重建一次并继续操作。`loss` 改为关闭第二块设备的内存解码和主控，要求桌面不重启，
 软件路径仍能处理后续命令。`--settings` 第二次启动验证保存结果和外部修改冲突。
 
-当前仍由桌面进程合成窗口，显卡负责输出采样，读回和 VGA 复制有额外开销。
+COMPOSE 按从底到顶的顺序绘制背景、带装饰的透明窗口、桌面控件和指针。
+等待前一层绘制栅栏后复用源纹理，按 [Gallium 的混合因子](https://dri.freedesktop.org/doxygen/gallium/p__defines_8h.html)
+做非预乘透明度混合。目标纹理留在显卡上，整批只读回一次损坏区域。
+移动指针时重画旧位置和新位置。授权审查页独立使用不透明全屏图像。
+
+`--windows` 核验终端露出的区域、计算器阴影和不透明客户区，检查八个客户端及
+十一层合成。复位或断开渲染器后验证焦点切换、进程回收和重新打开终端运行命令。
+`--programs` 覆盖无效图层列表、第二层源页故障及后续正常帧。读回和 VGA 复制有额外开销。
 尚未测得相对软件路径的性能收益。保留三维窗口合成、直接输出、多显示器、真机与 VR Shell。

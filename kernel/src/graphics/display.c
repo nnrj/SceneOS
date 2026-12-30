@@ -123,38 +123,68 @@ static int64_t copy_pixels(struct scene_blit area) {
     return 0;
 }
 
-static int64_t present(uintptr_t address, uint64_t width, uint64_t height, bool scaled) {
-    struct scene_blit area;
-    if (!scene_space_read(scene_space_current(), address, &area, sizeof(area))) {
-        return -SCENE_EFAULT;
-    }
-    if (!width || !height || width > screen->width || height > screen->height ||
-        area.reserved != 0 || area.width == 0 || area.height == 0 ||
-        area.x >= width || area.y >= height ||
-        area.width > width - area.x || area.height > height - area.y ||
-        area.stride < area.width || area.stride > 4096U || area.pixels >= SCENE_USER_LIMIT) {
+/* The first layer defines both the damaged area and the opaque base.
+ * Snapshot and validate every descriptor before touching staging memory. */
+static int64_t present(uintptr_t address, uint64_t count, uint64_t width, uint64_t height,
+        bool renderer_required) {
+    if (!count || count > SCENE_LAYER_MAX) {
         return -SCENE_EINVAL;
     }
-    if (scaled && !firmware) {
+    struct scene_blit layers[SCENE_LAYER_MAX];
+    if (!scene_space_read(scene_space_current(), address, layers, count * sizeof(*layers))) {
+        return -SCENE_EFAULT;
+    }
+    if (!width || !height || width > screen->width || height > screen->height) {
+        return -SCENE_EINVAL;
+    }
+    const struct scene_blit base = layers[0];
+    for (size_t i = 0; i < count; ++i) {
+        const struct scene_blit area = layers[i];
+        if (area.reserved || !area.width || !area.height ||
+            area.x >= width || area.y >= height ||
+            area.width > width - area.x || area.height > height - area.y ||
+            area.x < base.x || area.y < base.y ||
+            area.x + area.width > base.x + base.width || area.y + area.height > base.y + base.height ||
+            area.stride < area.width || area.stride > 4096U || area.pixels >= SCENE_USER_LIMIT) {
+            return -SCENE_EINVAL;
+        }
+    }
+    if (renderer_required && !firmware) {
         return -SCENE_ENODEV;
     }
-    const int64_t copied = copy_pixels(area);
-    if (copied || !gpu || scene_virtio_gpu_present(&area, (uint32_t)width, (uint32_t)height)) {
-        return copied;
+    if (!gpu) {
+        return copy_pixels(base);
     }
-    /* Detach the staging surface before releasing or quarantining its DMA.
-     * A separate primary retains the last good image. Retry this rectangle
-     * from the original caller, never from an unconfirmed device buffer. */
+    const int64_t result = scene_virtio_gpu_present(layers, (uint32_t)count,
+        (uint32_t)width, (uint32_t)height, copy_pixels);
+    if (result != -SCENE_EIO) {
+        return result;
+    }
+    /* A separate primary retains the last good image. Retry from the
+     * original caller, never from an unconfirmed device buffer. */
     screen = firmware;
     firmware = 0;
     gpu = false;
     scene_virtio_gpu_stop();
     if (screen) {
         scene_log_line("VirGL lost, continuing on firmware framebuffer");
-        return scaled ? -SCENE_ENODEV : copy_pixels(area);
+        return renderer_required ? -SCENE_ENODEV : copy_pixels(base);
     }
     scene_log_line("virtio-gpu: presentation failed");
     return -SCENE_EIO;
+}
+
+int64_t scene_display_compose(uintptr_t address, uint64_t count, uint64_t width, uint64_t height) {
+    if (!owner || scene_process_current() != owner) {
+        return -SCENE_EACCES;
+    }
+    if (!screen) {
+        return -SCENE_ENOENT;
+    }
+    if (!(address | count | width | height)) {
+        return firmware ? (int64_t)SCENE_LAYER_MAX : -SCENE_ENODEV;
+    }
+    return present(address, count, width, height, true);
 }
 
 static uint32_t key_value(const struct scene_input_event *raw) {
@@ -265,10 +295,10 @@ int64_t scene_display_call(uint64_t number, uintptr_t address, uint64_t deadline
         return -SCENE_ENOENT;
     }
     if (number == SCENE_SYS_PRESENT) {
-        return present(address, screen->width, screen->height, false);
+        return present(address, 1, screen->width, screen->height, false);
     }
     if (number == SCENE_SYS_PRESENT_SCALED) {
-        return present(address, deadline, options, true);
+        return present(address, 1, deadline, options, true);
     }
     if (number == SCENE_SYS_INPUT || number == SCENE_SYS_INPUT_RAW) {
         const bool raw = number == SCENE_SYS_INPUT_RAW;

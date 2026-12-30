@@ -111,7 +111,7 @@ static struct scene_framebuffer fb;
 static const struct scene_framebuffer *primary;
 static uint64_t sequence;
 static bool frame_sent, partial_sent;
-static uint32_t reported_width;
+static uint32_t reported_width, reported_layers;
 
 static bool ready(void *context) {
     return virtio_ready(context);
@@ -313,35 +313,105 @@ static uint32_t edge(uint32_t value, uint32_t logical, uint32_t physical) {
     return (value * physical + logical - 1U) / logical;
 }
 
-static bool draw(struct rect src, uint32_t width, uint32_t height) {
+struct probe {
+    uint32_t x, y, pixel, slack;
+};
+
+/* Compute just the expected corners and one point per surface. For
+ * translucent layers tolerate one UNORM rounding step per composition.
+ * Opaque input resets that tolerance. The rest is drawn by the renderer. */
+static void sample(struct probe *p, uint32_t color, bool overlay) {
+    const uint32_t alpha = color >> 24;
+    if (!overlay || alpha == 255U) {
+        p->pixel = color;
+        p->slack = 0;
+    } else if (alpha) {
+        uint32_t rgb = 0;
+        for (unsigned bits = 0; bits < 24; bits += 8) {
+            const uint32_t src = (color >> bits) & 255U;
+            const uint32_t dst = (p->pixel >> bits) & 255U;
+            rgb |= ((src * alpha + dst * (255U - alpha) + 127U) / 255U) << bits;
+        }
+        p->pixel = rgb;
+        ++p->slack;
+    }
+}
+
+static bool matches(const struct probe *p, uint32_t color) {
+    for (unsigned bits = 0; bits < 24; bits += 8) {
+        const uint32_t actual = (color >> bits) & 255U;
+        const uint32_t expected = (p->pixel >> bits) & 255U;
+        if (actual > expected + p->slack || expected > actual + p->slack) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static struct rect scale(const struct scene_blit *src, uint32_t width, uint32_t height) {
     const uint32_t w = (uint32_t)fb.width, h = (uint32_t)fb.height;
-    const uint32_t left = edge(src.x, width, w), top = edge(src.y, height, h);
-    const uint32_t right = edge(src.x + src.width, width, w);
-    const uint32_t bottom = edge(src.y + src.height, height, h);
-    const struct rect dst = {left, top, right - left, bottom - top};
-    struct rendering req = {.header = {.type = SUBMIT_3D, .context = CONTEXT}};
-    virgl_draw(&req.stream, w, h, width, height, left, top, right, bottom);
+    const uint32_t left = edge(src->x, width, w), top = edge(src->y, height, h);
+    return (struct rect){left, top, edge(src->x + src->width, width, w) - left,
+        edge(src->y + src->height, height, h) - top};
+}
+
+static int64_t draw(const struct scene_blit *layers, uint32_t count,
+        uint32_t width, uint32_t height, scene_gpu_stage stage) {
+    const uint32_t w = (uint32_t)fb.width, h = (uint32_t)fb.height;
+    const struct scene_blit base = layers[0];
+    const struct rect dst = scale(&base, width, height);
     const volatile uint32_t *pixels = (const volatile uint32_t *)fb.address;
     volatile uint32_t *readback = (volatile uint32_t *)(fb.address + PIXEL_BYTES);
-    /* A command can retire without producing pixels on a host that rejected
-     * a shader. Poison and check opposite corners before touching VGA. */
-    const uint32_t first = pixels[src.y * w + src.x];
-    const uint32_t last = pixels[(src.y + src.height - 1U) * w + src.x + src.width - 1U];
-    const uint32_t a = top * w + left, b = (bottom - 1U) * w + right - 1U;
-    readback[a] = ~first;
-    readback[b] = ~last;
-    if (!texture_transfer(src, false) || !render(&req) || !texture_transfer(dst, true)) {
-        return false;
+    struct probe points[SCENE_LAYER_MAX + 2U] = {
+        {.x = base.x, .y = base.y},
+        {.x = base.x + base.width - 1U, .y = base.y + base.height - 1U}
+    };
+    for (uint32_t i = 0; i < count; ++i) {
+        points[2U + i].x = layers[i].x + layers[i].width / 2U;
+        points[2U + i].y = layers[i].y + layers[i].height / 2U;
     }
-    if (readback[a] != first || readback[b] != last) {
-        scene_log_line("virtio-gpu: VirGL readback mismatch");
-        return false;
+    for (uint32_t i = 0; i < count; ++i) {
+        const struct scene_blit *layer = &layers[i];
+        const struct rect src = {layer->x, layer->y, layer->width, layer->height};
+        const struct rect clip = scale(layer, width, height);
+        const int64_t copied = stage(*layer);
+        if (copied) {
+            return copied;
+        }
+        for (uint32_t j = 0; j < count + 2U; ++j) {
+            struct probe *p = &points[j];
+            if (p->x - src.x < src.width && p->y - src.y < src.height) {
+                sample(p, pixels[p->y * w + p->x], i != 0);
+            }
+        }
+        struct rendering req = {.header = {.type = SUBMIT_3D, .context = CONTEXT}};
+        virgl_draw(&req.stream, w, h, width, height, clip.x, clip.y,
+            clip.x + clip.width, clip.y + clip.height, i != 0);
+        if (!texture_transfer(src, false) || !render(&req)) {
+            return -SCENE_EIO;
+        }
     }
-    /* The shader samples all four channels without interpreting them. We
-     * can use the same byte order as the primary BGRX framebuffer. */
-    for (uint32_t row = top; row < bottom; ++row) {
+    /* Do not modify the primary until every input has been validated,
+     * the draw fences have retired and a fresh readback was observed. */
+    for (uint32_t j = 0; j < count + 2U; ++j) {
+        struct probe *p = &points[j];
+        p->x = edge(p->x, width, w);
+        p->y = edge(p->y, height, h);
+        readback[p->y * w + p->x] = p->pixel ^ 0x00808080U;
+    }
+    if (!texture_transfer(dst, true)) {
+        return -SCENE_EIO;
+    }
+    for (uint32_t j = 0; j < count + 2U; ++j) {
+        const struct probe *p = &points[j];
+        if (!matches(p, readback[p->y * w + p->x])) {
+            scene_log_line("virtio-gpu: VirGL readback mismatch");
+            return -SCENE_EIO;
+        }
+    }
+    for (uint32_t row = dst.y; row < dst.y + dst.height; ++row) {
         volatile uint32_t *out = (volatile uint32_t *)(primary->address + row * primary->pitch);
-        for (uint32_t x = left; x < right; ++x) {
+        for (uint32_t x = dst.x; x < dst.x + dst.width; ++x) {
             out[x] = readback[row * w + x];
         }
     }
@@ -349,7 +419,11 @@ static bool draw(struct rect src, uint32_t width, uint32_t height) {
         reported_width = width;
         scene_log_u64("virtio-gpu: VirGL rendered logical width ", width);
     }
-    return true;
+    if (count > reported_layers) {
+        reported_layers = count;
+        scene_log_u64("virtio-gpu: VirGL composed layers ", count);
+    }
+    return 0;
 }
 
 static bool update(struct rect rect) {
@@ -426,7 +500,7 @@ const struct scene_framebuffer *scene_virtio_gpu_start(const struct scene_frameb
             continue;
         }
         primary = output;
-        reported_width = 0;
+        reported_width = reported_layers = 0;
         sequence = 0;
         frame_sent = partial_sent = false;
         const size_t heap = scene_heap_allocated_bytes();
@@ -453,28 +527,43 @@ const struct scene_framebuffer *scene_virtio_gpu_start(const struct scene_frameb
     return 0;
 }
 
-bool scene_virtio_gpu_present(const struct scene_blit *area, uint32_t width, uint32_t height) {
-    if (!fb.address || !area || !area->width || !area->height || width > fb.width || height > fb.height ||
-        area->x >= width || area->width > width - area->x ||
-        area->y >= height || area->height > height - area->y) {
-        return false;
+int64_t scene_virtio_gpu_present(const struct scene_blit *area, uint32_t count,
+        uint32_t width, uint32_t height, scene_gpu_stage stage) {
+    if (!fb.address || !area || !stage || !count || count > SCENE_LAYER_MAX ||
+        width > fb.width || height > fb.height || (!primary && count != 1U)) {
+        return -SCENE_EINVAL;
     }
     const struct rect rect = {area->x, area->y, area->width, area->height};
+    if (!primary) {
+        const int64_t copied = stage(*area);
+        if (copied) {
+            return copied;
+        }
+    }
     volatile uint32_t *config = (volatile uint32_t *)pci.config;
-    if (!virtio_healthy(&pci) || ((config[0] & DISPLAY_EVENT) && !display_info(0)) ||
-        !(primary ? draw(rect, width, height) : update(rect))) {
-        /* Rebuild once. The off-screen renderer has no retained state in the
-         * output path. Only its failed region needs replay on the intact VGA.
-         * A 2D reset discards the scanout and requires a full transfer. */
+    int64_t result = -SCENE_EIO;
+    if (virtio_healthy(&pci) && (!(config[0] & DISPLAY_EVENT) || display_info(0))) {
+        result = primary ? draw(area, count, width, height, stage) : (update(rect) ? 0 : -SCENE_EIO);
+    }
+    if (result == -SCENE_EIO) {
+        /* A reset discards all texture contents. Replay every layer of the
+         * current region. The intact VGA retains all other regions. */
         const uint64_t interrupts = __atomic_load_n(&pci.interrupts, __ATOMIC_RELAXED);
-        if (!virtio_restart(&pci) || !configure(true) ||
-            (primary && !draw(rect, width, height))) {
-            return false;
+        if (!virtio_restart(&pci) || !configure(true)) {
+            return -SCENE_EIO;
+        }
+        if (primary) {
+            result = draw(area, count, width, height, stage);
+            if (result) {
+                return result;
+            }
         }
         scene_log_u64("virtio-gpu: recovery MSI-X interrupts ",
             __atomic_load_n(&pci.interrupts, __ATOMIC_RELAXED) - interrupts);
         scene_log_line(primary ? "virtio-gpu: reset recovered, VirGL region replayed" :
             "virtio-gpu: reset recovered, full scanout restored");
+    } else if (result) {
+        return result;
     } else if (!partial_sent && (area->x || area->y)) {
         partial_sent = true;
         scene_log_line(primary ? "virtio-gpu: partial VirGL draw and readback complete" :
@@ -485,5 +574,5 @@ bool scene_virtio_gpu_present(const struct scene_blit *area, uint32_t width, uin
         scene_log_u64("virtio-gpu: first present, MSI-X interrupts ",
             __atomic_load_n(&pci.interrupts, __ATOMIC_RELAXED));
     }
-    return true;
+    return 0;
 }

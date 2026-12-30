@@ -17,8 +17,14 @@ enum {
     BLEND = 1, RASTERIZER, DEPTH_STENCIL, SHADER, ELEMENTS, VIEW, SAMPLER, SURFACE
 };
 enum {
-    OPAQUE = 1, CLIPPED, NO_DEPTH, POSITION, COLOR, TEXELS, NEAREST, VERTEX, FRAGMENT
+    OPAQUE = 1, CLIPPED, NO_DEPTH, POSITION, COLOR, TEXELS, NEAREST, VERTEX, FRAGMENT, OVER
 };
+/* Gallium blend factors for straight-alpha source over opaque color. */
+#define SRC_ALPHA 3U
+#define INV_SRC_ALPHA 19U
+#define BLEND_ONE 1U
+#define SRC_OVER (1U | (SRC_ALPHA << 4) | (INV_SRC_ALPHA << 9) | \
+                  (BLEND_ONE << 17) | (INV_SRC_ALPHA << 22) | (15U << 27))
 enum {
     VIEWPORT = 4, FRAMEBUFFER = 5, VERTEX_BUFFERS = 6, DRAW_VBO = 8,
     INLINE_WRITE = 9, SAMPLER_VIEWS = 10, CONSTANT_BUFFER = 12,
@@ -64,6 +70,7 @@ void virgl_pipeline(struct virgl_stream *stream, uint32_t width, uint32_t height
         CMD(FRAMEBUFFER, 3), 1, 0, COLOR,
         CMD(VIEWPORT, 7), 0, w, h, HALF, w, h, HALF,
         CREATE(BLEND, 11), OPAQUE, 0, 0, 15U << 27, 0, 0, 0, 0, 0, 0, 0,
+        CREATE(BLEND, 11), OVER, 0, 0, SRC_OVER, 0, 0, 0, 0, 0, 0, 0,
         BIND(BLEND), OPAQUE,
         CREATE(DEPTH_STENCIL, 5), NO_DEPTH, 0, 0, 0, 0,
         BIND(DEPTH_STENCIL), NO_DEPTH,
@@ -101,8 +108,9 @@ void virgl_pipeline(struct virgl_stream *stream, uint32_t width, uint32_t height
 
 void virgl_draw(struct virgl_stream *stream, uint32_t width, uint32_t height,
         uint32_t source_width, uint32_t source_height,
-        uint32_t x, uint32_t y, uint32_t right, uint32_t bottom) {
+        uint32_t x, uint32_t y, uint32_t right, uint32_t bottom, bool blend) {
     const uint32_t draw[] = {
+        BIND(BLEND), blend ? OVER : OPAQUE,
         CMD(CONSTANT_BUFFER, 6), 1, 0, source_width, source_height, width, height,
         CMD(SCISSOR, 3), 0, x | (y << 16), right | (bottom << 16),
         CMD(DRAW_VBO, 12), 0, 3, 4, 0, 1, 0, 0, 0, 0, 0, 2, 0

@@ -9,7 +9,7 @@ A single process consumes global input. Each graphical client has a private
 address space and send drawing commands through [mailboxes](process.md).
 Clients have no direct access to the input queue or framebuffer.
 
-`include/scene/abi.h` defines these calls. Only the desktop can use 23–25, 28 and 53.
+`include/scene/abi.h` defines these calls. Only the desktop can use 23–25, 28, 53 and 54.
 Missing permission returns `-EACCES`, an unavailable 32-bit RGB display returns
 `-ENOENT`, and invalid user memory returns `-EFAULT`.
 
@@ -22,6 +22,7 @@ Missing permission returns `-EACCES`, an unavailable 32-bit RGB display returns
 | 27 | WINDOW_PARENT | Return the server PID to direct children of the desktop, otherwise `-EACCES` |
 | 28 | INPUT_RAW | Output a 56-byte `scene_raw_event`. Same deadline and results as INPUT |
 | 53 | PRESENT_SCALED | `scene_blit` pointer, logical width and height. Return 0 after presentation |
+| 54 | COMPOSE | `scene_blit` array, count, logical width, logical height. Return 0 after presentation |
 
 INPUT_RAW accepts `SCENE_INPUT_ACCEPT_ABSOLUTE` as its third argument. Flag
 bit 3 (`SCENE_RAW_ABSOLUTE`) then marks `dx` and `dy` as framebuffer pixels
@@ -65,6 +66,22 @@ The same error indicates no active renderer. On `-ENODEV` or an older kernel's
 `-ENOSYS`, resample the same rectangle in user space and retry via PRESENT.
 The display and input grants survive renderer loss.
 
+With six zeros COMPOSE returns the current limit (`SCENE_LAYER_MAX`, 12) or
+`-ENODEV` if there is no active renderer. The desktop submits 1–12 rectangles
+back to front and sets arguments 5–6 to zero. All use the same logical canvas.
+Each source has its own stride under the PRESENT_SCALED rules.
+The first rectangle replaces its entire destination. It defines the
+damaged region and its alpha is ignored for RGB output. Each subsequent rectangle
+must fit inside the first. Supply straight alpha in the high byte of 0xAARRGGBB.
+The GPU blends each RGB channel with source alpha and one minus source alpha.
+
+The kernel snapshots the descriptors and validates the whole list before drawing.
+Keep the source pixels stable through return. Bad counts, bounds, strides or
+reserved fields return `-EINVAL`. Unmapped memory returns `-EFAULT`.
+No layer is copied to VGA until the entire batch and sampled readback pass.
+On `-ENODEV` or `-ENOSYS`, rebuild the scene in software. COMPOSE never accepts
+device handles or commands.
+
 A deadline of zero polls INPUT. `UINT64_MAX` waits indefinitely. Keys carry
 a printable US code point, an editing action or Ctrl+C or Ctrl+D, along with
 modifiers. The 32-byte event uses a union for key and pointer `horizontal`.
@@ -98,11 +115,15 @@ Coordinates are local and
 drawing is clipped to the client area. TEXT accepts up to 95 UTF-8 bytes at
 scales 1 through 8. Drawing goes to staging buffers. COMMIT publishes changed
 rows to the compositor. A separate pointer overlay restores its previous
-region from the composed image. Moving, switching or closing windows triggers
+region from the underlying layers or software image. Moving, switching or closing windows triggers
 recomposition. The compositor and wallpaper share one resolution-sized
 [anonymous allocation](process.md). Each window has a separate allocation
 for its front and staging pixels, released on launch failure or client
-collection. Clients have no direct access.
+collection. Clients have no direct access. With VirGL the desktop caches an additional
+decorated surface per visible window. Client commits update only committed rows.
+Focus, theme and overflow changes rebuild the affected decoration. These caches
+can be discarded under memory pressure. Input and hit testing use the same
+stacking order regardless of the rendering path.
 
 The desktop routes KEY by focus. Left presses produce a client CLICK or a title
 bar action. Off-drag wheel and non-left button changes produce WINDOW_POINTER

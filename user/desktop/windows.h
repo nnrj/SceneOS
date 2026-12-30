@@ -22,6 +22,9 @@ struct application {
 
 struct window {
     struct surface client;
+    struct surface layer;
+    int layer_focus, layer_overflow;
+    uint32_t layer_theme;
     uint32_t *staging;
     int pending_top, pending_end;
     int app;
@@ -58,6 +61,13 @@ void output_pointer(int dx, int dy, uint32_t speed);
 void output_absolute(int x, int y);
 void present(struct surface src, int x, int y, int w, int h, int dest_x, int dest_y);
 void paint_background(void);
+struct surface background_surface(void);
+void release_layers(void);
+extern int layered;
+void copy_client(struct surface dst, int x, int y, const struct window *win, int top, int end);
+void layer_commit(struct window *w, int top, int end);
+void draw_window(struct surface dst, int id, int x, int y);
+int compose_layers(int x, int y, int width, int height, int panel_y, const struct surface *cursor);
 int review_active(void);
 int history_open(void);
 void review_service(void);

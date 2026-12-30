@@ -1,0 +1,117 @@
+#include "windows.h"
+
+/* A ten-pixel shadow displaced down by six pixels, as in draw_window. */
+#define LEFT 10
+#define TOP 4
+#define PADDING 20
+
+/* The desktop owns the sources until the synchronous call returns. Window
+ * frames include their shadows, with transparent pixels outside the shape. */
+_Static_assert(WINDOWS + 3 <= SCENE_LAYER_MAX, "wallpaper, clients, panel and pointer");
+int layered;
+
+void release_layers(void) {
+    if (!layered) {
+        return;
+    }
+    layered = 0;
+    redraw = 1;
+    for (int i = 0; i < WINDOWS; ++i) {
+        struct window *w = &windows[i];
+        if (w->layer.pixels) {
+            if (scene_unmap(w->layer.pixels) < 0) {
+                _Exit(9);
+            }
+            w->layer = (struct surface){0};
+        }
+    }
+}
+
+void copy_client(struct surface dst, int x, int y, const struct window *win, int top, int end) {
+    const struct surface src = win->client;
+    for (int row = top; row < end; ++row) {
+        memcpy(dst.pixels + (row + y + TITLE) * dst.width + x,
+            src.pixels + row * src.width, (size_t)src.width * sizeof(uint32_t));
+    }
+}
+
+void layer_commit(struct window *w, int top, int end) {
+    if (w->layer.pixels) {
+        copy_client(w->layer, LEFT, TOP, w, top, end);
+    }
+}
+
+static int prepare(int id) {
+    struct window *w = &windows[id];
+    const int width = w->client.width + PADDING;
+    const int height = w->client.height + TITLE + PADDING;
+    const size_t bytes = (size_t)width * (size_t)height * sizeof(uint32_t);
+    if (!w->layer.pixels) {
+        w->layer = (struct surface){scene_map(bytes), width, height};
+        if (!w->layer.pixels) {
+            return 0;
+        }
+    } else if (w->layer_focus == (focus == id) && w->layer_theme == window_theme &&
+               w->layer_overflow == (w->overflow != 0)) {
+        return 1;
+    }
+    w->layer_focus = focus == id;
+    w->layer_theme = window_theme;
+    w->layer_overflow = w->overflow != 0;
+    memset(w->layer.pixels, 0, bytes);
+    draw_window(w->layer, id, LEFT, TOP);
+    return 1;
+}
+
+struct batch {
+    struct scene_blit layers[SCENE_LAYER_MAX];
+    uint32_t count;
+    int left, top, right, bottom;
+};
+
+static void append(struct batch *b, struct surface source, int x, int y) {
+    const int left = b->left > x ? b->left : x;
+    const int top = b->top > y ? b->top : y;
+    const int right = b->right < x + source.width ? b->right : x + source.width;
+    const int bottom = b->bottom < y + source.height ? b->bottom : y + source.height;
+    if (left >= right || top >= bottom) {
+        return;
+    }
+    b->layers[b->count++] = (struct scene_blit){
+        .pixels = (uintptr_t)(source.pixels + (top - y) * source.width + (left - x)),
+        .stride = (uint32_t)source.width, .x = (uint32_t)left, .y = (uint32_t)top,
+        .width = (uint32_t)(right - left), .height = (uint32_t)(bottom - top)
+    };
+}
+
+int compose_layers(int x, int y, int width, int height, int panel_y, const struct surface *cursor) {
+    struct batch b = {.left = x, .top = y, .right = x + width, .bottom = y + height};
+    append(&b, background_surface(), 0, 0);
+    for (int i = 0; i < window_count; ++i) {
+        const int id = stacking[i];
+        struct window *win = &windows[id];
+        if (!win->ready || win->minimized) {
+            continue;
+        }
+        if (!prepare(id)) {
+            release_layers();
+            return 0;
+        }
+        append(&b, win->layer, win->x - LEFT, win->y - TOP);
+    }
+    struct surface bar = {screen.pixels + panel_y * screen.width, screen.width, screen.height - panel_y};
+    append(&b, bar, 0, panel_y);
+    if (cursor) {
+        append(&b, *cursor, mx, my);
+    }
+    const int64_t status = scene_call(SCENE_SYS_COMPOSE, (uintptr_t)b.layers, b.count,
+        (uint32_t)screen.width, (uint32_t)screen.height);
+    if (status == -SCENE_ENODEV || status == -SCENE_ENOSYS) {
+        release_layers();
+        return 0;
+    }
+    if (status) {
+        _Exit(8);
+    }
+    return 1;
+}

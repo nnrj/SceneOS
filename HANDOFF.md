@@ -1418,9 +1418,27 @@ python tools/scenectl.py smoke --mouse --timeout 10
   `scale-reset` 和 `scale-loss` 验收首次开机 150% 缩放时复位或断开、继续操作、重启恢复。
   `build/verify/memory-20261229/vglreg/` 有 12 组通过记录，覆盖双预设普通启动、
   用户程序、Shell、设置、USB、二维显卡及回退。新增 Linux Mesa/Xvfb CI 尚未在本机执行。
-- 当前窗口仍在用户态软件合成，渲染器负责输出采样，尚无性能收益结论。接下来让 GPU
-  直接使用各窗口内容，验收遮挡、坐标命中、局部刷新及失效恢复。保留内核自举、真机、
-  直接输出和 VR Shell 等路线图余项。
+- `68f43f7` 完成输出采样。其后的窗口分层实现见下节。
+
+## 2026-12-30 VirGL 桌面图层合成
+
+- 调用 54 COMPOSE 在桌面权限下提交 1 至 12 个矩形。第一层定义损坏区域，
+  后续层不能越界。先校验整份描述符快照，随后逐层校验用户内存、上传、绘制，
+  最后读回一次并抽检。失败时保留原 VGA 画面，复位重放从第一层开始。
+  实际程序按背景、八个窗口、界面和指针最多使用 11 层。装饰缓存内存不足时，
+  桌面释放缓存并回到软件合成，应用仍使用同一套 IPC 和窗口提交协议。
+- `build/verify/vgl-20261230/` 下 `layers-eight`、`layers-loss` 验证透明边角、
+  阴影、八窗口下复位或停用设备，继续切换焦点、关闭窗口及重新运行 Shell。
+  `layers-programs` 检查第二层地址错误、越界、保留位和后续显示。
+  `layers-desktop`、`layers-ps2` 覆盖四核 USB 和 Release 设备失效后交互。
+  `layers-scale-loss`、`layers-reboot` 各通过两次启动，覆盖 150% 下的失效或复位。
+  此前一次 Dev USB 第二次启动在 Limine 加载归档处超时，未见内核启动标记，
+  记录为 `layers-settings` 与 `layers-settings-limine`。复测通过，原因仍未确定。
+- `build/verify/memory-20261229/layerreg/` 的 12 组 Dev 和 Release 回归全部通过，
+  含普通启动、原二维路径、回退、应用与 Shell、桌面、设置、窗口及授权审查。
+  ABI 校验覆盖 336 个常量、20 个布局、62 个导出和 5 份历史文件。Linux CI 尚待运行。
+  读回和 VGA 复制仍在，尚无性能收益结论。下一项为三维变换、遮挡深度和空间命中。
+  保留内核自举、真机、直接输出和 VR Shell 等路线图余项。
 
 ## 建议下一步
 

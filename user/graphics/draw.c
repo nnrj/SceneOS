@@ -67,6 +67,27 @@ static uint32_t mix(uint32_t dst, uint32_t src, uint32_t a) {
     return 0xff000000U | (rb & 0xff00ffU) | (g & 0xff00U);
 }
 
+/* Preserve straight alpha while building a transparent desktop layer.
+ * Existing opaque canvases keep their original integer color mapping. */
+static uint32_t over(uint32_t dst, uint32_t src, uint32_t a) {
+    const uint32_t b = dst >> 24U;
+    if (b == 255U) {
+        return mix(dst, src, a);
+    }
+    if (!b || !a) {
+        return a ? src : dst;
+    }
+    const uint32_t foreground = a * 255U, background = b * (255U - a);
+    const uint32_t sum = foreground + background;
+    uint32_t result = ((sum + 127U) / 255U) << 24U;
+    for (unsigned bits = 0; bits < 24; bits += 8) {
+        const uint32_t channel = ((src >> bits) & 255U) * foreground +
+            ((dst >> bits) & 255U) * background;
+        result |= ((channel + sum / 2U) / sum) << bits;
+    }
+    return result;
+}
+
 void box(struct surface s, int x, int y, int w, int h, uint32_t color) {
     const int x2 = x + w > s.width ? s.width : x + w;
     const int y2 = y + h > s.height ? s.height : y + h;
@@ -80,7 +101,7 @@ void box(struct surface s, int x, int y, int w, int h, uint32_t color) {
     for (int j = y; j < y2; ++j) {
         for (int i = x; i < x2; ++i) {
             uint32_t *pixel = &s.pixels[j * s.width + i];
-            *pixel = alpha == 255U ? color : mix(*pixel, color, alpha);
+            *pixel = alpha == 255U ? color : over(*pixel, color, alpha);
         }
     }
 }

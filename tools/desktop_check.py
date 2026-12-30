@@ -153,6 +153,7 @@ def check_local_display(monitor, check):
 
 
 def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = False,
+           programs: bool = False,
            file_manager: bool = False, clipboard: bool = False, drag_drop: bool = False,
            settings: bool = False, reboot: bool = False, codepoints: bool = False,
            phrases: bool = False, bidi: bool = False, usb: str | None = None,
@@ -1115,6 +1116,12 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         move(187, 527)
         click()
         expect("Calculator registered", calculator("0"))
+        if virgl:
+            # The calculator covers the right half of Terminal. Its left
+            # shadow should darken the terminal without hiding it completely.
+            expect("transparent corner, shadow and opaque calculator", lambda f:
+                   pixel(f, 352, 152) == TERM and pixel(f, 351, 254) == TERM and
+                   0x031C34 < pixel(f, 356, 254) < TERM and pixel(f, 420, 245) == 0xEDF2F5)
         keys("5 shift-equal 5 ret")
         expect("calculation using keyboard", calculator("10"))
         keys("slash 1 0")
@@ -1167,6 +1174,14 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
                any(pixel(f, x, 673) == 0xFFB699 for x in range(34, 100)))
         keys("esc")
         expect("eight clients retained", lambda f: not menu_open(f) and active(f, 8, 7))
+        if endpoint:
+            gpu_check.reset(monitor, endpoint, firmware=firmware, disconnect=lose_renderer)
+            keys("shift-tab")
+            expect("eight windows survived renderer interruption", lambda f:
+                   active(f, 8, 6) and not active(f, 8, 7) and pixel(f, 420, 245) == TERM and
+                   pointer(f, x, y), recovery_marker)
+            keys("tab")
+            expect("cycle back to top counter after recovery", lambda f: active(f, 8, 7))
         for n in range(7, 1, -1):
             keys("alt-f4")
             expect(f"back to {n} clients", lambda f: active(f, n, n - 1)
@@ -1195,6 +1210,8 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
             return
         expect("shell prompt, pointer and zero", lambda f: prompt(f, 3)
                and pointer(f, x, y) and digit(f, "0"), "Desktop ready")
+        if programs:
+            return
         if local_display:
             check_local_display(monitor, check)
         if automation:
