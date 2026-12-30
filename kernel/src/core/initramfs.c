@@ -2,6 +2,9 @@
 
 #define NEWC_HEADER 110U
 
+_Static_assert(SCENE_INITRAMFS_FILES + SCENE_INITRAMFS_DIRS <= UINT16_MAX,
+    "archive handles, file slots and sibling ordinals must fit in 16 bits");
+
 static bool equal(const char *a, const char *b) {
     while (*a != 0 && *a == *b) {
         ++a;
@@ -28,7 +31,7 @@ static bool hex(const uint8_t *p, uint32_t *value) {
 }
 
 static bool valid_name(const char *name, size_t length) {
-    if (length < 2U || length >= SCENE_PATH_MAX || name[length - 1U] != 0) {
+    if (length < 2U || length > SCENE_NEWC_NAME_LIMIT || name[length - 1U] != 0) {
         return false;
     }
     size_t start = 0;

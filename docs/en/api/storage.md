@@ -171,6 +171,11 @@ For writes keep using volume-wide FS_GUARDED. Non-directories return -20,
 missing paths -2, bad arguments -22, bad addresses -14, failed volumes or
 exhausted counters -5.
 
+The read-only boot archive holds up to 512 files and 256 implicit directories,
+excluding the root. Siblings receive zero-based indices in first appearance
+order. Exceeding either limit fails the mount and leaves no partial index.
+See [shared limits](../../../include/scene/newc.h) for path and manifest sizes.
+
 Read-only archive reads and seeks run on any scheduling CPU. An open file
 reserves its offset for one read or seek across inherited and duplicated
 descriptors. A single-threaded caller owns its reference throughout the call.

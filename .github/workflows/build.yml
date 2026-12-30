@@ -263,7 +263,7 @@ jobs:
       - name: Validate user IPC with PIC and TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --ipc --pic --tsc-clock --timeout 15
 
-      - name: Validate archive directory conflicts, ELF64 images, TLS, anonymous memory and fault cleanup
+      - name: Validate archive capacity and rollback, ELF64 images, TLS, anonymous memory and fault cleanup
         run: python3 tools/scenectl.py smoke --programs --timeout 25
 
       - name: Check TLS across local timer preemption and user sleep

@@ -113,8 +113,41 @@ static bool archive_tree(struct scene_initramfs *fs) {
     return true;
 }
 
+/* Exercise the last valid ordinal and one entry over each independent
+ * bound. Keep the synthetic archive off the kernel stack. */
+static bool archive_capacity(struct scene_initramfs *fs, bool directories) {
+    static uint8_t bytes[(SCENE_INITRAMFS_FILES + 2U) * 128U];
+    _Static_assert(SCENE_INITRAMFS_DIRS < SCENE_INITRAMFS_FILES && SCENE_INITRAMFS_FILES < 1000U,
+        "three-digit capacity test names");
+    const size_t limit = directories ? SCENE_INITRAMFS_DIRS - 1U : SCENE_INITRAMFS_FILES;
+    char item[] = "/share/x000/a";
+    char name[SCENE_PATH_MAX];
+    if (!directories) item[11] = 0;
+    size_t used = 0;
+    for (size_t i = 0; i <= limit; ++i) {
+        item[8] = (char)('0' + i / 100U);
+        item[9] = (char)('0' + i / 10U % 10U);
+        item[10] = (char)('0' + i % 10U);
+        used += record(bytes + used, item + 1);
+        if (i + 1U == limit) {
+            size_t total = used + record(bytes + used, "TRAILER!!!");
+            if (!scene_initramfs_mount(fs, bytes, total) || fs->count != limit ||
+                fs->nodes != limit + (directories ? SCENE_INITRAMFS_DIRS : 1U) ||
+                !scene_initramfs_open(fs, item, false) ||
+                !scene_initramfs_child(fs, "/share", i, name) || name[0] != 'x' ||
+                name[1] != item[8] || name[2] != item[9] || name[3] != item[10] || name[4] ||
+                scene_initramfs_child(fs, "/share", limit, name)) return false;
+            fs->count = fs->nodes = 0;
+        }
+    }
+    used += record(bytes + used, "TRAILER!!!");
+    return !scene_initramfs_mount(fs, bytes, used) && !fs->count && !fs->nodes;
+}
+
 static bool malformed(const struct scene_boot_info *info, const struct scene_file_image *file) {
     static struct scene_initramfs fs;
+    if (!archive_capacity(&fs, false) || !archive_capacity(&fs, true)) return false;
+    scene_log_line("Archive file and directory capacity and rollback verified");
     if (!archive_tree(&fs) || scene_initramfs_mount(&fs, info->initramfs, info->initramfs_size - 1U) ||
         fs.count != 0 || scene_initramfs_mount(&fs, file->bytes, file->size) ||
         scene_initramfs_mount(&fs, info->initramfs, 100U)) {

@@ -713,7 +713,8 @@ int main(int argc, char **argv) {
     if (chdir("/share/sdk/include/scene") || stat(".", &header) ||
         header.type != SCENE_FILE_DIRECTORY || header.flags != SCENE_FILE_READ_ONLY ||
         listdir(".", 0, name) != 1 || strcmp(name, "abi.h") ||
-        listdir(".", 1, name) != 1 || strcmp(name, "memory.h") || listdir(".", 2, name) ||
+        listdir(".", 1, name) != 1 || strcmp(name, "memory.h") ||
+        listdir(".", 2, name) != 1 || strcmp(name, "newc.h") || listdir(".", 3, name) ||
         listdir("..", 1, name) != 1 || strcmp(name, "scene.h") ||
         listdir("..", 2, name) != 1 || strcmp(name, "scene") ||
         dir_index("memory.h", revision) != 1 || dir_index("../scene", revision) != 2 ||

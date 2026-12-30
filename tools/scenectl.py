@@ -22,10 +22,11 @@ import urllib.request
 import zipfile
 
 if __package__:
+    from . import newc
     from . import (abi_check, audio_check, console_check, data_disk, desktop_check, link_check, virgl_display,
                    network_check, package as scene_package, package_check, pci_check, qemu_monitor, text_assets, toolchain_check)
 else:
-    import abi_check, audio_check, console_check, data_disk, desktop_check, link_check, network_check, virgl_display
+    import abi_check, audio_check, console_check, data_disk, desktop_check, link_check, network_check, newc, virgl_display
     import package as scene_package, package_check, pci_check, qemu_monitor, text_assets, toolchain_check
 
 
@@ -505,17 +506,16 @@ def build_iso_with_xorriso(
 
 def initramfs_bytes(programs: dict[str, bytes]) -> bytes:
     """Produce a deterministic uncompressed newc archive of regular files."""
-    if len(programs) > 128:
-        raise SceneCtlError("boot archive exceeds the kernel's 128-file index")
-    directories = set()
+    if len(programs) > newc.FILES:
+        raise SceneCtlError(f"boot archive exceeds the kernel's {newc.FILES}-file index")
     for path in programs:
         parts = path.split("/")
-        if (not path.isascii() or not path.isprintable() or "\\" in path or len(path) >= 127
+        if (not path.isascii() or not path.isprintable() or "\\" in path or len(path) >= newc.NAME_LIMIT
                 or len(parts) < 2 or parts[0] not in ("bin", "share")
                 or any(part in ("", ".", "..") for part in parts)):
             raise SceneCtlError(f"invalid archive path {path!r}")
-        directories.update("/".join(parts[:n]) for n in range(1, len(parts)))
-    if len(directories) > 128 or directories.intersection(programs):
+    directories = newc.directories(programs)
+    if len(directories) > newc.DIRECTORIES or directories.intersection(programs):
         raise SceneCtlError("boot archive directory limit or file/directory collision")
     archive = bytearray()
     for inode, path in enumerate([*sorted(programs), "TRAILER!!!"], 1):
@@ -625,7 +625,7 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
     # The manifest includes itself but omits the optional kernel build
     # inputs. Repacking the boot tree produces a self-contained runtime.
     listing = "share/sdk/boot.list"
-    programs[listing] = ("\n".join(sorted([*programs, listing])) + "\n").encode("ascii")
+    programs[listing] = newc.manifest(sorted([*programs, listing]))
     if getattr(arguments, "kernel_sdk", False):
         sdk = toolchain_check.kernel_sdk(build_directory)
         programs.update(sdk)
@@ -635,6 +635,7 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
             programs.update(cases)
             programs.update(toolchain_check.archive_lists())
             programs["share/sdk/src/kernel/spans.c"] = (ROOT / "user/compiler/tests/spans.c").read_bytes()
+            toolchain_check.fill_archive(programs)
     archive = initramfs_bytes(programs)
     if hasattr(arguments, "guest_archive"):
         if arguments.guest_archive != archive:
@@ -1697,6 +1698,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             raise SceneCtlError(f"{driver} test disk differs from expected sector contents")
     if arguments.programs:
         expected += (
+            "Archive file and directory capacity and rollback verified",
             "Archive directory conflicts and unordered entries verified",
             "Rejected malformed initramfs and ELF64 images",
             "ELF64 TLS guard pages, legacy image and allocation rollback: verified",
@@ -1984,6 +1986,10 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                                 "share/new": b"keep\n", "share/empty": b""})
         if after.get("TINY.CPI") != tiny or not after.get("BOOT.CPI"):
             raise SceneCtlError("custom newc archive mismatch or missing boot archive")
+        full = build_directory / "media-root/boot/initramfs.cpio"
+        if after.get("FULL.CPI") != full.read_bytes():
+            raise SceneCtlError("guest repack of the full boot archive differs")
+        print(f"Guest rebuilt {newc.FILES} files and {newc.DIRECTORIES} implicit directories byte for byte")
         if not after.get("KERNEL.ELF"):
             raise SceneCtlError("missing guest-linked kernel")
         if not after.get("CHECK.ELF") or not after.get("EMPTY.O"):

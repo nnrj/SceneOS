@@ -12,13 +12,14 @@ files. While preparing media, `scenectl.py` sorts the programs by name and
 writes an uncompressed [CPIO newc](https://docs.kernel.org/driver-api/early-userspace/buffer-format.html)
 archive at `/boot/initramfs.cpio`. The [Limine configuration](https://github.com/Limine-Bootloader/Limine/blob/trunk/CONFIG.md)
 loads it via `module_path`. The archive omits host timestamps. The kernel
-borrows module bytes and indexes up to 128 regular files and 128 implicit directories.
+borrows module bytes and indexes up to 512 regular files and 256 implicit directories.
 It rejects truncation, missing trailers, duplicates, file/directory collisions,
 dot components, links and out-of-range records. Read the actual public header at
 `/share/sdk/include/scene/abi.h` and sources for the shell, six commands, `mkinit`,
 startup assembly, system call wrappers, string and memory libraries in `/share/sdk/src`.
-`--programs` checks unordered and conflicting entries. `--files` checks relative
-paths, enumeration and read-only enforcement.
+`--programs` checks unordered and conflicting entries, both capacity limits and
+failure rollback. `--files` checks relative paths, enumeration and read-only
+enforcement. Run `cat /share/sdk/include/scene/newc.h` to inspect the limits.
 
 ### Rebuild the boot archive in Terminal
 
@@ -38,7 +39,7 @@ A custom list contains one relative path per line, with LF, CRLF or a final
 line without a newline. Unchanged inputs come from the same absolute paths.
 Use printable ASCII paths of up to 126 bytes under `bin/` or `share/`.
 Include `bin/init`. Blank lines, backslashes, empty or dot components,
-duplicates and file/directory collisions are invalid. Limits are 16 KiB
+duplicates and file/directory collisions are invalid. Limits are 64 KiB
 for the list and 16 MiB for the archive. Programs need AMD64 ELF64 executable
 or PIE headers. The system validates segment layout and dependencies at load
 time. Entries use bytewise name order, mode 0755 for programs and 0444 for

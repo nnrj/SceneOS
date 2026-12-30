@@ -219,6 +219,7 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
         check("mkinit /data/tiny.cpi /share/tiny.lst share/new /data/hold.elf\r",
               "Created newc boot archive")
         print("Rejected 20 bad newc lists, input files or conflicting outputs")
+        check("mkinit /data/full.cpi /share/full.lst\r", "Created newc boot archive")
         check("mkinit /data/boot.cpi /share/sdk/boot.list bin/sh /data/sh.elf bin/mkinit /data/mkinit.elf\r",
               "Created newc boot archive")
     check("cc -c /share/sdk/src/echo.c /data/echo.o\r", "Compiled relocatable ELF")

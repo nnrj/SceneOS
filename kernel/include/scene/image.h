@@ -2,10 +2,9 @@
 #define SCENE_IMAGE_H
 
 #include <scene/address_space.h>
+#include <scene/newc.h>
 
-#define SCENE_PATH_MAX 128U
-#define SCENE_INITRAMFS_FILES 128U
-#define SCENE_INITRAMFS_DIRS 128U
+#define SCENE_PATH_MAX (SCENE_NEWC_NAME_LIMIT + 1U)
 
 struct scene_file_image {
     const uint8_t *bytes;

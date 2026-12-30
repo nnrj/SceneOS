@@ -12,10 +12,11 @@ Get-Content build/dev/serial.log -Tail 10
 [CPIO newc](https://docs.kernel.org/driver-api/early-userspace/buffer-format.html)
 归档 `/boot/initramfs.cpio`。[Limine 配置](https://github.com/Limine-Bootloader/Limine/blob/trunk/CONFIG.md)
 通过 `module_path` 装入该模块。归档不含主机时间戳。内核只借用模块字节，
-索引最多 128 个普通文件和 128 个隐式目录，拒绝截断、无尾标、重复名、
+索引最多 512 个普通文件和 256 个隐式目录，拒绝截断、无尾标、重复名、
 文件与目录冲突、点路径、链接和越界项。访问 `/share/sdk/include/scene/abi.h`
 可读取实际公共头，`/share/sdk/src` 提供 Shell、六个命令、`mkinit`、启动汇编、系统调用封装、字符串与内存库的原始源码。
-`--programs` 检查乱序和冲突归档，`--files` 检查相对路径、目录枚举与保护。
+`--programs` 检查乱序、冲突、文件和目录各自的容量边界以及失败回滚。
+`--files` 检查相对路径、目录枚举与保护。可用 `cat /share/sdk/include/scene/newc.h` 查看上限。
 
 ### 在终端重建启动归档
 
@@ -33,7 +34,7 @@ mkinit /data/boot.cpi
 自定义清单每行一个相对路径，接受 LF、CRLF 和无末尾换行的最后一行。
 未替换的文件从同名绝对路径读取。路径必须在 `bin/` 或 `share/` 下，
 使用可打印 ASCII，最长 126 字节。清单必须含 `bin/init`，不能有空行、
-反斜杠、空组件、点路径、重复项或文件与目录冲突。清单最多 16 KiB，
+反斜杠、空组件、点路径、重复项或文件与目录冲突。清单最多 64 KiB，
 归档最多 16 MiB。程序须有 AMD64 ELF64 可执行或 PIE 文件头，实际装载时
 仍由系统验证段布局和依赖。记录按名字节序排列，程序权限为 0755，
 其他文件为 0444。输入和输出遵守[卷版本及独占发布规则](../api/storage.md)。

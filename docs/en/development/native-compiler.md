@@ -296,7 +296,11 @@ Every remaining byte must match the guest output.
 
 The guest-built [`mkinit`](user-programs.md) reads the boot list, substituting
 the freshly built shell and archive utility. Check 20 rejection cases plus
-an unsorted list, an empty file and replaced contents. The full newc archive
+an unsorted list, an empty file and replaced contents. The second boot also
+repacks the full SDK from a reverse-ordered list with 512 files, 256 implicit
+directories and 126-byte paths. `/data/full.cpi` must match that boot's
+archive exactly. The default runtime list omits optional kernel build inputs
+and test data from `/data/boot.cpi`. This runtime archive
 must match the independently generated host reference byte for byte.
 The third boot uses the guest's `bin/scene-kernel-native.elf` and
 `bin/initramfs-native.cpio` directly for USB keyboard, pointer, window,

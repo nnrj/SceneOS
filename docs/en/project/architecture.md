@@ -207,6 +207,9 @@ target declarations, dynamic exports and runtime behavior.
 
 Ordinary boots use a host-built newc archive. The guest utility `mkinit`
 can build the same [boot filesystem](../development/user-programs.md).
+Both writers and the kernel use the same [limits](../../../include/scene/newc.h).
+The index references names and contents in the boot module. Parent handles,
+ordinals and file slots occupy 16 bits each.
 After byte comparison, bootstrap tests have Limine load it as a separate
 module alongside the guest-linked kernel. The kernel indexes read-only files
 and implicit directories, maps static ELF64 segments

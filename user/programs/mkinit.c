@@ -1,17 +1,14 @@
 /* Write a deterministic uncompressed newc boot filesystem. Read all
  * inputs under one volume revision before opening the private output. */
 #include <scene.h>
+#include <scene/newc.h>
 #include <string.h>
 
-#define FILE_LIMIT 128
-#define NAME_LIMIT 127
-#define LIST_LIMIT 16384
-
-static char listing[LIST_LIMIT + 1];
-static char *targets[FILE_LIMIT];
-static char *sources[FILE_LIMIT];
-static char *directories[FILE_LIMIT];
-static size_t prefixes[FILE_LIMIT];
+static char listing[SCENE_NEWC_LIST_LIMIT + 1];
+static char *targets[SCENE_INITRAMFS_FILES];
+static char *sources[SCENE_INITRAMFS_FILES];
+static char *directories[SCENE_INITRAMFS_DIRS];
+static size_t prefixes[SCENE_INITRAMFS_DIRS];
 static size_t folders;
 static size_t files;
 static char *archive;
@@ -25,7 +22,7 @@ static int add_folder(char *name, size_t bytes) {
     for (size_t i = 0; i < folders; ++i) {
         if (prefixes[i] == bytes && !memcmp(directories[i], name, bytes)) return 0;
     }
-    if (folders == FILE_LIMIT) return 1;
+    if (folders == SCENE_INITRAMFS_DIRS) return 1;
     directories[folders] = name;
     prefixes[folders++] = bytes;
     return 0;
@@ -38,7 +35,7 @@ static int prefix(const char *a, const char *b) {
 
 static int add_file(char *name) {
     size_t n = strlen(name);
-    if (n >= NAME_LIMIT || files == FILE_LIMIT ||
+    if (n >= SCENE_NEWC_NAME_LIMIT || files == SCENE_INITRAMFS_FILES ||
         (!prefix("bin", name) && !prefix("share", name))) return 1;
     size_t start = 0;
     for (size_t i = 0; i <= n; ++i) {
@@ -80,7 +77,7 @@ static int fetch(const char *path, char *buffer, size_t size) {
 
 static int manifest(const char *path, int count, char **pairs) {
     struct scene_stat st;
-    if (stat(path, &st) || st.type != SCENE_FILE_REGULAR || !st.size || st.size > LIST_LIMIT ||
+    if (stat(path, &st) || st.type != SCENE_FILE_REGULAR || !st.size || st.size > SCENE_NEWC_LIST_LIMIT ||
         fetch(path, listing, st.size)) return 1;
     size_t begin = 0;
     for (size_t i = 0; i < st.size; ++i) {
@@ -151,7 +148,7 @@ static int produce(void) {
     archive = scene_map(capacity);
     if (!archive) return 1;
     for (size_t i = 0; i < files; ++i) {
-        char path[NAME_LIMIT + 1];
+        char path[SCENE_NEWC_NAME_LIMIT + 1];
         path[0] = '/';
         memcpy(path + 1, targets[i], strlen(targets[i]) + 1);
         if (record(i, targets[i], sources[i] ? sources[i] : path)) {

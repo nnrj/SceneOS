@@ -8,9 +8,10 @@ import tempfile
 from hashlib import sha256
 
 if __package__:
-    from . import data_disk, package
+    from . import data_disk, newc, package
 else:
     import data_disk
+    import newc
     import package
 
 ROOT = Path(__file__).resolve().parents[1] / "user"
@@ -36,7 +37,7 @@ def sources() -> dict[str, bytes]:
     result = {"share/cc.c": code, "share/primes.c": (ROOT / "examples/primes.c").read_bytes()}
     for name in ("scene.h", "errno.h", "string.h"):
         result["share/sdk/include/" + name] = (ROOT / "include" / name).read_bytes()
-    for name in ("scene/abi.h", "scene/memory.h"):
+    for name in ("scene/abi.h", "scene/memory.h", "scene/newc.h"):
         result["share/sdk/include/" + name] = (ROOT.parent / "include" / name).read_bytes()
     result["share/sdk/src/string.c"] = (ROOT / "libc/string.c").read_bytes()
     result["share/sdk/src/runtime.c"] = (ROOT / "libc/runtime.c").read_bytes()
@@ -438,15 +439,30 @@ def archive_lists() -> dict[str, bytes]:
         init + b"share/file/child\nshare/file\n", init + b"share/../x\n",
         init + b"/bin/sh\n", init + b"data/file\n", init + b"share//x\n",
         init + b"share/bad\0name\n", init + b"share/dir\\name\n",
-        init + b"share/" + b"x" * 121 + b"\n",
-        init + b"".join(f"share/a{i}\n".encode("ascii") for i in range(128)),
-        init + b"".join(f"share/a{i}/b/v\n".encode("ascii") for i in range(64)),
-        init + b"\n", init + b"x" * 16384,
+        init + b"share/" + b"x" * (newc.NAME_LIMIT - 6) + b"\n",
+        init + b"".join(f"share/a{i}\n".encode("ascii") for i in range(newc.FILES)),
+        init + b"".join(f"share/a{i}/v\n".encode("ascii") for i in range(newc.DIRECTORIES - 1)),
+        init + b"\n", init + b"x" * (newc.LIST_LIMIT + 1 - len(init)),
     ]
     result = {f"share/reject{i}.lst": data for i, data in enumerate(invalid)}
     result["share/tiny.lst"] = b"share/new\r\nbin/init\nshare/empty"
     result["share/empty"] = b""
     return result
+
+
+def fill_archive(programs: dict[str, bytes]) -> None:
+    """Fill both boot index limits on the SDK test boot only."""
+    name = "share/full.lst"
+    programs[name] = b""
+    missing = newc.DIRECTORIES - len(newc.directories(programs)) - 1
+    for i in range(newc.FILES - len(programs)):
+        prefix = "share/capacity/" + (f"d{i:03}/" if i < missing else "")
+        leaf = f"x{i:03}"
+        path = prefix + leaf.ljust(newc.NAME_LIMIT - 1 - len(prefix), "a")
+        programs[path] = i.to_bytes(4, "little")
+    if len(programs) != newc.FILES or len(newc.directories(programs)) != newc.DIRECTORIES:
+        raise ValueError("SDK capacity fixture did not fill both archive limits")
+    programs[name] = newc.manifest(sorted(programs, reverse=True))
 
 
 def kernel_cases(units: dict[str, bytes], response: bytes, count: int) -> tuple[dict[str, bytes], str]:
