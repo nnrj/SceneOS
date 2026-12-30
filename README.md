@@ -130,6 +130,9 @@ x86-64 sources with `cc -a` and link the resulting ELF objects with `cc -o` for
 packages or `cc -static` for boot archive executables. Use `--source FILE` to supply
 your own source. `smoke --toolchain` compares compiler generations, verifies guest
 and LLVM links and reboots with a guest-built shell, compiler and static libc.
+The second boot uses all seven guest-assembled kernel objects after checking
+the entry and all four load segments. Clang still compiles kernel C on the host
+and LLD performs the final kernel link.
 
 Try the [package manager](docs/en/development/packages.md) with
 `pkg install /share/units2.spk` and `pkg run units 68 f c` for 20.

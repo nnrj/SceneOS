@@ -106,8 +106,18 @@ For example `cc -a /share/sdk/src/runtime.asm /data/sys.o -D SCENE_SHARED`
 emits only the syscall entry. Supported operations include register transfers,
 base plus displacement addressing, explicit RIP-relative references, integer
 arithmetic, shifts, stack operations, conditional branches, calls, string copies
-and selected system instructions. General macros, data directives, scaled indexing
-and full instruction coverage remain. Privileged instructions still require kernel mode.
+and selected system instructions. The [macro expander](../../../user/compiler/macros.c)
+accepts `%macro`, positional arguments, `%+`, `%assign` and `%rep`. Limits are nine
+arguments per macro, eight nested calls or repeats, 4096 iterations per block,
+a 1 MiB scan budget and 256 KiB of expanded source. Constant expressions allow
+parentheses, addition, subtraction and multiplication. Branches start short and
+widen as required over at most 64 layout passes. A `dq` in `.rodata` can point
+to a code label in the same file. Arbitrary NASM syntax, general data definitions
+and scaled indexing remain open. Privileged instructions require kernel mode.
+
+Run `cc -a /share/sdk/src/kernel/context.asm /data/context.o` to assemble the
+context switch. The [kernel link](../api/runtime-linking.md) resolves address
+tables for exception and interrupt handlers.
 
 ## Link statically with the original libc
 
@@ -193,19 +203,23 @@ The shell links two guest-built C library objects with `memcpy` and `memset`
 from the [system memory routines](../../../common/arch/x86_64/memory.asm)
 assembled by the guest. Substituting host NASM's memory object must give an
 identical package. A second program uses the guest-assembled `scene_raw_call`
-to read its process ID. Seven invalid assembly inputs must fail before publication.
-Compare machine code, symbol visibility, label offsets and external calls against
-NASM for the memory routines, both runtime variants and the kernel's `halt`,
-`descriptors` and `user` objects. These kernel objects undergo file comparison
-only. The booted kernel still uses host tools.
+to read its process ID. Eighteen invalid assembly inputs must fail before publication.
+Compare machine code, visible symbols, calls and tables against NASM for both
+runtime variants and all seven normal kernel units (`memory`, `halt`, `descriptors`,
+`user`, `context`, `exceptions` and `interrupts`). Check that the 32 exception,
+16 IRQ and 32 MSI entries each resolve to the same code offset.
 Tests check duplicate file-local names, shared globals,
 missing and duplicate definitions, malformed objects and publication conflicts.
 The host independently checks the objects and final imports, then links the guest
 compiler, shell and cross-file program as both PIE and static ELF with LLVM LLD.
 
-After checking static segment permissions and every TLS offset, the host places
-the three guest-linked executables into a disposable boot archive. A second boot
-uses the ordinary kernel configuration and a fresh disk. Over COM1, run the
-cross-file TLS program and pipelines, then use the rebuilt compiler to compile,
-assemble and statically link the shell again. Both static shell builds must match
-byte for byte. Host tools still build the kernel and pack the archive.
+The host replaces all seven assembly objects in CMake's ordered
+`kernel/kernel-inputs.txt` with guest output. LLD combines them with Clang's
+C objects and the original linker script to produce `bin/scene-kernel-rebuilt.elf`.
+The entry point, four load headers and all loaded bytes must match the normal
+kernel, including Limine requests, permissions and zero-fill ranges. Boot that
+kernel with a fresh disk and a temporary archive containing the three checked
+guest-linked static programs. Over COM1, run the cross-file TLS program and
+pipelines, then rebuild the shell and seven assembly objects with the rebuilt
+compiler. Both generations must match byte for byte. Kernel C compilation,
+final linking and media packaging still use host tools.

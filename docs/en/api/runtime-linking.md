@@ -93,7 +93,12 @@ including null entries. It combines executable `.text`, read-only `.rodata` and
 zero-filled `.bss` with alignments up to 4096. Zero-filled `.tbss` allows alignment
 up to 8. The linker accepts section and file-local
 symbols, global functions and objects and untyped NASM code definitions.
-RELA records must target code in increasing, non-overlapping order. Named global
+For kernel entry tables the assembler can also produce `.rela.rodata`. Each
+eight-byte `dq` uses `R_X86_64_64` with a zero addend and a code label in the
+same file. Host LLD resolves these references when linking the static kernel.
+
+For the guest application linker, RELA records must target code in increasing,
+non-overlapping order. Named global
 PC32 and function PLT32 references have addend -4. Local references may include
 an in-section offset. Thread-local symbols use STT_TLS and
 [R_X86_64_TPOFF32](https://www.cs.dartmouth.edu/sergey/cs258/ABI/x86-64-abi.pdf#page=72)

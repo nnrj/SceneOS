@@ -449,8 +449,10 @@ Launch `.\run.ps1 --source .\example.c`. In Terminal run
 `cc /share/input.c /data/app.spk app 1`, `pkg install /data/app.spk` and `pkg run app`.
 Use `python tools/scenectl.py smoke --toolchain --timeout 420` for
 [native bootstrap checks](native-compiler.md). The first boot saves `toolchain-first-boot.log`.
-The second runs the guest-built shell and compiler from a disposable boot archive
-and saves `serial.log`.
+Host LLD relinks `bin/scene-kernel-rebuilt.elf` with all seven guest assembly objects.
+After verifying its entry and four load segments, the second boot runs this kernel
+with a guest-built shell and compiler from a temporary archive. It rebuilds the
+shell and seven objects and saves `serial.log`.
 
 In Terminal run `abi` to inspect the host ABI. `abi 51` prints `implemented`
 (exit 0), `abi 127` prints `absent` (exit 1), invalid numbers exit 2.

@@ -15,6 +15,8 @@ else:
 
 ROOT = Path(__file__).resolve().parents[1] / "user"
 COMMANDS = ("cat", "echo", "ls", "pwd", "sh", "upper", "wc")
+KERNEL_ASM = {"memory": "MEMORY.O", "halt": "HALT.O", "descriptors": "DESC.O", "user": "USER.O",
+              "context": "CONTEXT.O", "exceptions": "EXCEPT.O", "interrupts": "IRQ.O"}
 
 
 def sources() -> dict[str, bytes]:
@@ -33,7 +35,9 @@ def sources() -> dict[str, bytes]:
     result["share/sdk/src/memory.c"] = (ROOT.parent / "common/memory.c").read_bytes()
     result["share/sdk/src/memory.asm"] = (ROOT.parent / "common/arch/x86_64/memory.asm").read_bytes()
     result["share/sdk/src/runtime.asm"] = (ROOT / "arch/x86_64/runtime.asm").read_bytes()
-    for name in ("halt", "descriptors", "user"):
+    for name in KERNEL_ASM:
+        if name == "memory":
+            continue
         result[f"share/sdk/src/kernel/{name}.asm"] = (ROOT.parent / f"kernel/src/arch/x86_64/{name}.asm").read_bytes()
     for name in COMMANDS:
         result[f"share/sdk/src/{name}.c"] = (ROOT / f"programs/{name}.c").read_bytes()
@@ -70,9 +74,14 @@ def rejected(binary_dir: Path) -> dict[str, bytes]:
     ]
     bad = {f"share/bad{i:02d}.c": text for i, text in enumerate(cases)}
     invalid = (b"mov ax, eax", b"jmp nowhere", b"int 0x100", b"main: ret\nmain: ret",
-               b"global missing\nret", b"mov rax, [rsi + 2147483648]", b"%ifdef OTHER\nret")
+               b"global missing\nret", b"mov rax, [rsi + 2147483648]", b"%ifdef OTHER\nret",
+               b"%rep 4097\nnop\n%endrep", b"%rep 2\nnop", b"%assign a 4294967295 * 4294967295",
+               b"%macro r 1\nr %1\n%endmacro\nr 0", b"%macro r 1\npush %2\n%endmacro\nr 1",
+               b"%macro m 1\npush %1\n%endmacro\nm 1,2", b"ret\nsection .rodata\ndq missing",
+               b"ret\nsection .rodata\na: dq a", b"ret\nsection .rodata\nnop", b"test byte [rsp], 256",
+               b"%rep 4096\n%rep 4096\n%endrep\n%endrep\nret")
     for i, code in enumerate(invalid):
-        bad[f"share/invalid{i}.asm"] = b"bits 64\nsection .text\n" + code
+        bad[f"share/invalid{i:02d}.asm"] = b"bits 64\nsection .text\n" + code
     bad["share/first.c"] = (
         b"#include <errno.h>\n"
         b"extern long scene_raw_call(long number, long a, long b, long c, long d); "
@@ -92,11 +101,12 @@ def rejected(binary_dir: Path) -> dict[str, bytes]:
     return {**bad, "share/layout.c": (ROOT / "compiler/tests/layout.c").read_bytes()}
 
 
-def object_parts(raw: bytes) -> tuple[bytes, bytes, int, list, list]:
+def object_parts(raw: bytes, *, pointers: int = 0) -> tuple[bytes, bytes, int, list, list]:
     """Independently decode the compiler's ET_REL layout from the data disk."""
     h = struct.unpack_from("<16sHHIQQQIHHHHHH", raw)
+    count = 11 if pointers else 10
     if (h[0][:7] != b"\x7fELF\x02\x01\x01" or
-            h[1:] != (1, 62, 1, 0, 0, 64, 0, 64, 0, 0, 64, 10, 7)):
+            h[1:] != (1, 62, 1, 0, 0, 64, 0, 64, 0, 0, 64, count, 7)):
         raise ValueError("bad compiler object header")
     sh = [struct.unpack_from("<II4QIIQQ", raw, 64 + i * 64) for i in range(10)]
 
@@ -129,10 +139,21 @@ def object_parts(raw: bytes) -> tuple[bytes, bytes, int, list, list]:
                 or (kind == 23) != (symbols[index][1] & 15 == 6)
                 or (index != 1 and add != (0 if kind == 23 else -4))):
             raise ValueError("invalid fixup in guest object")
+    if pointers:
+        extra = struct.unpack_from("<II4QIIQQ", raw, 64 + 10 * 64)
+        if (names[extra[0]:] != b".rela.rodata\0" or extra[1:4] != (4, 0, 0) or
+                extra[5:] != (24 * pointers, 5, 2, 8, 24) or sh[2][8] != 4 or
+                data(2) != bytes(8 * pointers)):
+            raise ValueError("invalid kernel assembly table")
+        sh.append(extra)
+        for i, (off, kind, index, add) in enumerate(struct.iter_unpack("<QIIq", data(10))):
+            if (off != i * 8 or kind != 1 or not 0 < index < len(symbols) or add or
+                    symbols[index][2] != 1 or symbols[index][3] >= sh[1][5]):
+                raise ValueError("invalid read-only fixup")
     return data(1), data(2), sh[3][5], symbols, rels
 
 
-def asm_signature(raw: bytes) -> tuple[bytes, dict, list]:
+def asm_signature(raw: bytes) -> tuple[bytes, dict, list, list]:
     """Compare NASM and guest code, named addresses and external calls by name."""
     header = struct.unpack_from("<16sHHIQQQIHHHHHH", raw)
     sections = [struct.unpack_from("<II4QIIQQ", raw, header[6] + 64 * i) for i in range(header[12])]
@@ -144,34 +165,44 @@ def asm_signature(raw: bytes) -> tuple[bytes, dict, list]:
     strings = content(header[13])
     ids = {strings[s[0]:].split(b"\0", 1)[0]: i for i, s in enumerate(sections)}
     text = ids[b".text"]
+    rodata = ids.get(b".rodata", -1)
     symtab = ids[b".symtab"]
     names = content(sections[symtab][6])
     symbols = []
     offsets = {}
     for off, info, _, sec, value, _ in struct.iter_unpack("<IBBHQQ", content(symtab)):
         name = names[off:].split(b"\0", 1)[0]
-        symbols.append(name)
-        if sec == text and name and info & 15 != 3:
-            offsets[name] = (value, info >> 4)
+        symbols.append((name, sec, value))
+        if sec in (text, rodata) and name and info & 15 != 3:
+            offsets[name] = (sec == text, value, info >> 4)
     calls = []
     if b".rela.text" in ids:
         for off, kind, index, add in struct.iter_unpack("<QIIq", content(ids[b".rela.text"])):
-            if kind not in (2, 4) or add != -4 or not symbols[index]:
+            if kind not in (2, 4) or add != -4 or not symbols[index][0]:
                 raise ValueError("unexpected assembly relocation")
-            calls.append((off, symbols[index]))
-    return content(text), offsets, calls
+            calls.append((off, symbols[index][0]))
+    # NASM addresses the section plus an addend. The guest names each
+    # stub. Normalize both to the byte offset within .text.
+    table = []
+    if b".rela.rodata" in ids:
+        for off, kind, index, add in struct.iter_unpack("<QIIq", content(ids[b".rela.rodata"])):
+            _, sec, value = symbols[index]
+            if sec != text or kind != 1 or value + add not in range(len(content(text))):
+                raise ValueError("unexpected vector target")
+            table.append((off, value + add))
+    return content(text), offsets, calls, table
 
 
 def verify_assembly(files: dict[str, bytes], expected: dict[str, bytes], binary_dir: Path) -> None:
-    for name in ("memory", "runtime", "shared", "halt", "descriptors", "user"):
-        key = "DESC.O" if name == "descriptors" else name.upper() + ".O"
+    for name, key in {**KERNEL_ASM, "runtime": "RUNTIME.O", "shared": "SHARED.O"}.items():
         raw = files[key]
-        text, _, _, _, _ = object_parts(raw)
+        pointers = {"exceptions": 32, "interrupts": 48}.get(name, 0)
+        text, _, _, _, _ = object_parts(raw, pointers=pointers)
         if asm_signature(raw) != asm_signature((binary_dir / (name + ".o")).read_bytes()):
             raise ValueError(f"assembly differs from NASM: {name}")
         expected[key] = raw
         print(f"Guest assembly {name} {len(text)} code bytes SHA-256 {sha256(raw).hexdigest()}")
-    print("NASM parity for code, label offsets, symbol visibility and calls")
+    print("NASM parity for code, labels, visibility, calls and 80 vector addresses")
 
 
 def verify_objects(files: dict[str, bytes], expected: dict[str, bytes]) -> None:
@@ -289,7 +320,65 @@ def verify_lld(files: dict[str, bytes], binary_dir: Path, linker: str) -> None:
         print("LLD linked guest compiler, shell and cross-file objects as PIE and static ELF")
 
 
-def verify(path: Path, linker: str) -> dict[str, bytes]:
+def kernel_segments(raw: bytes) -> tuple[int, list]:
+    """Require identical boot requests, loaded bytes, BSS and permissions."""
+    header = struct.unpack_from("<16sHHIQQQIHHHHHH", raw)
+    if (header[0][:7] != b"\x7fELF\x02\x01\x01" or header[1:4] != (2, 62, 1) or
+            header[5] != 64 or header[8:11] != (64, 56, 4)):
+        raise ValueError("invalid kernel ELF header")
+    segments = []
+    for i, flags in enumerate((4, 5, 4, 6)):
+        ph = struct.unpack_from("<II6Q", raw, 64 + 56 * i)
+        kind, rights, start, addr, phys, size, memory, alignment = ph
+        if (kind != 1 or rights != flags or alignment != 4096 or addr != phys or
+                not size or size > memory or start + size > len(raw) or
+                (i == 1 and not addr <= header[4] < addr + size)):
+            raise ValueError(f"invalid kernel load segment {i}")
+        segments.append((ph, raw[start:start + size]))
+    return header[4], segments
+
+
+def link_kernel(build: Path, units: dict[str, bytes], linker: str) -> Path:
+    """Use only verified guest assembly and this build's actual C objects."""
+    if units.keys() != KERNEL_ASM.keys():
+        raise ValueError("incomplete guest assembly")
+    directory = build / "kernel" / "CMakeFiles" / "scene-kernel.dir"
+    output = build / "bin" / "scene-kernel-rebuilt.elf"
+    with tempfile.TemporaryDirectory(dir=build) as temp:
+        work = Path(temp)
+        objects = []
+        used = set()
+        manifest = build / "kernel" / "kernel-inputs.txt"
+        for line in manifest.read_text(encoding="utf-8").splitlines():
+            path = Path(line).resolve()
+            if not path.is_relative_to(directory) or path.suffix not in (".obj", ".o"):
+                raise ValueError(f"unexpected object path {path}")
+            source = path.with_suffix("")
+            if source.suffix == ".c":
+                objects.append(path)
+                continue
+            name = source.stem
+            if source.suffix != ".asm" or name not in units or name in used:
+                raise ValueError(f"unexpected kernel input {source}")
+            used.add(name)
+            target = work / (name + ".o")
+            target.write_bytes(units[name])
+            objects.append(target)
+        if used != units.keys():
+            raise ValueError("not all guest kernel objects were used")
+        subprocess.run([linker, "-static", "--build-id=none", "-z", "max-page-size=0x1000",
+                        "-T", str(ROOT.parent / "kernel/linker/x86_64.ld"),
+                        *map(str, objects), "-o", str(output)], check=True, timeout=30)
+    reference = (build / "bin" / "scene-kernel.elf").read_bytes()
+    rebuilt = output.read_bytes()
+    if kernel_segments(rebuilt) != kernel_segments(reference):
+        raise ValueError("kernel entry, load segments or contents changed with guest assembly")
+    print(f"All {len(used)} guest assembly objects linked, kernel entry and four load segments identical")
+    print(f"Guest-assembled kernel SHA-256 {sha256(rebuilt).hexdigest()}")
+    return output
+
+
+def verify(path: Path, linker: str) -> tuple[dict[str, bytes], dict[str, bytes]]:
     files = data_disk.read_volume(path)
     expected = {"OUT": b"guest\n", "NEW.C": b'int main(void){puts("guest");return 7;}\n',
                 "PACKAGES": b"", "STATS": b"1 3 16\n", "COUNT": b"2 3 10\n",
@@ -325,4 +414,4 @@ def verify(path: Path, linker: str) -> dict[str, bytes]:
     if files != expected:
         raise ValueError("native build contents or package copies differ")
     verify_lld(files, path.resolve().parent / "bin", linker)
-    return programs
+    return programs, {name: files[key] for name, key in KERNEL_ASM.items()}

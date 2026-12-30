@@ -567,6 +567,8 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
     kernel = build_directory / "bin" / "scene-kernel.elf"
     if not kernel.is_file():
         raise SceneCtlError(f"kernel output is missing: {kernel}")
+    if hasattr(arguments, "kernel_asm"):
+        kernel = toolchain_check.link_kernel(build_directory, arguments.kernel_asm, arguments.relinker)
 
     image_root = build_directory / "media-root"
     if image_root.exists():
@@ -574,7 +576,7 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
     (image_root / "boot" / "limine").mkdir(parents=True)
     (image_root / "EFI" / "BOOT").mkdir(parents=True)
 
-    shutil.copy2(kernel, image_root / "boot" / kernel.name)
+    shutil.copy2(kernel, image_root / "boot" / "scene-kernel.elf")
     programs = {
         f"bin/{name}": (build_directory / "bin" / f"{name}.elf").read_bytes()
         for name in ("init", "echo", "sh", "cat", "ls", "lspci", "cpu", "pwd", "upper", "wc",
@@ -1539,7 +1541,12 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                      "invalid local addend", "Invalid assembly rejected without publishing objects",
                      "assembly operand width mismatch", "undefined assembly label", "interrupt vector out of range",
                      "conflicting assembly label", "missing assembly global", "address displacement overflow",
-                     "unterminated assembly conditional",
+                     "Assembled all normal kernel units from SDK sources",
+                     "unterminated assembly conditional", "invalid assembly repetition",
+                     "unterminated assembly block", "assembly expression overflow",
+                     "assembly nesting limit", "invalid macro argument", "unexpected macro argument",
+                     "invalid assembly table target", "expected dq in read-only data",
+                     "byte immediate overflow", "assembly expansion budget exceeded",
                      "Guest-built shell ran commands, pipelines, redirection, cd and exit",
                      "sh: syntax error", "sh: cannot run command", "cat: no such file /data/notthere",
                      "too many array initializers", "zero divisor in array bound", "array bound out of range",
@@ -1918,18 +1925,25 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         linker = find_tool("lld")
         if not linker:
             raise SceneCtlError("LLVM linker required to verify guest objects")
-        programs = toolchain_check.verify(data_path, linker)
+        programs, units = toolchain_check.verify(data_path, linker)
         shutil.copy2(serial_log, build_directory / "toolchain-first-boot.log")
         # Start from the ordinary kernel configuration and a new data disk.
-        # Only replace these verified binaries in the disposable initramfs.
+        # Relink that configuration with every NASM object replaced and
+        # boot the result with the verified guest-built static programs.
         second = parser().parse_args(["smoke", "--preset", arguments.preset, "--console",
                                       "--cpus", str(arguments.cpus), "--timeout", str(arguments.timeout)])
         second.disk = arguments.disk
         second.lapic_scheduler = arguments.lapic_scheduler
         second.rebuilt = programs
+        second.kernel_asm = units
+        second.relinker = linker
         command_smoke(second)
-        if data_disk.read_volume(build_directory / "smoke-data.raw").get("SH.ELF") != programs["bin/sh"]:
+        after = data_disk.read_volume(build_directory / "smoke-data.raw")
+        if any(after.get(toolchain_check.KERNEL_ASM[name]) != raw for name, raw in units.items()):
+            raise SceneCtlError("post-boot kernel assembly differs")
+        if after.get("SH.ELF") != programs["bin/sh"]:
             raise SceneCtlError("post-boot shell rebuild differs")
+        print("Rebuilt all seven kernel assembly objects byte for byte after reboot")
         print("Guest-built static compiler, shell and libc booted and ran over COM1")
         print("Static shell rebuilt byte for byte after reboot")
         return
@@ -2102,7 +2116,7 @@ def parser() -> argparse.ArgumentParser:
     fault_tests.add_argument(
         "--toolchain",
         action="store_true",
-        help="bootstrap the compiler, verify ELF links and packages, then boot the static shell and compiler",
+        help="bootstrap the compiler, validate packages and boot a kernel linked with guest assembly",
     )
     fault_tests.add_argument(
         "--packages",

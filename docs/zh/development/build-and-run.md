@@ -366,7 +366,9 @@ Dev 使用无日志旧盘，Release 使用带日志新盘。只在首轮核验�
 运行 `.\run.ps1 --source .\example.c` 后，在 Terminal 运行
 `cc /share/input.c /data/app.spk app 1`、`pkg install /data/app.spk` 和 `pkg run app`。
 [机内自举](native-compiler.md)回归用 `python tools/scenectl.py smoke --toolchain --timeout 420`。
-第一轮串口保存在 `toolchain-first-boot.log`。第二轮从临时启动归档运行机内生成的 Shell 和编译器，串口保存在 `serial.log`。
+第一轮串口保存在 `toolchain-first-boot.log`。宿主用全部 7 个机内汇编目标重链接
+`bin/scene-kernel-rebuilt.elf`，核对入口和 4 个装载段。第二轮用该内核和临时归档
+运行机内生成的 Shell 和编译器，重建 Shell 及 7 个目标，串口保存在 `serial.log`。
 
 普通终端运行 `abi` 查看本机版本，`abi 51` 显示 `implemented`（退出 0），
 `abi 127` 显示 `absent`（退出 1），无效调用号退出 2。

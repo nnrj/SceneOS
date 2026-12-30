@@ -106,9 +106,11 @@ static bool invalid_objects(void) {
 }
 
 static bool assembler_errors(void) {
-    for (unsigned i = 0; i < 7; ++i) {
-        char line[] = "pkg run self -a /share/invalid0.asm /data/bad.o";
-        line[sizeof("pkg run self -a /share/invalid") - 1] = (char)('0' + i);
+    for (unsigned i = 0; i < 18; ++i) {
+        char line[] = "pkg run self -a /share/invalid00.asm /data/bad.o";
+        const size_t first = sizeof("pkg run self -a /share/invalid") - 1;
+        line[first] = (char)('0' + i / 10);
+        line[first + 1] = (char)('0' + i % 10);
         struct scene_stat st;
         if (run(line) != 2 || stat("/data/bad.o", &st) != -SCENE_ENOENT) {
             puts(line);
@@ -134,6 +136,9 @@ static bool objects(void) {
         "pkg run self -a /share/sdk/src/kernel/halt.asm /data/halt.o",
         "pkg run self -a /share/sdk/src/kernel/descriptors.asm /data/desc.o",
         "pkg run self -a /share/sdk/src/kernel/user.asm /data/user.o",
+        "pkg run self -a /share/sdk/src/kernel/context.asm /data/context.o",
+        "pkg run self -a /share/sdk/src/kernel/exceptions.asm /data/except.o",
+        "pkg run self -a /share/sdk/src/kernel/interrupts.asm /data/irq.o",
         "pkg run self -static /data/sh.elf /data/runtime.o /data/sh.o /data/libc.o /data/str.o /data/mem.o /data/memory.o",
         "pkg run self -static /data/cc.elf /data/runtime.o /data/cc.o /data/libc.o /data/str.o /data/mem.o /data/memory.o",
         "pkg run self -o /data/sh.spk sh 1 /data/sh.o /data/str.o /data/mem.o /data/memory.o",
@@ -155,6 +160,7 @@ static bool objects(void) {
     if (!identical("/data/sh.spk", "/data/alt.spk") ||
         !identical("/data/linked.spk", "/data/one.spk") ||
         !identical("/data/sh.o", "/data/seed.o") || !output("two files\n")) return false;
+    puts("Assembled all normal kernel units from SDK sources");
     puts("Relinked compiler identical, cross-file globals and private names verified");
     puts("Linked static compiler, shell and cross-file TLS with original libc");
     return true;

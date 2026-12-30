@@ -4,6 +4,11 @@
 char *object;
 long object_bytes;
 long object_index[4096];
+/* Assembly may also emit a read-only table of code pointers. Keep that
+ * relocation section separate from .rela.text and the C string pool. */
+long asm_entries;
+long asm_table[16384];
+char asm_ro[4096];
 
 void object_section(long section, long name, long type, long flags, long offset, long size) {
     char *p = object + 64 + section * 64;
@@ -40,13 +45,17 @@ void write_object(void) {
             strings += (long)strlen(spelling[id]) + 1;
         }
     }
-    long text_start = 64 + 10 * 64;
-    long rodata = text_start + pc;
+    long section_count_out = asm_entries ? 11 : 10;
+    long text_start = 64 + section_count_out * 64;
+    long rodata = aligned(text_start + pc, asm_entries ? 4 : 1);
     long reloc = aligned(rodata + literal_size, 8);
-    long symtab = reloc + fixes * 24;
+    long pointers = reloc + fixes * 24;
+    long symtab = pointers + asm_entries * 24;
     long strtab = symtab + symbols * 24;
     long sections = strtab + strings;
     object_bytes = sections + (long)sizeof("\0.text\0.rodata\0.bss\0.rela.text\0.symtab\0.strtab\0.shstrtab\0.note.GNU-stack\0.tbss");
+    long pointer_name = object_bytes - sections;
+    if (asm_entries) object_bytes += (long)sizeof(".rela.rodata");
     object = scene_map((size_t)object_bytes);
     if (!object) diagnostic("cannot allocate object");
     object[0] = 127;
@@ -57,11 +66,23 @@ void write_object(void) {
     little(object + 40, 8, 64);
     little(object + 52, 2, 64);
     little(object + 58, 2, 64);
-    little(object + 60, 2, 10);
+    little(object + 60, 2, section_count_out);
     little(object + 62, 2, 7);
     object_section(1, 1, 1, 6, text_start, pc);
     little(object + 128 + 48, 8, 16);
     object_section(2, 7, 1, 2, rodata, literal_size);
+    if (asm_entries) {
+        little(object + 192 + 48, 8, 4);
+        object_section(10, pointer_name, 4, 0, pointers, asm_entries * 24);
+        table_info(10, 5, 2);
+        memcpy(object + sections + pointer_name, ".rela.rodata", sizeof(".rela.rodata"));
+        for (long i = 0; i < asm_entries; ++i) {
+            char *p = object + pointers + i * 24;
+            little(p, 8, i * 8);
+            little(p + 8, 4, 1); /* R_X86_64_64 */
+            little(p + 12, 4, object_index[asm_table[i]]);
+        }
+    }
     object_section(3, 15, 8, 3, reloc, zero_size);
     little(object + 256 + 48, 8, 8);
     object_section(4, 20, 4, 0, reloc, fixes * 24);
@@ -73,7 +94,7 @@ void write_object(void) {
     object_section(8, 57, 1, 0, sections, 0);
     object_section(9, 73, 8, 0x403, reloc, tls_size);
     little(object + 640 + 48, 8, 8);
-    memcpy(object + sections, "\0.text\0.rodata\0.bss\0.rela.text\0.symtab\0.strtab\0.shstrtab\0.note.GNU-stack\0.tbss", (size_t)(object_bytes - sections));
+    memcpy(object + sections, "\0.text\0.rodata\0.bss\0.rela.text\0.symtab\0.strtab\0.shstrtab\0.note.GNU-stack\0.tbss", (size_t)pointer_name);
     memcpy(object + text_start, code, (size_t)pc);
     memcpy(object + rodata, literal, (size_t)literal_size);
     object[symtab + 28] = 3;
@@ -86,7 +107,7 @@ void write_object(void) {
         little(p, 4, offset);
         p[4] = (char)((internal[id] ? 0 : 16) + (fun ? 2 : tls_value[id] ? 6 : 1));
         if (defined[id]) {
-            little(p + 6, 2, fun ? 1 : tls_value[id] ? 9 : 3);
+            little(p + 6, 2, fun ? 1 : asm_ro[id] ? 2 : tls_value[id] ? 9 : 3);
             little(p + 8, 8, address[id]);
             little(p + 16, 8, symbol_size[id]);
         }

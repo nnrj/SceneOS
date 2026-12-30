@@ -69,6 +69,38 @@ long asm_integer(void) {
     return negative ? -n : n;
 }
 
+/* Small constant expressions used by the NASM sources. Check each
+ * operation before accepting the displacement or immediate. */
+long asm_assigned[4096];
+long asm_value[4096];
+long asm_expression(long priority) {
+    descend();
+    long n = 0;
+    if (asm_take('(')) {
+        n = asm_expression(1);
+        asm_need(')');
+    } else if (letter(asm_peek())) {
+        long id = asm_word();
+        if (!asm_assigned[id]) diagnostic("unknown assembly constant");
+        n = asm_value[id];
+    } else n = asm_integer();
+    while (1) {
+        long op = asm_peek();
+        long rank = op == '*' ? 2 : op == '+' || op == '-' ? 1 : 0;
+        if (rank < priority) break;
+        ++asm_pos;
+        long v = asm_expression(rank + 1);
+        if (op == '*') {
+            if (n > 2147483647 && v > 2147483647) diagnostic("assembly expression overflow");
+            n *= v;
+        } else if (op == '+') n += v;
+        else n -= v;
+        if (n < -2147483648 || n > 4294967295) diagnostic("assembly expression overflow");
+    }
+    --depth;
+    return n;
+}
+
 /* GPR number in bits 0..3, width class (16,32,64) in higher bits. */
 long asm_register(long id) {
     char *s = spelling[id];
@@ -138,7 +170,7 @@ void asm_memory(long op, long reg, long w) {
     long base = asm_register(asm_word());
     if (base < 48) diagnostic("64-bit base register required");
     long disp = 0;
-    if (asm_take('+') || asm_peek() == '-') disp = asm_integer();
+    if (asm_take('+') || asm_peek() == '-') disp = asm_expression(1);
     if (disp > 2147483647) diagnostic("address displacement overflow");
     asm_need(']');
     long mode = 0;
@@ -166,10 +198,13 @@ void asm_binary(long op) {
         while (asm_peek() && asm_peek() != ']') ++asm_pos;
         asm_need(']');
         asm_need(',');
-        long reg = asm_register(asm_word());
+        long src = asm_word();
+        long segment = asm_segment(spelling[src]);
+        long reg = segment >= 0 ? segment : asm_register(src);
         long end = asm_pos;
         asm_pos = saved;
-        asm_memory(op, reg, reg & 48);
+        if (segment >= 0 && op != 0x89) diagnostic("invalid segment operation");
+        asm_memory(segment >= 0 ? 0x8c : op, reg, reg & 48);
         asm_pos = end;
         return;
     }
@@ -177,6 +212,10 @@ void asm_binary(long op) {
     asm_need(',');
     long segment_id = asm_segment(spelling[dst_id]);
     if (op == 0x89 && (segment_id >= 0 || !strcmp(spelling[dst_id], "cr3"))) {
+        if (segment_id >= 0 && asm_peek() == '[') {
+            asm_memory(0x8e, segment_id, 0);
+            return;
+        }
         long src = asm_register(asm_word());
         if (segment_id >= 0) {
             if ((src & 48) != 16) diagnostic("segment source width");
@@ -197,8 +236,8 @@ void asm_binary(long op) {
         asm_memory(op + 2, dst, w);
         return;
     }
-    if (digit(asm_peek()) || asm_peek() == '-') {
-        long n = asm_integer();
+    if (digit(asm_peek()) || asm_peek() == '-' || asm_peek() == '(') {
+        long n = asm_expression(1);
         if (op == 0x89) {
             if (w == 48 && n < 0) {
                 asm_prefix(w, 0, dst);
@@ -226,9 +265,9 @@ void asm_binary(long op) {
 }
 
 void asm_stack(long pop) {
-    if (asm_keyword("qword") || digit(asm_peek()) || asm_peek() == '-') {
+    if (asm_keyword("qword") || digit(asm_peek()) || asm_peek() == '-' || asm_peek() == '(') {
         if (pop) diagnostic("invalid pop");
-        long n = asm_integer();
+        long n = asm_expression(1);
         if (n > 2147483647) diagnostic("signed immediate overflow");
         emit(asm_short(n) ? 0x6a : 0x68);
         asm_imm(asm_short(n) ? 1 : 4, n);
@@ -240,17 +279,28 @@ void asm_stack(long pop) {
     emit((pop ? 0x58 : 0x50) + (r & 7));
 }
 
+/* Begin with two-byte branches. A pass only widens branches, so
+ * distances spanning an instruction that grew are checked again. */
+char asm_near[32768];
+long asm_jumps;
 void asm_jump(long condition) {
     long id = asm_label(asm_word());
-    if (condition != -2 && defined[id] && asm_short(address[id] - pc - 2)) {
-        emit(condition == -1 ? 0xeb : 0x70 + condition);
-        emit(address[id] - pc - 1);
-        return;
+    if (condition != -2) {
+        if (asm_jumps == 32768) diagnostic("too many assembly branches");
+        if (!asm_near[asm_jumps++]) {
+            emit(condition == -1 ? 0xeb : 0x70 + condition);
+            if (fixes == 32768) diagnostic("too many references");
+            fix_pc[fixes] = pc;
+            fix_kind[fixes] = 9;
+            fix_target[fixes++] = id;
+            emit(0);
+            return;
+        }
     }
     if (condition == -2) emit(0xe8);
     else if (condition == -1) emit(0xe9);
     else pair(0x0f, 0x80 + condition);
-    reference(3, id);
+    reference(condition == -2 ? 3 : 10, id);
 }
 
 void asm_instruction(char *op) {
@@ -308,7 +358,17 @@ void asm_instruction(char *op) {
         asm_modrm(3, 3, r);
     } else if (!strcmp(op, "lgdt")) asm_memory(0x101, 2, 0);
     else if (!strcmp(op, "lidt")) asm_memory(0x101, 3, 0);
-    else if (!strcmp(op, "wrmsr")) pair(0x0f, 0x30);
+    else if (!strcmp(op, "fxsave64")) asm_memory(0x1ae, 0, 48);
+    else if (!strcmp(op, "fxrstor64")) asm_memory(0x1ae, 1, 48);
+    else if (!strcmp(op, "fninit")) pair(0xdb, 0xe3);
+    else if (!strcmp(op, "test")) {
+        if (!asm_keyword("byte")) diagnostic("expected byte operand");
+        long before = fixes;
+        asm_memory(0xf6, 0, 0);
+        if (fixes != before) diagnostic("test requires base register");
+        asm_need(',');
+        asm_imm(1, asm_expression(1));
+    } else if (!strcmp(op, "wrmsr")) pair(0x0f, 0x30);
     else if (!strcmp(op, "rdmsr")) pair(0x0f, 0x32);
     else if (!strcmp(op, "cli")) emit(0xfa);
     else if (!strcmp(op, "sti")) emit(0xfb);
@@ -327,35 +387,13 @@ void asm_record(long id) {
     else asm_parent = id;
     if (defined[id] || asm_extern[id]) diagnostic("conflicting assembly label");
     defined[id] = 1;
-    global_type[id] = -2;
-    address[id] = pc;
+    asm_ro[id] = asm_section == 2;
+    global_type[id] = asm_ro[id] ? 2 : -2;
+    address[id] = asm_ro[id] ? literal_size : pc;
 }
 
 void asm_line(void) {
     if (!asm_peek()) return;
-    if (asm_take('%')) {
-        long negate = asm_keyword("ifndef");
-        if (negate || asm_keyword("ifdef")) {
-            if (conditional_depth == 32) diagnostic("conditional depth limit");
-            long found = asm_word() == asm_define;
-            conditional_stack[conditional_depth++] = enabled;
-            enabled = enabled && (negate != found);
-        } else if (asm_keyword("endif")) {
-            if (!conditional_depth) diagnostic("unmatched assembly endif");
-            enabled = conditional_stack[--conditional_depth] & 1;
-        } else if (asm_keyword("else")) {
-            if (!conditional_depth || (conditional_stack[conditional_depth-1] & 2))
-                diagnostic("unmatched assembly else");
-            long parent = conditional_stack[conditional_depth-1];
-            conditional_stack[conditional_depth-1] = parent | 2;
-            enabled = parent && !enabled;
-        } else diagnostic("unsupported assembly directive");
-        return;
-    }
-    if (!enabled) {
-        asm_pos = asm_end;
-        return;
-    }
     long id = asm_word();
     char *name = spelling[id];
     if (!strcmp(name, "bits")) {
@@ -363,8 +401,10 @@ void asm_line(void) {
     } else if (!strcmp(name, "default")) {
         if (!asm_keyword("rel")) diagnostic("expected default rel");
     } else if (!strcmp(name, "section")) {
-        if (strcmp(spelling[asm_word()], ".text")) diagnostic("unsupported assembly section");
-        asm_section = 1;
+        char *section = spelling[asm_word()];
+        if (!strcmp(section, ".text")) asm_section = 1;
+        else if (!strcmp(section, ".rodata")) asm_section = 2;
+        else diagnostic("unsupported assembly section");
     } else if (!strcmp(name, "global") || !strcmp(name, "extern")) {
         long label = symbol_name(spelling[asm_word()]);
         if (*name == 'g') {
@@ -382,8 +422,79 @@ void asm_line(void) {
             if (!asm_peek()) return;
             name = spelling[asm_word()];
         }
-        asm_instruction(name);
+        if (asm_section == 1) asm_instruction(name);
+        else {
+            if (strcmp(name, "dq")) diagnostic("expected dq in read-only data");
+            if (asm_entries == 16384) diagnostic("assembly table too large");
+            asm_table[asm_entries++] = asm_label(asm_word());
+            for (long i = 0; i < 8; ++i) literal_byte(0);
+        }
     }
+}
+
+/* The macro scanner produces a bounded list of ordinary lines. Reparse
+ * those lines, never the macro definitions, during branch relaxation. */
+void asm_range(long start, long end, long nesting, long args, long count);
+long asm_pass(void) {
+    pc = 0;
+    fixes = 0;
+    asm_parent = 0;
+    asm_section = 0;
+    asm_jumps = 0;
+    asm_entries = 0;
+    literal_size = 0;
+    memset(defined, 0, sizeof(defined));
+    memset(asm_export, 0, sizeof(asm_export));
+    memset(asm_extern, 0, sizeof(asm_extern));
+    long start = 0;
+    while (start < raw_end) {
+        line_no = source_line[start];
+        asm_pos = start;
+        asm_end = start;
+        while (asm_end < raw_end && raw[asm_end] != '\n') ++asm_end;
+        asm_line();
+        if (asm_peek()) diagnostic("unexpected assembly operand");
+        start = asm_end + 1;
+    }
+    if (!pc) diagnostic("empty assembly code");
+    for (long id = 1; id <= name_count; ++id) {
+        if (asm_export[id] && (!defined[id] || address[id] == (asm_ro[id] ? literal_size : pc)))
+            diagnostic("missing assembly global");
+        if (defined[id] && !asm_export[id]) internal[id] = 1;
+    }
+    for (long i = 0; i < asm_entries; ++i) {
+        long id = asm_table[i];
+        if (!defined[id] || asm_ro[id] || address[id] >= pc) diagnostic("invalid assembly table target");
+    }
+    long retained = 0;
+    long changed = 0;
+    long branch_id = 0;
+    for (long i = 0; i < fixes; ++i) {
+        long id = fix_target[i];
+        long at = fix_pc[i];
+        long kind = fix_kind[i];
+        if (defined[id] && asm_ro[id]) diagnostic("invalid assembly code target");
+        if (kind == 9) {
+            long delta = address[id] - at - 1;
+            if (defined[id] && asm_short(delta)) code[at] = (char)delta;
+            else {
+                asm_near[branch_id] = 1;
+                changed = 1;
+            }
+            ++branch_id;
+            continue;
+        }
+        if (kind == 10) ++branch_id;
+        if (defined[id]) bind(at, address[id]);
+        else {
+            if (!asm_extern[id] || (kind != 3 && kind != 10)) diagnostic("undefined assembly label");
+            fix_pc[retained] = at;
+            fix_kind[retained] = 3;
+            fix_target[retained++] = id;
+        }
+    }
+    fixes = retained;
+    return changed;
 }
 
 void assemble(char *path, char *option, long revision) {
@@ -391,39 +502,11 @@ void assemble(char *path, char *option, long revision) {
     revision_id = revision;
     read_source(path);
     enabled = 1;
-    long start = 0;
-    while (start < raw_end) {
-        asm_pos = start;
-        long end = start;
-        while (end < raw_end && raw[end] != '\n') {
-            if (!raw[end]) diagnostic("zero byte in assembly");
-            ++end;
-        }
-        asm_end = start;
-        while (asm_end < end && raw[asm_end] != ';') ++asm_end;
-        asm_line();
-        if (asm_peek()) diagnostic("unexpected assembly operand");
-        start = end + 1;
-        ++line_no;
+    asm_range(0, raw_end, 0, 0, 0);
+    raw_end = output_size;
+    memcpy(raw, source, (size_t)raw_end);
+    for (long pass = 0; pass < 64; ++pass) {
+        if (!asm_pass()) return;
     }
-    if (conditional_depth) diagnostic("unterminated assembly conditional");
-    if (!pc) diagnostic("empty assembly code");
-    for (long id = 1; id <= name_count; ++id) {
-        if (asm_export[id] && (!defined[id] || address[id] == pc)) diagnostic("missing assembly global");
-        if (defined[id] && !asm_export[id]) internal[id] = 1;
-    }
-    /* Same-section branches and RIP-relative addresses are independent
-     * of the final load address. Keep only external calls for the linker. */
-    long retained = 0;
-    for (long i = 0; i < fixes; ++i) {
-        long id = fix_target[i];
-        if (defined[id]) bind(fix_pc[i], address[id]);
-        else {
-            if (!asm_extern[id] || fix_kind[i] != 3) diagnostic("undefined assembly label");
-            fix_pc[retained] = fix_pc[i];
-            fix_kind[retained] = 3;
-            fix_target[retained++] = id;
-        }
-    }
-    fixes = retained;
+    diagnostic("assembly branch relaxation limit");
 }

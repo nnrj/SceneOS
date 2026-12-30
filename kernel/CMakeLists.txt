@@ -82,6 +82,11 @@ set(SCENEOS_KERNEL_SOURCES
 
 add_executable(scene-kernel ${SCENEOS_KERNEL_SOURCES})
 
+# Preserve the configured link order, excluding stale objects left by
+# previous smoke configurations. Used only for the independent relink.
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/kernel-inputs.txt"
+    CONTENT "$<JOIN:$<TARGET_OBJECTS:scene-kernel>,\n>\n")
+
 target_include_directories(scene-kernel PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
     "${PROJECT_SOURCE_DIR}/include"

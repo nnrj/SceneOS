@@ -137,7 +137,7 @@
 - [应用包、并列运行库、安装、切换和回滚](../development/packages.md)。（单用户初版，`--packages` 验证中断恢复和两个不兼容 ABI，保留发布者验证与管理界面）
 - [稳定 ABI 与旧程序持续兼容](compatibility-policy.md)。已有 x86-64 查询和固定样本，保留稳定发布与旧应用、数据扩展验证。
 - 启动归档的只读子目录和公共头、命令源码目录。（初版完成，`--programs`、`--files`、`--file-manager`）
-- [自举工具链](../development/native-compiler.md)。C 子集编译器在机内自编译，并从 SDK 原始源码重建六个系统命令及 Shell。已接入 ELF 目标文件、跨文件链接和 LLD 互操作验收（`--toolchain`）。机内汇编子集已覆盖内存例程、启动和系统调用入口及三个内核文件。已支持零初始化 TLS 和静态 ELF，重启后运行用原版 libc 重建的编译器和 Shell。保留完整汇编、其他系统程序、内核和介质自主重建。
+- [自举工具链](../development/native-compiler.md)。C 子集编译器在机内自编译，并从 SDK 原始源码重建六个系统命令及 Shell。已接入 ELF 目标文件、跨文件链接和 LLD 互操作验收（`--toolchain`）。机内汇编覆盖用户态两种入口与普通内核全部 7 个汇编目标。宿主 LLD 重链接后，核对 4 个装载段并用新内核启动。已支持零初始化 TLS 和静态 ELF，重启后运行用原版 libc 重建的编译器和 Shell。后续补全汇编、其他系统程序、内核 C 编译、机内内核链接及介质重建。
 - [virtio-gpu 二维显示](../development/virtio-gpu.md)已接入桌面，支持局部刷新、复位后整屏恢复和串口回退。使用 QEMU 二维后端和软件合成。
 - [VirGL](../development/virtio-gpu.md) 已在第二块虚拟显卡上渲染 100%、125%、150% 的桌面更新区域，读回到 VGA，设备失效时保留键鼠交互。
 - VirGL 已支持背景、八个窗口、桌面控件和指针的透明度合成。用 `--virgl --windows` 验收遮挡、恢复与回收。

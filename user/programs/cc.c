@@ -11,4 +11,5 @@
 #include "../compiler/elf.c"
 #include "../compiler/object.c"
 #include "../compiler/assembler.c"
+#include "../compiler/macros.c"
 #include "../compiler/driver.c"

@@ -132,6 +132,9 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
     if rebuilt:
         check("multi\r", "two files")
         check("multi | upper\r", "TWO FILES")
+        for source, target in (("halt", "halt"), ("descriptors", "desc"), ("user", "user"),
+                               ("context", "context"), ("exceptions", "except"), ("interrupts", "irq")):
+            check(f"cc -a /share/sdk/src/kernel/{source}.asm /data/{target}.o\r", "Compiled relocatable ELF")
         check("cc -c /share/sdk/src/runtime.c /data/libc.o\r", "Compiled relocatable ELF")
         check("cc -a /share/sdk/src/runtime.asm /data/runtime.o\r", "Compiled relocatable ELF")
     check("cc -c /share/sdk/src/string.c /data/string.o\r", "Compiled relocatable ELF")

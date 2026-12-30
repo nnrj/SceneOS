@@ -47,7 +47,8 @@ long displacement(long value) {
 
 /* Fixups describe PC-relative displacements or local-exec TLS offsets.
  * 1 = literal, 2 = BSS, 3 = named function, 4 = imported GOT slot,
- * 5 = named variable, 6 = local code offset, 7 = named TLS, 8 = TLS offset. */
+ * 5 = named variable, 6 = local code offset, 7 = named TLS, 8 = TLS offset.
+ * Assembly layout also uses 9 = short branch and 10 = near branch. */
 void reference(long kind, long target) {
     if (fixes == 32768) diagnostic("too many references");
     fix_kind[fixes] = kind;

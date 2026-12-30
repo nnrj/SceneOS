@@ -146,8 +146,9 @@ FIFO 单个/批量唤醒与醒后重检。输入 IRQ 可把阻塞消费者标记
 每进程仍只有一条可迁移用户线程。[用户态动态链接器](../api/runtime-linking.md)为 PIE 与依赖库排布 TLS，
 在同一进程内绑定符号、封闭代码和 RELRO，再调用构造函数与主程序。
 
-[机内编译器](../development/native-compiler.md)在普通用户进程内生成 PIE 与包，
-读 SDK 公共头，沿用 VFS 独占发布和 `pkg` 启动路径。
+[机内编译器](../development/native-compiler.md)在普通用户进程内生成 ELF 目标、静态程序、PIE 与包，
+读 SDK 公共头，沿用 VFS 独占发布和 `pkg` 启动路径。机内汇编器可生成普通内核的全部汇编目标。
+自举回归由宿主 LLD 将它们和原有 C 目标链接，在核对装载段后由 Limine 启动。
 加载器按[目录修订号](../api/storage.md)验证实际读取的包目录，其他目录的输出重定向可并行。内核通过 [ABI 查询](../api/process.md)公布调用号。公共库按 SONAME 版本化，
 [兼容基线](compatibility-policy.md)同时检查目标平台的声明、动态导出和运行行为。
 
