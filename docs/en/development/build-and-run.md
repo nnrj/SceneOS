@@ -457,13 +457,13 @@ static compiler from the original tree, the shell, `mkinit` and seven assembly o
 PS/2 controller, protocols and input drivers, COM1, PIT, log, console, TSC,
 monotonic clock, local timer, timer queue, memory guard, physical page allocator, x86-64 page tables, slab allocator, kernel
 heap, input queue, text translation, archive index, ELF loader, private memory regions,
-SMP startup, parallel dispatch, thread scheduling, context initialization, exception and interrupt dispatch, GDT and TSS setup, APIC control, PCI configuration and enumeration, device resource management, the block service, ATA, the virtio PCI transport, virtio-blk and AHCI.
-These 48 C objects go into the kernel via
+SMP startup, parallel dispatch, thread scheduling, context initialization, exception and interrupt dispatch, GDT and TSS setup, APIC control, PCI configuration and enumeration, device resource management, the block service, ATA, the virtio PCI transport, virtio-blk, AHCI, virtio-rng, virtio-net, e1000 and the NIC service.
+These 52 C objects go into the kernel via
 `/share/sdk/kernel.rsp`. Tests cover memory, ranges, UTF-8, graphics, ACPI,
 interrupts, input, timing, atomics, structure arguments and returns in both directions with
-Clang. A separate 128-object link precedes boot filesystem packaging.
+Clang. A separate 128-object link with a sparse callback table and empty objects precedes boot filesystem packaging.
 Inspect `toolchain-second-boot.log` and `toolchain-second-boot.raw`.
-For boots three through twenty-five, LLD combines the 48 guest C objects and seven
+For boots three through twenty-nine, LLD combines the 52 guest C objects and seven
 assembly objects from boot two with the kernel tests.
 Check reservations, contiguous allocation, fragmentation, exhaustion and recovery
 in `toolchain-physical-boot.log`. Inspect `toolchain-address-space-boot.log`
@@ -506,7 +506,12 @@ use `PCITEST.O` and `BLKTEST.O` respectively. Ordinary kernels use `PCICFG.O` an
 Also inspect `toolchain-block-virtio-pic-boot.log` and `toolchain-block-ahci-pic-boot.log`.
 Both combine `BLKTEST.O` and `INTSPIC.O`, force CF8/CFC, require CPU mask 1 and zero
 completion interrupts and repeat the same recovery and full-disk checks.
-Boots twenty-six through twenty-nine use the same verified `bin/scene-kernel-native.elf` and
+Inspect `toolchain-network-virtio-boot.log`, `toolchain-network-e1000-boot.log` and
+the corresponding `-pic-boot.log` files. Network boots add `/bin/net_test` and use an
+isolated Ethernet peer. Require MSI-X for four-CPU virtio-net and polling for e1000
+and both PIC boots. Check short virtio-rng reads, DHCP, DNS, TCP retransmission,
+FAT32 files and DMA release.
+Boots thirty through thirty-three use the same verified `bin/scene-kernel-native.elf` and
 `bin/initramfs-native.cpio`. Check APIC, PCI ECAM, IRQ registration, monotonic
 clock progress and the online CPU count. Test COM1 without HPET for calibrated
 TSC fallback, then with HPET. Exercise the PS/2 desktop and the USB desktop.

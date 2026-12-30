@@ -105,7 +105,12 @@ up to 8. The linker accepts section and file-local
 symbols, global functions and objects and untyped NASM code definitions.
 For kernel entry tables the assembler can also produce `.rela.rodata`. Each
 eight-byte `dq` uses `R_X86_64_64` with a zero addend and a code label in the
-same file.
+same file. Freestanding C uses this section for read-only callbacks as well.
+Slots must be eight-byte aligned. The writer sorts entries by actual offset in
+`.rodata`, preserving preceding strings and padding. Each nonzero entry refers
+to a local or external function with a matching prototype. Null entries need
+no relocation. The same object may contain `.data`. The guest `cc -kernel`
+resolves these addresses at static link time.
 
 Quoted C includes resolve relative to the current source. Their declarations
 grant no runtime imports. Only public SDK system headers grant imports in

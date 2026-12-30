@@ -1819,6 +1819,23 @@ python tools/scenectl.py smoke --mouse --timeout 10
 - 接续机内编译 virtio-rng、virtio-net、e1000 与 NIC 服务。两张网卡的原始驱动使用
   对外可见的只读回调表，需在常量数据的实际偏移发出函数地址重定位。
 
+## 2026-12-31 自举网卡服务和只读回调表
+
+- 机内编译原版 virtio-rng、virtio-net、e1000 和 NIC 服务。普通内核 52/72 个 C 目标、
+  全部 7 个汇编目标由机内生成，清单共 67 项。独立编译时支持只读结构内的同类型函数地址。
+  C 与汇编共用按实际位置生成的 `.rela.rodata`，同一 C 目标可带 `.data`。两张网卡的六个回调
+  分别从只读节偏移 56 和 24 开始。128 输入链接另加 `TABLE.O`，在偏移 24 和 72 核对外部与
+  局部函数。两套均额外验证 30 个位置、符号、重叠、加数、节或初始内容错误会被拒绝。
+- 见 `build/verify/vgl-20261230/net-seed1.log`、`net-stress1.log`、`net-dev1.log` 与
+  `net-rel1.log`。独立构建与两套自举的 52 个普通 C 目标、7 个变体逐字节一致，错换被拒。
+  Dev virtio-blk 和 Release 双核 AHCI 各 168 项编译诊断和 33 次启动，含 27 次 LLD 专项。
+  四轮网络专项另加 `/bin/net_test`，通过本地隔离以太网对端检查四核 virtio-net 的 MSI-X、
+  双核 e1000 轮询及两张网卡各自的 PIC 与 CF8/CFC 启动。均核对随机源短读、DHCP 重获、
+  DNS、UDP、TCP 双向传输和重传、文件请求响应、权限及 DMA 回收。
+  另验五轮磁盘、两种时钟下的 COM1、PS/2 与 USB 桌面。Release WHPX 两轮 #XM、#GP 严格通过，
+  Dev TCG 仍有两项已知告警。Linux CI、KVM 和真机未运行。
+- 接续 HDA 和音频服务。混音器参数采用指向定长数组的指针，限幅依赖 16 位有符号上下界。
+
 ## 建议下一步
 
 交互目标已达到。M1 初版完成，保留 M2 及以后未完项，并发审计随新模块持续更新。

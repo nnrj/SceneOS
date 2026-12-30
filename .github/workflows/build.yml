@@ -380,15 +380,15 @@ jobs:
         run: python3 tools/scenectl.py smoke --preset release --packages --virtio-disk --timeout 75
 
       - name: Check boot, MADT, IRQ, CPU context, aggregate calls and timing sources against Clang
-        run: clang -target x86_64-unknown-none-elf -ffreestanding -Ikernel/include -Ikernel/src/arch/x86_64 -Ikernel/src/core -Ikernel/src/drivers/input -Iinclude -fsyntax-only -Wall -Wextra -Werror user/compiler/tests/spans.c user/compiler/tests/routes.c user/compiler/tests/timing.c user/compiler/tests/devices.c
+        run: clang -target x86_64-unknown-none-elf -ffreestanding -Ikernel/include -Ikernel/src/arch/x86_64 -Ikernel/src/core -Ikernel/src/drivers/input -Iinclude -fsyntax-only -Wall -Wextra -Werror user/compiler/tests/spans.c user/compiler/tests/routes.c user/compiler/tests/timing.c user/compiler/tests/devices.c user/compiler/tests/callbacks.c
 
       - name: Check aligned objects and sparse initializers against Clang
         run: clang -target x86_64-unknown-none-elf -ffreestanding -Iinclude -Iuser/include -fsyntax-only -Wall -Wextra -Werror -Wno-unevaluated-expression user/compiler/tests/layout.c
 
-      - name: Check guest PCI, DMA, ATA, virtio-blk and AHCI interrupt and polling queues with virtio-blk boots
+      - name: Check guest PCI, disk queues, virtio-net and e1000 with virtio-blk boots
         run: python3 tools/scenectl.py smoke --toolchain --virtio-disk --timeout 480
 
-      - name: Check guest disk recovery with and without MSI, APIC, process and SIMD switching with AHCI boots
+      - name: Check guest disk and network polling, entropy, callback relocations and process switching with AHCI boots
         run: python3 tools/scenectl.py smoke --preset release --toolchain --cpus 2 --lapic-scheduler --ahci-disk --timeout 480
 
       - name: Verify the ABI, historical binaries, TLS, RELRO, dynamic dependencies and pipelines

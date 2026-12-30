@@ -130,9 +130,9 @@ cc -static /data/sh.elf /data/start.o /data/shell.o /data/libc.o /data/strings.o
 成功时终端打印 `Linked SceneOS kernel ELF`。产物是 `/data/kernel.elf`，
 不会改写当前启动文件。任一命令失败都会停止，已成功写出的目标文件保留。
 
-脚本汇编 7 个目标，直接编译 48 份原始 C 源码，最后执行
+脚本汇编 7 个目标，直接编译 52 份原始 C 源码，最后执行
 `cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`。可用 `cat /share/sdk/kernel.rsp`
-查看 64 个有序输入路径。直接文件名和清单可以混用，详见[链接限制](../api/runtime-linking.md)。
+查看 67 个有序输入路径。直接文件名和清单可以混用，详见[链接限制](../api/runtime-linking.md)。
 在空盘上单独试编 C 源码可用以下命令。再次运行完整脚本前需腾出这些输出路径。
 
 ```text
@@ -184,6 +184,10 @@ cc -c /share/sdk/src/kernel/core/block.c /data/block.o -ffreestanding
 cc -c /share/sdk/src/kernel/drivers/virtio_pci.c /data/vpci.o -ffreestanding
 cc -c /share/sdk/src/kernel/drivers/virtio_block.c /data/vblk.o -ffreestanding
 cc -c /share/sdk/src/kernel/drivers/ahci.c /data/ahci.o -ffreestanding
+cc -c /share/sdk/src/kernel/drivers/virtio_rng.c /data/vrng.o -ffreestanding
+cc -c /share/sdk/src/kernel/drivers/virtio_net.c /data/vnet.o -ffreestanding
+cc -c /share/sdk/src/kernel/drivers/e1000.c /data/e1000.o -ffreestanding
+cc -c /share/sdk/src/kernel/core/nic.c /data/nic.o -ffreestanding
 ```
 
 该模式不预载用户态声明。尖括号先搜索 `/share/sdk/kernel/include/`，
@@ -208,7 +212,8 @@ cc -c /share/sdk/src/kernel/drivers/ahci.c /data/ahci.o -ffreestanding
   `sizeof(a[0])` 和 `sizeof(*a)` 都是 12。内层长度必须固定，每个源文件最多 256 种行类型。
   文件级整数初值使用整数常量表达式，按对象宽度截断，布尔值规范为 0 或 1。
   定长数组和固定布局结构可嵌套花括号，支持成员名指定初值。未指定部分及填充字节清零。
-  `static const` 初值进入只读区。指针、柔性数组结构及 TLS 暂不接受文件级显式初值。
+  `static const` 初值进入只读区。独立编译内核时也可导出只读结构和数组，函数指针成员
+  可用已声明的同类型函数、`&函数名` 或零初始化。其他指针、柔性数组结构及 TLS 暂不接受文件级显式初值。
   数组长度支持整数、括号、`sizeof` 及 `+ - * / % << >> & | ^`，位移量为 0 至 31，
   中间值限 0 到 2147483647。
   最终长度在 1 到 8388608 个元素间，还受所在存储区的字节上限约束。
@@ -279,7 +284,7 @@ cc -c /share/sdk/src/kernel/drivers/ahci.c /data/ahci.o -ffreestanding
   遵守实际[运行库声明](../../../user/include/scene.h)。仅部分类型检查，`const` 不强制只读。
   栈为 64 KiB，不检查运行期递归深度、指针或数组下标。
 - 解析深度限 56，函数局部存储限 32 KiB，零填充全局区限 12 MiB，带初值的数据限 128 KiB，机器码限 1 MiB。
-  暂缺完整预处理、带地址重定位的全局初值和浮点。尚不能独立构建内核或启动介质。
+  暂缺完整预处理、通用地址常量和浮点。尚不能独立构建内核或启动介质。
 
 ## 自举验收
 
@@ -338,10 +343,11 @@ Shell 的两个 C 库和[内存汇编例程](../../../common/arch/x86_64/memory.
 另验稀疏二维数组、回调参数、行地址、对齐和 `+a` 输出地址仅求值一次。
 验证联合布局、条件表达式仅执行选中分支、结构返回后的独立性。检查结构数组与二维数组的单零初始化、
 六种线程栅栏以及 8 位和 16 位比较失败回写时的相邻元素。
-检查 162 个编译错误和 8 组错误清单。宿主核对 48 个 C 目标的符号、重定位、
+检查 168 个编译错误和 8 组错误清单。宿主核对 52 个 C 目标的符号、重定位、
 固件签名、只读 TLS 地址常量及其对齐和零填充区。后续启动检查单调时钟推进、
-PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和多份清单，加空目标至 128 个，
-保留空节引入的对齐填充。两种输入顺序都按各自的完整清单验收。
+PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和多份清单，加入
+[稀疏回调表](../../../user/compiler/tests/callbacks.c)和空目标至 128 个。检查同一目标内的可写数据、
+仅由回调表引用的外部函数、局部函数及空槽。保留空节引入的对齐填充。两种输入顺序都按各自的完整清单验收。
 对同一批输入另用 LLD `-O0` 链接，关闭常量合并。只去掉参照文件的
 节目录字段及最后一个装载段之后的内容，其他字节必须与机内产物完全一致。
 
@@ -351,7 +357,7 @@ PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和�
 和 126 字节路径。`/data/full.cpi` 必须逐字节还原第二次启动的原始归档。
 另用默认运行清单生成 `/data/boot.cpi`，不携带可选的内核编译输入和测试数据。
 完整 newc 归档须与宿主独立生成的参照逐字节一致。
-第三至二十五次启动由 LLD 用机内目标链接内核测试代码，保留同名的测试源文件。
+第三至二十九次启动由 LLD 用机内目标链接内核测试代码，保留同名的测试源文件。
 先检查物理页保留、位图选址、对齐连续分配、碎片、耗尽与回收。第四次检查私有页表创建、
 共享分支同步、失败回滚、跨页复制和抢占。地址空间及程序测试各自用机内编译器重新编译
 `paging.c`，分别指定 `-D SCENEOS_SPACE_SELF_TEST` 和 `-D SCENEOS_PROGRAM_SELF_TEST`。
@@ -374,8 +380,11 @@ PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和�
 AHCI 的排队、慢写、取消、刷盘和回读，核对整个磁盘内容。块服务和三种驱动均由机内编译。
 先检查 virtio-blk 的 MSI-X 和 AHCI 的 MSI，再分别配合 `intspic.o` 经 CF8/CFC 重测。
 要求轮询时完成中断数为零、仅启动核处理队列，注入错误后仍可恢复。
-第二十六至二十九次启动直接使用机内
+另用隔离以太网对端检查 virtio-net 与 e1000。分别通过 ECAM 和强制 PIC 的 CF8/CFC 启动，
+检查设备中断与轮询、随机源短读、DHCP 续租与重新获取、DNS、UDP、TCP 重传和半关闭、
+Shell 管道、FAT32 请求与响应及 DMA 回收。
+第三十至三十三次启动直接使用机内
 `bin/scene-kernel-native.elf` 和 `bin/initramfs-native.cpio`。先移除 Q35 的 HPET，
 核对 TSC 频率与 PIT 实测值一致，再恢复 HPET。两次均检查 COM1 IRQ4 输入、管道和
 Shell 重启。最后分别用 PS/2 和 USB 键鼠验收窗口、终端、拼音和 FAT32 中文路径。
-其余 24 个内核 C 目标、部分程序和外层介质仍需宿主。
+其余 20 个内核 C 目标、部分程序和外层介质仍需宿主。

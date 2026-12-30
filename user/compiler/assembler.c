@@ -425,8 +425,9 @@ void asm_line(void) {
         if (asm_section == 1) asm_instruction(name);
         else {
             if (strcmp(name, "dq")) diagnostic("expected dq in read-only data");
-            if (asm_entries == 16384) diagnostic("assembly table too large");
-            asm_table[asm_entries++] = asm_label(asm_word());
+            if (literal_size >= 131072) diagnostic("assembly table too large");
+            literal_alignment = 4;
+            ro_target[literal_size / 8] = asm_label(asm_word());
             for (long i = 0; i < 8; ++i) literal_byte(0);
         }
     }
@@ -441,7 +442,6 @@ long asm_pass(void) {
     asm_parent = 0;
     asm_section = 0;
     asm_jumps = 0;
-    asm_entries = 0;
     literal_size = 0;
     memset(defined, 0, sizeof(defined));
     memset(asm_export, 0, sizeof(asm_export));
@@ -462,8 +462,8 @@ long asm_pass(void) {
             diagnostic("missing assembly global");
         if (defined[id] && !asm_export[id]) internal[id] = 1;
     }
-    for (long i = 0; i < asm_entries; ++i) {
-        long id = asm_table[i];
+    for (long i = 0; i < literal_size / 8; ++i) {
+        long id = ro_target[i];
         if (!defined[id] || asm_ro[id] || address[id] >= pc) diagnostic("invalid assembly table target");
     }
     long retained = 0;

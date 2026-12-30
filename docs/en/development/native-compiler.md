@@ -148,8 +148,8 @@ for this build. With all listed output paths free, run
 and leaves `/data/kernel.elf` on disk. Boot files stay untouched. A failed
 command stops the script and leaves earlier successful objects in place.
 
-The script assembles seven objects, compiles 48 original C sources and runs
-`cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 64 ordered
+The script assembles seven objects, compiles 52 original C sources and runs
+`cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 67 ordered
 input paths with `cat /share/sdk/kernel.rsp`. The linker accepts a mix of direct
 paths and lists under the [input limits](../api/runtime-linking.md).
 To try the C steps individually on an empty disk, use these commands.
@@ -204,6 +204,10 @@ cc -c /share/sdk/src/kernel/core/block.c /data/block.o -ffreestanding
 cc -c /share/sdk/src/kernel/drivers/virtio_pci.c /data/vpci.o -ffreestanding
 cc -c /share/sdk/src/kernel/drivers/virtio_block.c /data/vblk.o -ffreestanding
 cc -c /share/sdk/src/kernel/drivers/ahci.c /data/ahci.o -ffreestanding
+cc -c /share/sdk/src/kernel/drivers/virtio_rng.c /data/vrng.o -ffreestanding
+cc -c /share/sdk/src/kernel/drivers/virtio_net.c /data/vnet.o -ffreestanding
+cc -c /share/sdk/src/kernel/drivers/e1000.c /data/e1000.o -ffreestanding
+cc -c /share/sdk/src/kernel/core/nic.c /data/nic.o -ffreestanding
 ```
 
 This mode skips implicit user headers. Angle brackets first search
@@ -236,8 +240,10 @@ and absent from a default boot.
   expressions. Values truncate to the object width and booleans normalize to zero
   or one. Fixed-length arrays and structures accept nested lists and named member
   initializers. Omitted data and padding are zeroed. Initialized `static const`
-  objects use read-only storage. File-scope initializers for pointers, structures
-  with flexible arrays and TLS remain unsupported. Bounds accept integers,
+  objects use read-only storage. Freestanding C can export constant records or arrays
+  with callback fields initialized by a declared function of matching type, its address
+  or zero. Other pointers, records with flexible arrays and TLS still lack explicit
+  file-scope initializers. Bounds accept integers,
   parentheses, `sizeof` and `+ - * / % << >> & | ^` with shifts from 0 through
   31 and intermediate values from 0 through
   2147483647. Bounds must be 1 through 8388608 elements and fit in storage.
@@ -340,7 +346,7 @@ and absent from a default boot.
   pointers and array bounds are unchecked.
 - Parsing depth is limited to 56, function frames to 32 KiB, zero-filled globals
   to 12 MiB, initialized data to 128 KiB and machine code to 1 MiB.
-  Full preprocessing, address relocations in initializers, floating point and
+  Full preprocessing, general address constants, floating point and
   independent rebuilds of the kernel and boot media remain open.
 
 ## Bootstrap acceptance
@@ -426,12 +432,14 @@ single evaluation of the `+a` output address.
 Check union layout, evaluation of just the selected branch and the independence
 of the returned record. Check single-zero initializers for arrays of records and rows,
 all six fence orders and the neighbors of failed 8- and 16-bit compare operands.
-Verify 162 compiler diagnostics and eight list failures.
-Inspect symbols and relocations in all 48 C objects, firmware signatures, read-only
+Verify 168 compiler diagnostics and eight list failures.
+Inspect symbols and relocations in all 52 C objects, firmware signatures, read-only
 TLS address and alignment, and zero-filled data. Later boots check monotonic progress,
 PCI ECAM, MADT discovery, IRQ registration and all requested CPUs online.
-For a second link mix multiple lists and direct paths, adding empty objects up
-to 128 inputs. Account for alignment padding even for empty sections.
+For a second link combine multiple lists and direct paths. Include the
+[sparse callback table](../../../user/compiler/tests/callbacks.c) and enough empty objects
+for 128 inputs. Check writable data, a function imported only by the table, a local
+function and empty slots. Account for alignment padding even for empty sections.
 For each complete input sequence use
 LLD `-O0` to disable constant merging. Remove only
 the reference section directory fields and the bytes after the last load.
@@ -445,7 +453,7 @@ directories and 126-byte paths. `/data/full.cpi` must match that boot's
 archive exactly. The default runtime list omits optional kernel build inputs
 and test data from `/data/boot.cpi`. This runtime archive
 must match the independently generated host reference byte for byte.
-For boots three through twenty-five, LLD links the guest C and assembly objects with
+For boots three through twenty-nine, LLD links the guest C and assembly objects with
 the original kernel tests. Keep test files with the same basenames as production
 sources. Check reservations, bitmap placement, aligned allocation, fragmentation,
 exhaustion and recovery. Boot four checks shared kernel branches, rollback,
@@ -480,10 +488,14 @@ the entire disk. The guest compiles all three drivers and the block service.
 After checking MSI-X for virtio-blk and MSI for AHCI, repeat both tests with
 `intspic.o` and CF8/CFC. Require polling with zero completion interrupts, only
 the boot CPU servicing queues and recovery after injected errors.
-Boots twenty-six through twenty-nine reuse the guest's `bin/scene-kernel-native.elf` and
+Exercise virtio-net and e1000 with an isolated Ethernet peer over ECAM and again with
+the PIC and CF8/CFC. Check interrupts and polling, short entropy reads, DHCP renewal
+and reacquisition, DNS, UDP, TCP retransmission and half-close, shell pipelines,
+the FAT32 request and response and DMA release.
+Boots thirty through thirty-three reuse the guest's `bin/scene-kernel-native.elf` and
 `bin/initramfs-native.cpio`. Remove the Q35 HPET and check the TSC frequency
 against the PIT measurement. Restore HPET and check for a stable clock.
 Both boots test COM1 IRQ4 input, pipes and shell respawn. Then exercise
 windows, Terminal, pinyin and Chinese FAT32 paths with PS/2 and USB input
-separately. The remaining 24 kernel C objects, some programs and the outer
+separately. The remaining 20 kernel C objects, some programs and the outer
 boot media still require host tools.

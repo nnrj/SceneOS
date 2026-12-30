@@ -636,7 +636,7 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
             programs.update(cases)
             programs.update(toolchain_check.archive_lists())
             programs.update(toolchain_check.devices_test(build_directory, find_tool("clang")))
-            for test in ("spans.c", "routes.c", "timing.c"):
+            for test in ("spans.c", "routes.c", "timing.c", "callbacks.c"):
                 programs[f"share/sdk/src/kernel/{test}"] = (ROOT / "user/compiler/tests" / test).read_bytes()
             toolchain_check.fill_archive(programs)
     archive = initramfs_bytes(programs)
@@ -1501,8 +1501,11 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                      "virtio-net: polling ready" if arguments.pic else "virtio-net: MSI-X ready")
         if arguments.network:
             data_disk.verify_volume(data_path, {"REQUEST.TXT": b"MY REQUEST\n", "REPLY.TXT": b"response\n"})
+            expected += ("PCI config: CF8/CFC" if arguments.pci_ports else "PCI ECAM windows: 1",)
             if arguments.net == "virtio" and not arguments.pic:
                 expected += ("Network MSI-X delivery verified",)
+            elif "Network MSI-X delivery verified" in output:
+                raise SceneCtlError("unexpected network interrupts on a polling queue")
             expected += ("Entropy bounds and replenishment verified",
                          "TCP local connect, listen, isolation, backpressure and half close verified",
                          "TCP wire client, retransmission, persist, wrapped sequence and FIN verified",
@@ -2028,11 +2031,11 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         print(f"Guest rebuilt {newc.FILES} files and {newc.DIRECTORIES} implicit directories byte for byte")
         if not after.get("KERNEL.ELF"):
             raise SceneCtlError("missing guest-linked kernel")
-        if not after.get("CHECK.ELF") or not after.get("EMPTY.O"):
+        if not after.get("CHECK.ELF") or not after.get("EMPTY.O") or not after.get("TABLE.O"):
             raise SceneCtlError("missing boundary kernel link")
         native_c = toolchain_check.kernel_c_objects(after)
         toolchain_check.link_kernel(build_directory, units, linker, after["CHECK.ELF"],
-                                    native_c, extra=after["EMPTY.O"])
+                                    native_c, extra=(after["TABLE.O"], after["EMPTY.O"]))
         shutil.copy2(serial_log, build_directory / "toolchain-second-boot.log")
         # These instrumentation builds keep the normal guest objects but
         # require a fresh LLD link with the original CMake test harnesses.
@@ -2042,19 +2045,25 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                       "thread-idle", "smp", "process", "programs", "thread-wait", "text-input",
                       "exception", "page-fault", "thread-guard", "pic", "lapic-timer",
                       "pci", "pci-ports", "block-ata", "block-virtio", "block-ahci",
-                      "block-virtio-pic", "block-ahci-pic"):
+                      "block-virtio-pic", "block-ahci-pic", "network-virtio", "network-e1000",
+                      "network-virtio-pic", "network-e1000-pic"):
             # Several boots share one instrumented object. Keep all other
             # production units, including the PCI bus driver, unchanged.
-            test = label.partition("-")[0] if label.startswith(("block-", "pci-")) else label
+            family, _, device = label.partition("-")
+            test = family if family in ("block", "network", "pci") else label
             flags = ["--pic", "--thread-preempt"] if test == "pic" else ["--" + test]
+            if test == "network":
+                flags.extend(("--net", device.removesuffix("-pic")))
+            if label == "pci-ports":
+                flags.append("--pci-ports")
             if label.endswith("-pic"):
                 flags.extend(("--pic", "--pci-ports"))
-            minimum = 4 if label in ("smp", "block-ata") else 2 if test in ("pci", "block") else 1
+            minimum = 2 if test in ("pci", "block", "network") else 1
+            if label in ("smp", "block-ata", "network-virtio"):
+                minimum = 4
             stress = parser().parse_args(["smoke", "--preset", arguments.preset, *flags,
                                           "--cpus", str(max(arguments.cpus, minimum)), "--timeout", str(arguments.timeout)])
-            if label == "pci-ports":
-                stress.pci_ports = True
-            stress.disk = label.split("-")[1] if stress.block else arguments.disk
+            stress.disk = device.removesuffix("-pic") if stress.block else arguments.disk
             stress.slow_disk = stress.block
             stress.lapic_scheduler = label == "smp" or (arguments.lapic_scheduler and not stress.lapic_timer)
             if stress.lapic_timer:
@@ -2068,12 +2077,12 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             stress.relinker = linker
             # Match the guest C configuration to the selected CMake test.
             stress.kernel_c = variants.get(test, native_c)
-            if stress.block and stress.pic:
-                # The block harness and PIC fallback select independent defines.
+            if stress.pic and test != "pic":
+                # The device harness and PIC fallback select independent defines.
                 stress.kernel_c = {**stress.kernel_c, "interrupts.c": variants["pic"]["interrupts.c"]}
             stress.native_tests = True
-            # The program test adds /bin/lifecycle to the boot filesystem.
-            if not stress.programs:
+            # These tests add /bin/lifecycle or /bin/net_test to the boot filesystem.
+            if not (stress.programs or stress.network):
                 stress.guest_archive = after["BOOT.CPI"]
             command_smoke(stress)
             shutil.copy2(serial_log, build_directory / f"toolchain-{label}-boot.log")

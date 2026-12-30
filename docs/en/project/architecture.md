@@ -248,6 +248,11 @@ by full source path. The guest builds both production units and the
 [virtio-blk](../../../kernel/src/drivers/virtio_block.c) and [AHCI](../../../kernel/src/drivers/ahci.c) drivers.
 The [virtio PCI transport](../../../kernel/src/drivers/virtio_pci.c) accesses 16-bit queue
 indices at their declared width and fences descriptor publication before notifying the device.
+The guest-built [NIC service](../../../kernel/src/core/nic.c) invokes
+[virtio-net](../../../kernel/src/drivers/virtio_net.c) and [e1000](../../../kernel/src/drivers/e1000.c)
+through read-only tables. The static kernel link fills in six local function addresses
+per driver. The [entropy device](../../../kernel/src/drivers/virtio_rng.c) and virtio-net
+share the virtio transport code.
 The [kernel linker](../../../user/compiler/kernel.c) reads an
 ordered list of these objects, guest assembly and the remaining host objects.
 It groups input snapshots in shared allocations and uses the same bytes in both

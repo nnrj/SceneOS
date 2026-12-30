@@ -245,6 +245,13 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
             ("typedef int (*cb)(int); int f(cb g){return g(1,2);}", "extra argument"),
             ("typedef int (*cb)(int); int g(void); void f(void){cb x=g;}", "incompatible callback"),
             ("typedef int (*cb)(int); void f(cb g){g++;}", "invalid callback arithmetic"),
+            ("typedef int (*cb)(int); int g(void); const cb a=g;", "incompatible callback"),
+            ("typedef int (*cb)(int); const cb a=unknown;", "expected declared function"),
+            ("typedef int (*cb)(int); int g; const cb a=&g;", "expected declared function"),
+            ("typedef int (*cb)(void); int g(void); cb a=g;", "expected freestanding read-only callback"),
+            ("typedef int (*cb)(void); static int g(void); const cb a=g;", "undefined static symbol"),
+            ("struct __attribute__((packed)) t{char x;int (*f)(void);};int g(void);const struct t a={1,g};",
+             "unaligned callback initializer"),
             ('int f(void){int v[];return 0;}', "missing array initializer"),
             ('int f(void){int v[]={};return 0;}', "empty inferred array"),
             ('void f(void){int v[]={1,,2};}', "missing initializer"),
@@ -371,6 +378,8 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
         bad = kernel_command.replace("/data/kernel.elf", "/data/bad.elf")
         check("echo 'extern int unused;' > /data/empty.c\r", "")
         check("cc -c /data/empty.c /data/empty.o -ffreestanding\r", "Compiled relocatable ELF")
+        check("cc -c /share/sdk/src/kernel/callbacks.c /data/table.o -ffreestanding\r",
+              "Compiled relocatable ELF")
         check(kernel_command.replace("/data/kernel.elf", "/data/check.elf") + " @/share/extra.rsp\r",
               "Linked SceneOS kernel ELF")
         reject(bad + " @/share/extra.rsp /data/empty.o", "invalid kernel member")

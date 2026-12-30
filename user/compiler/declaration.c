@@ -99,7 +99,34 @@ void clear_slot(long offset, long size) {
 uint64_t fold_integer(long priority);
 void initialize_slot(long t, long count, long offset, char *image);
 
+/* A zero-initialized slot needs no relocation. Index by actual .rodata
+ * position so sparse and repeated designators are emitted in address order.
+ * The assembler uses the same slots for its dense dq tables. */
+long ro_target[16384];
+
+void clear_targets(long offset, long bytes) {
+    for (long i = offset / 8; i * 8 < offset + bytes; ++i) ro_target[i] = 0;
+}
+
+void initialize_callback(long t, long offset, char *image) {
+    if (!freestanding || image != literal) diagnostic("expected freestanding read-only callback");
+    if (offset % 8) diagnostic("unaligned callback initializer");
+    if (literal_alignment < 8) literal_alignment = 8;
+    long id = 0;
+    if (tok == 256 && !number_value) advance();
+    else {
+        take('&');
+        id = name_token();
+        if (global_type[id] >= 0) diagnostic("expected declared function");
+        if (callback_type(-global_type[id], arity[id], signature + PARAM_LIMIT * id) != t)
+            diagnostic("incompatible callback");
+    }
+    little(image + offset, 8, 0);
+    ro_target[offset / 8] = id;
+}
+
 void zero_initializer(long offset, long bytes, char *image) {
+    if (image == literal) clear_targets(offset, bytes);
     if (image) memset(image + offset, 0, (size_t)bytes);
     else clear_slot(-offset, bytes);
 }
@@ -200,9 +227,14 @@ void initialize_slot(long t, long count, long offset, char *image) {
     } else if (aggregate(t) && tok == '{') initialize_record(t, offset, image);
     else if (image) {
         if (aggregate(t)) diagnostic("expected struct initializer list");
+        if (callback(t)) {
+            initialize_callback(t, offset, image);
+            return;
+        }
         if (t >= 256) diagnostic("expected integer initializer");
         uint64_t bits = fold_integer(1);
         if (t == 10) bits = bits != 0;
+        if (image == literal) clear_targets(offset, width(t));
         little(image + offset, width(t), (long)bits);
     } else {
         local_address(-offset);
@@ -1041,8 +1073,8 @@ uint64_t fold_integer(long priority) {
     return n;
 }
 
-/* Reserve the complete object before parsing any initializer. Only integer
- * leaves are accepted. File-backed addresses need data relocations. */
+/* Reserve the complete object before parsing any initializer. Function
+ * addresses are left for the static kernel linker's .rela.rodata pass. */
 void global_initializer(long id, long t, long readonly, long alignment) {
     long bytes = symbol_size[id];
     if (aggregate(t) && flexible[t]) diagnostic("initialized flexible struct");
@@ -1110,7 +1142,7 @@ void compile(void) {
         if (!no_return) no_return = keyword("_Noreturn");
         long per_thread = keyword("_Thread_local");
         if (requested >= 0 && (external || per_thread)) diagnostic("expected aligned object definition");
-        long readonly = private_name && is_word("const");
+        long readonly = is_word("const");
         long is_enum = is_word("enum");
         file_enum = is_enum;
         long shared = base_type();
@@ -1160,7 +1192,9 @@ void compile(void) {
                     defined[id] = 1;
                     if (init) {
                         if (per_thread) diagnostic("initialized TLS unsupported");
-                        global_initializer(id, t, readonly, alignment);
+                        /* A leading const on a pointer declaration qualifies the pointee. */
+                        long constant = readonly && (private_name || (freestanding && t == shared));
+                        global_initializer(id, t, constant, alignment);
                     } else if (per_thread) {
                         if (alignment_of(t) > 8) diagnostic("unsupported TLS layout");
                         address[id] = tls_size;

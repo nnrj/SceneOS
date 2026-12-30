@@ -67,6 +67,10 @@ KERNEL_C = {
     "virtio_pci.c": ("kernel/drivers/virtio_pci.c", "VPCI.O", "kernel/src/drivers/virtio_pci.c"),
     "virtio_block.c": ("kernel/drivers/virtio_block.c", "VBLK.O", "kernel/src/drivers/virtio_block.c"),
     "ahci.c": ("kernel/drivers/ahci.c", "AHCI.O", "kernel/src/drivers/ahci.c"),
+    "virtio_rng.c": ("kernel/drivers/virtio_rng.c", "VRNG.O", "kernel/src/drivers/virtio_rng.c"),
+    "virtio_net.c": ("kernel/drivers/virtio_net.c", "VNET.O", "kernel/src/drivers/virtio_net.c"),
+    "e1000.c": ("kernel/drivers/e1000.c", "E1000.O", "kernel/src/drivers/e1000.c"),
+    "nic.c": ("kernel/core/nic.c", "NIC.O", "kernel/src/core/nic.c"),
 }
 
 
@@ -160,10 +164,11 @@ def rejected(binary_dir: Path) -> dict[str, bytes]:
     return {**bad, "share/layout.c": (ROOT / "compiler/tests/layout.c").read_bytes()}
 
 
-def object_parts(raw: bytes, *, pointers: int = 0, initialized: bytes = b"") -> tuple[bytes, bytes, int, list, list]:
+def object_parts(raw: bytes, *, pointers: int = 0, initialized: bytes = b"",
+                 callbacks: dict[int, bytes] | None = None) -> tuple[bytes, bytes, int, list, list]:
     """Independently decode the compiler's ET_REL layout from the data disk."""
     h = struct.unpack_from("<16sHHIQQQIHHHHHH", raw)
-    count = 11 if pointers or initialized else 10
+    count = 10 + bool(initialized) + bool(pointers or callbacks)
     if (h[0][:7] != b"\x7fELF\x02\x01\x01" or
             h[1:] != (1, 62, 1, 0, 0, 64, 0, 64, 0, 0, 64, count, 7)):
         raise ValueError("bad compiler object header")
@@ -188,7 +193,8 @@ def object_parts(raw: bytes, *, pointers: int = 0, initialized: bytes = b"") -> 
     if initialized:
         extra = struct.unpack_from("<II4QIIQQ", raw, 64 + 10 * 64)
         sh.append(extra)
-        if (pointers or names[extra[0]:] != b".data\0" or extra[1:4] != (1, 3, 0) or extra[4] % 8 or
+        suffix = b".data\0" + (b".rela.rodata\0" if callbacks else b"")
+        if (pointers or names[extra[0]:] != suffix or extra[1:4] != (1, 3, 0) or extra[4] % 8 or
                 extra[4] < sh[2][4] + sh[2][5] or extra[4] + extra[5] > sh[4][4] or
                 extra[6:] != (0, 0, 8, 0) or data(10) != initialized):
             raise ValueError("invalid writable data section")
@@ -206,18 +212,41 @@ def object_parts(raw: bytes, *, pointers: int = 0, initialized: bytes = b"") -> 
                 or (kind == 23) != (symbols[index][1] & 15 == 6)
                 or (index != 1 and add != (0 if kind == 23 else -4))):
             raise ValueError("invalid fixup in guest object")
-    if pointers:
-        extra = struct.unpack_from("<II4QIIQQ", raw, 64 + 10 * 64)
+    if pointers or callbacks:
+        extra = struct.unpack_from("<II4QIIQQ", raw, 64 + (count - 1) * 64)
+        entries = len(callbacks) if callbacks else pointers
         if (names[extra[0]:] != b".rela.rodata\0" or extra[1:4] != (4, 0, 0) or
-                extra[5:] != (24 * pointers, 5, 2, 8, 24) or sh[2][8] != 4 or
-                data(2) != bytes(8 * pointers)):
-            raise ValueError("invalid kernel assembly table")
+                extra[4] != sh[4][4] + sh[4][5] or extra[4] + extra[5] != sh[5][4] or
+                extra[5:] != (24 * entries, 5, 2, 8, 24)):
+            raise ValueError("invalid read-only relocation section")
         sh.append(extra)
-        for i, (off, kind, index, add) in enumerate(struct.iter_unpack("<QIIq", data(10))):
-            if (off != i * 8 or kind != 1 or not 0 < index < len(symbols) or add or
-                    symbols[index][2] != 1 or symbols[index][3] >= sh[1][5]):
+        pool = data(2)
+        if pointers and (sh[2][8] != 4 or pool != bytes(8 * pointers)):
+            raise ValueError("invalid kernel assembly table")
+        last = -8
+        for i, (off, kind, index, add) in enumerate(struct.iter_unpack("<QIIq", data(count - 1))):
+            if (off < last + 8 or off % 8 or kind != 1 or not 0 < index < len(symbols) or
+                    add or pool[off:off + 8] != bytes(8)):
                 raise ValueError("invalid read-only fixup")
+            name, binding, section, start = symbols[index]
+            if callbacks:
+                if (callbacks.get(off) != name or (binding, section) not in ((2, 1), (18, 1), (18, 0))
+                        or sh[2][8] not in (8, 16) or (section and start >= sh[1][5])):
+                    raise ValueError("invalid callback target")
+            elif off != i * 8 or section != 1 or start >= sh[1][5]:
+                raise ValueError("invalid assembly target")
+            last = off
     return data(1), data(2), sh[3][5], symbols, rels
+
+
+def check_callbacks(raw: bytes) -> None:
+    code, pool, bss, symbols, rels = object_parts(
+        raw, initialized=struct.pack("<Q", 23), callbacks={24: b"scene_clock_monotonic_ns", 72: b"sample_now"})
+    if (not code or bss or pool != struct.pack("<16xQ24xQ8xQ8x", 17, 29, 42) or len(symbols) != 6 or
+            set(symbols[2:]) != {(b"sample_base", 17, 10, 0), (b"sample_now", 2, 1, 0),
+                                (b"sample_table", 17, 2, 0), (b"scene_clock_monotonic_ns", 18, 0, 0)} or
+            [(kind, symbols[i][0], add) for _, kind, i, add in rels] != [(2, b"sample_base", -4)]):
+        raise ValueError("unexpected sparse callback table or writable data")
 
 
 def asm_signature(raw: bytes) -> tuple[bytes, dict, list, list]:
@@ -515,12 +544,14 @@ def kernel_sdk(build: Path) -> dict[str, bytes]:
                    "kernel/include/scene/exceptions.h", "kernel/include/scene/interrupts.h",
                    "kernel/include/scene/block.h", "kernel/include/scene/ata.h",
                    "kernel/include/scene/ahci.h", "kernel/include/scene/virtio_block.h",
+                   "kernel/include/scene/entropy.h", "kernel/include/scene/nic.h",
                    "kernel/include/scene/pci.h", "kernel/include/scene/pci_driver.h",
                    "include/scene/newc.h", "include/scene/keymap.h", "kernel/include/scene/process.h"):
         result[f"share/sdk/{header}"] = (ROOT.parent / header).read_bytes()
     for header in ("memory/guard.h", "memory/space_internal.h", "arch/x86_64/cpuid.h",
                    "arch/x86_64/smp.h", "arch/x86_64/apic.h", "arch/x86_64/acpi.h", "arch/x86_64/madt.h",
                    "tests/address_space.h", "tests/smp.h", "drivers/pci_internal.h", "drivers/virtio_pci.h",
+                   "drivers/ethernet.h", "core/ipc_internal.h",
                    "arch/x86_64/user.h", "core/process_internal.h", "core/clock_internal.h",
                    "core/thread_internal.h", "core/thread_private.h",
                    "core/local_timer_math.h", "core/local_timer_internal.h"):
@@ -625,7 +656,7 @@ def kernel_cases(units: dict[str, bytes], response: bytes, count: int) -> tuple[
     result["share/start.rsp"] = "\n".join(paths[:first]).encode("ascii")
     result["share/end.rsp"] = ("\r\n".join(paths[last + 1:]) + "\r\n").encode("ascii")
     command = "cc -kernel /data/kernel.elf @/share/start.rsp " + " ".join(paths[first:last + 1]) + " @/share/end.rsp"
-    result["share/extra.rsp"] = b"/data/empty.o\n" * (128 - count)
+    result["share/extra.rsp"] = b"/data/table.o\n" + b"/data/empty.o\n" * (127 - count)
     result["share/many.rsp"] = b"/data/mem.o\n" * 129
     result["share/zero.rsp"] = b"/data/mem.o\0suffix"
     result["share/long.rsp"] = b"/" + b"x" * 1023
@@ -656,6 +687,18 @@ TEST_OBJECTS = {
 
 def check_instructions(code: bytes, symbols: list, source: str, key: str) -> None:
     checks = {
+        "virtio_net.c": {
+            bytes.fromhex("48 05 58 00 00 00 48 8b 00"): [b"interrupts"],
+        },
+        "e1000.c": {
+            # Both descriptor layouts put the byte-sized status at offset 12.
+            bytes.fromhex("48 05 0c 00 00 00 48 0f b6 00"): [b"receive", b"transmit"],
+            b"\x0f\xae\xf0": [b"start", b"receive", b"transmit"],
+        },
+        "nic.c": {
+            b"\xff\xd0": [b"scene_nic_start", b"scene_nic_stop", b"receive", b"transmit", b"transmit",
+                          b"scene_nic_call", b"scene_nic_call"],
+        },
         "virtio_pci.c": {
             b"\xf0\x48\x0f\xc1\x01": [b"interrupt"],
             b"\x59\x66\x89\x01\x0f\xae\xf8": [b"virtio_queue_init"],  # flags, SFENCE
@@ -740,6 +783,8 @@ def check_instructions(code: bytes, symbols: list, source: str, key: str) -> Non
 
 def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, bytes]:
     """Check actual exports and dependencies before using the new C units in the kernel."""
+    methods = (b"start", b"stop", b"link", b"receive", b"transmit", b"interrupts")
+    drivers = {"virtio_net.c": (b"virtio_net", 56), "e1000.c": (b"e1000", 24)}
     paging_exports = {
         b"scene_paging_init", b"scene_paging_take_ownership", b"scene_paging_map", b"scene_paging_map_new",
         b"scene_paging_unmap", b"scene_paging_translate", b"scene_paging_query_flags", b"scene_paging_root",
@@ -942,6 +987,31 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
              b"scene_arch_kernel_stack_top", b"scene_panic", b"scene_arch_idt_set_gate", b"scene_irq_dispatch",
              b"scene_apic_spurious_stub", b"scene_local_timer_stub", b"scene_tlb_stub", b"scene_work_stub"},
             {b"write_port8", b"io_wait", b"write_masks", b"remap_pic", b"end_of_interrupt"}),
+        "virtio_rng.c": (
+            {b"scene_entropy_start", b"scene_entropy_stop", b"scene_entropy_read"},
+            {b"scene_pci_count", b"scene_pci_at", b"scene_space_current", b"scene_space_write",
+             b"scene_thread_preempt_disable", b"scene_thread_preempt_enable", b"scene_thread_bootstrap",
+             b"virtio_begin", b"virtio_queue_init", b"virtio_start", b"virtio_submit", b"virtio_take",
+             b"virtio_ready", b"virtio_healthy", b"virtio_stop", b"scene_log_line", b"memset"},
+            {b"consume"}),
+        "virtio_net.c": (
+            set(),
+            {b"virtio_begin", b"virtio_queue_init", b"virtio_start", b"virtio_submit", b"virtio_take",
+             b"virtio_ready", b"virtio_healthy", b"virtio_generation", b"virtio_stop", b"scene_log_line",
+             b"memcpy", b"memset"},
+            set(methods)),
+        "e1000.c": (
+            set(),
+            {b"scene_arch_cpu_relax", b"scene_pci_claim", b"scene_pci_region", b"scene_pci_release",
+             b"scene_pci_dma_allocate", b"scene_pci_master", b"scene_pci_dma_free", b"scene_clock_monotonic_ns",
+             b"scene_log_line", b"memcpy"},
+            set(methods) | {b"reset", b"ring"}),
+        "nic.c": (
+            {b"scene_nic_start", b"scene_nic_publish", b"scene_nic_stop", b"scene_nic_call"},
+            {b"scene_space_current", b"scene_space_read", b"scene_space_write", b"scene_process_current",
+             b"scene_log_line", b"memcmp", b"scene_condition_lock", b"scene_condition_unlock",
+             b"scene_thread_bootstrap", b"scene_process_mailbox", b"scene_pci_count", b"scene_pci_at"},
+            {b"receive", b"transmit"}),
         "virtio_pci.c": (
             {b"virtio_begin", b"virtio_restart", b"virtio_queue_init", b"virtio_start", b"virtio_submit",
              b"virtio_take", b"virtio_ready", b"virtio_healthy", b"virtio_generation", b"virtio_stop"},
@@ -1128,6 +1198,7 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
     # Distinguish imported objects from functions and public BSS from private storage.
     exported_data = {"drivers/pci.c": {b"pci_boot": 24}}
     external_data = {
+        "nic.c": {b"virtio_net", b"e1000"},
         "pci_driver.c": {b"pci_boot"},
         "exceptions.c": {b"scene_exception_stubs"},
         "interrupts.c": {b"scene_interrupt_stubs", b"scene_message_stubs"},
@@ -1135,6 +1206,11 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
     # Eight CPU descriptor blocks, each with a 32 KiB ring 0 stack and four 16 KiB ISTs.
     ap_stacks = 8 * (160 + 32768 + 4 * 16384)
     globals_by_unit = {
+        "virtio_rng.c": {b"device": 0, b"queue": 120, b"cursor": 144, b"available": 152, b"failed": 160},
+        "virtio_net.c": {b"pci": 0, b"rx": 120, b"tx": 144, b"busy": 168},
+        "e1000.c": {b"owner": 0, b"dma": 8, b"registers": 40, b"receive_head": 48, b"transmit_head": 56,
+                    b"transmit_tail": 64, b"master": 72, b"fragment": 80},
+        "nic.c": {b"driver": 0, b"owner": 8, b"info": 16, b"frame": 56, b"held": 1576, b"failed": 1584},
         "virtio_block.c": {b"disk": 0},
         "ahci.c": {b"disk": 0},
         "arch/pci.c": {b"ecam": 0, b"ecam_count": 512, b"ports": 520, b"windows": 536,
@@ -1201,6 +1277,8 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
                  "virtio_block.c": 184, "ahci.c": 128,
                  "drivers/pci.c": 32, "block.c": 96 if test == "block" else 64}
     local_export_calls = {
+        "virtio_rng.c": {b"scene_entropy_stop"},
+        "nic.c": {b"scene_nic_stop"},
         "virtio_pci.c": {b"virtio_healthy"},
         "arch/pci.c": {b"pci_open", b"pci_close"} if test == "pci" else set(),
         "drivers/pci.c": {b"pci_known", b"pci_decode_bars", b"pci_capabilities"},
@@ -1237,6 +1315,10 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
         "parallel.c": ({}, b"Parallel worker still executing\0" + priorities, 4, {0, 32}),
     }
     constants = {
+        "virtio_rng.c": b"virtio-rng: MSI-X ready\0virtio-rng: polling ready\0virtio-rng unavailable\0",
+        "virtio_net.c": b"virtio-net: MSI-X ready\0virtio-net: polling ready\0",
+        "e1000.c": b"e1000: polling ready\0",
+        "nic.c": b"Network DMA retained after failed shutdown\0Network queue stopped after device error\0",
         "acpi.c": b"RSD PTR \0XSDT\0RSDT\0",
         "exceptions.c": (b"\0[EXCEPTION] processor exception\0Vector: \0Error code: \0Instruction pointer: \0Flags: \0"
                          b"IST index: \0Fault address: \0Page fault cause: protection violation\0"
@@ -1294,7 +1376,13 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
             key = alternate
         raw = files[key]
         writable, image = initialized.get(source, ({}, b""))
-        code, literals, bss, symbols, rels = object_parts(raw, initialized=image)
+        callbacks = {}
+        exported_ro = {}
+        if source in drivers:
+            name, base = drivers[source]
+            exported_ro[name] = base
+            callbacks = {base + i * 8: method for i, method in enumerate(methods)}
+        code, literals, bss, symbols, rels = object_parts(raw, initialized=image, callbacks=callbacks)
         check_instructions(code, symbols, source, key)
         tls_size = struct.unpack_from("<Q", raw, 64 + 9 * 64 + 32)[0]
         exports, imports, private = expected[source]
@@ -1307,6 +1395,12 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
         offsets = references | ({len(prefix)} if strings else set())
         offsets.update(len(prefix) + i + 1 for i, byte in enumerate(strings[:-1]) if not byte)
         callees = imports | private | local_export_calls.get(source, set())
+        expected_pool = prefix + strings
+        if callbacks:
+            # The driver methods are reached through the table in another translation unit.
+            callees.difference_update(methods)
+            required_align = 8
+            expected_pool = expected_pool.ljust(min(callbacks), b"\0") + bytes(len(callbacks) * 8)
         if source in ("tsc.c", "context.c", "apic.c"):
             # cpuid.h also defines this unused static inline function.
             callees.remove(b"x86_physical_bits")
@@ -1317,17 +1411,18 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
         required_bss_align = 16 if source in ("descriptors.c", "thread.c", "parallel.c") else 8
         expected_bss = bss_sizes.get(source, max(variables.values(), default=-8) + 8)
         data = {(2, n) for n in variables.keys() | public.keys() | writable.keys() | readonly.keys() | tables}
-        if (not code or literals != prefix + strings or alignment != required_align or
+        if (not code or literals != expected_pool or alignment != required_align or
                 bss != expected_bss or bss_alignment != required_bss_align or tls_size or
                 symbols[:2] != [(b"", 0, 0, 0), (b"", 3, 2, 0)] or
                 len(symbols) != 2 + sum(map(len, (exports, imports, private, variables, public,
-                                                  writable, readonly, tables))) or
+                                                  writable, readonly, tables, exported_ro))) or
                 any(off >= len(code) for _, _, sec, off in symbols if sec == 1) or
                 {n for n, binding, sec, _ in symbols if (binding, sec) == (18, 1)} != exports or
                 {n for n, binding, sec, _ in symbols if (binding, sec) == (2, 1)} != private or
                 {n for n, binding, sec, _ in symbols if (binding, sec) == (18, 0)} != imports or
                 {n for n, binding, sec, _ in symbols if (binding, sec) == (17, 0)} != tables or
                 {n: off for n, binding, sec, off in symbols if (binding, sec) == (1, 2)} != readonly or
+                {n: off for n, binding, sec, off in symbols if (binding, sec) == (17, 2)} != exported_ro or
                 {n: off for n, binding, sec, off in symbols if (binding, sec) == (1, 3)} != variables or
                 {n: off for n, binding, sec, off in symbols if (binding, sec) == (17, 3)} != public or
                 {n: off for n, binding, sec, off in symbols if (binding, sec) == (1, 10)} != writable or
@@ -1340,7 +1435,7 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
 
 
 def link_kernel(build: Path, units: dict[str, bytes], linker: str, guest: bytes | None = None,
-                native_c: dict[str, bytes] | None = None, *, extra: bytes | None = None,
+                native_c: dict[str, bytes] | None = None, *, extra: tuple[bytes, bytes] | None = None,
                 tests: bool = False) -> Path | None:
     """Compare normal builds or relink kernel self-tests with the checked guest objects."""
     if units.keys() != KERNEL_ASM.keys():
@@ -1372,12 +1467,17 @@ def link_kernel(build: Path, units: dict[str, bytes], linker: str, guest: bytes 
                 target.write_bytes(units[source.stem])
             objects.append(target)
         if extra is not None:
-            if guest is None or len(objects) >= 128:
+            if guest is None or len(objects) > 126:
                 raise ValueError("invalid kernel input boundary test")
+            table, empty = extra
+            check_callbacks(table)
+            target = work / "table.o"
+            target.write_bytes(table)
+            objects.append(target)
             # Even an empty object can affect the alignment of the last
             # section. Use the full input sequence for the reference link.
             target = work / "extra.o"
-            target.write_bytes(extra)
+            target.write_bytes(empty)
             objects.extend([target] * (128 - len(objects)))
         # The native linker preserves mergeable strings and constants in
         # input order. Disable LLD constant folding only for this comparison.

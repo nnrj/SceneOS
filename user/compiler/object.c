@@ -4,10 +4,6 @@
 char *object;
 long object_bytes;
 long object_index[4096];
-/* Assembly may also emit a read-only table of code pointers. Keep that
- * relocation section separate from .rela.text and the C string pool. */
-long asm_entries;
-long asm_table[16384];
 char asm_ro[4096];
 
 void object_section(long section, long name, long type, long flags, long offset, long size) {
@@ -33,6 +29,13 @@ void write_object(void) {
     for (long i = 0; i < fixes; ++i) {
         if (fix_kind[i] != 1) object_index[fix_target[i]] = -1;
     }
+    long entries = 0;
+    for (long i = 0; i < literal_size / 8; ++i) {
+        if (ro_target[i]) {
+            object_index[ro_target[i]] = -1;
+            ++entries;
+        }
+    }
     long symbols = 2;
     long first_global = 0;
     long strings = 1;
@@ -45,22 +48,22 @@ void write_object(void) {
             strings += (long)strlen(spelling[id]) + 1;
         }
     }
-    if (asm_entries && writable_size) diagnostic("mixed assembly and C data");
-    long section_count_out = asm_entries || writable_size ? 11 : 10;
+    long section_count_out = 10 + (entries != 0) + (writable_size != 0);
     long text_start = 64 + section_count_out * 64;
-    long alignment = asm_entries ? 4 : literal_alignment ? literal_alignment : 1;
+    long alignment = literal_alignment ? literal_alignment : 1;
     long rodata = aligned(text_start + pc, alignment);
     long data_alignment = writable_alignment > 8 ? writable_alignment : 8;
     long data = aligned(rodata + literal_size, data_alignment);
     long reloc = aligned(data + writable_size, 8);
     long pointers = reloc + fixes * 24;
-    long symtab = pointers + asm_entries * 24;
+    long symtab = pointers + entries * 24;
     long strtab = symtab + symbols * 24;
     long sections = strtab + strings;
     object_bytes = sections + (long)sizeof("\0.text\0.rodata\0.bss\0.rela.text\0.symtab\0.strtab\0.shstrtab\0.note.GNU-stack\0.tbss");
     long pointer_name = object_bytes - sections;
-    if (asm_entries) object_bytes += (long)sizeof(".rela.rodata");
     if (writable_size) object_bytes += (long)sizeof(".data");
+    long relocation_name = object_bytes - sections;
+    if (entries) object_bytes += (long)sizeof(".rela.rodata");
     object = scene_map((size_t)object_bytes);
     if (!object) diagnostic("cannot allocate object");
     object[0] = 127;
@@ -83,15 +86,18 @@ void write_object(void) {
         memcpy(object + sections + pointer_name, ".data", sizeof(".data"));
         memcpy(object + data, writable_data, (size_t)writable_size);
     }
-    if (asm_entries) {
-        object_section(10, pointer_name, 4, 0, pointers, asm_entries * 24);
-        table_info(10, 5, 2);
-        memcpy(object + sections + pointer_name, ".rela.rodata", sizeof(".rela.rodata"));
-        for (long i = 0; i < asm_entries; ++i) {
-            char *p = object + pointers + i * 24;
+    if (entries) {
+        long section = section_count_out - 1;
+        object_section(section, relocation_name, 4, 0, pointers, entries * 24);
+        table_info(section, 5, 2);
+        memcpy(object + sections + relocation_name, ".rela.rodata", sizeof(".rela.rodata"));
+        long next = 0;
+        for (long i = 0; i < literal_size / 8; ++i) {
+            if (!ro_target[i]) continue;
+            char *p = object + pointers + next++ * 24;
             little(p, 8, i * 8);
             little(p + 8, 4, 1); /* R_X86_64_64 */
-            little(p + 12, 4, object_index[asm_table[i]]);
+            little(p + 12, 4, object_index[ro_target[i]]);
         }
     }
     object_section(3, 15, 8, 3, reloc, zero_size);
