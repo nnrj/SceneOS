@@ -14,6 +14,8 @@
 _Static_assert(ADVANCE(PLUS_ONE(2)) == 7 && PLUS_ONE(PLUS_ONE(3)) == 5, "macro forwarding");
 _Static_assert(sizeof(unsigned long long) == 8 && _Alignof(long long int) == 8, "AMD64 integers");
 _Static_assert(1U << 5 >= 32 && 5 != 7 && (8 & 3) == 0, "constant precedence");
+_Static_assert(UINT8_C(255) == 255 && UINT16_C(0xff00) == 65280 &&
+    ~UINT8_C(0) < 0 && ~UINT16_C(1) < 0 && sizeof(UINT16_C(1)) == 4, "promoted small integer macros");
 static const uint64_t high_bit = UINT64_C(1) << 63;
 
 enum priority { LOW = 1, NORMAL, HIGH };

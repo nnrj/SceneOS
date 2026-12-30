@@ -148,7 +148,7 @@ for this build. With all listed output paths free, run
 and leaves `/data/kernel.elf` on disk. Boot files stay untouched. A failed
 command stops the script and leaves earlier successful objects in place.
 
-The script assembles seven objects, compiles 36 original C sources and runs
+The script assembles seven objects, compiles 38 original C sources and runs
 `cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 55 ordered
 input paths with `cat /share/sdk/kernel.rsp`. The linker accepts a mix of direct
 paths and lists under the [input limits](../api/runtime-linking.md).
@@ -192,6 +192,8 @@ cc -c /share/sdk/src/kernel/arch/x86_64/smp.c /data/smp.o -ffreestanding
 cc -c /share/sdk/src/kernel/core/parallel.c /data/parallel.o -ffreestanding
 cc -c /share/sdk/src/kernel/core/thread.c /data/thread.o -ffreestanding
 cc -c /share/sdk/src/kernel/arch/x86_64/context.c /data/ctxcore.o -ffreestanding
+cc -c /share/sdk/src/kernel/arch/x86_64/exceptions.c /data/idt.o -ffreestanding
+cc -c /share/sdk/src/kernel/arch/x86_64/interrupts.c /data/ints.o -ffreestanding
 ```
 
 This mode skips implicit user headers. Angle brackets first search
@@ -249,8 +251,9 @@ and absent from a default boot.
   no runtime imports.
 - The compiler accepts `volatile`, `_Bool` and three macros from `<stdbool.h>`.
   `<stdint.h>` supplies `UINT8_MAX`, `UINT16_MAX`, `UINT32_MAX`, `UINT64_MAX` and `UINTPTR_MAX`.
-  `UINT32_C` and `UINT64_C` accept one unsuffixed decimal or hexadecimal
-  integer token. The lexer supports `U`, `L`, `UL` and `LU` in either case
+  `UINT8_C`, `UINT16_C`, `UINT32_C` and `UINT64_C` accept one unsuffixed decimal or hexadecimal
+  integer token. The first two yield a promoted `int` on this target.
+  The lexer supports `U`, `L`, `UL` and `LU` in either case
   and the full unsigned 64-bit range. Named
   file-scope enums support sequential and explicit values from 0 through
   2147483647 using the arithmetic subset for array bounds. Bounds may use enumerators.
@@ -299,6 +302,9 @@ and absent from a default boot.
   reads CR0 and CR4. A single template writes both registers, executes `fninit`
   and runs `fxrstor64`. The C object is `ctxcore.o` and the stack switch assembly
   is `context.o`. Privileged instructions run only in kernel mode.
+  [Exception dispatch](../../../kernel/src/arch/x86_64/exceptions.c) reads fault addresses from CR2.
+  [Interrupt dispatch](../../../kernel/src/arch/x86_64/interrupts.c) uses `sti`, `cli` and RFLAGS templates.
+  The compiler imports the read-only assembly entry tables as data and individual stubs as functions.
   Other templates and constraints fail compilation.
 - Braced `switch` statements support top-level labels in the body, fallthrough,
   nesting, `break` and `continue` into an enclosing loop. Case constants use
@@ -395,8 +401,8 @@ overflow rejection and horizontal scroll. Link the kernel's `tsc.o` into the
 byte-sized boolean exchanges with adjacent sentinels, 32/64-bit integer atomics,
 compare failure writeback, add and subtract wraparound, atomic OR and bit scans
 at both widths. Check priority tables, clock corrections, saturation and timer rounding.
-Verify 125 compiler diagnostics and eight list failures.
-Inspect symbols and relocations in all 36 C objects, firmware signatures, read-only
+Verify 132 compiler diagnostics and eight list failures.
+Inspect symbols and relocations in all 38 C objects, firmware signatures, read-only
 TLS address and alignment, and zero-filled data. Later boots check monotonic progress,
 PCI ECAM, MADT discovery, IRQ registration and all requested CPUs online.
 For a second link mix multiple lists and direct paths, adding empty objects up
@@ -414,7 +420,7 @@ directories and 126-byte paths. `/data/full.cpi` must match that boot's
 archive exactly. The default runtime list omits optional kernel build inputs
 and test data from `/data/boot.cpi`. This runtime archive
 must match the independently generated host reference byte for byte.
-For boots three through thirteen, LLD links the guest C and assembly objects with
+For boots three through seventeen, LLD links the guest C and assembly objects with
 the original kernel tests. Keep test files with the same basenames as production
 sources. Check reservations, bitmap placement, aligned allocation, fragmentation,
 exhaustion and recovery. Boot four checks shared kernel branches, rollback,
@@ -434,10 +440,14 @@ legacy binaries, allocation rollback, image collisions and anonymous page isolat
 The process test checks the 512-byte starting image and the isolation of x87, MMX,
 XMM0 through XMM15, FS bases and GS selectors. Use [hardware acceleration](build-and-run.md)
 to require both SIMD exceptions.
-Boots fourteen through seventeen reuse the guest's `bin/scene-kernel-native.elf` and
+The breakpoint test builds `idtist.o` with `-D SCENEOS_EXCEPTION_SELF_TEST` and checks
+vector 3 on IST4. With the ordinary `idt.o`, check addresses, access and privilege
+for a kernel page fault and a thread guard fault. Build `intspic.o` with
+`-D SCENEOS_FORCE_PIC` to check preemption and input wakeups with the PIC and PIT.
+Boots eighteen through twenty-one reuse the guest's `bin/scene-kernel-native.elf` and
 `bin/initramfs-native.cpio`. Remove the Q35 HPET and check the TSC frequency
 against the PIT measurement. Restore HPET and check for a stable clock.
 Both boots test COM1 IRQ4 input, pipes and shell respawn. Then exercise
 windows, Terminal, pinyin and Chinese FAT32 paths with PS/2 and USB input
-separately. The remaining 36 kernel C objects, some programs and the outer
+separately. The remaining 34 kernel C objects, some programs and the outer
 boot media still require host tools.

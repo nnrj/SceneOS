@@ -130,7 +130,7 @@ cc -static /data/sh.elf /data/start.o /data/shell.o /data/libc.o /data/strings.o
 成功时终端打印 `Linked SceneOS kernel ELF`。产物是 `/data/kernel.elf`，
 不会改写当前启动文件。任一命令失败都会停止，已成功写出的目标文件保留。
 
-脚本汇编 7 个目标，直接编译 36 份原始 C 源码，最后执行
+脚本汇编 7 个目标，直接编译 38 份原始 C 源码，最后执行
 `cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`。可用 `cat /share/sdk/kernel.rsp`
 查看 55 个有序输入路径。直接文件名和清单可以混用，详见[链接限制](../api/runtime-linking.md)。
 在空盘上单独试编 C 源码可用以下命令。再次运行完整脚本前需腾出这些输出路径。
@@ -172,6 +172,8 @@ cc -c /share/sdk/src/kernel/arch/x86_64/smp.c /data/smp.o -ffreestanding
 cc -c /share/sdk/src/kernel/core/parallel.c /data/parallel.o -ffreestanding
 cc -c /share/sdk/src/kernel/core/thread.c /data/thread.o -ffreestanding
 cc -c /share/sdk/src/kernel/arch/x86_64/context.c /data/ctxcore.o -ffreestanding
+cc -c /share/sdk/src/kernel/arch/x86_64/exceptions.c /data/idt.o -ffreestanding
+cc -c /share/sdk/src/kernel/arch/x86_64/interrupts.c /data/ints.o -ffreestanding
 ```
 
 该模式不预载用户态声明。尖括号先搜索 `/share/sdk/kernel/include/`，
@@ -214,7 +216,8 @@ cc -c /share/sdk/src/kernel/arch/x86_64/context.c /data/ctxcore.o -ffreestanding
   含入口文件的嵌套深度最多为 12。私有头中的声明不提供运行库导入。
 - 支持 `volatile` 限定符、`_Bool` 和 `<stdbool.h>` 的三个宏。
   `<stdint.h>` 提供 `UINT8_MAX`、`UINT16_MAX`、`UINT32_MAX`、`UINT64_MAX` 和 `UINTPTR_MAX`。
-  `UINT32_C` 和 `UINT64_C` 接收单个无后缀十进制或十六进制整数。
+  `UINT8_C`、`UINT16_C`、`UINT32_C` 和 `UINT64_C` 接收单个无后缀十进制或十六进制整数。
+  前两种在目标平台按整数提升规则产生 `int`。
   支持 `U`、`L`、`UL` 和 `LU` 后缀及其小写形式，可表示完整 64 位无符号范围。
   文件级具名枚举支持隐式递增和显式值，常量表达式沿用数组长度的算术子集，
   允许 0 到 2147483647，枚举常量也可用于数组长度。
@@ -246,6 +249,9 @@ cc -c /share/sdk/src/kernel/arch/x86_64/context.c /data/ctxcore.o -ffreestanding
   [页表管理](../../../kernel/src/arch/x86_64/paging.c)还使用读写 CR3 和 `invlpg` 的 64 位模板。
   [上下文初始化](../../../kernel/src/arch/x86_64/context.c)读回 CR0、CR4，并用组合模板
   写入两个控制寄存器、执行 `fninit` 与 `fxrstor64`。C 目标为 `ctxcore.o`，切栈汇编为 `context.o`。
+  [异常分发](../../../kernel/src/arch/x86_64/exceptions.c)用 CR2 取得缺页地址。
+  [中断分发](../../../kernel/src/arch/x86_64/interrupts.c)使用 `sti`、`cli` 和读取 RFLAGS 的模板。
+  只读汇编入口表作为外部数据导入，单个入口按函数引用。
   这些特权指令只在内核执行。其他模板和约束拒绝。
 - `switch` 需要花括号，标签放在该块的顶层，支持贯穿、嵌套、`break` 与外层循环的 `continue`。
   `case` 使用数组长度的常量表达式子集，也允许在前面写负号。
@@ -312,7 +318,7 @@ Shell 的两个 C 库和[内存汇编例程](../../../common/arch/x86_64/memory.
 将同一份 `tsc.o` 链入[计时测试](../../../user/compiler/tests/timing.c)，检查 CPUID、计数器、
 单字节布尔交换与相邻字节、32/64 位整数原子操作、比较失败回写、加减回绕、原子按位或、
 两种位宽的首尾零位计数、调度优先级表、时间校正、换算饱和和本地定时器舍入。
-检查 125 个编译错误和 8 组错误清单。宿主核对 36 个 C 目标的符号、重定位、
+检查 132 个编译错误和 8 组错误清单。宿主核对 38 个 C 目标的符号、重定位、
 固件签名、只读 TLS 地址常量及其对齐和零填充区。后续启动检查单调时钟推进、
 PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和多份清单，加空目标至 128 个，
 保留空节引入的对齐填充。两种输入顺序都按各自的完整清单验收。
@@ -325,7 +331,7 @@ PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和�
 和 126 字节路径。`/data/full.cpi` 必须逐字节还原第二次启动的原始归档。
 另用默认运行清单生成 `/data/boot.cpi`，不携带可选的内核编译输入和测试数据。
 完整 newc 归档须与宿主独立生成的参照逐字节一致。
-第三至十三次启动由 LLD 用机内目标链接内核测试代码，保留同名的测试源文件。
+第三至十七次启动由 LLD 用机内目标链接内核测试代码，保留同名的测试源文件。
 先检查物理页保留、位图选址、对齐连续分配、碎片、耗尽与回收。第四次检查私有页表创建、
 共享分支同步、失败回滚、跨页复制和抢占。地址空间及程序测试各自用机内编译器重新编译
 `paging.c`，分别指定 `-D SCENEOS_SPACE_SELF_TEST` 和 `-D SCENEOS_PROGRAM_SELF_TEST`。
@@ -337,8 +343,11 @@ PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和�
 用机内编译的 ELF 加载器和私有区域代码检查 TLS 保护页、旧程序、分配回滚、映像冲突及匿名页隔离。
 进程测试核对 512 字节初始浮点映像、x87、MMX、XMM0 至 XMM15、FS 基址与 GS 选择子隔离。
 在支持硬件虚拟化的环境可[严格检查两种 SIMD 异常](build-and-run.md)。
-第十四至十七次启动直接使用机内
+断点测试使用 `-D SCENEOS_EXCEPTION_SELF_TEST` 构建 `idtist.o`，检查向量 3 切换到 IST4。
+用普通 `idt.o` 验证内核缺页和线程保护页写入的故障地址、访问类型和权限。
+另用 `-D SCENEOS_FORCE_PIC` 构建 `intspic.o`，检查 PIC 与 PIT 下的抢占和输入唤醒。
+第十八至二十一次启动直接使用机内
 `bin/scene-kernel-native.elf` 和 `bin/initramfs-native.cpio`。先移除 Q35 的 HPET，
 核对 TSC 频率与 PIT 实测值一致，再恢复 HPET。两次均检查 COM1 IRQ4 输入、管道和
 Shell 重启。最后分别用 PS/2 和 USB 键鼠验收窗口、终端、拼音和 FAT32 中文路径。
-其余 36 个内核 C 目标、部分程序和外层介质仍需宿主。
+其余 34 个内核 C 目标、部分程序和外层介质仍需宿主。

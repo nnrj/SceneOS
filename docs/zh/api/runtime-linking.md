@@ -127,6 +127,12 @@ C 输入中的双引号包含以当前源文件为基准，私有声明不授予
 调用者须提供 16 字节对齐的 512 字节浮点状态。机内目标的 `initial_fx` 位于只读区，
 偏移 0 的 x87 控制字为 `0x037f`，偏移 24 的 MXCSR 为 `0x1f80`，其他字节为零。
 
+[异常分发](../../../kernel/src/arch/x86_64/exceptions.c)读取 CR2 的约束与读取 CR3 一致。
+[中断控制](../../../kernel/src/arch/x86_64/interrupts.c)使用带 `"memory"` 声明的 `cli`、`sti`、
+`pushfq; popq %0` 和 `pushfq; popq %0; cli`。后两种以 `=r` 写入 64 位整数左值。
+保存并关中断时，RAX 接收关中断之前的 RFLAGS，恢复时按保存的 IF 位选择开关中断。
+异常、IRQ 和 MSI 入口表通过 `R_X86_64_PC32` 引用汇编定义的只读数据。
+
 `cc -kernel` 使用独立的[内核静态链接](../../../user/compiler/kernel.c)路径。
 命令行可给 13 个输入参数，每项可以是单个文件或 `@清单`。
 按原位展开，直接目标和 System V `ar` 成员合计最多 128 份。

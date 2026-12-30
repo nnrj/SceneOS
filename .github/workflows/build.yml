@@ -385,10 +385,10 @@ jobs:
       - name: Check aligned objects and sparse initializers against Clang
         run: clang -target x86_64-unknown-none-elf -ffreestanding -Iinclude -Iuser/include -fsyntax-only -Wall -Wextra -Werror -Wno-unevaluated-expression user/compiler/tests/layout.c
 
-      - name: Check native paging, thread contexts, process isolation, SMP, ELF and input on virtio-blk
+      - name: Check guest IDT, exception stacks, PIC preemption, process isolation and SMP on virtio-blk
         run: python3 tools/scenectl.py smoke --toolchain --virtio-disk --timeout 480
 
-      - name: Check native page table rollback, AP dispatch and preempted SIMD state on AHCI
+      - name: Check guest page faults, interrupt dispatch, AP scheduling and preempted SIMD state on AHCI
         run: python3 tools/scenectl.py smoke --preset release --toolchain --cpus 2 --lapic-scheduler --ahci-disk --timeout 480
 
       - name: Verify the ABI, historical binaries, TLS, RELRO, dynamic dependencies and pipelines

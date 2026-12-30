@@ -54,7 +54,8 @@ long integer_macro(long p, long end, long bits) {
     } else {
         while (p < end && digit(raw[p])) append_source(raw[p++]);
     }
-    append_source('U');
+    /* uint_least8_t and uint_least16_t promote to signed int on AMD64. */
+    if (bits >= 32) append_source('U');
     if (bits == 64) append_source('L');
     append_source(' ');
     p = blanks(p, end);
@@ -176,7 +177,9 @@ void target_macro(char *name, char *replacement) {
     long id = intern(name, (long)strlen(name));
     if (definition[id]) diagnostic("target macro already defined");
     if (!replacement) {
-        definition[id] = !strcmp(name, "UINT32_C") ? -32 : -64;
+        if (!strcmp(name, "UINT8_C")) definition[id] = -8;
+        else if (!strcmp(name, "UINT16_C")) definition[id] = -16;
+        else definition[id] = !strcmp(name, "UINT32_C") ? -32 : -64;
         return;
     }
     long n = (long)strlen(replacement);
@@ -261,6 +264,8 @@ void include_file(long p, long end) {
     }
     if (!strcmp(path + 19, "stdint.h")) {
         if (!stdint_seen) {
+            target_macro("UINT8_C", 0);
+            target_macro("UINT16_C", 0);
             target_macro("UINT32_C", 0);
             target_macro("UINT64_C", 0);
             target_macro("UINT64_MAX", "18446744073709551615UL");

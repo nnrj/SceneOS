@@ -55,6 +55,8 @@ KERNEL_C = {
     "parallel.c": ("kernel/core/parallel.c", "PARALLEL.O", "kernel/src/core/parallel.c"),
     "thread.c": ("kernel/core/thread.c", "THREAD.O", "kernel/src/core/thread.c"),
     "context.c": ("kernel/arch/x86_64/context.c", "CTXCORE.O", "kernel/src/arch/x86_64/context.c"),
+    "exceptions.c": ("kernel/arch/x86_64/exceptions.c", "IDT.O", "kernel/src/arch/x86_64/exceptions.c"),
+    "interrupts.c": ("kernel/arch/x86_64/interrupts.c", "INTS.O", "kernel/src/arch/x86_64/interrupts.c"),
 }
 
 
@@ -500,7 +502,8 @@ def kernel_sdk(build: Path) -> dict[str, bytes]:
         result[f"share/sdk/{header}"] = (ROOT.parent / header).read_bytes()
     for header in ("memory/guard.h", "memory/space_internal.h", "arch/x86_64/cpuid.h",
                    "arch/x86_64/smp.h", "arch/x86_64/apic.h", "tests/address_space.h", "tests/smp.h",
-                   "core/clock_internal.h", "core/thread_internal.h", "core/thread_private.h",
+                   "arch/x86_64/user.h", "core/process_internal.h", "core/clock_internal.h",
+                   "core/thread_internal.h", "core/thread_private.h",
                    "core/local_timer_math.h", "core/local_timer_internal.h"):
         result[f"share/sdk/src/kernel/{header}"] = (ROOT.parent / "kernel/src" / header).read_bytes()
     for header in ("guard.h", "slab_internal.h", "regions.h"):
@@ -625,6 +628,8 @@ TEST_OBJECTS = {
     "programs": ("paging.c", "PTPROG.O"),
     "address-space": ("paging.c", "PTSPACE.O"),
     "smp": ("thread.c", "THRSMP.O"),
+    "exception": ("exceptions.c", "IDTIST.O"),
+    "pic": ("interrupts.c", "INTSPIC.O"),
 }
 
 
@@ -645,6 +650,18 @@ def check_instructions(code: bytes, symbols: list, source: str, key: str) -> Non
         "parallel.c": {
             b"\xf0\x0f\xb1\x39": [b"scene_parallel_dispatch"],  # LOCK CMPXCHG
             b"\x59\x87\x01\x89\xc0": [b"scene_parallel_collect"],
+        },
+        "exceptions.c": {
+            b"\x0f\x20\xd0": [b"scene_arch_exception_dispatch"] * 2,
+            # Only the focused breakpoint test assigns a gate to IST4.
+            bytes.fromhex("48 b8 04 00 00 00 00 00 00 00 48 0f b6 c0 59 88 01"):
+                [b"scene_arch_exceptions_init"] if key == TEST_OBJECTS["exception"][1] else [],
+        },
+        "interrupts.c": {
+            b"\xfb\x31\xc0\xc9\xc3": [b"scene_arch_interrupts_enable"],
+            b"\xfa\x31\xc0\xc9\xc3": [b"scene_arch_interrupts_disable"],
+            b"\x9c\x58\xfa\x59\x48\x89\x01": [b"scene_arch_interrupts_save"],
+            b"\x9c\x58\x59\x48\x89\x01": [b"scene_arch_interrupts_enabled"],
         },
         "context.c": {
             b"\x0f\x20\xc0": [b"scene_arch_context_init"] * 2,
@@ -849,6 +866,30 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
              b"release_frame", b"allocate_zeroed", b"index_at", b"find_clone", b"clone_table", b"mirror_kernel_link",
              b"map_page", b"map_new_page", b"empty_table", b"unmap_page", b"translate_page", b"find_space",
              b"free_private_tables", b"copy_range"}),
+        "exceptions.c": (
+            {b"scene_arch_exceptions_init", b"scene_arch_idt_load", b"scene_arch_idt_set_gate",
+             b"scene_arch_exception_dispatch"},
+            {b"scene_arch_halt_forever", b"scene_arch_ist_index", b"scene_arch_kernel_stack_top",
+             b"scene_log_line", b"scene_log_hex", b"scene_log_u64", b"scene_process_fault",
+             b"scene_thread_user_affinity", b"scene_thread_user_service", b"scene_syscall_stub",
+             b"scene_arch_load_idt"}, set()),
+        "interrupts.c": (
+            {b"scene_arch_message_attach", b"scene_arch_message_detach", b"scene_arch_irq_enable",
+             b"scene_arch_irq_disable", b"scene_arch_interrupts_save", b"scene_arch_interrupts_restore",
+             b"scene_arch_interrupts_enabled", b"scene_arch_interrupts_init", b"scene_arch_interrupts_activate_apic",
+             b"scene_arch_interrupt_controller", b"scene_arch_local_apic_id", b"scene_arch_timer_gsi",
+             b"scene_arch_interrupts_enable", b"scene_arch_interrupts_disable", b"scene_arch_interrupt_dispatch"},
+            {b"scene_arch_apic_init", b"scene_arch_apic_disable_for_pic", b"scene_arch_apic_set_irq",
+             b"scene_arch_apic_eoi", b"scene_arch_apic_ready", b"scene_arch_apic_id", b"scene_arch_apic_timer_gsi",
+             b"scene_local_timer_on_interrupt", b"scene_local_timer_after_eoi", b"scene_local_timer_accept_pit",
+             b"scene_cpu_current", b"scene_parallel_tick", b"scene_parallel_collect", b"scene_parallel_watchdog",
+             b"scene_thread_on_wait_ipi", b"scene_thread_on_wait_tick", b"scene_thread_on_timer_return",
+             b"scene_thread_user_cpus", b"scene_thread_user_affinity", b"scene_thread_user_service",
+             b"scene_thread_user_return", b"scene_process_fault", b"scene_process_authorized", b"scene_syscall_local",
+             b"scene_syscall", b"scene_arch_poll_invalidation", b"scene_arch_job_pending", b"scene_clock_monotonic_ns",
+             b"scene_arch_kernel_stack_top", b"scene_panic", b"scene_arch_idt_set_gate", b"scene_irq_dispatch",
+             b"scene_apic_spurious_stub", b"scene_local_timer_stub", b"scene_tlb_stub", b"scene_work_stub"},
+            {b"write_port8", b"io_wait", b"write_masks", b"remap_pic", b"end_of_interrupt"}),
         "context.c": (
             {b"scene_arch_context_init", b"scene_arch_context_prepare", b"scene_arch_context_switch"},
             {b"scene_arch_interrupts_enabled", b"scene_arch_select_kernel_stack", b"memcpy", b"scene_arch_swap_stacks"},
@@ -929,7 +970,16 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
     }
     if test == "smp":
         expected["thread.c"][1].add(b"scene_test_wait_gap")
+    if test == "pic":
+        expected["interrupts.c"][1].remove(b"scene_arch_apic_init")
+    # The assembly entry tables are imported as objects, unlike the individual stubs.
+    external_data = {
+        "exceptions.c": {b"scene_exception_stubs"},
+        "interrupts.c": {b"scene_interrupt_stubs", b"scene_message_stubs"},
+    }
     globals_by_unit = {
+        "exceptions.c": {b"interrupt_descriptor_table": 0},
+        "interrupts.c": {b"messages": 0},
         "hpet.c": {b"hpet_base": 0, b"hpet_frequency_hz": 8, b"hpet_ready": 16},
         "irq.c": {b"registrations": 0, b"registration_count": 256},
         "ps2_keyboard.c": {b"decoder": 0, b"leds": 120, b"received_scancodes": 136, b"initialized": 144},
@@ -975,11 +1025,16 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
         "physical.c": ({b"early": 0, b"early_count": 1024}, struct.pack("<QQ1008xQ", 0, 256, 1)),
         "paging.c": (paging_data, paging_image),
         "smp.c": ({b"online": 0}, struct.pack("<Q", 1)),
+        "interrupts.c": ({b"interrupt_mask": 0}, struct.pack("<H", 0xffff)),
     }
     # Most final variables occupy one rounded scalar slot. These units
     # instead end with arrays or records whose full extent is required.
-    bss_sizes = {"console.c": 12400, "guard.c": 48, "slab.c": 16, "input.c": 3768, "paging.c": 24712}
+    bss_sizes = {"console.c": 12400, "guard.c": 48, "slab.c": 16, "input.c": 3768, "paging.c": 24712,
+                 "exceptions.c": 4096, "interrupts.c": 512}
     local_export_calls = {
+        "exceptions.c": {b"scene_arch_idt_load", b"scene_arch_idt_set_gate"},
+        "interrupts.c": {b"scene_arch_interrupts_save", b"scene_arch_interrupts_restore",
+                         b"scene_arch_local_apic_id", b"scene_arch_interrupts_enable", b"scene_arch_interrupts_disable"},
         "madt.c": {b"madt_locate"},
         "key_state.c": {b"key_modifiers"},
         "ps2_controller.c": {b"scene_ps2_device_read", b"scene_ps2_status", b"scene_ps2_read_data"},
@@ -1009,6 +1064,12 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
     }
     constants = {
         "acpi.c": b"RSD PTR \0XSDT\0RSDT\0",
+        "exceptions.c": (b"\0[EXCEPTION] processor exception\0Vector: \0Error code: \0Instruction pointer: \0Flags: \0"
+                         b"IST index: \0Fault address: \0Page fault cause: protection violation\0"
+                         b"Page fault cause: non-present page\0Page fault access: write\0Page fault access: read\0"
+                         b"Page fault privilege: user\0Page fault privilege: supervisor\0"),
+        "interrupts.c": (b"Local APIC + IOAPIC\0" b"8259A PIC\0Invalid hardware user frame\0"
+                         b"System call outside a user process\0"),
         "hpet.c": b"HPET\0",
         "madt.c": b"APIC\0",
         "ps2_keyboard_protocol.c": bytes.fromhex("e1 1d 45 e1 9d c5"),
@@ -1048,6 +1109,7 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
         tls_size = struct.unpack_from("<Q", raw, 64 + 9 * 64 + 32)[0]
         exports, imports, private = expected[source]
         variables = globals_by_unit.get(source, {})
+        tables = external_data.get(source, set())
         strings = constants.get(source, b"")
         readonly, prefix, required_align, references = readonly_data.get(source, ({}, b"", 1, set()))
         alignment = struct.unpack_from("<Q", raw, 64 + 2 * 64 + 48)[0]
@@ -1061,15 +1123,16 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
             callees.remove(b"scene_local_timer_one_shot_count")
         calls = {(4, n) for n in callees}
         expected_bss = bss_sizes.get(source, max(variables.values(), default=-8) + 8)
-        data = {(2, n) for n in variables.keys() | writable.keys() | readonly.keys()}
+        data = {(2, n) for n in variables.keys() | writable.keys() | readonly.keys() | tables}
         if (not code or literals != prefix + strings or alignment != required_align or
                 bss != expected_bss or tls_size or
                 symbols[:2] != [(b"", 0, 0, 0), (b"", 3, 2, 0)] or
-                len(symbols) != 2 + sum(map(len, (exports, imports, private, variables, writable, readonly))) or
+                len(symbols) != 2 + sum(map(len, (exports, imports, private, variables, writable, readonly, tables))) or
                 any(off >= len(code) for _, _, sec, off in symbols if sec == 1) or
                 {n for n, binding, sec, _ in symbols if (binding, sec) == (18, 1)} != exports or
                 {n for n, binding, sec, _ in symbols if (binding, sec) == (2, 1)} != private or
                 {n for n, binding, sec, _ in symbols if (binding, sec) == (18, 0)} != imports or
+                {n for n, binding, sec, _ in symbols if (binding, sec) == (17, 0)} != tables or
                 {n: off for n, binding, sec, off in symbols if (binding, sec) == (1, 2)} != readonly or
                 {n: off for n, binding, sec, off in symbols if (binding, sec) == (1, 3)} != variables or
                 {n: off for n, binding, sec, off in symbols if (binding, sec) == (1, 10)} != writable or

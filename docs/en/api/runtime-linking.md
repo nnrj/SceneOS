@@ -174,6 +174,14 @@ The caller must supply a 16-byte-aligned 512-byte state image. The read-only
 `initial_fx` image has x87 control word `0x037f` at offset zero, MXCSR `0x1f80`
 at offset 24 and zeros elsewhere.
 
+[Exception dispatch](../../../kernel/src/arch/x86_64/exceptions.c) reads CR2 with the same constraints as CR3.
+[Interrupt control](../../../kernel/src/arch/x86_64/interrupts.c) accepts `cli`, `sti`,
+`pushfq; popq %0` and `pushfq; popq %0; cli` with a `"memory"` clobber. The last
+two use `=r` and a 64-bit integer lvalue. The save sequence reads RFLAGS into RAX
+before clearing IF. Restore uses the saved IF bit to enable or disable interrupts.
+The exception, IRQ and MSI entry tables use `R_X86_64_PC32` references to read-only
+data defined in assembly.
+
 The separate [static kernel linker](../../../user/compiler/kernel.c) accepts
 up to 13 arguments after `cc -kernel OUTPUT`. Each is a file or an `@LIST`
 expanded in place. The total limit is 128 objects including System V `ar` members.

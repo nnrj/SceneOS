@@ -518,7 +518,7 @@ void read_cycles(void) {
 /* The compiler emits memory operations in source order. Use RAX for
  * the 64-bit register operand and require the original memory clobber
  * on control register writes and TLB invalidations. */
-void read_control(long reg) {
+void register_output64(void) {
     need(':');
     if (!asm_string("=r")) diagnostic("expected register output");
     need('(');
@@ -526,9 +526,30 @@ void read_control(long reg) {
     if (t != -7 && t != -3) diagnostic("expected 64-bit output");
     need(')');
     push_value();
+}
+
+void read_control(long reg) {
+    register_output64();
     pair(0x0f, 0x20);
     emit(0xc0 + reg * 8); /* mov rax, crN */
-    store_at(-t);
+    store_at(7);
+}
+
+void read_flags(long disable) {
+    register_output64();
+    need(':');
+    need(':');
+    if (!asm_string("memory")) diagnostic("expected memory clobber");
+    pair(0x9c, 0x58); /* pushfq; pop rax */
+    if (disable) emit(0xfa);
+    store_at(7);
+}
+
+void asm_memory_only(void) {
+    need(':');
+    need(':');
+    need(':');
+    if (!asm_string("memory")) diagnostic("expected memory clobber");
 }
 
 /* Evaluate the two control words and the address of the FXSAVE64 image
@@ -585,6 +606,7 @@ void inline_statement(void) {
     if (!freestanding || !keyword("volatile")) diagnostic("expected freestanding volatile asm");
     need('(');
     if (asm_string("mov %%cr0, %0")) read_control(0);
+    else if (asm_string("mov %%cr2, %0")) read_control(2);
     else if (asm_string("mov %%cr3, %0")) read_control(3);
     else if (asm_string("mov %%cr4, %0")) read_control(4);
     else if (asm_string("mov %0, %%cr0; mov %1, %%cr4; fninit; fxrstor64 (%2)")) restore_initial_fx();
@@ -592,11 +614,16 @@ void inline_statement(void) {
     else if (asm_string("invlpg (%0)")) page_control(1);
     else if (asm_string("cpuid")) read_cpu_fields();
     else if (asm_string("lfence; rdtsc; lfence")) read_cycles();
-    else if (asm_string("sfence")) {
-        need(':');
-        need(':');
-        need(':');
-        if (!asm_string("memory")) diagnostic("expected memory clobber");
+    else if (asm_string("pushfq; popq %0")) read_flags(0);
+    else if (asm_string("pushfq; popq %0; cli")) read_flags(1);
+    else if (asm_string("cli")) {
+        asm_memory_only();
+        emit(0xfa);
+    } else if (asm_string("sti")) {
+        asm_memory_only();
+        emit(0xfb);
+    } else if (asm_string("sfence")) {
+        asm_memory_only();
         pair(0x0f, 0xae);
         emit(0xf8);
     } else if (asm_string("pause")) {

@@ -1202,8 +1202,10 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                 process.stdin.close()
     elif (arguments.toolchain or arguments.packages or arguments.files or arguments.shell or
           getattr(arguments, "native_tests", False)):
-        # Instrumented kernels continue to the desktop. Other tests exit
-        # init after flushing changes. Require the idle wakeup in both cases.
+        # A fault test halts after printing the report. Wait for the last
+        # line so stopping the VM cannot truncate the expected diagnosis.
+        fault_end = (b"IST index: 4" if arguments.exception else
+                     b"Page fault privilege: supervisor" if arguments.page_fault or arguments.thread_guard else None)
         finished = b"Desktop ready" if getattr(arguments, "native_tests", False) else b"Init process reaped"
         with subprocess.Popen(command, cwd=ROOT) as process:
             try:
@@ -1211,9 +1213,9 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                 while process.poll() is None and time.monotonic() < deadline:
                     if serial_log.is_file():
                         log = serial_log.read_bytes()
-                        if (b"[PANIC]" in log or b"[EXCEPTION]" in log or
-                                (finished in log and
-                                 b"BSP idle interrupt wakeup: verified" in log)):
+                        if (b"[PANIC]" in log or
+                                (b"[EXCEPTION]" in log and (not fault_end or fault_end in log)) or
+                                (finished in log and b"BSP idle interrupt wakeup: verified" in log)):
                             break
                     time.sleep(0.1)
             finally:
@@ -2033,8 +2035,10 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         # These instrumentation builds keep the normal guest objects but
         # require a fresh LLD link with the original CMake test harnesses.
         for label in ("physical", "address-space", "heap", "threads", "thread-preempt",
-                      "thread-idle", "smp", "process", "programs", "thread-wait", "text-input"):
-            stress = parser().parse_args(["smoke", "--preset", arguments.preset, "--" + label,
+                      "thread-idle", "smp", "process", "programs", "thread-wait", "text-input",
+                      "exception", "page-fault", "thread-guard", "pic"):
+            flags = ["--pic", "--thread-preempt"] if label == "pic" else ["--" + label]
+            stress = parser().parse_args(["smoke", "--preset", arguments.preset, *flags,
                                           "--cpus", str(max(4, arguments.cpus) if label == "smp" else arguments.cpus),
                                           "--timeout", str(arguments.timeout)])
             stress.disk = arguments.disk
@@ -2045,8 +2049,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             stress.rebuilt = programs
             stress.kernel_asm = units
             stress.relinker = linker
-            # Only use the guest's instrumented paging or thread object
-            # for the test that requires its fault or wakeup hooks.
+            # Match the guest C configuration to the selected CMake test.
             stress.kernel_c = (toolchain_check.kernel_c_objects(after, test=label)
                                if label in toolchain_check.TEST_OBJECTS else native_c)
             stress.native_tests = True

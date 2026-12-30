@@ -229,6 +229,11 @@ and the [stack switch](../../../kernel/src/arch/x86_64/context.asm). The C sourc
 uses `offsetof` to check the assembly offsets of the saved stack pointer,
 floating-point state, FS and GS. Each new thread receives a copy of the read-only
 512-byte initial image. Each switch saves and restores floating-point state eagerly.
+The guest-built [exception](../../../kernel/src/arch/x86_64/exceptions.c) and
+[interrupt](../../../kernel/src/arch/x86_64/interrupts.c) handlers read the assembly
+tables for exceptions, IRQs and message interrupts. All CPUs share the IDT. On a
+user page fault the faulting CPU reads CR2 before handing the frame to the
+process service CPU. Ordinary boots retain APIC initialization and the 8259A PIC fallback.
 The [kernel linker](../../../user/compiler/kernel.c) reads an
 ordered list of these objects, guest assembly and the remaining host objects.
 It groups input snapshots in shared allocations and uses the same bytes in both

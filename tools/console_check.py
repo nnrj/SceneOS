@@ -138,6 +138,10 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
                   "Compiled relocatable ELF")
         check("cc -c /share/sdk/src/kernel/core/thread.c /data/thrsmp.o -ffreestanding -D SCENEOS_SMP_SELF_TEST\r",
               "Compiled relocatable ELF")
+        for source, output, macro in (("exceptions", "idtist", "SCENEOS_EXCEPTION_SELF_TEST"),
+                                      ("interrupts", "intspic", "SCENEOS_FORCE_PIC")):
+            check(f"cc -c /share/sdk/src/kernel/arch/x86_64/{source}.c /data/{output}.o -ffreestanding -D {macro}\r",
+                  "Compiled relocatable ELF")
         check("cc -c /share/sdk/src/kernel/spans.c /data/spans.o -ffreestanding\r", "Compiled relocatable ELF")
         check("cc -o /data/spans.spk spans 1 /data/spans.o /data/ranges.o "
               "/data/mem.o /data/memory.o /data/utf8.o /data/frame.o /data/acpi.o\r", "Compiled native package")
@@ -241,6 +245,13 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
             ('void f(long x){__asm__ volatile ("lfence; rdtsc; lfence" : "=a"(x));}', "expected 32-bit output"),
             ('void f(int x){__asm__ volatile ("mov %%cr3, %0":"=r"(x));}', "expected 64-bit output"),
             ('void f(int x){__asm__ volatile ("mov %%cr0, %0":"=r"(x));}', "expected 64-bit output"),
+            ('void f(int x){__asm__ volatile ("mov %%cr2, %0":"=r"(x));}', "expected 64-bit output"),
+            ('void f(int x){__asm__ volatile ("pushfq; popq %0":"=r"(x)::"memory");}', "expected 64-bit output"),
+            ('void f(long x){__asm__ volatile ("pushfq; popq %0; cli":"=r"(x)::"cc");}', "expected memory clobber"),
+            ('void f(void){__asm__ volatile ("sti" ::: "cc");}', "expected memory clobber"),
+            ('void f(void){__asm__ volatile ("cli" ::: "cc");}', "expected memory clobber"),
+            ('#include <stdint.h>\nint x=UINT16_C(12U);', "invalid integer macro"),
+            ('#include <stdint.h>\nint x=UINT8_C(3 + 4);', "invalid integer macro"),
             ('void f(long x){__asm__ volatile ("mov %%cr4, %0":"=d"(x));}', "expected register output"),
             ('void f(long x){__asm__ volatile ("mov %0, %%cr0; mov %1, %%cr4; fninit; fxrstor64 (%2)"'
              '::"r"(x),"r"(x),"r"(x):"memory");}', "expected FX byte pointer"),

@@ -1754,6 +1754,21 @@ python tools/scenectl.py smoke --mouse --timeout 10
   最后四次机内产物普通启动覆盖双时钟、COM1、PS/2 和 USB 桌面。
 - 接续异常与中断分发，保留普通入口表、用户态故障处理、原版驱动和测试变体的边界。
 
+## 2026-12-31 机内构建异常和中断分发
+
+- 机内编译 `exceptions.c` 和 `interrupts.c`，接入原始异常、IRQ 与消息中断入口表。
+  普通内核为 38/72 个机内 C 目标、7 个机内汇编目标及 34 个宿主 C 目标，清单仍为 55 项。
+  编译器支持读 CR2、保存 RFLAGS 并关中断、开关中断及按目标整数提升的 `UINT8_C` 和 `UINT16_C`。
+- `build/verify/vgl-20261230/idt-seed1.log` 和 `idt-stress1.log` 通过。初代和两套自举的
+  38 个普通及 5 个专项目标逐字节一致。误用普通目标替代任意专项目标都被拒绝。
+  `IDTIST.O` 仅给断点测试设置 IST4，`INTSPIC.O` 仅在强制 PIC 时禁用 APIC 初始化。
+  普通 `IDT.O` 验证内核缺页和线程保护页的地址、写入类型和权限。异常测试等完整报告再退出。
+- `idt-dev1.log`、`idt-rel1.log` 各 132 组编译诊断和 21 次启动，含 15 次 LLD 专项。
+  8259A PIC 回退用 PIT 抢占和键盘唤醒。四核无 HPET 检查远程失效与抢占。Dev 使用 virtio-blk
+  和 TCG，两种 SIMD 异常沿用已知告警。双核 LAPIC AHCI Release 的进程测试用 WHPX 严格通过。
+  COM1 双时钟、PS/2 和 USB 桌面均使用机内内核和归档。Linux CI 和 KVM 未运行。
+- 接续 APIC 和每核描述符，需支持 MSR、读写 EAX 的 CPUID 模板和二维数组。
+
 ## 建议下一步
 
 交互目标已达到。M1 初版完成，保留 M2 及以后未完项，并发审计随新模块持续更新。
