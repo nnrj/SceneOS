@@ -32,12 +32,44 @@ typedef struct large (*six_fn)(int, int, int, int, int, uint64_t);
 #ifdef __clang__
 #define WIDE host_wide
 #define SIX host_six
+#define RECORDS host_records
 #else
 #define WIDE guest_wide
 #define SIX guest_six
+#define RECORDS guest_records
 #endif
 
 struct probe { _Alignas(16) int value; };
+struct aligned_pair { _Alignas(16) uint64_t first; uint64_t second; };
+typedef struct large (*records_fn)(struct two_words, int, struct probe, struct two_words, int,
+                                   struct odd, struct aligned_pair, struct large, int);
+
+/* RDI is the result pointer. The second pair needs two registers with
+ * only R9 left, so the pair must spill and the following int gets R9.
+ * The five-byte packed argument then leaves a gap before aligned_pair. */
+struct large RECORDS(struct two_words a, int b, struct probe c, struct two_words d, int e,
+                     struct odd f, struct aligned_pair g, struct large h, int i) {
+    volatile uintptr_t address = (uintptr_t)&g;
+    if ((address & 15) || a.first != 42 || a.second != UINT64_C(0x100000055) ||
+        b != -123 || c.value != 17 || d.first != 19 || d.second != 27 || e != -91 ||
+        f.tag != 251 || f.value != 0xabcdef12U || g.first != 61 || g.second != 79 ||
+        h.first != 81 || h.second != 82 || h.third != 83 || i != -101)
+        return (struct large){0, 0, 0};
+    a.first += 1;
+    d.second += 2;
+    h.third += 3;
+    return (struct large){a.first, d.second, h.third};
+}
+
+static int check_records(records_fn fn) {
+    struct two_words a = {42, UINT64_C(0x100000055)};
+    struct two_words d = {19, 27};
+    struct large h = {81, 82, 83};
+    struct large r = fn(a, -123, (struct probe){17}, d, -91, (struct odd){251, 0xabcdef12U},
+                        (struct aligned_pair){61, 79}, h, -101);
+    return r.first == 43 && r.second == 29 && r.third == 86 &&
+        a.first == 42 && d.second == 27 && h.third == 83;
+}
 
 int WIDE(int a, int b, int c, int d, int e, int f, uint64_t g, int h,
          uint8_t i, int16_t j, int *k, uint64_t l) {
@@ -61,8 +93,8 @@ static int check_stack(wide_fn wide, six_fn six) {
 }
 
 #ifdef __clang__
-int host_stack(wide_fn wide, six_fn six) {
-    return check_stack(wide, six);
+int host_stack(wide_fn wide, six_fn six, records_fn records) {
+    return check_stack(wide, six) && check_records(records);
 }
 
 struct two_words host_pair(uint64_t a, uint64_t b) {
@@ -88,7 +120,9 @@ int host_check(pair_fn pair, odd_fn odd_result, large_fn large_result, key_fn ke
         e.pressed && !e.repeat;
 }
 #elif defined(UINT8_MAX)
-int host_stack(wide_fn wide, six_fn six);
+int host_stack(wide_fn wide, six_fn six, records_fn records);
+struct large host_records(struct two_words a, int b, struct probe c, struct two_words d, int e,
+                          struct odd f, struct aligned_pair g, struct large h, int i);
 int host_wide(int a, int b, int c, int d, int e, int f, uint64_t g, int h,
               uint8_t i, int16_t j, int *k, uint64_t l);
 struct large host_six(int a, int b, int c, int d, int e, uint64_t f);
@@ -110,7 +144,8 @@ static struct large guest_large(uint64_t a, uint64_t b, uint64_t c) {
 }
 
 static int check_results(void) {
-    if (!host_stack(guest_wide, guest_six) || !check_stack(host_wide, host_six)) return 22;
+    if (!host_stack(guest_wide, guest_six, guest_records) || !check_stack(host_wide, host_six)) return 22;
+    if (!check_records(host_records)) return 24;
     int value = 11;
     if (!host_wide(1, 2, 3, 4, 5, 6, UINT64_C(0xfedcba9876543210), -8, 250, -300, &value,
                    host_six(1, 2, 3, 4, 5, UINT64_C(0x10000000c)).third)) return 23;
@@ -213,7 +248,7 @@ int main(void) {
     if (!error) error = check_keyboard();
     if (!error) error = check_mouse();
     if (error) return error;
-    puts("Clang stack and return ABI, key state, PS/2 keyboard and pointer verified");
+    puts("Clang struct arguments and returns, key state, PS/2 keyboard and pointer verified");
     return 0;
 }
 #elif defined(UINT16_MAX)

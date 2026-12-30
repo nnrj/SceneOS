@@ -2029,7 +2029,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         shutil.copy2(serial_log, build_directory / "toolchain-second-boot.log")
         # These instrumentation builds keep the normal guest objects but
         # require a fresh LLD link with the original CMake test harnesses.
-        for label in ("heap", "thread-idle", "smp", "programs", "thread-wait", "text-input"):
+        for label in ("physical", "heap", "thread-idle", "smp", "programs", "thread-wait", "text-input"):
             stress = parser().parse_args(["smoke", "--preset", arguments.preset, "--" + label,
                                           "--cpus", str(max(4, arguments.cpus) if label == "smp" else arguments.cpus),
                                           "--timeout", str(arguments.timeout)])

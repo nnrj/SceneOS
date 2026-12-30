@@ -455,15 +455,17 @@ with a guest-built shell and compiler from a temporary archive. It rebuilds the
 static compiler from the original tree, the shell, `mkinit` and seven assembly objects, then compiles the original `ranges.c`,
 `memory.c`, `utf8.c`, `framebuffer.c`, `acpi.c`, `hpet.c`, `madt.c`, `irq.c`, key state,
 PS/2 controller, protocols and input drivers, COM1, PIT, log, console, TSC,
-monotonic clock, local timer, timer queue, memory guard, slab allocator, kernel
+monotonic clock, local timer, timer queue, memory guard, physical page allocator, slab allocator, kernel
 heap, input queue, text translation, archive index, ELF loader and private memory regions.
-These 30 C objects go into the kernel via
+These 31 C objects go into the kernel via
 `/share/sdk/kernel.rsp`. Tests cover memory, ranges, UTF-8, graphics, ACPI,
-interrupts, input, timing, atomics, stack arguments and structure returns in both directions with
+interrupts, input, timing, atomics, structure arguments and returns in both directions with
 Clang. A separate 128-object link precedes boot filesystem packaging.
 Inspect `toolchain-second-boot.log` and `toolchain-second-boot.raw`.
-For boots three through eight, LLD combines the 30 guest C objects and seven
-assembly objects from boot two with the kernel tests. Check slab reclamation,
+For boots three through nine, LLD combines the 31 guest C objects and seven
+assembly objects from boot two with the kernel tests.
+Check reservations, contiguous allocation, fragmentation, exhaustion and recovery
+in `toolchain-physical-boot.log`. Check slab reclamation,
 timer growth and SMP allocation and preemption with at least four CPUs and
 no HPET in the SMP run. Inspect `toolchain-heap-boot.log`,
 `toolchain-thread-idle-boot.log` and `toolchain-smp-boot.log`.
@@ -471,7 +473,7 @@ Check archive capacity and rollback, ELF loading, TLS guards, anonymous page iso
 input wakeups and subscriptions, and
 text input in `toolchain-programs-boot.log`, `toolchain-thread-wait-boot.log`
 and `toolchain-text-input-boot.log`.
-Boots nine through twelve use the same verified `bin/scene-kernel-native.elf` and
+Boots ten through thirteen use the same verified `bin/scene-kernel-native.elf` and
 `bin/initramfs-native.cpio`. Check APIC, PCI ECAM, IRQ registration, monotonic
 clock progress and the online CPU count. Test COM1 without HPET for calibrated
 TSC fallback, then with HPET. Exercise the PS/2 desktop and the USB desktop.

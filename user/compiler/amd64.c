@@ -8,6 +8,7 @@ long frame;
 long zero_size;
 char writable_data[131072];
 long writable_size;
+long writable_alignment;
 long tls_size;
 long fixes;
 long fix_pc[32768];
@@ -108,6 +109,7 @@ long enum_value[4096];
 char enumerator[4096];
 long record_count;
 long record_bytes[256];
+long record_used[256];
 long record_align[256];
 char flexible[256];
 char memory_result[256];
@@ -273,12 +275,13 @@ long callback_declarator(long ret, long *name) {
             long t = parse_type();
             if (t == 4 && !count && take(')')) break;
             if (count == PARAM_LIMIT) diagnostic("at most twelve parameters");
-            if (aggregate(t) || t == 4) diagnostic("invalid callback parameter");
+            if (t == 4) diagnostic("invalid callback parameter");
             if (tok == 258) name_token();
             if (tok == '[') {
                 array_length(1);
                 t += 256;
             }
+            if (aggregate(t) && flexible[t]) diagnostic("flexible struct parameter");
             types[count++] = t;
             if (take(')')) break;
             need(',');
@@ -391,6 +394,11 @@ void layout_struct(long t, long packed) {
     for (long j = 1; j <= field_count; ++j) {
         if (field_owner[j] != t) continue;
         long inner = field_type[j];
+        /* Trailing padding, including explicit 16-byte alignment, does
+         * not by itself consume a second integer register. */
+        long used = field_offset[j] + (aggregate(inner) ? record_used[inner] : width(inner));
+        if (field_array[j] > 0) used += width(inner) * (field_array[j] - 1);
+        if (field_array[j] >= 0 && used > record_used[t]) record_used[t] = used;
         if (field_offset[j] % alignment_of(inner) || (aggregate(inner) && memory_result[inner]))
             memory_result[t] = 1;
     }
@@ -474,13 +482,6 @@ void pop_argument(long i) {
 }
 
 void save_parameter(long i, long offset) {
-    if (i >= 6) {
-        wide(0x8b, 0x85); /* mov rax, [rbp+16+(i-6)*8] */
-        displacement(16 + (i - 6) * 8);
-        wide(0x89, 0x85);
-        displacement(-offset);
-        return;
-    }
     if (i >= 4) emit(0x4c);
     else emit(0x48);
     pair(0x89, 0x85 + argreg(i) * 8);
@@ -561,33 +562,96 @@ void convert_argument(long to, long from) {
     narrow(to);
 }
 
-/* Arguments have already been evaluated left to right. Read the first
- * six into ABI registers, then copy overflow arguments right to left.
- * Padding belongs above argument seven, never between it and the return PC. */
-long stacked_arguments(long words, long indirect) {
-    for (long j = 0; j < 6; ++j) {
+/* System V AMD64 assigns a whole integer aggregate to registers or
+ * puts all of it in memory. A later scalar may still use a spare register.
+ * Locations 0..5 denote registers. Higher locations index eight-byte
+ * stack slots starting at the caller's aligned RSP. */
+struct argument_layout {
+    long registers;
+    long slots;
+};
+
+long register_words(long t) {
+    if (!aggregate(t)) return 1;
+    if (memory_result[t]) return 0;
+    return record_used[t] > 8 ? 2 : 1;
+}
+
+long place_argument(struct argument_layout *plan, long t) {
+    if (aggregate(t) && !record_bytes[t]) diagnostic("incomplete type");
+    if (aggregate(t) && flexible[t]) diagnostic("flexible struct parameter");
+    long words = register_words(t);
+    if (words && plan->registers + words <= 6) {
+        plan->registers += words;
+        return plan->registers - words;
+    }
+    if (alignment_of(t) == 16) plan->slots = aligned(plan->slots, 2);
+    long start = plan->slots;
+    plan->slots += aligned(width(t), 8) / 8;
+    if (plan->slots > 4096) diagnostic("argument area too large");
+    return 6 + start;
+}
+
+void store_argument(long offset) {
+    wide(0x89, 0x84); /* mov [rsp+offset], rax */
+    emit(0x24);
+    displacement(offset);
+}
+
+/* Evaluate each argument once, in source order. Keep the register values
+ * above the stack arguments until nested calls and record copies finish.
+ * Only the object's actual bytes may be read, even at a page boundary. */
+long prepare_arguments(long *types, long count, long indirect, long hidden, long slot) {
+    struct argument_layout plan = {hidden, 0};
+    long locations[PARAM_LIMIT];
+    for (long j = 0; j < count; ++j) locations[j] = place_argument(&plan, types[j]);
+    long words = plan.slots + plan.registers;
+    words += (stacked + words) & 1;
+    if (stacked + words > 4096) diagnostic("argument area too large");
+    wide(0x81, 0xec); /* sub rsp, words*8 */
+    displacement(words * 8);
+    stacked += words;
+    if (hidden) {
+        local_address(slot);
+        store_argument(plan.slots * 8);
+    }
+    for (long j = 0; j < count; ++j) {
+        if (tok == ')') diagnostic("missing argument");
+        if (j) need(',');
+        long t = types[j];
+        long place = locations[j];
+        long offset = (place < 6 ? plan.slots + place : place - 6) * 8;
+        long from = expression(1);
+        if (aggregate(t)) {
+            if (from != t && from != -t) diagnostic("incompatible struct argument");
+            wide(0x89, 0xc6); /* mov rsi, rax */
+            wide(0x8d, 0xbc); /* lea rdi, [rsp+offset] */
+            emit(0x24);
+            displacement(offset);
+            emit(0xb9);
+            displacement(place < 6 ? record_used[t] : width(t));
+            pair(0xf3, 0xa4); /* rep movsb */
+        } else {
+            convert_argument(t, operand(from));
+            store_argument(offset);
+        }
+    }
+    if (tok == ',') diagnostic("extra argument");
+    need(')');
+    for (long j = 0; j < plan.registers; ++j) {
         emit(j >= 4 ? 0x4c : 0x48);
         pair(0x8b, 0x84 + argreg(j) * 8);
         emit(0x24);
-        displacement((words - j - 1) * 8);
+        displacement((plan.slots + j) * 8);
     }
     if (indirect) {
         wide(0x8b, 0x84); /* mov rax, [rsp+words*8] */
         emit(0x24);
         displacement(words * 8);
+        ++words;
     }
-    long padding = (stacked + words - 6) & 1;
-    if (padding) {
-        wide(0x83, 0xec);
-        emit(8);
-    }
-    for (long i = 0; i < words - 6; ++i) {
-        pair(0xff, 0xb4); /* push qword [rsp+disp32] */
-        emit(0x24);
-        displacement((padding + i * 2) * 8);
-    }
-    stacked -= words + (indirect != 0);
-    return padding + 2 * words - 6 + (indirect != 0);
+    stacked -= words;
+    return words;
 }
 
 long function_call(long id, long indirect) {
@@ -607,26 +671,30 @@ long function_call(long id, long indirect) {
     if (aggregate(t)) {
         slot = reserve_local(t, 0);
         hidden = memory_result[t];
+    }
+    long planned = count + hidden > 6;
+    for (long j = 0; j < count; ++j) {
+        if (aggregate(types[j])) planned = 1;
+    }
+    long cleanup = 0;
+    if (planned) cleanup = prepare_arguments(types, count, indirect, hidden, slot);
+    else {
         if (hidden) {
             local_address(slot);
             push_value();
         }
-    }
-    if (!take(')')) {
-        while (1) {
-            if (i >= count) diagnostic("extra argument");
-            convert_argument(types[i], operand(expression(1)));
-            push_value();
-            i = i + 1;
-            if (take(')')) break;
-            need(',');
+        if (!take(')')) {
+            while (1) {
+                if (i >= count) diagnostic("extra argument");
+                convert_argument(types[i], operand(expression(1)));
+                push_value();
+                ++i;
+                if (take(')')) break;
+                need(',');
+            }
         }
-    }
-    if (i != count) diagnostic("missing argument");
-    i += hidden;
-    long cleanup = 0;
-    if (i > 6) cleanup = stacked_arguments(i, indirect);
-    else {
+        if (i != count) diagnostic("missing argument");
+        i += hidden;
         while (i) pop_argument(--i);
         if (indirect) {
             emit(0x58); /* pop rax after the arguments */
@@ -654,7 +722,7 @@ long function_call(long id, long indirect) {
         if (!hidden) {
             wide(0x89, 0x85); /* mov [rbp-slot], rax */
             displacement(-slot);
-            if (width(t) > 8) {
+            if (register_words(t) == 2) {
                 wide(0x89, 0x95); /* mov [rbp-slot+8], rdx */
                 displacement(8 - slot);
             }

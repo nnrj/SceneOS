@@ -97,12 +97,20 @@ void clear_slot(long offset, long size) {
     pair(0xf3, 0xaa); /* rep stosb */
 }
 
-void initialize_slot(long t, long count, long offset);
+/* Offsets advance from RBP for automatic objects and from the section
+ * base for file-backed objects. Share field traversal and bounds checks. */
+uint64_t fold_integer(long priority);
+void initialize_slot(long t, long count, long offset, char *image);
 
-void initialize_record(long t, long offset) {
+void zero_initializer(long offset, long bytes, char *image) {
+    if (image) memset(image + offset, 0, (size_t)bytes);
+    else clear_slot(-offset, bytes);
+}
+
+void initialize_record(long t, long offset, char *image) {
     descend();
     need('{');
-    clear_slot(offset, width(t));
+    zero_initializer(offset, width(t), image);
     long item = 1;
     long nested = 0;
     while (!take('}')) {
@@ -118,18 +126,18 @@ void initialize_record(long t, long offset) {
         if (field_array[item] < 0) diagnostic("cannot initialize flexible array");
         long at = field_offset[item];
         long leaf = item;
-        long position = offset - at;
+        long position = offset + at;
         nested = 0;
         while (designated && take('.')) {
             if (field_array[leaf] || !aggregate(field_type[leaf])) diagnostic("expected nested record");
             leaf = member(field_type[leaf], name_token());
             if (!leaf) diagnostic("unknown initializer member");
             if (field_array[leaf] < 0) diagnostic("cannot initialize flexible array");
-            position -= field_offset[leaf];
+            position += field_offset[leaf];
             nested = 1;
         }
         if (designated) need('=');
-        initialize_slot(field_type[leaf], field_array[leaf], position);
+        initialize_slot(field_type[leaf], field_array[leaf], position, image);
         ++item;
         /* An anonymous union contributes one positional initializer. */
         while (item <= field_count && (field_owner[item] != t || field_offset[item] == at)) ++item;
@@ -139,22 +147,28 @@ void initialize_record(long t, long offset) {
     --depth;
 }
 
-void initialize_slot(long t, long count, long offset) {
+void initialize_slot(long t, long count, long offset, char *image) {
     if (count) {
         need('{');
         long i = 0;
         long bytes = width(t);
         while (!take('}')) {
             if (i == count) diagnostic("too many array initializers");
-            initialize_slot(t, 0, offset - i * bytes);
+            initialize_slot(t, 0, offset + i * bytes, image);
             ++i;
             if (take('}')) break;
             need(',');
         }
-        if (i < count) clear_slot(offset - i * bytes, bytes * (count - i));
-    } else if (aggregate(t) && tok == '{') initialize_record(t, offset);
-    else {
-        local_address(offset);
+        if (i < count) zero_initializer(offset + i * bytes, bytes * (count - i), image);
+    } else if (aggregate(t) && tok == '{') initialize_record(t, offset, image);
+    else if (image) {
+        if (aggregate(t)) diagnostic("expected struct initializer list");
+        if (t >= 256) diagnostic("expected integer initializer");
+        uint64_t bits = fold_integer(1);
+        if (t == 10) bits = bits != 0;
+        little(image + offset, width(t), (long)bits);
+    } else {
+        local_address(-offset);
         push_value();
         assign_value(t, expression(1));
     }
@@ -245,7 +259,7 @@ void declaration(void) {
             constant_bytes(id, t, count);
         } else {
             local(id, t, count);
-            if (init) initialize_slot(t, count, frame);
+            if (init) initialize_slot(t, count, -frame, 0);
         }
         if (!take(',')) break;
     }
@@ -384,7 +398,7 @@ void return_record(void) {
         local_address(slot);
         push_value();
         assign_value(t, expression(1));
-        if (width(t) > 8) {
+        if (register_words(t) == 2) {
             wide(0x8b, 0x95); /* mov rdx,[rbp-slot+8] */
             displacement(8 - slot);
         }
@@ -621,6 +635,8 @@ void function(long id, long ret, long sdk) {
     locals = 0;
     scope = 0;
     frame = 0;
+    struct argument_layout plan = {hidden, 0};
+    long locations[PARAM_LIMIT];
     if (hidden) return_address_slot = reserve_local(260, 0);
     if (!take(')')) {
         while (1) {
@@ -634,10 +650,13 @@ void function(long id, long ret, long sdk) {
                 array_length(1);
                 t = t + 256;
             }
-            if (aggregate(t)) diagnostic("struct parameter unsupported");
+            locations[i] = place_argument(&plan, t);
             if (global_type[id] && signature[id * PARAM_LIMIT + i] != t) diagnostic("parameter mismatch");
             signature[id * PARAM_LIMIT + i] = t;
-            local(parameter, t, 0);
+            /* A stack argument is already an independent copy. Its slot
+             * has a positive displacement from RBP, unlike a local. */
+            if (locations[i] >= 6) local_symbol(parameter, t, 0, -16 - (locations[i] - 6) * 8, 0);
+            else local(parameter, t, 0);
             i = i + 1;
             if (take(')')) break;
             need(',');
@@ -662,7 +681,11 @@ void function(long id, long ret, long sdk) {
     if (hidden) save_parameter(0, return_address_slot);
     i = 0;
     while (i < locals) {
-        save_parameter(i + hidden, local_slot[i + 1]);
+        if (locations[i] < 6) {
+            save_parameter(locations[i], local_slot[i + 1]);
+            if (register_words(local_type[i + 1]) == 2)
+                save_parameter(locations[i] + 1, local_slot[i + 1] - 8);
+        }
         i = i + 1;
     }
     need('{');
@@ -790,30 +813,30 @@ uint64_t fold_integer(long priority) {
     return n;
 }
 
-/* Initialized integer definitions use file-backed storage. Preserve the
- * full target bit pattern for high addresses and truncate at the object
- * width just as a scalar store would. No address relocations here. */
-void global_integer(long id, long t, long readonly) {
-    if (t >= 256 || aggregate(t) || array_value[id]) diagnostic("expected scalar integer definition");
-    uint64_t bits = fold_integer(1);
-    if (t == 10) bits = bits != 0;
+/* Reserve the complete object before parsing any initializer. Only integer
+ * leaves are accepted. File-backed addresses need data relocations. */
+void global_initializer(long id, long t, long readonly) {
+    long alignment = alignment_of(t);
+    long bytes = symbol_size[id];
+    if (aggregate(t) && flexible[t]) diagnostic("initialized flexible struct");
     if (readonly) {
-        if (literal_alignment < alignment_of(t)) literal_alignment = alignment_of(t);
-        long start = aligned(literal_size, alignment_of(t));
-        if (start > 131072 - width(t)) diagnostic("literal pool full");
+        if (literal_alignment < alignment) literal_alignment = alignment;
+        long start = aligned(literal_size, alignment);
+        if (start > 131072 - bytes) diagnostic("literal pool full");
         while (literal_size < start) literal_byte(0);
         readonly_symbol[id] = 1;
         address[id] = start;
-        little(literal + start, width(t), (long)bits);
-        literal_size += width(t);
-        return;
+        literal_size += bytes;
+        initialize_slot(t, array_value[id], start, literal);
+    } else {
+        if (writable_alignment < alignment) writable_alignment = alignment;
+        long start = aligned(writable_size, alignment);
+        if (start > 131072 - bytes) diagnostic("initialized data too large");
+        writable_symbol[id] = 1;
+        address[id] = start;
+        writable_size = start + bytes;
+        initialize_slot(t, array_value[id], start, writable_data);
     }
-    long start = aligned(writable_size, alignment_of(t));
-    if (start > 131072 - width(t)) diagnostic("initialized data too large");
-    writable_symbol[id] = 1;
-    address[id] = start;
-    little(writable_data + start, width(t), (long)bits);
-    writable_size = start + width(t);
 }
 
 void compile(void) {
@@ -882,7 +905,7 @@ void compile(void) {
                     defined[id] = 1;
                     if (take('=')) {
                         if (per_thread) diagnostic("initialized TLS unsupported");
-                        global_integer(id, t, readonly);
+                        global_initializer(id, t, readonly);
                     } else if (per_thread) {
                         if (alignment_of(t) > 8) diagnostic("unsupported TLS layout");
                         address[id] = tls_size;

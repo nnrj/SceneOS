@@ -43,6 +43,16 @@ struct __attribute__((packed)) packed_outer {
 };
 _Static_assert(sizeof(struct packed_outer) == 61, "packed nested record");
 
+struct bounds { uint64_t first, end; };
+struct table {
+    _Alignas(16) uint32_t count;
+    struct bounds items[3];
+};
+static struct table ranges = {2, {{0, 1U << 8}, {.end = UINT64_C(1) << 41, .first = 512}}};
+static const struct packed_outer packed[2] = {
+    {.prefix = 7, .nested.values = {11, 33}, .suffix = 0xabc},
+};
+
 bool truth(bool value) {
     return value;
 }
@@ -56,6 +66,12 @@ long combine(int a, int b, long c, long d, long e, long f) {
 }
 
 int main(void) {
+    if (((uintptr_t)&ranges & 15) || ranges.count != 2 || ranges.items[0].end != 256 ||
+        ranges.items[1].first != 512 || ranges.items[1].end != UINT64_C(0x20000000000) ||
+        ranges.items[2].first || ranges.items[2].end || packed[0].prefix != 7 ||
+        packed[0].nested.values[1] != 33 || packed[0].suffix != 0xabc || packed[1].prefix) return 14;
+    ranges.items[2] = ranges.items[1];
+    if (ranges.items[2].first != 512) return 15;
     if (tls_address != UINT64_C(0x7ffffffed000) || ((uintptr_t)&tls_address & 7) || wrapped != 42)
         return 13;
     if (!initial_flag || initial_mode != 511 ||

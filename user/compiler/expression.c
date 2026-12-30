@@ -67,7 +67,7 @@ void assign_value(long to, long from) {
     store_at(to);
 }
 
-void initialize_record(long t, long offset);
+void initialize_record(long t, long offset, char *image);
 
 /* Aligned 32/64-bit integers in ordinary cacheable RAM. Code is emitted
  * in evaluation order. On AMD64 an ordinary load acquires and an ordinary
@@ -174,7 +174,7 @@ long primary(void) {
             need(')');
             if (aggregate(cast_to) && tok == '{') {
                 long offset = reserve_local(cast_to, 0);
-                initialize_record(cast_to, offset);
+                initialize_record(cast_to, -offset, 0);
                 local_address(offset);
                 array_bytes = 0;
                 return -cast_to;

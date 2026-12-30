@@ -49,6 +49,7 @@ KERNEL_C = {
     "text_input.c": ("kernel/text_input.c", "TEXTKEY.O", "kernel/src/core/text_input.c"),
     "elf.c": ("kernel/elf.c", "LOADER.O", "kernel/src/core/elf.c"),
     "regions.c": ("kernel/regions.c", "REGIONS.O", "kernel/src/memory/regions.c"),
+    "physical.c": ("kernel/physical.c", "PHYSICAL.O", "kernel/src/memory/physical.c"),
 }
 
 
@@ -511,7 +512,19 @@ def devices_test(build: Path, clang: str) -> dict[str, bytes]:
                         "-Werror", "-O1", "-fno-stack-protector", "-fno-asynchronous-unwind-tables",
                         "-fno-ident", "-fno-addrsig", "-mno-red-zone", "-c", str(source), "-o", str(target)],
                        cwd=ROOT.parent, check=True, timeout=30)
-        return {"share/sdk/src/kernel/devices.c": source.read_bytes(), "share/peer.o": target.read_bytes()}
+        # A fixed assembly input keeps the malformed-section test independent
+        # of the constants a particular Clang version chooses to pool.
+        probe = Path(temp) / "pool.o"
+        subprocess.run([clang, "--target=x86_64-unknown-none-elf", "-x", "assembler", "-c", "-", "-o", str(probe)],
+                       input=b'.section .rodata.cst16,"aM",@progbits,16\n.zero 16\n', check=True, timeout=30)
+        pool = probe.read_bytes()
+        bad = bytearray(pool)
+        table = struct.unpack_from("<Q", pool, 40)[0]
+        section = next(i for i in range(struct.unpack_from("<H", pool, 60)[0])
+                       if struct.unpack_from("<Q", pool, table + i * 64 + 8)[0] == 18)
+        struct.pack_into("<Q", bad, table + section * 64 + 32, 15)
+        return {"share/sdk/src/kernel/devices.c": source.read_bytes(), "share/peer.o": target.read_bytes(),
+                "share/pool.o": pool, "share/badpool.o": bytes(bad)}
 
 
 def archive_lists() -> dict[str, bytes]:
@@ -735,6 +748,14 @@ def kernel_c_objects(files: dict[str, bytes]) -> dict[str, bytes]:
             {b"scene_space_map", b"scene_space_unmap", b"scene_space_seal", b"scene_space_query",
              b"scene_memory_guard_enter", b"scene_memory_guard_leave", b"scene_panic", b"scene_physical_free_pages"},
             {b"slot_base", b"release_pages", b"mapped"}),
+        "physical.c": (
+            {b"scene_physical_init", b"scene_physical_reserve", b"scene_physical_allocate_contiguous",
+             b"scene_physical_free_contiguous", b"scene_physical_allocate", b"scene_physical_free",
+             b"scene_physical_free_pages", b"scene_physical_metadata_pages", b"scene_physical_reserved_pages",
+             b"scene_slab_page_acquire", b"scene_slab_page_release"},
+            {b"scene_memory_guard_enter", b"scene_memory_guard_leave"},
+            {b"intersects", b"reserve_early", b"state_at", b"set_state", b"visit_reservation", b"bitmap_frames",
+             b"place_bitmap", b"extent_state", b"find_run", b"allocate_run", b"free_run"}),
     }
     globals_by_unit = {
         "hpet.c": {b"hpet_base": 0, b"hpet_frequency_hz": 8, b"hpet_ready": 16},
@@ -760,10 +781,14 @@ def kernel_c_objects(files: dict[str, bytes]) -> dict[str, bytes]:
                     b"capacity": 3112, b"pending": 3120, b"next_sequence": 3128, b"dropped_events": 3136,
                     b"primary_gap": 3144, b"input_waiters": 3152, b"resizing": 3168, b"pressure": 3176,
                     b"last_activity": 3184, b"subscribers": 3192},
+        "physical.c": {b"regions": 0, b"region_count": 2048, b"region_hint": 2056, b"free_pages": 2064,
+                       b"metadata_pages": 2072, b"reserved_pages": 2080, b"hhdm_offset": 2088},
     }
     initialized = {
         "heap.c": ({b"committed_end": 0}, struct.pack("<Q", 0xffffc00000000000)),
         "input.c": ({b"next_id": 0}, struct.pack("<Q", 1)),
+        # The initial range excludes the low MiB. All 63 unused slots must be zero.
+        "physical.c": ({b"early": 0, b"early_count": 1024}, struct.pack("<QQ1008xQ", 0, 256, 1)),
     }
     # Most final variables occupy one rounded scalar slot. These units
     # instead end with arrays or records whose full extent is required.
@@ -778,6 +803,7 @@ def kernel_c_objects(files: dict[str, bytes]) -> dict[str, bytes]:
         "timer_queue.c": {b"scene_timer_schedule_at", b"scene_timer_run_due_limit"},
         "input.c": {b"scene_input_reserve", b"scene_input_trim", b"scene_input_pop", b"scene_input_wait_until"},
         "initramfs.c": {b"scene_initramfs_lookup"},
+        "physical.c": {b"scene_physical_allocate_contiguous", b"scene_physical_free_contiguous"},
     }
     constants = {
         "acpi.c": b"RSD PTR \0XSDT\0RSDT\0",
@@ -953,7 +979,8 @@ def verify(path: Path, linker: str) -> tuple[dict[str, bytes], dict[str, bytes]]
             # The packaged link deliberately reverses the static input
             # order. The second section must start at an eight-byte boundary.
             writable = (USER_DATA["SECOND.O"].ljust(16, b"\0") + USER_DATA["FIRST.O"]
-                        if name == "multi" else struct.pack("<BxH4xQ", 1, 511, 0xfedcba9876543210))
+                        if name == "multi" else struct.pack("<BxH4xQI4xQQQQ24x",
+                                                           1, 511, 0xfedcba9876543210, 2, 0, 256, 512, 1 << 41))
             if (ph[3][5] != 8192 or ph[3][2] != ph[5][2] or
                     image[ph[3][2] + 4096:] != writable.ljust(4096, b"\0")):
                 raise ValueError(f"bad writable data after RELRO for {name}")

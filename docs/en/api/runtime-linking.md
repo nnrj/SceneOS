@@ -92,11 +92,14 @@ checks section headers, file spans, symbol names and binding groups, relocation
 sites and targets. Each file is limited to 2560 KiB, 64 sections and 4097 symbols
 including null entries. It combines executable `.text`, read-only `.rodata`,
 initialized writable `.data` and zero-filled `.bss` with alignments up to 4096.
-The compiler emits little-endian integers with natural object alignment in
-an eight-byte-aligned `.data`. User links allow 128 KiB of initialized data
-including inter-object padding and use RIP-relative references.
-Initialized file-scope `static const` integers occupy `.rodata`. Local symbols
-record their offsets and the strictest object alignment sets the section alignment.
+The compiler emits little-endian integers, members at their declared offsets
+and arrays with consecutive elements. Alignment for `.data` is at least eight
+bytes, rising to 16 for records that require it. Initialized file-scope
+`static const` objects occupy `.rodata` with the strictest object alignment.
+User links allow 128 KiB per pool including inter-object padding and use
+RIP-relative references. Mergeable `.rodata.cst4`, `.rodata.cst8`, `.rodata.cst16`
+and `.rodata.cst32` sections must contain whole entries of the named size.
+The linker preserves their order and offsets.
 Zero-filled `.tbss` allows alignment
 up to 8. The linker accepts section and file-local
 symbols, global functions and objects and untyped NASM code definitions.
@@ -125,17 +128,21 @@ Function pointers occupy eight bytes. Indirect calls use the same System V
 AMD64 argument registers and stack alignment as direct calls. Each of the 16
 [IRQ registry](../../../kernel/src/core/irq.c) entries holds a callback and its
 context, for 256 bytes in total. Record assignments copy the fixed-size object.
-Direct and indirect calls take up to twelve explicit scalars or pointers. The
-first six slots use RDI, RSI, RDX, RCX, R8 and R9. Each remaining slot occupies
-eight bytes on the stack. RSP is 16-byte aligned before a call. At callee entry
-the first stack argument is at `[RSP+8]`, with any padding after the last argument.
-For supported integer and pointer structures of at most 16 bytes with naturally
-aligned fields, RAX carries the first eight bytes and RDX any remainder.
+Direct and indirect calls take up to twelve explicit arguments. Integers and
+pointers use RDI, RSI, RDX, RCX, R8 and R9 in order. Structures up to 16 bytes
+with naturally aligned fields use one or two registers according to the bytes
+occupied by members. If too few registers remain, the whole structure goes
+on the stack and the next argument can still use any free register. Larger
+structures and those with unaligned fields also pass by value on the stack.
+Each stack argument rounds up to eight bytes and preserves 16-byte alignment
+when required. RSP is 16-byte aligned before a call. At callee entry the first
+stack argument is at `[RSP+8]`. Pass structures with flexible arrays by pointer.
+Register returns use RAX and, for a second occupied eight-byte block, RDX.
 For larger records or unaligned members the caller passes result storage
 in RDI, shifting the explicit arguments. RAX returns the same address.
 [Bidirectional tests](../../../user/compiler/tests/devices.c) cover key events,
 two-register results, an unaligned record, a 24-byte result, mixed-width stack
-arguments and nested calls. Structure parameters still require an explicit pointer.
+arguments, separate copies of stack parameters and nested calls.
 
 [Atomic operations](../../../user/compiler/expression.c) take pointers to naturally
 aligned 32-bit or 64-bit integers. `__atomic_load_n`, `__atomic_store_n`,

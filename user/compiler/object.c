@@ -50,7 +50,8 @@ void write_object(void) {
     long text_start = 64 + section_count_out * 64;
     long alignment = asm_entries ? 4 : literal_alignment ? literal_alignment : 1;
     long rodata = aligned(text_start + pc, alignment);
-    long data = aligned(rodata + literal_size, 8);
+    long data_alignment = writable_alignment > 8 ? writable_alignment : 8;
+    long data = aligned(rodata + literal_size, data_alignment);
     long reloc = aligned(data + writable_size, 8);
     long pointers = reloc + fixes * 24;
     long symtab = pointers + asm_entries * 24;
@@ -78,7 +79,7 @@ void write_object(void) {
     little(object + 192 + 48, 8, alignment);
     if (writable_size) {
         object_section(10, pointer_name, 1, 3, data, writable_size);
-        little(object + 64 + 10 * 64 + 48, 8, 8);
+        little(object + 64 + 10 * 64 + 48, 8, data_alignment);
         memcpy(object + sections + pointer_name, ".data", sizeof(".data"));
         memcpy(object + data, writable_data, (size_t)writable_size);
     }
@@ -246,6 +247,21 @@ long read_section_table(void) {
     return names_section;
 }
 
+/* Clang may emit fixed-size constant pools. Keep every entry and its
+ * section-relative offset, even when the producer permits merging. */
+long constant_section(struct input_section *s, char *name) {
+    if (s->flags == 2) return !strcmp(name, ".rodata");
+    if (s->flags != 18) return 0;
+    long stride = 0;
+    if (!strcmp(name, ".rodata.cst4")) stride = 4;
+    if (!strcmp(name, ".rodata.cst8")) stride = 8;
+    if (!strcmp(name, ".rodata.cst16")) stride = 16;
+    if (!strcmp(name, ".rodata.cst32")) stride = 32;
+    if (!stride) return 0;
+    if (s->stride != stride || s->size % stride) diagnostic("invalid object constants");
+    return 1;
+}
+
 void read_sections(void) {
     long names_section = read_section_table();
     long table = field(object + 40, 8);
@@ -258,7 +274,7 @@ void read_sections(void) {
             if (s->size > 1048576 - s->base) diagnostic("linked code too large");
             memcpy(code + s->base, object + s->offset, (size_t)s->size);
             pc = s->base + s->size;
-        } else if (s->type == 1 && s->flags == 2 && !strcmp(name, ".rodata")) {
+        } else if (s->type == 1 && constant_section(s, name)) {
             s->kind = 1;
             s->base = aligned(literal_size, s->alignment);
             if (s->size > 131072 - s->base) diagnostic("linked literals too large");

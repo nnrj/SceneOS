@@ -135,10 +135,10 @@ the entry and all four load segments. SceneOS compiles the original boot range
 checks, memory operations, UTF-8 codec, boot graphics, ACPI lookup,
 HPET clock, MADT routing, IRQ registry, keyboard state, PS/2 controller,
 keyboard and mouse drivers, COM1, PIT, log, console, TSC, monotonic clock, local timer,
-timer queue, memory guard, slab allocator, heap, input queue, text translation,
-archive index, ELF loader and private regions. It links these 30 C objects and the assembly with 42 host Clang objects in the order given by `/share/sdk/kernel.rsp`.
+timer queue, memory guard, physical page allocator, slab allocator, heap, input queue, text translation,
+archive index, ELF loader and private regions. It links these 31 C objects and the assembly with 41 host Clang objects in the order given by `/share/sdk/kernel.rsp`.
 The rebuilt `mkinit` creates the boot filesystem.
-Six LLD-linked test kernels reuse these objects for memory, timer, SMP, archive, ELF, private mapping and input tests.
+Seven LLD-linked test kernels reuse these objects for physical allocation, heap, timer, SMP, archive, ELF, private mapping and input tests.
 Four more boots use both verified guest outputs to test COM1 with and without HPET,
 the PS/2 desktop and the USB desktop.
 Try `python tools/scenectl.py run --kernel-sdk`, then run

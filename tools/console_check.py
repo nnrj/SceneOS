@@ -145,9 +145,9 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
         check("pkg run routes\r", "MADT routes, IRQ callbacks and interrupt state verified")
         check("cc -c /share/sdk/src/kernel/devices.c /data/devices.o -ffreestanding\r", "Compiled relocatable ELF")
         check("cc -o /data/devices.spk devices 1 /data/devices.o /share/peer.o /data/keys.o "
-              "/data/ps2key.o /data/ps2ptr.o\r", "Compiled native package")
+              "/data/ps2key.o /data/ps2ptr.o /share/pool.o\r", "Compiled native package")
         check("pkg install /data/devices.spk\r", "devices 1")
-        check("pkg run devices\r", "Clang stack and return ABI, key state, PS/2 keyboard and pointer verified")
+        check("pkg run devices\r", "Clang struct arguments and returns, key state, PS/2 keyboard and pointer verified")
         check("cc -c /share/sdk/src/kernel/timing.c /data/timing.o -ffreestanding\r", "Compiled relocatable ELF")
         check("cc -o /data/timing.spk timing 1 /data/timing.o /data/tsc.o\r", "Compiled native package")
         check("pkg install /data/timing.spk\r", "timing 1")
@@ -160,6 +160,7 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
                        for part in response.splitlines()):
                 raise ValueError(f"COM1 missing kernel diagnostic {reason!r}, tail {response[-140:]!r}")
 
+        reject("cc -o /data/bad.spk devices 1 /data/devices.o /share/badpool.o", "invalid object constants")
         invalid = (
             ("int f(void){ return puts(0); }", "undeclared function"),
             ("enum a { X, X };", "duplicate enumerator"),
@@ -239,8 +240,16 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
             ('#elif defined(A)', "unmatched conditional"),
             ('int x=018;', "invalid octal digit"),
             ('_Thread_local int x=7;', "initialized TLS unsupported"),
-            ('int x[3]={1};', "expected scalar integer definition"),
-            ('int *x=0;', "expected scalar integer definition"),
+            ('int x[1]={1,2};', "too many array initializers"),
+            ('int *x=0;', "expected integer initializer"),
+            ('struct s{int x;}; struct s v=4;', "expected struct initializer list"),
+            ('struct s{int x;}; struct s v[1]={{1},{2}};', "too many array initializers"),
+            ('struct s{int x;}; struct s v[2]={{.y=2}};', "unknown initializer member"),
+            ('long a[16385]={1};', "initialized data too large"),
+            ('struct s{int n; int a[];}; struct s x={1};', "initialized flexible struct"),
+            ('struct s{int n; int a[];}; int f(struct s x);', "flexible struct parameter"),
+            ('struct s{int x;}; int f(struct s x); int g(void){return f(0);}', "incompatible struct argument"),
+            ('struct s{long a[4097];}; void f(struct s x);', "argument area too large"),
             ('int x; int y=x;', "expected integer initializer"),
             ('struct a{int x;};void f(void){struct a v={.x.a=2};}', "expected nested record"),
             ('struct a{int x;};void f(void){struct a v={.x 1};}', "unexpected token or missing delimiter"),

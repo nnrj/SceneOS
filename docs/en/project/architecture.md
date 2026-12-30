@@ -206,6 +206,9 @@ The local timer uses the same clock interface.
 The guest-built memory guard uses atomic fetch-add for tickets. Bit scans
 locate free slab slots and timer segments. Instrumented kernels reuse the same
 objects to check reclamation, growth and contention across CPUs.
+The guest-built [physical page allocator](../../../kernel/src/memory/physical.c)
+passes frame ranges by value and loads the initial low MiB reservation from
+writable data. Early reservations are coalesced before bitmap placement.
 The heap base and first input subscription ID load from writable data.
 Guest-built input dispatch, text translation and newc indexing retain the
 original IRQ, wait queue and boot archive interfaces.
