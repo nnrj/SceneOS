@@ -1,8 +1,14 @@
 /* Extra input for the kernel link at its object-count limit. Exercise a
- * callback-only import, a local function and writable data in one file. */
+ * callback-only import and both read-only and writable relocations. */
 #include <scene/clock.h>
 
 uint64_t sample_base = 23;
+static uint64_t sample_spare;
+uint64_t *sample_refs[4] = {
+    [3] = &sample_base,
+    [1] = &sample_spare,
+    [0] = 0
+};
 
 static uint64_t sample_now(void) {
     return sample_base;

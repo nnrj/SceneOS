@@ -174,7 +174,11 @@ void advance(void) {
         long suffix_u = source[cursor] == 'U' || source[cursor] == 'u';
         if (suffix_u) ++cursor;
         long suffix_l = source[cursor] == 'L' || source[cursor] == 'l';
-        if (suffix_l) ++cursor;
+        if (suffix_l) {
+            /* LL and ll use the same signed/unsigned 64-bit types as L here. */
+            long first = source[cursor++];
+            if (source[cursor] == first) ++cursor;
+        }
         if (suffix_l && !suffix_u && (source[cursor] == 'U' || source[cursor] == 'u')) {
             suffix_u = 1;
             ++cursor;

@@ -22,6 +22,8 @@ _Static_assert(REVERSE(SUB(9, 3), DOUBLE(5)) == 4 &&
 _Static_assert(REVERSE(PLUS_ONE(1)) == -2, "new macro arity");
 _Static_assert(ADVANCE(PLUS_ONE(2)) == 7 && PLUS_ONE(PLUS_ONE(3)) == 5, "macro forwarding");
 _Static_assert(sizeof(unsigned long long) == 8 && _Alignof(long long int) == 8, "AMD64 integers");
+_Static_assert(2ULL * 4294967295U == 8589934590ll && 0xffffffffffffffffLLU == UINT64_MAX &&
+    (1ull << 63) > 1LL && 07llu == 7, "64-bit suffixes");
 _Static_assert(1U << 5 >= 32 && 5 != 7 && (8 & 3) == 0, "constant precedence");
 _Static_assert(UINT8_C(255) == 255 && UINT16_C(0xff00) == 65280 &&
     ~UINT8_C(0) < 0 && ~UINT16_C(1) < 0 && sizeof(UINT16_C(1)) == 4, "promoted small integer macros");
@@ -357,6 +359,10 @@ int main(void) {
     static const char literal[] = "ab\b", padded[6] = "ab", exact[3] = "xy";
     if (sizeof(literal) != 4 || literal[2] != 8 || literal[3] ||
             padded[5] || sizeof(exact) != 3 || exact[1] != 'y') return 18;
+    static const uint8_t zero[512];
+    static const uint64_t empty[3][5];
+    for (unsigned i = 0; i < sizeof(zero); ++i) if (zero[i]) return 60;
+    if (empty[0][0] || empty[2][4] || ((uintptr_t)empty & 7)) return 61;
     int error = check_strings();
     if (!error) error = check_atomic();
     if (!error) error = check_bits();

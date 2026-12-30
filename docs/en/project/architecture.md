@@ -264,6 +264,11 @@ The guest-built [display service](../../../kernel/src/graphics/display.c) and
 [virtio-gpu driver](../../../kernel/src/drivers/virtio_gpu.c) retain the desktop interface.
 [VirGL](../../../kernel/src/drivers/virgl.c) stores fixed shaders in read-only data.
 Block enums compute command offsets and static assertions check buffer capacity.
+The guest-built [VFS](../../../kernel/src/fs/vfs.c) uses the production
+[FAT32](../../../kernel/src/fs/fat32.c) path for [long names](../../../kernel/src/fs/fat_name.c)
+and the [transaction journal](../../../kernel/src/fs/fat_transaction.c).
+Tests interrupt a multi-batch cluster release, reboot and verify journal recovery,
+both FAT copies and file and pipe I/O across two CPUs.
 The [kernel linker](../../../user/compiler/kernel.c) reads an
 ordered list of these objects, guest assembly and the remaining host objects.
 It groups input snapshots in shared allocations and uses the same bytes in both

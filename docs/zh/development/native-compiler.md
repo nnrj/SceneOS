@@ -130,9 +130,9 @@ cc -static /data/sh.elf /data/start.o /data/shell.o /data/libc.o /data/strings.o
 成功时终端打印 `Linked SceneOS kernel ELF`。产物是 `/data/kernel.elf`，
 不会改写当前启动文件。任一命令失败都会停止，已成功写出的目标文件保留。
 
-脚本汇编 7 个目标，直接编译 61 份原始 C 源码，最后执行
+脚本汇编 7 个目标，直接编译 65 份原始 C 源码，最后执行
 `cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`。可用 `cat /share/sdk/kernel.rsp`
-查看 72 个有序输入路径。直接文件名和清单可以混用，详见[链接限制](../api/runtime-linking.md)。
+查看 75 个有序输入路径。直接文件名和清单可以混用，详见[链接限制](../api/runtime-linking.md)。
 在空盘上单独试编 C 源码可用以下命令。再次运行完整脚本前需腾出这些输出路径。
 
 ```text
@@ -197,6 +197,10 @@ cc -c /share/sdk/src/text/keymap.c /data/keymap.o -ffreestanding
 cc -c /share/sdk/src/kernel/drivers/virgl.c /data/virgl.o -ffreestanding
 cc -c /share/sdk/src/kernel/drivers/virtio_gpu.c /data/vgpu.o -ffreestanding
 cc -c /share/sdk/src/kernel/graphics/display.c /data/display.o -ffreestanding
+cc -c /share/sdk/src/kernel/fs/fat_name.c /data/fatname.o -ffreestanding
+cc -c /share/sdk/src/kernel/fs/fat_transaction.c /data/fattx.o -ffreestanding
+cc -c /share/sdk/src/kernel/fs/fat32.c /data/fat32.o -ffreestanding
+cc -c /share/sdk/src/kernel/fs/vfs.c /data/vfs.o -ffreestanding
 ```
 
 该模式不预载用户态声明。尖括号先搜索 `/share/sdk/kernel/include/`，
@@ -204,6 +208,7 @@ cc -c /share/sdk/src/kernel/graphics/display.c /data/display.o -ffreestanding
 `scene/utf8.h`、`scene/framebuffer.h`、`scene/physical.h`、`scene/paging.h`、
 `scene/irq.h`、`scene/arch.h`、`scene/clock.h` 和 `scene/process.h`。`irqcore.o` 对应 C 注册表，`irq.o` 对应中断入口汇编。
 双引号可读取私有头，例如 `"acpi.h"`、`"apic.h"` 和 `"regions.h"`。
+文件系统使用同一份 `casefold.h`、`scene/fat32.h`、`scene/vfs.h` 和两个私有 FAT 头。
 `-ffreestanding` 后可加 `-D SYMBOL`，将一个标识符定义为 1。普通页表和线程目标不带测试宏。
 宿主只把剩余相邻的 Clang C 目标按 CMake 顺序收入 System V `ar` 归档。
 [机内链接器](../../../user/compiler/kernel.c)保留所有成员，第一轮记录节布局
@@ -221,8 +226,11 @@ cc -c /share/sdk/src/kernel/graphics/display.c /data/display.o -ffreestanding
   `sizeof(a[0])` 和 `sizeof(*a)` 都是 12。内层长度必须固定，每个源文件最多 256 种行类型。
   文件级整数初值使用整数常量表达式，按对象宽度截断，布尔值规范为 0 或 1。
   定长数组和固定布局结构可嵌套花括号，支持成员名指定初值。未指定部分及填充字节清零。
-  `static const` 初值进入只读区。独立编译内核时也可导出只读结构和数组，函数指针成员
-  可用已声明的同类型函数、`&函数名` 或零初始化。其他指针、柔性数组结构及 TLS 暂不接受文件级显式初值。
+  已初始化的 `static const` 对象进入只读区。独立编译内核时可导出常量结构和数组，
+  其中的函数指针成员可用已声明的同类型函数、
+  `&函数名` 或零初始化。文件级对象指针可用零初始化。独立编译还可写 `&对象名`，
+  要求目标是已声明的同类型非数组、非 TLS 对象，且指针槽位按 8 字节对齐。
+  柔性数组结构及 TLS 暂不接受文件级显式初值。
   数组长度支持整数、括号、`sizeof` 及 `+ - * / % << >> & | ^`，位移量为 0 至 31，
   中间值限 0 到 2147483647。
   最终长度在 1 到 8388608 个元素间，还受所在存储区的字节上限约束。
@@ -246,7 +254,9 @@ cc -c /share/sdk/src/kernel/graphics/display.c /data/display.o -ffreestanding
   混音器使用同一头文件的 `INT16_MIN` 和 `INT16_MAX`，两者均按 `int` 求值。
   `UINT8_C`、`UINT16_C`、`UINT32_C` 和 `UINT64_C` 接收单个无后缀十进制或十六进制整数。
   前两种在目标平台按整数提升规则产生 `int`。
-  支持 `U`、`L`、`UL` 和 `LU` 后缀及其小写形式，可表示完整 64 位无符号范围。
+  整数后缀支持 `U`、`L` 和 `LL`。无符号标记可置于长度标记前后，例如 `2ULL` 和 `7llu`。
+  双 L 的大小写必须一致。
+  在当前 AMD64 目标上 `long` 与 `long long` 同为 64 位。
   文件级具名枚举支持隐式递增和显式值，常量表达式沿用数组长度的算术子集，
   允许 0 到 2147483647，枚举常量也可用于数组长度。
 - 整数有 8、16、32 和 64 位，支持有符号和无符号运算、十进制、八进制与十六进制、
@@ -269,7 +279,7 @@ cc -c /share/sdk/src/kernel/graphics/display.c /data/display.o -ffreestanding
   内置 `offsetof` 读取完整结构的成员偏移，支持点分隔的嵌套路径。
   数组花括号列表可写 `[常量下标] = 值`。后续位置从该下标递增，长度由最大下标决定，空位清零。
 - 局部和文件级数组支持从花括号推断长度。块内 `static const` 整数和枚举数组
-  按元素对齐存入只读区，字节数组还可用字符串初始化。支持匿名结构、匿名枚举、
+  按元素对齐存入只读区，指定长度且省略初值时整块清零。字节数组还可用字符串初始化。支持匿名结构、匿名枚举、
   逗号分隔的声明、`static inline` 和 `static _Noreturn` 函数。`for` 的迭代部分可写多个逗号分隔的表达式。
 - 相邻字符串自动拼接。文件级、局部和结构内的字节数组可以用字符串初始化。长度未指定时
   包含结尾零，固定长度可以刚好省掉结尾零，空间有余则补零。保留字符串中的零字节。
@@ -357,11 +367,11 @@ Shell 的两个 C 库和[内存汇编例程](../../../common/arch/x86_64/memory.
 另验稀疏二维数组、回调参数、行地址、对齐和 `+a` 输出地址仅求值一次。
 验证联合布局、条件表达式仅执行选中分支、结构返回后的独立性。检查结构数组与二维数组的单零初始化、
 六种线程栅栏以及 8 位和 16 位比较失败回写时的相邻元素。
-检查 192 个编译错误和 8 组错误清单。宿主核对 61 个 C 目标的符号、重定位、
+检查 205 个编译错误和 8 组错误清单。宿主核对 65 个 C 目标的符号、重定位、
 固件签名、只读 TLS 地址常量及其对齐和零填充区。后续启动检查单调时钟推进、
 PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和多份清单，加入
-[稀疏回调表](../../../user/compiler/tests/callbacks.c)和空目标至 128 个。检查同一目标内的可写数据、
-仅由回调表引用的外部函数、局部函数及空槽。保留空节引入的对齐填充。两种输入顺序都按各自的完整清单验收。
+[稀疏回调表](../../../user/compiler/tests/callbacks.c)和空目标至 128 个。检查同一目标内的稀疏可写指针、
+仅由回调表引用的外部函数、局部函数及空槽。另检查以零覆盖地址后原槽不再有重定位。保留空节引入的对齐填充。两种输入顺序都按各自的完整清单验收。
 对同一批输入另用 LLD `-O0` 链接，关闭常量合并。只去掉参照文件的
 节目录字段及最后一个装载段之后的内容，其他字节必须与机内产物完全一致。
 
@@ -375,7 +385,8 @@ PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和�
 另用 Clang 在关闭优化的情况下独立编译 HID 和键盘布局。按表名提取 9 张表，依机内顺序
 比对全部 4620 字节，包括未指定键位的零值、修饰键、小键盘导航与组合字符。
 还比对 VirGL 的 4 段着色器、对齐填充和 6 个三角形索引，共 700 字节。
-第三至三十三次启动由 LLD 用机内目标链接内核测试代码，保留同名的测试源文件。
+核对 FAT 文件名处理的 210 条 Unicode 折叠记录、替换字符和 13 个长名偏移，共 3377 字节。
+第三至三十六次启动由 LLD 用机内目标链接内核测试代码，保留同名的测试源文件。
 先检查物理页保留、位图选址、对齐连续分配、碎片、耗尽与回收。第四次检查私有页表创建、
 共享分支同步、失败回滚、跨页复制和抢占。地址空间及程序测试各自用机内编译器重新编译
 `paging.c`，分别指定 `-D SCENEOS_SPACE_SELF_TEST` 和 `-D SCENEOS_PROGRAM_SELF_TEST`。
@@ -407,11 +418,15 @@ Shell 管道、FAT32 请求与响应及 DMA 回收。
 第 32 次启动使用 `intspic.o`、CF8/CFC、USB 键盘和相对鼠标。关闭 i8042，
 键盘和鼠标各热插拔一次，要求三次上线均无 MSI-X 中断。
 第 33 次使用相同的 PIC 与配置端口，以 PS/2 驱动二维 virtio-gpu 桌面，复位后检查完整画面。
-第三十四至三十八次启动直接使用机内
+第 34 和 35 次用 `vfiles.o` 连续启动同一测试盘。在一次多批次释放中模拟部分扇区写回后断电，
+重启时按日志恢复 4 个扇区，继续释放剩余 14 个簇，复核长文件名、别名、目录修订号与两份 FAT。
+第 36 次用 `vshell.o` 检查共享偏移、管道并发、命令重定向和回收。两种变体分别定义
+`SCENEOS_FILES_SELF_TEST`、`SCENEOS_SHELL_SELF_TEST`，至少两个 CPU 参与读写。
+第三十七至四十一次启动直接使用机内
 `bin/scene-kernel-native.elf` 和 `bin/initramfs-native.cpio`。先移除 Q35 的 HPET，
 核对 TSC 频率与 PIT 实测值一致，再恢复 HPET。两次均检查 COM1 IRQ4 输入、管道和
 Shell 重启。再分别用 PS/2 和 USB 键鼠验收窗口、终端、拼音和 FAT32 中文路径。
-第 38 次使用 USB 和 virtio-gpu，要求初次显示和复位恢复均有 MSI-X 中断。
+第 41 次使用 USB 和 virtio-gpu，要求初次显示和复位恢复均有 MSI-X 中断。
 在具备 OpenGL 的宿主，可给 `--toolchain` 追加 `--toolchain-virgl`。另两次用同一内核和归档
 启动 VirGL，分别检查八窗口预览中的复位重放和渲染器断开后的固件显示回退。
-其余 11 个内核 C 目标、部分程序和外层介质仍需宿主。
+其余 7 个内核 C 目标（入口、Limine、IPC、进程、程序、请求与系统调用）、部分程序和外层介质仍需宿主。

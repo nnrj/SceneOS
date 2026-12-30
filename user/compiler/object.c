@@ -24,18 +24,37 @@ void table_info(long section, long link, long info) {
     little(p + 56, 8, 24);
 }
 
+long mark_targets(long *targets, long size) {
+    long entries = 0;
+    for (long i = 0; i < size / 8; ++i) {
+        if (targets[i]) {
+            object_index[targets[i]] = -1;
+            ++entries;
+        }
+    }
+    return entries;
+}
+
+void write_targets(long section, long name, long owner, long start, long count, long *targets, long size) {
+    object_section(section, name, 4, 0, start, count * 24);
+    table_info(section, 5, owner);
+    for (long i = 0; i < size / 8; ++i) {
+        if (!targets[i]) continue;
+        char *p = object + start;
+        little(p, 8, i * 8);
+        little(p + 8, 4, 1); /* R_X86_64_64 */
+        little(p + 12, 4, object_index[targets[i]]);
+        start += 24;
+    }
+}
+
 void write_object(void) {
     /* Reserve indices 0 and 1 for STN_UNDEF and the .rodata section. */
     for (long i = 0; i < fixes; ++i) {
         if (fix_kind[i] != 1) object_index[fix_target[i]] = -1;
     }
-    long entries = 0;
-    for (long i = 0; i < literal_size / 8; ++i) {
-        if (ro_target[i]) {
-            object_index[ro_target[i]] = -1;
-            ++entries;
-        }
-    }
+    long entries = mark_targets(ro_target, literal_size);
+    long addresses = mark_targets(data_target, writable_size);
     long symbols = 2;
     long first_global = 0;
     long strings = 1;
@@ -48,7 +67,7 @@ void write_object(void) {
             strings += (long)strlen(spelling[id]) + 1;
         }
     }
-    long section_count_out = 10 + (entries != 0) + (writable_size != 0);
+    long section_count_out = 10 + (entries != 0) + (writable_size != 0) + (addresses != 0);
     long text_start = 64 + section_count_out * 64;
     long alignment = literal_alignment ? literal_alignment : 1;
     long rodata = aligned(text_start + pc, alignment);
@@ -56,7 +75,8 @@ void write_object(void) {
     long data = aligned(rodata + literal_size, data_alignment);
     long reloc = aligned(data + writable_size, 8);
     long pointers = reloc + fixes * 24;
-    long symtab = pointers + entries * 24;
+    long data_pointers = pointers + entries * 24;
+    long symtab = data_pointers + addresses * 24;
     long strtab = symtab + symbols * 24;
     long sections = strtab + strings;
     object_bytes = sections + (long)sizeof("\0.text\0.rodata\0.bss\0.rela.text\0.symtab\0.strtab\0.shstrtab\0.note.GNU-stack\0.tbss");
@@ -64,6 +84,8 @@ void write_object(void) {
     if (writable_size) object_bytes += (long)sizeof(".data");
     long relocation_name = object_bytes - sections;
     if (entries) object_bytes += (long)sizeof(".rela.rodata");
+    long address_name = object_bytes - sections;
+    if (addresses) object_bytes += (long)sizeof(".rela.data");
     object = scene_map((size_t)object_bytes);
     if (!object) diagnostic("cannot allocate object");
     object[0] = 127;
@@ -87,18 +109,13 @@ void write_object(void) {
         memcpy(object + data, writable_data, (size_t)writable_size);
     }
     if (entries) {
-        long section = section_count_out - 1;
-        object_section(section, relocation_name, 4, 0, pointers, entries * 24);
-        table_info(section, 5, 2);
+        long section = 10 + (writable_size != 0);
+        write_targets(section, relocation_name, 2, pointers, entries, ro_target, literal_size);
         memcpy(object + sections + relocation_name, ".rela.rodata", sizeof(".rela.rodata"));
-        long next = 0;
-        for (long i = 0; i < literal_size / 8; ++i) {
-            if (!ro_target[i]) continue;
-            char *p = object + pointers + next++ * 24;
-            little(p, 8, i * 8);
-            little(p + 8, 4, 1); /* R_X86_64_64 */
-            little(p + 12, 4, object_index[ro_target[i]]);
-        }
+    }
+    if (addresses) {
+        write_targets(section_count_out - 1, address_name, 10, data_pointers, addresses, data_target, writable_size);
+        memcpy(object + sections + address_name, ".rela.data", sizeof(".rela.data"));
     }
     object_section(3, 15, 8, 3, reloc, zero_size);
     little(object + 256 + 48, 8, bss_alignment > 8 ? bss_alignment : 8);

@@ -80,6 +80,10 @@ KERNEL_C = {
     "virgl.c": ("kernel/drivers/virgl.c", "VIRGL.O", "kernel/src/drivers/virgl.c"),
     "virtio_gpu.c": ("kernel/drivers/virtio_gpu.c", "VGPU.O", "kernel/src/drivers/virtio_gpu.c"),
     "display.c": ("kernel/graphics/display.c", "DISPLAY.O", "kernel/src/graphics/display.c"),
+    "fat_name.c": ("kernel/fs/fat_name.c", "FATNAME.O", "kernel/src/fs/fat_name.c"),
+    "fat_transaction.c": ("kernel/fs/fat_transaction.c", "FATTX.O", "kernel/src/fs/fat_transaction.c"),
+    "fat32.c": ("kernel/fs/fat32.c", "FAT32.O", "kernel/src/fs/fat32.c"),
+    "vfs.c": ("kernel/fs/vfs.c", "VFS.O", "kernel/src/fs/vfs.c"),
 }
 
 
@@ -174,10 +178,13 @@ def rejected(binary_dir: Path) -> dict[str, bytes]:
 
 
 def object_parts(raw: bytes, *, pointers: int = 0, initialized: bytes = b"",
-                 callbacks: dict[int, bytes] | None = None) -> tuple[bytes, bytes, int, list, list]:
+                 callbacks: dict[int, bytes] | None = None,
+                 addresses: dict[int, bytes] | None = None) -> tuple[bytes, bytes, int, list, list]:
     """Independently decode the compiler's ET_REL layout from the data disk."""
     h = struct.unpack_from("<16sHHIQQQIHHHHHH", raw)
-    count = 10 + bool(initialized) + bool(pointers or callbacks)
+    if addresses and not initialized:
+        raise ValueError("missing initialized data for addresses")
+    count = 10 + bool(initialized) + bool(pointers or callbacks) + bool(addresses)
     if (h[0][:7] != b"\x7fELF\x02\x01\x01" or
             h[1:] != (1, 62, 1, 0, 0, 64, 0, 64, 0, 0, 64, count, 7)):
         raise ValueError("bad compiler object header")
@@ -202,7 +209,7 @@ def object_parts(raw: bytes, *, pointers: int = 0, initialized: bytes = b"",
     if initialized:
         extra = struct.unpack_from("<II4QIIQQ", raw, 64 + 10 * 64)
         sh.append(extra)
-        suffix = b".data\0" + (b".rela.rodata\0" if callbacks else b"")
+        suffix = b".data\0" + (b".rela.rodata\0" if callbacks else b"") + (b".rela.data\0" if addresses else b"")
         if (pointers or names[extra[0]:] != suffix or extra[1:4] != (1, 3, 0) or extra[4] % 8 or
                 extra[4] < sh[2][4] + sh[2][5] or extra[4] + extra[5] > sh[4][4] or
                 extra[6:] != (0, 0, 8, 0) or data(10) != initialized):
@@ -221,19 +228,21 @@ def object_parts(raw: bytes, *, pointers: int = 0, initialized: bytes = b"",
                 or (kind == 23) != (symbols[index][1] & 15 == 6)
                 or (index != 1 and add != (0 if kind == 23 else -4))):
             raise ValueError("invalid fixup in guest object")
+    cursor = sh[4][4] + sh[4][5]
     if pointers or callbacks:
-        extra = struct.unpack_from("<II4QIIQQ", raw, 64 + (count - 1) * 64)
+        extra = struct.unpack_from("<II4QIIQQ", raw, 64 + len(sh) * 64)
         entries = len(callbacks) if callbacks else pointers
-        if (names[extra[0]:] != b".rela.rodata\0" or extra[1:4] != (4, 0, 0) or
-                extra[4] != sh[4][4] + sh[4][5] or extra[4] + extra[5] != sh[5][4] or
-                extra[5:] != (24 * entries, 5, 2, 8, 24)):
+        suffix = b".rela.rodata\0" + (b".rela.data\0" if addresses else b"")
+        if (names[extra[0]:] != suffix or extra[1:4] != (4, 0, 0) or
+                extra[4] != cursor or extra[5:] != (24 * entries, 5, 2, 8, 24)):
             raise ValueError("invalid read-only relocation section")
+        cursor += extra[5]
         sh.append(extra)
         pool = data(2)
         if pointers and (sh[2][8] != 4 or pool != bytes(8 * pointers)):
             raise ValueError("invalid kernel assembly table")
         last = -8
-        for i, (off, kind, index, add) in enumerate(struct.iter_unpack("<QIIq", data(count - 1))):
+        for i, (off, kind, index, add) in enumerate(struct.iter_unpack("<QIIq", data(len(sh) - 1))):
             if (off < last + 8 or off % 8 or kind != 1 or not 0 < index < len(symbols) or
                     add or pool[off:off + 8] != bytes(8)):
                 raise ValueError("invalid read-only fixup")
@@ -245,14 +254,40 @@ def object_parts(raw: bytes, *, pointers: int = 0, initialized: bytes = b"",
             elif off != i * 8 or section != 1 or start >= sh[1][5]:
                 raise ValueError("invalid assembly target")
             last = off
+    if addresses:
+        extra = struct.unpack_from("<II4QIIQQ", raw, 64 + len(sh) * 64)
+        if (names[extra[0]:] != b".rela.data\0" or extra[1:] != (4, 0, 0, cursor, 24 * len(addresses), 5, 10, 8, 24)):
+            raise ValueError("invalid writable relocation section")
+        cursor += extra[5]
+        sh.append(extra)
+        for expected, (off, kind, index, add) in zip(sorted(addresses), struct.iter_unpack("<QIIq", data(len(sh) - 1))):
+            if (off != expected or off % 8 or kind != 1 or not 0 < index < len(symbols) or add or
+                    initialized[off:off + 8] != bytes(8)):
+                raise ValueError("invalid writable fixup")
+            name, binding, section, start = symbols[index]
+            if (addresses[off] != name or binding not in (1, 17) or section not in (2, 3, 10) or
+                    start >= sh[section][5]):
+                raise ValueError("invalid object address")
+    if cursor != sh[5][4]:
+        raise ValueError("invalid relocation extent")
     return data(1), data(2), sh[3][5], symbols, rels
+
+
+def check_cleared_address(raw: bytes) -> None:
+    """A repeated designator replaced a nonzero address with a null pointer."""
+    code, pool, bss, symbols, rels = object_parts(raw, initialized=bytes(24))
+    if (code or pool or bss != 8 or rels or len(symbols) != 4 or
+            set(symbols[2:]) != {(b"x", 17, 3, 0), (b"p", 17, 10, 0)}):
+        raise ValueError("stale object address after null initializer")
 
 
 def check_callbacks(raw: bytes) -> None:
     code, pool, bss, symbols, rels = object_parts(
-        raw, initialized=struct.pack("<Q", 23), callbacks={24: b"scene_clock_monotonic_ns", 72: b"sample_now"})
-    if (not code or bss or pool != struct.pack("<16xQ24xQ8xQ8x", 17, 29, 42) or len(symbols) != 6 or
+        raw, initialized=struct.pack("<Q32x", 23), callbacks={24: b"scene_clock_monotonic_ns", 72: b"sample_now"},
+        addresses={16: b"sample_spare", 32: b"sample_base"})
+    if (not code or bss != 8 or pool != struct.pack("<16xQ24xQ8xQ8x", 17, 29, 42) or len(symbols) != 8 or
             set(symbols[2:]) != {(b"sample_base", 17, 10, 0), (b"sample_now", 2, 1, 0),
+                                (b"sample_spare", 1, 3, 0), (b"sample_refs", 17, 10, 8),
                                 (b"sample_table", 17, 2, 0), (b"scene_clock_monotonic_ns", 18, 0, 0)} or
             [(kind, symbols[i][0], add) for _, kind, i, add in rels] != [(2, b"sample_base", -4)]):
         raise ValueError("unexpected sparse callback table or writable data")
@@ -539,7 +574,9 @@ def kernel_sdk(build: Path) -> dict[str, bytes]:
     result["share/sdk/kernel.rsp"] = ("\n".join(inputs) + "\n").encode("ascii")
     commands.append("cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp")
     result["share/sdk/kernel.sh"] = ("\n".join(commands) + "\n").encode("ascii")
-    for header in ("kernel/include/scene/boot.h", "kernel/include/scene/framebuffer.h", "include/scene/utf8.h",
+    result["share/sdk/kernel/include/casefold.h"] = (ROOT.parent / "third_party/text/casefold.h").read_bytes()
+    for header in ("kernel/include/scene/fat32.h", "kernel/include/scene/vfs.h",
+                   "kernel/include/scene/boot.h", "kernel/include/scene/framebuffer.h", "include/scene/utf8.h",
                    "kernel/include/scene/paging.h", "kernel/include/scene/physical.h", "kernel/include/scene/descriptors.h",
                    "kernel/include/scene/irq.h", "kernel/include/scene/arch.h", "include/scene/keys.h",
                    "kernel/include/scene/input.h", "kernel/include/scene/wait.h", "kernel/include/scene/timer.h",
@@ -564,7 +601,7 @@ def kernel_sdk(build: Path) -> dict[str, bytes]:
                    "tests/address_space.h", "tests/smp.h", "drivers/pci_internal.h", "drivers/virtio_pci.h",
                    "drivers/ethernet.h", "core/ipc_internal.h", "drivers/hda.h",
                    "drivers/xhci.h", "drivers/input/usb_hid.h", "drivers/input/key_state.h",
-                   "drivers/virgl.h",
+                   "drivers/virgl.h", "fs/fat_name.h", "fs/fat_transaction.h",
                    "arch/x86_64/user.h", "core/process_internal.h", "core/clock_internal.h",
                    "core/thread_internal.h", "core/thread_private.h",
                    "core/local_timer_math.h", "core/local_timer_internal.h"):
@@ -714,6 +751,8 @@ TEST_OBJECTS = {
     "pci": ("arch/pci.c", "PCITEST.O"),
     "block": ("block.c", "BLKTEST.O"),
     "audio": ("audio.c", "AUDTEST.O"),
+    "files": ("vfs.c", "VFILES.O"),
+    "shell": ("vfs.c", "VSHELL.O"),
 }
 
 
@@ -832,6 +871,7 @@ def check_instructions(code: bytes, symbols: list, source: str, key: str) -> Non
 def reference_tables(build: Path, clang: str) -> dict[str, bytes]:
     """Reassemble each read-only pool from individually named Clang tables."""
     layouts = {
+        "fat_name.c": (("folding", 3360), ("offsets", 13)),
         "usb_hid.c": (("key.codes", 404), ("hid_keyboard_decode.modifiers", 32)),
         "keymap.c": (("us_symbols", 824), ("de_symbols", 824), ("de_altgr", 412),
                      ("ar_symbols", 824), ("intl_altgr", 824), ("scene_key_action.navigation", 44),
@@ -846,7 +886,7 @@ def reference_tables(build: Path, clang: str) -> dict[str, bytes]:
             # Optimization may fold or eliminate local arrays. Clang's object
             # order and alignment also differ from the guest compiler's.
             subprocess.run([clang, "--target=x86_64-unknown-none-elf", "-ffreestanding", "-std=c17",
-                            "-Ikernel/include", "-Iinclude", "-O0", "-fdata-sections",
+                            "-Ikernel/include", "-Iinclude", "-Ithird_party/text", "-O0", "-fdata-sections",
                             "-c", KERNEL_C[unit][2], "-o", str(target.resolve())],
                            cwd=ROOT.parent, check=True, timeout=30)
             raw = target.read_bytes()
@@ -863,6 +903,9 @@ def reference_tables(build: Path, clang: str) -> dict[str, bytes]:
                 raise ValueError(f"missing or malformed Clang constants in {unit}")
             pool = bytearray()
             for name, _ in layout:
+                if name == "offsets":
+                    # The decoder compares the UTF-8 encoding of U+FFFD between the two tables.
+                    pool.extend(b"\xef\xbf\xbd\0")
                 if name == "virgl_project.indices":
                     # The four byte strings are followed by six uint32_t indices.
                     pool.extend(bytes(-len(pool) % 4))
@@ -891,12 +934,56 @@ def kernel_c_objects(files: dict[str, bytes], pools: dict[str, bytes], *, test: 
         paging_image += b"\xff" * 8
         if test == "address-space":
             paging_exports.add(b"scene_test_kernel_branch")
+    fat_names = {b"fat_parse_name", b"fat_make_alias", b"fat_alias_number", b"fat_match", b"fat_short_text",
+                 b"fat_display", b"fat_put_part", b"fat_get_part", b"fat_finish_parts"}
+    transactions = {b"fat_recover", b"fat_begin", b"fat_end", b"fat_room", b"fat_read", b"fat_write"}
+    fat = {b"scene_fat_mount", b"scene_fat_lookup", b"scene_fat_mkdir", b"scene_fat_remove", b"scene_fat_rename",
+           b"scene_fat_fstat", b"scene_fat_open", b"scene_fat_size", b"scene_fat_read", b"scene_fat_write",
+           b"scene_fat_list"}
     virgl = {b"virgl_pipeline", b"virgl_depth_setup", b"virgl_project", b"virgl_draw"}
     gpu = {b"scene_virtio_gpu_start", b"scene_virtio_gpu_spatial", b"scene_virtio_gpu_present", b"scene_virtio_gpu_stop"}
     hid = {b"hid_pointer_parse", b"hid_pointer_decode", b"hid_keyboard_decode", b"hid_keyboard_tick", b"hid_leds"}
     xhci = {b"xhci_start", b"xhci_stop", b"xhci_connected", b"xhci_address", b"xhci_disable", b"xhci_packet",
             b"xhci_configure", b"xhci_control", b"xhci_interrupt_in", b"xhci_poll"}
     expected = {
+        "fat_name.c": (
+            fat_names, {b"memcmp", b"memmove", b"memset", b"scene_text_input_encode_utf8", b"scene_utf8_feed"},
+            {b"scalar", b"fold", b"allowed", b"valid_end", b"short_char", b"plain_key", b"checksum"}),
+        "fat_transaction.c": (
+            transactions,
+            {b"scene_block_read", b"scene_block_write", b"scene_block_flush", b"scene_heap_allocate",
+             b"scene_heap_free", b"scene_log_u64", b"scene_panic", b"memcmp", b"memcpy"},
+            {b"flush", b"crc32", b"read_raw", b"write_raw", b"publish", b"clean", b"valid_target",
+             b"restore", b"replay", b"prepare", b"commit"}),
+        "fat32.c": (
+            fat,
+            fat_names | transactions | {b"scene_block_read", b"scene_heap_allocate", b"scene_heap_free",
+                                        b"scene_log_u64", b"scene_panic", b"memcpy", b"memset"},
+            {b"sector", b"get16", b"get32", b"put16", b"put32", b"resume_release", b"valid", b"walk_link",
+             b"link_value", b"set_link", b"allocate", b"first", b"set_first", b"same_name", b"initialize_entry",
+             b"dots_match", b"describe", b"reserve_alias", b"scan", b"find", b"ensure_slot", b"publish_entry",
+             b"retire", b"create_entry", b"cluster_count", b"chain", b"release_batch", b"detach", b"empty_size",
+             b"transfer"}),
+        "vfs.c": (
+            {b"scene_vfs_init", b"scene_vfs_start", b"scene_vfs_abort_start", b"scene_vfs_recover_console",
+             b"scene_vfs_executable", b"scene_files_init", b"scene_files_redirect", b"scene_files_valid_streams",
+             b"scene_files_release", b"scene_vfs_local", b"scene_vfs_call"},
+            fat | {b"scene_block_start", b"scene_block_stop", b"scene_ahci_probe", b"scene_ahci_close",
+                   b"scene_ata_probe", b"scene_console_start", b"scene_console_read", b"scene_cpu_current",
+                   b"scene_heap_allocate", b"scene_heap_free", b"scene_log_line", b"scene_panic", b"memcpy",
+                   b"memset", b"scene_serial_write_char", b"scene_slab_allocate", b"scene_slab_free",
+                   b"scene_space_current", b"scene_space_read", b"scene_space_write", b"scene_thread_preempt_disable",
+                   b"scene_thread_preempt_enable", b"scene_thread_wait", b"scene_wait_queue_wake_one",
+                   b"scene_wait_queue_wake_all", b"scene_initramfs_lookup", b"scene_initramfs_child",
+                   b"scene_initramfs_open", b"scene_process_files", b"scene_virtio_block_probe",
+                   b"scene_virtio_block_close", b"scene_condition_lock", b"scene_condition_unlock",
+                   b"scene_thread_can_wait", b"scene_thread_bootstrap"},
+            {b"length", b"owns_volume", b"enter_volume", b"leave_volume", b"copy_name", b"same", b"mount_point",
+             b"identify", b"resolve", b"user_path", b"retain", b"drop", b"make_pipe", b"reserve_pipe", b"pipe_poll",
+             b"pipe_transfer", b"conflicting_open_locked", b"conflicting_open", b"invalidate_directory",
+             b"changed_since", b"directory_revision", b"open_file", b"seek", b"transfer", b"list", b"directory_index",
+             b"contains_cluster", b"referenced_locked", b"referenced", b"rename_to", b"publish", b"path_operation",
+             b"dispatch", b"reserve_offset", b"archive_io", b"local_stream"}),
         "virgl.c": (virgl, {b"memcpy", b"memset"}, {b"half_extent", b"coordinate"}),
         "virtio_gpu.c": (
             gpu,
@@ -1364,7 +1451,25 @@ def kernel_c_objects(files: dict[str, bytes], pools: dict[str, bytes], *, test: 
     }
     # Eight CPU descriptor blocks, each with a 32 KiB ring 0 stack and four 16 KiB ISTs.
     ap_stacks = 8 * (160 + 32768 + 4 * 16384)
+    vfs_data = {b"archive": 0, b"disk": 8, b"volume": 48, b"mounted": 112, b"active_files": 120,
+                b"first_waiter": 128, b"last_waiter": 136, b"volume_busy": 144, b"stamps": 152,
+                b"last_cookie": 2200, b"next_stamp": 2208}
+    vfs_messages = b""
+    if variant == "vfs.c":
+        expected["vfs.c"][1].add(b"scene_log_u64")
+        if test == "shell":
+            expected["vfs.c"][0].add(b"scene_test_stream_coverage")
+            vfs_data = {n: off + 24 for n, off in vfs_data.items()}
+            vfs_data.update({b"stream_cpus": 0, b"live_pipes": 16})
+            vfs_messages = (b"Unreleased shell pipes\0Pipe read CPU mask: \0Pipe write CPU mask: \0"
+                            b"Archive read CPU mask: \0All shell pipes reclaimed\0")
+        else:
+            expected["vfs.c"][0].add(b"scene_test_disk_coverage")
+            vfs_data = {n: off + 16 if off >= 128 else off for n, off in vfs_data.items()}
+            vfs_data.update({b"disk_readers": 128, b"disk_writers": 136})
+            vfs_messages = b"FAT32 read CPU mask: \0FAT32 write CPU mask: \0"
     globals_by_unit = {
+        "vfs.c": vfs_data,
         "virtio_gpu.c": {b"pci": 0, b"controlq": 120, b"cursorq": 144, b"fb": 168, b"primary": 208,
                          b"sequence": 216, b"frame_sent": 224, b"partial_sent": 232, b"depth_capable": 240,
                          b"depth_ready": 248, b"depth_failed": 256, b"projected": 264, b"reported_width": 272,
@@ -1430,6 +1535,9 @@ def kernel_c_objects(files: dict[str, bytes], pools: dict[str, bytes], *, test: 
                      b"bsp_notifications": 6968, b"finite_waits": 6976, b"finite_ap_waits": 6984},
     }
     initialized = {
+        # 32-byte slab cache, two 96-byte inputs, the serial pointer and the output handle.
+        "vfs.c": ({b"file_cache": 0, b"console_in": 32, b"recovery_in": 128, b"serial_input": 224,
+                   b"console_out": 232}, struct.pack("<QQ220xI88x", 96, 8, 1)),
         "pci_driver.c": ({b"next_handle": 0, b"next_cookie": 8}, struct.pack("<QQ", 1, 1)),
         "heap.c": ({b"committed_end": 0}, struct.pack("<Q", 0xffffc00000000000)),
         "input.c": ({b"next_id": 0}, struct.pack("<Q", 1)),
@@ -1446,6 +1554,9 @@ def kernel_c_objects(files: dict[str, bytes], pools: dict[str, bytes], *, test: 
                  "virtio_block.c": 184, "ahci.c": 128, "usb.c": 3296,
                  "drivers/pci.c": 32, "block.c": 96 if test == "block" else 64}
     local_export_calls = {
+        "fat_name.c": {b"fat_make_alias", b"fat_match", b"fat_short_text"},
+        "fat_transaction.c": {b"fat_room"},
+        "vfs.c": {b"scene_files_valid_streams"},
         "virtio_gpu.c": {b"scene_virtio_gpu_spatial", b"scene_virtio_gpu_stop"},
         "display.c": {b"scene_display_init"},
         "keymap.c": {b"scene_key_action", b"scene_key_symbol"},
@@ -1484,6 +1595,12 @@ def kernel_c_objects(files: dict[str, bytes], pools: dict[str, bytes], *, test: 
     # File-scope arrays have their own symbol. The local threshold table
     # in choose() instead shares a section symbol with the diagnostics.
     readonly_data = {
+        "fat_name.c": ({b"folding": 0, b"offsets": 3364}, pools["fat_name.c"], 4, {3360}),
+        # Keep the exact literal offsets past the zero sector and embedded NULs.
+        "fat_transaction.c": ({}, b"SCNJNL01\0" + bytes(512) + b"\xeb\x58\x90SCENEOS \0\x01\0\x06\0\0"
+                              b")ENCSSCENE DATA FAT32   \0", 1, {0, 9, 521, 533, 538}),
+        "fat32.c": ({b"dot": 544, b"dotdot": 556}, b"FAT32 resumed cluster release: \0" + bytes(512) +
+                    b".          \0..         \0", 1, {0, 32}),
         "virgl.c": ({b"vertex": 0, b"fragment": 59, b"quad_vertex": 356, b"quad_fragment": 466},
                     pools["virgl.c"], 4, {676}),
         "usb_hid.c": ({}, pools["usb_hid.c"], 4, {0, 404}),
@@ -1495,6 +1612,14 @@ def kernel_c_objects(files: dict[str, bytes], pools: dict[str, bytes], *, test: 
         "parallel.c": ({}, b"Parallel worker still executing\0" + priorities, 4, {0, 32}),
     }
     constants = {
+        "fat32.c": b"Lost FAT alias map\0",
+        "fat_transaction.c": (b"SCNJNL01\0FAT recovery buffer lost\0FAT32 recovered sectors: \0"
+                              b"SCNJNL01\0FAT transaction buffer lost\0"),
+        "vfs.c": (vfs_messages + b"SCENEOS-DATA-0001\0VFS: mounted FAT32 at /data\0VFS: boot archive only\0"
+                  b"VFS: queued disk service ready\0Cannot stop disk after failed init launch\0"
+                  b"/\0/bin\0/share\0/data\0/data\0Open file reference underflow\0Cannot release pipe\0"
+                  b"Cannot release open file\0/\0Recovery console: COM1 input on IRQ 4\0"
+                  b"Unregistered descriptor table\0/\0bin\0data\0share\0/bin\0/share\0/data\0VFS call on wrong CPU\0"),
         "display.c": (b"Display copy CPUs: \0Display worker threads joined\0"
                       b"VirGL lost, continuing on firmware framebuffer\0virtio-gpu: presentation failed\0"),
         "virtio_gpu.c": (b"virtio-gpu: command timeout \0virtio-gpu: invalid completion for \0"
@@ -1593,7 +1718,9 @@ def kernel_c_objects(files: dict[str, bytes], pools: dict[str, bytes], *, test: 
             name, base = drivers[source]
             exported_ro[name] = base
             callbacks = {base + i * 8: method for i, method in enumerate(methods)}
-        code, literals, bss, symbols, rels = object_parts(raw, initialized=image, callbacks=callbacks)
+        addresses = {224: b"console_in"} if source == "vfs.c" else {}
+        code, literals, bss, symbols, rels = object_parts(raw, initialized=image, callbacks=callbacks,
+                                                        addresses=addresses)
         check_instructions(code, symbols, source, key)
         tls_size = struct.unpack_from("<Q", raw, 64 + 9 * 64 + 32)[0]
         exports, imports, private = expected[source]

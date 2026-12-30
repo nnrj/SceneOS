@@ -111,6 +111,13 @@ Slots must be eight-byte aligned. The writer sorts entries by actual offset in
 to a local or external function with a matching prototype. Null entries need
 no relocation. The same object may contain `.data`. The guest `cc -kernel`
 resolves these addresses at static link time.
+Freestanding address initializers use the same absolute 64-bit relocation.
+For writable slots, `.rela.data` references the symbol table and `.data`.
+The writer orders slots separately in each section and drops an earlier
+relocation when a later initializer sets the slot to zero.
+In the [VFS](../../../kernel/src/fs/vfs.c), `serial_input` at writable offset
+224 initially points to `console_in` at 32. The serial recovery path can
+replace that pointer at runtime.
 
 Quoted C includes resolve relative to the current source. Their declarations
 grant no runtime imports. Only public SDK system headers grant imports in
@@ -131,6 +138,9 @@ object symbols for file-scope tables and section offset 3708 for keypad navigati
 The four read-only [VirGL](../../../kernel/src/drivers/virgl.c) shader strings start at
 offsets 0, 59, 356 and 466. Each includes its terminator. Two zero bytes align the
 six 32-bit triangle indices at 676. Block enumerators consume no stack slots.
+The [FAT name decoder](../../../kernel/src/fs/fat_name.c) stores 210 folding
+records of 16 bytes each. A NUL-terminated UTF-8 replacement character starts
+at offset 3360 and the 13 long-name slot offsets start at 3364.
 Members use natural alignment by default. A member `_Alignas` can raise the
 record alignment to 16 bytes. Stack slots and `.bss` preserve this alignment.
 A flexible array contributes padding for its starting offset but no elements.

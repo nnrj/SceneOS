@@ -148,8 +148,8 @@ for this build. With all listed output paths free, run
 and leaves `/data/kernel.elf` on disk. Boot files stay untouched. A failed
 command stops the script and leaves earlier successful objects in place.
 
-The script assembles seven objects, compiles 61 original C sources and runs
-`cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 72 ordered
+The script assembles seven objects, compiles 65 original C sources and runs
+`cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 75 ordered
 input paths with `cat /share/sdk/kernel.rsp`. The linker accepts a mix of direct
 paths and lists under the [input limits](../api/runtime-linking.md).
 To try the C steps individually on an empty disk, use these commands.
@@ -217,6 +217,10 @@ cc -c /share/sdk/src/text/keymap.c /data/keymap.o -ffreestanding
 cc -c /share/sdk/src/kernel/drivers/virgl.c /data/virgl.o -ffreestanding
 cc -c /share/sdk/src/kernel/drivers/virtio_gpu.c /data/vgpu.o -ffreestanding
 cc -c /share/sdk/src/kernel/graphics/display.c /data/display.o -ffreestanding
+cc -c /share/sdk/src/kernel/fs/fat_name.c /data/fatname.o -ffreestanding
+cc -c /share/sdk/src/kernel/fs/fat_transaction.c /data/fattx.o -ffreestanding
+cc -c /share/sdk/src/kernel/fs/fat32.c /data/fat32.o -ffreestanding
+cc -c /share/sdk/src/kernel/fs/vfs.c /data/vfs.o -ffreestanding
 ```
 
 This mode skips implicit user headers. Angle brackets first search
@@ -225,6 +229,7 @@ original `scene/boot.h`, `scene/memory.h`, `scene/utf8.h`, `scene/framebuffer.h`
 `scene/physical.h`, `scene/paging.h`, `scene/irq.h`, `scene/arch.h`, `scene/clock.h` and `scene/process.h`.
 `irqcore.o` contains the C registry and `irq.o` the interrupt entry assembly.
 Private headers such as `"acpi.h"`, `"apic.h"` and `"regions.h"` use quoted includes.
+The filesystem uses the same `casefold.h`, `scene/fat32.h`, `scene/vfs.h` and two private FAT headers.
 After `-ffreestanding`, an optional `-D SYMBOL` defines one identifier as 1.
 Normal page table and thread builds have no test macro. The host packs the remaining adjacent
 Clang C objects into System V `ar` archives in CMake link order. The
@@ -251,8 +256,10 @@ and absent from a default boot.
   initializers. Omitted data and padding are zeroed. Initialized `static const`
   objects use read-only storage. Freestanding C can export constant records or arrays
   with callback fields initialized by a declared function of matching type, its address
-  or zero. Other pointers, records with flexible arrays and TLS still lack explicit
-  file-scope initializers. Bounds accept integers,
+  or zero. File-scope object pointers accept zero. Freestanding code can also
+  initialize an eight-byte-aligned pointer slot with `&name` for a declared
+  non-array, non-TLS object of matching type. Records with flexible arrays
+  and TLS still lack explicit file-scope initializers. Bounds accept integers,
   parentheses, `sizeof` and `+ - * / % << >> & | ^` with shifts from 0 through
   31 and intermediate values from 0 through
   2147483647. Bounds must be 1 through 8388608 elements and fit in storage.
@@ -285,8 +292,9 @@ and absent from a default boot.
   The mixer uses `INT16_MIN` and `INT16_MAX` from the same header. Both have type `int`.
   `UINT8_C`, `UINT16_C`, `UINT32_C` and `UINT64_C` accept one unsuffixed decimal or hexadecimal
   integer token. The first two yield a promoted `int` on this target.
-  The lexer supports `U`, `L`, `UL` and `LU` in either case
-  and the full unsigned 64-bit range. Named
+  Integer suffixes include `U`, `L` and `LL`. An unsigned marker can precede or
+  follow the length, as in `2ULL` or `7llu`. Both Ls must have the same case.
+  This AMD64 target uses 64 bits for both `long` and `long long`. Named
   file-scope enums support sequential and explicit values from 0 through
   2147483647 using the arithmetic subset for array bounds. Bounds may use enumerators.
 - Signed and unsigned 8, 16, 32 and 64-bit integers, decimal, octal and hex numbers,
@@ -322,6 +330,7 @@ and absent from a default boot.
   index. The highest index determines an inferred length. Gaps are zero-filled.
 - Local and file-scope arrays infer lengths from braced initializers. Local
   `static const` integer and enum arrays use aligned read-only storage.
+  With a fixed length and no initializer, every element is zero.
   Byte arrays also accept strings. The compiler accepts anonymous structures
   and enums, comma-separated declarations, `static inline` and `static _Noreturn`
   functions, and comma-separated expressions in the iteration part of a `for` loop.
@@ -450,14 +459,15 @@ single evaluation of the `+a` output address.
 Check union layout, evaluation of just the selected branch and the independence
 of the returned record. Check single-zero initializers for arrays of records and rows,
 all six fence orders and the neighbors of failed 8- and 16-bit compare operands.
-Verify 192 compiler diagnostics and eight list failures.
-Inspect symbols and relocations in all 61 C objects, firmware signatures, read-only
+Verify 205 compiler diagnostics and eight list failures.
+Inspect symbols and relocations in all 65 C objects, firmware signatures, read-only
 TLS address and alignment, and zero-filled data. Later boots check monotonic progress,
 PCI ECAM, MADT discovery, IRQ registration and all requested CPUs online.
 For a second link combine multiple lists and direct paths. Include the
 [sparse callback table](../../../user/compiler/tests/callbacks.c) and enough empty objects
-for 128 inputs. Check writable data, a function imported only by the table, a local
-function and empty slots. Account for alignment padding even for empty sections.
+for 128 inputs. Check sparse writable pointers, a function imported only by the table, a local
+function and empty slots. Verify that replacing an address with zero removes its relocation.
+Account for alignment padding even for empty sections.
 For each complete input sequence use
 LLD `-O0` to disable constant merging. Remove only
 the reference section directory fields and the bytes after the last load.
@@ -476,7 +486,9 @@ Compile HID and keymap sources separately with Clang without optimization. Reord
 the nine named arrays into guest order and compare all 4,620 bytes, including empty
 entries, modifier keys, keypad navigation and composed letters.
 Compare all 700 bytes of the four VirGL shaders, padding and six triangle indices.
-For boots three through thirty-three, LLD links the guest C and assembly objects with
+Check 3377 bytes across 210 Unicode folding records, the replacement character
+and 13 long-name offsets in the FAT name decoder.
+For boots three through thirty-six, LLD links the guest C and assembly objects with
 the original kernel tests. Keep test files with the same basenames as production
 sources. Check reservations, bitmap placement, aligned allocation, fragmentation,
 exhaustion and recovery. Boot four checks shared kernel branches, rollback,
@@ -524,14 +536,20 @@ i8042, unplug and reconnect each device separately and require zero MSI-X interr
 on all three announcements.
 Boot 33 tests the 2D virtio-gpu desktop with the same PIC and PCI ports, using
 PS/2 input and checking full scanout restoration after reset.
-Boots thirty-four through thirty-eight reuse the guest's `bin/scene-kernel-native.elf` and
+Boots 34 and 35 use `vfiles.o` on the same test disk. Simulate a partial home write
+during a multi-batch release. Replay four sectors and finish releasing 14 clusters
+on reboot. Check long names, aliases, directory revisions and both FAT copies.
+Boot 36 uses `vshell.o` for shared offsets, concurrent pipes, shell redirection and
+cleanup. The two VFS variants define `SCENEOS_FILES_SELF_TEST` and
+`SCENEOS_SHELL_SELF_TEST` respectively. At least two CPUs must participate in I/O.
+Boots 37 through 41 reuse the guest's `bin/scene-kernel-native.elf` and
 `bin/initramfs-native.cpio`. Remove the Q35 HPET and check the TSC frequency
 against the PIT measurement. Restore HPET and check for a stable clock.
 Both boots test COM1 IRQ4 input, pipes and shell respawn. Then exercise
 windows, Terminal, pinyin and Chinese FAT32 paths with PS/2 and USB input
-separately. Boot 38 adds USB and virtio-gpu, requiring MSI-X on initial display and
+separately. Boot 41 adds USB and virtio-gpu, requiring MSI-X on initial display and
 after reset. On a host with OpenGL, add `--toolchain-virgl` to `--toolchain` for two
 more boots with the same kernel and archive. Exercise eight previews during reset
 and verify firmware display fallback on renderer loss.
-The remaining 11 kernel C objects, some programs and the outer
-boot media still require host tools.
+The entry point, Limine adapter, IPC, process, program, request and syscall sources
+still need host compilation, as do some programs and the outer boot media.

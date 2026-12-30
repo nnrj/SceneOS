@@ -1208,7 +1208,10 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         # line so stopping the VM cannot truncate the expected diagnosis.
         fault_end = (b"IST index: 4" if arguments.exception else
                      b"Page fault privilege: supervisor" if arguments.page_fault or arguments.thread_guard else None)
-        finished = b"Desktop ready" if getattr(arguments, "native_tests", False) else b"Init process reaped"
+        # Files and shell tests terminate after collecting CPU coverage and
+        # reaping init even when linked with the guest-built objects.
+        desktop_boot = getattr(arguments, "native_tests", False) and not (arguments.files or arguments.shell)
+        finished = b"Desktop ready" if desktop_boot else b"Init process reaped"
         with subprocess.Popen(command, cwd=ROOT) as process:
             try:
                 deadline = time.monotonic() + arguments.timeout
@@ -2040,6 +2043,9 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             raise SceneCtlError("missing guest-linked kernel")
         if not after.get("CHECK.ELF") or not after.get("EMPTY.O") or not after.get("TABLE.O"):
             raise SceneCtlError("missing boundary kernel link")
+        if not after.get("ADDRESS.O"):
+            raise SceneCtlError("missing null pointer initializer test")
+        toolchain_check.check_cleared_address(after["ADDRESS.O"])
         pools = toolchain_check.reference_tables(build_directory, find_tool("clang"))
         native_c = toolchain_check.kernel_c_objects(after, pools)
         toolchain_check.link_kernel(build_directory, units, linker, after["CHECK.ELF"],
@@ -2054,7 +2060,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                       "exception", "page-fault", "thread-guard", "pic", "lapic-timer",
                       "pci", "pci-ports", "block-ata", "block-virtio", "block-ahci",
                       "block-virtio-pic", "block-ahci-pic", "network-virtio", "network-e1000",
-                      "network-virtio-pic", "network-e1000-pic", "audio", "audio-pic", "usb-pic", "gpu-pic"):
+                      "network-virtio-pic", "network-e1000-pic", "audio", "audio-pic", "usb-pic", "gpu-pic",
+                      "files", "shell"):
             # Several boots share one instrumented object. Keep all other
             # production units, including the PCI bus driver, unchanged.
             family, _, device = label.partition("-")
@@ -2074,7 +2081,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                 flags.append("--pci-ports")
             if label.endswith("-pic"):
                 flags.extend(("--pic", "--pci-ports"))
-            minimum = 2 if test in devices else 1
+            minimum = 2 if test in devices or test in ("files", "shell") else 1
             if label in ("smp", "block-ata", "network-virtio", "audio"):
                 minimum = 4
             stress = parser().parse_args(["smoke", "--preset", arguments.preset, *flags,
@@ -2098,9 +2105,11 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                 stress.kernel_c = {**stress.kernel_c, "interrupts.c": variants["pic"]["interrupts.c"]}
             stress.native_tests = True
             # These tests add their own executables or fixtures to the boot filesystem.
-            if not (stress.programs or stress.network or stress.audio):
+            if not (stress.programs or stress.network or stress.audio or stress.files or stress.shell):
                 stress.guest_archive = after["BOOT.CPI"]
             command_smoke(stress)
+            if stress.files:
+                shutil.copy2(build_directory / "files-first-boot.log", build_directory / "toolchain-files-first-boot.log")
             shutil.copy2(serial_log, build_directory / f"toolchain-{label}-boot.log")
             if stress.audio:
                 shutil.copy2(build_directory / "audio-test.wav", build_directory / f"toolchain-{label}.wav")

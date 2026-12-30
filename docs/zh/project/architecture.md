@@ -198,6 +198,9 @@ MADT 拓扑和 IRQ 注册表。机内编译的 PIT、COM1、PS/2 控制器、键
 机内编译的[显示服务](../../../kernel/src/graphics/display.c)与 [virtio-gpu](../../../kernel/src/drivers/virtio_gpu.c)
 共用原有桌面接口。[VirGL](../../../kernel/src/drivers/virgl.c) 的固定着色器保存在只读区，
 通过块内枚举计算命令偏移，静态断言检查提交缓冲区容量。
+机内编译的 [VFS](../../../kernel/src/fs/vfs.c) 通过同一套 [FAT32](../../../kernel/src/fs/fat32.c)
+路径使用[长文件名](../../../kernel/src/fs/fat_name.c)和[事务日志](../../../kernel/src/fs/fat_transaction.c)。
+测试版在重启前中断多批次簇释放，再核对日志回放、镜像 FAT 与两个 CPU 上的文件和管道读写。
 [内核链接器](../../../user/compiler/kernel.c)按清单读取这些目标和其余宿主 C 目标，
 合并分配输入快照的存储空间，再从同一份快照完成两轮链接，
 按现有布局生成高地址静态内核。自举回归核对宿主 LLD 结果后才把机内产物交给 Limine。

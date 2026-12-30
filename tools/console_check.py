@@ -142,6 +142,9 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
               "Compiled relocatable ELF")
         check("cc -c /share/sdk/src/kernel/core/audio.c /data/audtest.o -ffreestanding -D SCENEOS_AUDIO_SELF_TEST\r",
               "Compiled relocatable ELF")
+        for output, macro in (("vfiles", "SCENEOS_FILES_SELF_TEST"), ("vshell", "SCENEOS_SHELL_SELF_TEST")):
+            check(f"cc -c /share/sdk/src/kernel/fs/vfs.c /data/{output}.o -ffreestanding -D {macro}\r",
+                  "Compiled relocatable ELF")
         for source, output, macro in (("exceptions", "idtist", "SCENEOS_EXCEPTION_SELF_TEST"),
                                       ("interrupts", "intspic", "SCENEOS_FORCE_PIC"),
                                       ("pci", "pcitest", "SCENEOS_PCI_SELF_TEST")):
@@ -369,7 +372,21 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
             ('int x=018;', "invalid octal digit"),
             ('_Thread_local int x=7;', "initialized TLS unsupported"),
             ('int x[1]={1,2};', "too many array initializers"),
-            ('int *x=0;', "expected integer initializer"),
+            ('int *x=1;', "expected static object address"),
+            ('long x; int *p=&x;', "incompatible object address"),
+            ('int *p=&missing;', "expected non-TLS object"),
+            ('int x[2]; int *p=&x;', "expected non-TLS object"),
+            ('int x(void); int *p=&x;', "expected non-TLS object"),
+            ('_Thread_local int x; int *p=&x;', "expected non-TLS object"),
+            ('struct __attribute__((packed)) t{char c;int *p;};int x;struct t v={1,&x};',
+             "unaligned address initializer"),
+            ('int x=1lL;', "invalid integer suffix"),
+            ('int x=1ULl;', "invalid integer suffix"),
+            ('int x=1LLUu;', "invalid integer suffix"),
+            ('int x=1LLL;', "invalid integer suffix"),
+            ('long x=9223372036854775808ll;', "integer overflow"),
+            ('void f(void){static const int x[];}', "missing array initializer"),
+            ('void f(void){static const uint64_t x[16385];}', "literal pool full"),
             ('struct s{int x;}; struct s v=4;', "expected struct initializer list"),
             ('struct s{int x;}; struct s v[1]={{1},{2}};', "too many array initializers"),
             ('struct s{int x;}; struct s v[2]={{.y=2}};', "unknown initializer member"),
@@ -405,6 +422,10 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
         check("echo '#include \"demo/sub/first.h\"' > /data/local.c\r", "")
         reject("cc -c /data/local.c /data/bad.elf", "cannot open source or header")
         print("Verified relative includes, file diagnostics and private header isolation")
+        check("echo 'int x; int *p=&x;' > /data/address.c\r", "")
+        reject("cc -c /data/address.c /data/bad.elf", "expected static object address")
+        check("echo 'int x; int *p[3]={[1]=&x,[1]=0};' > /data/address.c\r", "")
+        check("cc -c /data/address.c /data/address.o -ffreestanding\r", "Compiled relocatable ELF")
         bad = kernel_command.replace("/data/kernel.elf", "/data/bad.elf")
         check("echo 'extern int unused;' > /data/empty.c\r", "")
         check("cc -c /data/empty.c /data/empty.o -ffreestanding\r", "Compiled relocatable ELF")
