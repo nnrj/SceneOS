@@ -51,7 +51,7 @@ int main(int argc, char **argv) {
         puts("cc -a SOURCE OUTPUT.o [-D SYMBOL]");
         puts("cc -o OUTPUT.spk NAME RELEASE INPUT.o ...");
         puts("cc -static OUTPUT.elf INPUT.o ...");
-        puts("cc -kernel OUTPUT.elf INPUT.o|INPUT.a ...");
+        puts("cc -kernel OUTPUT.elf INPUT.o|INPUT.a|@LIST ...");
         return 2;
     }
     line_no = 1;

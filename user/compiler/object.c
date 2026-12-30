@@ -142,13 +142,14 @@ long fits(long at, long length, long total) {
     return at >= 0 && at <= total && length >= 0 && length <= total - at;
 }
 
-void read_object(char *path, long revision) {
+long input_length(char *path) {
     struct scene_stat st;
     if (stat(path, &st) || st.type != SCENE_FILE_REGULAR || st.size < 64 || st.size > 2621440)
         diagnostic("invalid object size");
-    object_bytes = (long)st.size;
-    object = scene_map((size_t)object_bytes);
-    if (!object) diagnostic("cannot allocate object");
+    return (long)st.size;
+}
+
+void read_object(char *path, long revision) {
     int fd = fs_guarded(revision, SCENE_SYS_OPEN, path, SCENE_O_STABLE);
     if (fd < 0) diagnostic("cannot open object");
     long used = 0;
@@ -396,6 +397,9 @@ void link_objects(long count, char **paths, long revision) {
     memset(literal, 0, (size_t)literal_size);
     literal_size = 0;
     for (long i = 0; i < count; ++i) {
+        object_bytes = input_length(paths[i]);
+        object = scene_map((size_t)object_bytes);
+        if (!object) diagnostic("cannot allocate object");
         read_object(paths[i], revision);
         read_sections();
         read_symbols();

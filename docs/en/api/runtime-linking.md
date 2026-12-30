@@ -103,8 +103,14 @@ Kernel linking uses no user runtime. A `_Bool` occupies one byte, stores 0 or 1 
 returns in AL. Nonnegative enums use unsigned four-byte storage.
 
 The separate [static kernel linker](../../../user/compiler/kernel.c) accepts
-up to 13 input paths after `cc -kernel OUTPUT` and up to 128 objects including
-System V `ar` members. It includes every object in order, skipping archive
+up to 13 arguments after `cc -kernel OUTPUT`. Each is a file or an `@LIST`
+expanded in place. The total limit is 128 objects including System V `ar` members.
+Lists use one path per line with LF or CRLF, literal spaces and an optional final
+newline. Paths may contain up to 1023 bytes. Empty lines, control bytes and
+nested lists are rejected. The limit is 128 KiB per list and 256 KiB including
+terminators across all lists. Objects and archives are limited to 2560 KiB each.
+Input snapshots share mappings of up to 16 MiB under the process's 32 MiB
+mapping budget. The linker includes every object in order, skipping archive
 indexes and long-name tables. It resolves strong globals, locals and section
 symbols with AMD64 static relocations `64`, `PC32`, `PLT32` and `32S`.
 The base is `0xffffffff80000000` and the entry symbol is `kmain`. Four

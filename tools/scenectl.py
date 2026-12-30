@@ -630,10 +630,11 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
         sdk = toolchain_check.kernel_sdk(build_directory)
         programs.update(sdk)
         if hasattr(arguments, "kernel_asm"):
-            programs.update(toolchain_check.kernel_rejections(arguments.kernel_asm))
+            cases, arguments.kernel_command = toolchain_check.kernel_cases(
+                arguments.kernel_asm, sdk["share/sdk/kernel.rsp"], len(toolchain_check.kernel_inputs(build_directory)))
+            programs.update(cases)
             programs.update(toolchain_check.archive_lists())
             programs["share/spans.c"] = (ROOT / "user/compiler/tests/spans.c").read_bytes()
-            arguments.kernel_command = sdk["share/sdk/kernel.sh"].decode("ascii").splitlines()[-1]
     archive = initramfs_bytes(programs)
     if hasattr(arguments, "guest_archive"):
         if arguments.guest_archive != archive:
@@ -1980,6 +1981,11 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             raise SceneCtlError("custom newc archive mismatch or missing boot archive")
         if not after.get("KERNEL.ELF"):
             raise SceneCtlError("missing guest-linked kernel")
+        if not after.get("CHECK.ELF") or not after.get("EMPTY.O"):
+            raise SceneCtlError("missing boundary kernel link")
+        native_c = toolchain_check.kernel_c_objects(after)
+        toolchain_check.link_kernel(build_directory, units, linker, after["CHECK.ELF"],
+                                    native_c, extra=after["EMPTY.O"])
         shutil.copy2(serial_log, build_directory / "toolchain-second-boot.log")
         third = parser().parse_args(["smoke", "--preset", arguments.preset, "--desktop", "--usb",
                                      "--cpus", str(arguments.cpus), "--timeout", str(arguments.timeout)])
@@ -1989,7 +1995,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         third.kernel_asm = units
         third.relinker = linker
         third.guest_kernel = after["KERNEL.ELF"]
-        third.kernel_c = toolchain_check.kernel_c_objects(after)
+        third.kernel_c = native_c
         third.guest_archive = after["BOOT.CPI"]
         command_smoke(third)
         print("Guest-linked kernel and guest newc archive booted and passed USB desktop interaction")

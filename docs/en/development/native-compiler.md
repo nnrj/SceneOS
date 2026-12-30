@@ -148,18 +148,24 @@ for this build. With all listed output paths free, run
 and leaves `/data/kernel.elf` on disk. Boot files stay untouched. A failed
 command stops the script and leaves earlier successful objects in place.
 
-The script assembles seven objects, compiles two original C sources and runs
-`cc -kernel OUTPUT.elf INPUT.o|INPUT.a ...`. To try the C steps individually
-on an empty disk before running the full script, use these commands.
+The script assembles seven objects, compiles four original C sources and runs
+`cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 16 ordered
+input paths with `cat /share/sdk/kernel.rsp`. The linker accepts a mix of direct
+paths and lists under the [input limits](../api/runtime-linking.md).
+To try the C steps individually on an empty disk, use these commands.
+Free these output paths before running the full script again.
 
 ```text
 cc -c /share/sdk/src/kernel/ranges.c /data/ranges.o -ffreestanding
 cc -c /share/sdk/src/memory.c /data/mem.o -ffreestanding
+cc -c /share/sdk/src/kernel/utf8.c /data/utf8.o -ffreestanding
+cc -c /share/sdk/src/kernel/framebuffer.c /data/frame.o -ffreestanding
 ```
 
 This mode skips implicit user headers. Angle brackets first search
 `/share/sdk/kernel/include/` and then the public SDK. The script uses the
-original `scene/boot.h` and `scene/memory.h`. The host packs the remaining
+original `scene/boot.h`, `scene/memory.h`, `scene/utf8.h` and
+`scene/framebuffer.h`. The host packs the remaining
 adjacent Clang C objects into System V `ar` archives in CMake link order. The
 [native linker](../../../user/compiler/kernel.c) includes every member and
 records section layouts and global definitions in the first pass. It copies
@@ -186,7 +192,10 @@ and absent from a default boot.
   Combined raw input including headers must be under 256 KiB and expanded
   source may occupy at most 256 KiB.
 - The compiler accepts `volatile`, `_Bool` and three macros from `<stdbool.h>`.
-  `<stdint.h>` supplies `UINT32_MAX`, `UINT64_MAX` and `UINTPTR_MAX`. Named
+  `<stdint.h>` supplies `UINT32_MAX`, `UINT64_MAX` and `UINTPTR_MAX`.
+  `UINT32_C` and `UINT64_C` accept one unsuffixed decimal or hexadecimal
+  integer token. The lexer supports `U`, `L`, `UL` and `LU` in either case
+  and the full unsigned 64-bit range. Named
   file-scope enums support sequential and explicit values from 0 through
   2147483647 using the arithmetic subset for array bounds. Bounds may use enumerators.
 - Signed and unsigned 8, 16, 32 and 64-bit integers, decimal and hex numbers,
@@ -261,12 +270,16 @@ duplicate and missing symbols, section permissions, relocation types, symbol
 indices, spans, overlap, overflow and pre-existing output. Check that existing
 contents survive and no failed output or temporary file remains.
 
-Link the same `ranges.o`, `mem.o` and `memory.o` into a
+Link the same four C objects and `memory.o` into a
 [process](../../../user/compiler/tests/spans.c) to check unordered adjacent
 ranges, gaps, non-firmware overlaps, half-open bounds, address overflow,
-incomplete maps and copies overlapping in both directions. Check seven
-compiler diagnostics. Verify symbols and relocations in both C objects.
-Only `memcpy` needs an external definition. For these kernel inputs use
+incomplete maps and copies overlapping in both directions. Check four-byte
+UTF-8, malformed and truncated sequences, framebuffer pitch, colors and bounds.
+Verify ten compiler diagnostics and eight list failures. Inspect symbols and
+relocations in all four C objects. Only `memcpy` needs an external definition.
+For a second link mix multiple lists and direct paths, adding empty objects up
+to 128 inputs. Account for alignment padding even for empty sections.
+For each complete input sequence use
 LLD `-O0` to disable constant merging. Remove only
 the reference section directory fields and the bytes after the last load.
 Every remaining byte must match the guest output.
@@ -277,5 +290,5 @@ an unsorted list, an empty file and replaced contents. The full newc archive
 must match the independently generated host reference byte for byte.
 The third boot uses the guest's `bin/scene-kernel-native.elf` and
 `bin/initramfs-native.cpio` directly for USB keyboard, pointer, window,
-Terminal, pinyin and Chinese FAT32 path checks. The remaining 70 kernel C
+Terminal, pinyin and Chinese FAT32 path checks. The remaining 68 kernel C
 objects, some programs and the outer boot media still require host tools.

@@ -135,9 +135,9 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
         check("sh -e < /share/sdk/kernel.sh\r", "Linked SceneOS kernel ELF")
         check("cc -c /share/spans.c /data/spans.o -ffreestanding\r", "Compiled relocatable ELF")
         check("cc -o /data/spans.spk spans 1 /data/spans.o /data/ranges.o "
-              "/data/mem.o /data/memory.o\r", "Compiled native package")
+              "/data/mem.o /data/memory.o /data/utf8.o /data/frame.o\r", "Compiled native package")
         check("pkg install /data/spans.spk\r", "spans 1")
-        check("pkg run spans\r", "Kernel range and memory checks passed")
+        check("pkg run spans\r", "Kernel ranges, memory, UTF-8 and framebuffer verified")
 
         def reject(line: str, reason: str) -> None:
             send((line + "\r").encode())
@@ -152,11 +152,28 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
                                ("enum a { X }; int X;", "conflicting enumerator"),
                                ("enum a { X }; struct a;", "conflicting tag"),
                                ("enum a v;", "unknown enum"),
-                               ("int f(enum a { X } x);", "invalid enum definition")):
+                               ("int f(enum a { X } x);", "invalid enum definition"),
+                               ("long f(void){ return 0x10000000000000000UL; }", "integer overflow"),
+                               ("long f(void){ return 18446744073709551616U; }", "integer overflow"),
+                               ("long f(void){ return 1UUL; }", "invalid integer suffix")):
             check(f"echo '{source}' > /data/reject.c\r", "")
             reject("cc -c /data/reject.c /data/bad.elf -ffreestanding", reason)
-        print("Checked kernel range and memory behavior and 7 freestanding diagnostics")
+        print("Checked ranges, memory, UTF-8, framebuffer and 10 freestanding diagnostics")
         bad = kernel_command.replace("/data/kernel.elf", "/data/bad.elf")
+        check("echo 'extern int unused;' > /data/empty.c\r", "")
+        check("cc -c /data/empty.c /data/empty.o -ffreestanding\r", "Compiled relocatable ELF")
+        check(kernel_command.replace("/data/kernel.elf", "/data/check.elf") + " @/share/extra.rsp\r",
+              "Linked SceneOS kernel ELF")
+        reject(bad + " @/share/extra.rsp /data/empty.o", "invalid kernel member")
+        reject("cc -kernel /data/bad.elf @/share/many.rsp", "too many kernel inputs")
+        reject("cc -kernel /data/bad.elf @/share/empty", "empty kernel list")
+        check("echo '@/share/sdk/kernel.rsp' > /data/list.rsp\r", "")
+        reject("cc -kernel /data/bad.elf @/data/list.rsp", "invalid kernel path")
+        check("echo > /data/list.rsp\r", "")
+        reject("cc -kernel /data/bad.elf @/data/list.rsp", "invalid kernel path")
+        for case in ("zero", "long", "cr"):
+            reject(f"cc -kernel /data/bad.elf @/share/{case}.rsp", "invalid kernel path")
+        print("Rejected 8 malformed or excessive kernel input lists")
         reject("cc -kernel /data/bad.elf /share/short.a", "truncated kernel archive")
         reject("cc -kernel /data/bad.elf /data/memory.o", "missing kernel entry")
         reject(bad + " /data/desc.o", "duplicate kernel symbol")

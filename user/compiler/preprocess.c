@@ -35,6 +35,30 @@ long word_end(long p, long end) {
     return p;
 }
 
+/* Negative definitions are the target's integer constant constructors.
+ * Accept one unsuffixed decimal or hexadecimal token and attach the
+ * platform suffix. The normal lexer validates value and range. */
+long integer_macro(long p, long end, long bits) {
+    p = blanks(p, end);
+    if (p == end || raw[p] != '(') diagnostic("expected integer macro");
+    p = blanks(p + 1, end);
+    if (p == end || !digit(raw[p])) diagnostic("expected integer constant");
+    append_source(' ');
+    if (p + 1 < end && raw[p] == '0' && (raw[p + 1] == 'x' || raw[p + 1] == 'X')) {
+        append_source(raw[p++]);
+        append_source(raw[p++]);
+        while (p < end && hex_value(raw[p]) < 16) append_source(raw[p++]);
+    } else {
+        while (p < end && digit(raw[p])) append_source(raw[p++]);
+    }
+    append_source('U');
+    if (bits == 64) append_source('L');
+    append_source(' ');
+    p = blanks(p, end);
+    if (p == end || raw[p] != ')') diagnostic("invalid integer macro");
+    return p + 1;
+}
+
 long comment;
 void expand(long p, long end, long depth_) {
     if (depth_ > 24) diagnostic("macro expansion limit");
@@ -71,7 +95,8 @@ void expand(long p, long end, long depth_) {
             while (p < end && (letter(raw[p]) || digit(raw[p]))) p = p + 1;
             long id = 0;
             if (letter(c)) id = intern(raw + a, p - a);
-            if (definition[id]) {
+            if (definition[id] < 0) p = integer_macro(p, end, -definition[id]);
+            else if (definition[id]) {
                 if (expanding[id]) diagnostic("recursive macro");
                 expanding[id] = 1;
                 append_source(' ');
@@ -98,6 +123,10 @@ void preprocess(char *path, long header);
 void target_macro(char *name, char *replacement) {
     long id = intern(name, (long)strlen(name));
     if (definition[id]) diagnostic("target macro already defined");
+    if (!replacement) {
+        definition[id] = !strcmp(name, "UINT32_C") ? -32 : -64;
+        return;
+    }
     long n = (long)strlen(replacement);
     if (n >= 262144 - raw_end) diagnostic("input budget exceeded");
     definition[id] = raw_end + 1;
@@ -136,8 +165,10 @@ void include_file(long p, long end) {
     }
     if (!strcmp(path + 19, "stdint.h")) {
         if (!stdint_seen) {
-            target_macro("UINT64_MAX", "((uint64_t)-1)");
-            target_macro("UINTPTR_MAX", "((uintptr_t)-1)");
+            target_macro("UINT32_C", 0);
+            target_macro("UINT64_C", 0);
+            target_macro("UINT64_MAX", "18446744073709551615UL");
+            target_macro("UINTPTR_MAX", "18446744073709551615UL");
             target_macro("UINT32_MAX", "4294967295U");
             stdint_seen = 1;
         }

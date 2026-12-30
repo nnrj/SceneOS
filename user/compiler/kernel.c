@@ -233,13 +233,73 @@ long kernel_layout(void) {
     return kernel_start[6] + kernel_length[6];
 }
 
-long link_kernel(long count, char **paths, long revision) {
-    char *mappings[16];
-    if (count > 16) diagnostic("too many kernel inputs");
+/* One path per line. Keep spaces literal and never expand shell syntax
+ * or another response file. The list and inputs share one VFS revision. */
+long kernel_paths(char **out, long count, char **args) {
+    long n = 0;
     for (long i = 0; i < count; ++i) {
-        read_object(paths[i], revision);
-        mappings[i] = object;
-        kernel_archive();
+        if (args[i][0] != '@') {
+            if (n == 128) diagnostic("too many kernel inputs");
+            out[n++] = args[i];
+            continue;
+        }
+        long p = raw_end;
+        read_source(args[i] + 1);
+        long end = raw_end;
+        if (p == end) diagnostic("empty kernel list");
+        raw[raw_end++] = 0;
+        line_no = 1;
+        while (p < end) {
+            long a = p;
+            while (p < end && raw[p] != '\n' && raw[p] != '\r') {
+                if ((uint8_t)raw[p] < 32) diagnostic("invalid kernel path");
+                ++p;
+            }
+            if (p == a || p - a >= SCENE_PATH_CAP || raw[a] == '@') diagnostic("invalid kernel path");
+            if (n == 128) diagnostic("too many kernel inputs");
+            out[n++] = raw + a;
+            if (p < end && raw[p] == '\r') {
+                raw[p++] = 0;
+                if (p == end || raw[p] != '\n') diagnostic("invalid kernel path");
+            }
+            if (p < end) raw[p++] = 0;
+            ++line_no;
+        }
+    }
+    return n;
+}
+
+long link_kernel(long argc, char **args, long revision) {
+    char *paths[128];
+    long sizes[128];
+    char *mappings[SCENE_REGION_COUNT];
+    long mapped = 0;
+    revision_id = revision;
+    long count = kernel_paths(paths, argc, args);
+    for (long i = 0; i < count; ++i) {
+        line_no = i + 1;
+        sizes[i] = input_length(paths[i]);
+    }
+    /* Pack consecutive snapshots together. One mapping per input would
+     * exhaust region slots well before reaching 128 small objects. */
+    long at = 0;
+    while (at < count) {
+        long end = at;
+        long bytes = 0;
+        while (end < count && sizes[end] <= (long)SCENE_REGION_MAX - bytes) bytes += sizes[end++];
+        if (!bytes || mapped == SCENE_REGION_COUNT) diagnostic("kernel input limit");
+        char *base = scene_map((size_t)bytes);
+        if (!base) diagnostic("cannot allocate kernel inputs");
+        mappings[mapped++] = base;
+        while (at < end) {
+            line_no = at + 1;
+            object_bytes = sizes[at];
+            object = base;
+            read_object(paths[at], revision);
+            kernel_archive();
+            base += object_bytes;
+            ++at;
+        }
     }
     long length = 0;
     for (long pass = 0; pass < 2; ++pass) {
@@ -258,7 +318,7 @@ long link_kernel(long count, char **paths, long revision) {
         "\xae\xd1\xe7\x9d\xb3\xf4\xb8\xf6\xcf\xb9\xfc\x40\x69\x1a\xb9\xfa\x16\xe3\xd3\x15\xd0\x6e\x5c\x78\xd9\xb9\x52\x78\x0a\x92\x1e\x18", 32) ||
         memcmp(elf + kernel_start[3], "\x03\x0d\xb1\x1b\x53\xe0\xc0\xad\x62\x4c\x76\x31\x9f\x70\x72\x95", 16))
         diagnostic("invalid Limine request boundaries");
-    for (long i = 0; i < count; ++i) {
+    for (long i = 0; i < mapped; ++i) {
         if (scene_unmap(mappings[i])) diagnostic("kernel input unmap failed");
     }
     return length;

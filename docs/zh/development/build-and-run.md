@@ -369,8 +369,9 @@ Dev 使用无日志旧盘，Release 使用带日志新盘。只在首轮核验�
 第一轮串口保存在 `toolchain-first-boot.log`。宿主用全部 7 个机内汇编目标重链接
 `bin/scene-kernel-rebuilt.elf`，核对入口和 4 个装载段。第二轮用该内核和临时归档
 运行机内生成的 Shell 和编译器，重建 Shell、`mkinit` 及 7 个汇编目标。
-脚本还编译原版 `ranges.c` 和 `memory.c`，用这两份目标链接内核，
-在用户进程中用同一批目标检查地址范围与重叠复制，然后生成启动归档。
+脚本还编译原版 `ranges.c`、`memory.c`、`utf8.c` 和 `framebuffer.c`，
+按 `/share/sdk/kernel.rsp` 链接内核。用同一批目标检查地址、内存复制、UTF-8
+与画面，另用 128 个输入核对链接结果，然后生成启动归档。
 串口保存在 `toolchain-second-boot.log`，盘保存在 `toolchain-second-boot.raw`。
 第三轮从核对过的 `bin/scene-kernel-native.elf` 和 `bin/initramfs-native.cpio`
 启动，测试 USB 键鼠与桌面，串口保存在 `serial.log`。手动体验可用

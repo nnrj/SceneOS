@@ -17,7 +17,12 @@ ROOT = Path(__file__).resolve().parents[1] / "user"
 COMMANDS = ("cat", "echo", "ls", "pwd", "sh", "upper", "wc")
 KERNEL_ASM = {"memory": "MEMORY.O", "halt": "HALT.O", "descriptors": "DESC.O", "user": "USER.O",
               "context": "CONTEXT.O", "exceptions": "EXCEPT.O", "interrupts": "IRQ.O"}
-KERNEL_C = {"ranges.c": ("kernel/ranges.c", "RANGES.O"), "memory.c": ("memory.c", "MEM.O")}
+KERNEL_C = {
+    "ranges.c": ("kernel/ranges.c", "RANGES.O", "kernel/src/boot/ranges.c"),
+    "memory.c": ("memory.c", "MEM.O", "common/memory.c"),
+    "utf8.c": ("kernel/utf8.c", "UTF8.O", "common/text/utf8.c"),
+    "framebuffer.c": ("kernel/framebuffer.c", "FRAME.O", "kernel/src/graphics/framebuffer.c"),
+}
 
 
 def sources() -> dict[str, bytes]:
@@ -389,7 +394,8 @@ def kernel_sdk(build: Path) -> dict[str, bytes]:
         source = path.with_suffix("")
         if source.name in KERNEL_C:
             flush()
-            src, obj = KERNEL_C[source.name]
+            src, obj, original = KERNEL_C[source.name]
+            result[f"share/sdk/src/{src}"] = (ROOT.parent / original).read_bytes()
             inputs.append("/data/" + obj.lower())
             commands.append(f"cc -c /share/sdk/src/{src} {inputs[-1]} -ffreestanding")
         elif source.suffix == ".c":
@@ -409,13 +415,13 @@ def kernel_sdk(build: Path) -> dict[str, bytes]:
             src = "memory" if name == "memory" else "kernel/" + name
             commands.append(f"cc -a /share/sdk/src/{src}.asm {inputs[-1]}")
     flush()
-    if len(inputs) > 13 or any(len(raw) > 2621440 for raw in result.values()):
-        raise ValueError("kernel inputs exceed guest command or archive limits")
-    commands.append("cc -kernel /data/kernel.elf " + " ".join(inputs))
+    if any(len(raw) > 2621440 for raw in result.values()):
+        raise ValueError("kernel inputs exceed guest archive limits")
+    result["share/sdk/kernel.rsp"] = ("\n".join(inputs) + "\n").encode("ascii")
+    commands.append("cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp")
     result["share/sdk/kernel.sh"] = ("\n".join(commands) + "\n").encode("ascii")
-    kernel = ROOT.parent / "kernel"
-    result["share/sdk/kernel/include/scene/boot.h"] = (kernel / "include/scene/boot.h").read_bytes()
-    result["share/sdk/src/kernel/ranges.c"] = (kernel / "src/boot/ranges.c").read_bytes()
+    for header in ("kernel/include/scene/boot.h", "kernel/include/scene/framebuffer.h", "include/scene/utf8.h"):
+        result[f"share/sdk/{header}"] = (ROOT.parent / header).read_bytes()
     return result
 
 
@@ -438,11 +444,23 @@ def archive_lists() -> dict[str, bytes]:
     return result
 
 
-def kernel_rejections(units: dict[str, bytes]) -> dict[str, bytes]:
-    """Change one field in the verified exception object for each negative case."""
+def kernel_cases(units: dict[str, bytes], response: bytes, count: int) -> tuple[dict[str, bytes], str]:
+    """Exercise list boundaries and change one exception field per negative link."""
     raw = units["exceptions"]
     table = struct.unpack_from("<Q", raw, 64 + 10 * 64 + 24)[0]
     result = {"share/short.a": b"!<arch>\n" + b" " * 56}
+    paths = response.decode("ascii").splitlines()
+    first, last = paths.index("/data/desc.o"), paths.index("/data/except.o")
+    if not 0 < first < last < len(paths) - 1:
+        raise ValueError("unexpected kernel assembly order")
+    result["share/start.rsp"] = "\n".join(paths[:first]).encode("ascii")
+    result["share/end.rsp"] = ("\r\n".join(paths[last + 1:]) + "\r\n").encode("ascii")
+    command = "cc -kernel /data/kernel.elf @/share/start.rsp " + " ".join(paths[first:last + 1]) + " @/share/end.rsp"
+    result["share/extra.rsp"] = b"/data/empty.o\n" * (128 - count)
+    result["share/many.rsp"] = b"/data/mem.o\n" * 129
+    result["share/zero.rsp"] = b"/data/mem.o\0suffix"
+    result["share/long.rsp"] = b"/" + b"x" * 1023
+    result["share/cr.rsp"] = b"/data/mem.o\r"
     for name, fmt, pos, value in (("type", "I", table + 8, 99),
                                   ("index", "I", table + 12, 0xffffffff),
                                   ("span", "Q", table, 32 * 8 - 4),
@@ -453,29 +471,33 @@ def kernel_rejections(units: dict[str, bytes]) -> dict[str, bytes]:
         damaged = bytearray(raw)
         struct.pack_into("<" + fmt, damaged, pos, value)
         result[f"share/{name}.o"] = bytes(damaged)
-    return result
+    return result, command
 
 
 def kernel_c_objects(files: dict[str, bytes]) -> dict[str, bytes]:
     """Check actual exports and dependencies before using the new C units in the kernel."""
     expected = {
-        "memory.c": ({b"memcmp", b"memmove"}, [b"memcpy"]),
-        "ranges.c": ({b"scene_boot_firmware_span", b"scene_boot_device_span"}, []),
+        "memory.c": ({b"memcmp", b"memmove"}, {b"memcpy"}, set()),
+        "ranges.c": ({b"scene_boot_firmware_span", b"scene_boot_device_span"}, set(), set()),
+        "utf8.c": ({b"scene_text_input_encode_utf8", b"scene_utf8_feed", b"scene_utf8_finish"}, set(), set()),
+        "framebuffer.c": ({b"scene_framebuffer_draw_boot_scene"}, set(),
+                          {b"pack_rgb", b"fill_rectangle", b"scale_component"}),
     }
     result = {}
-    for source, (_, key) in KERNEL_C.items():
+    for source, (_, key, _) in KERNEL_C.items():
         raw = files[key]
         code, literals, bss, symbols, rels = object_parts(raw)
         tls_size = struct.unpack_from("<Q", raw, 64 + 9 * 64 + 32)[0]
-        exports, imports = expected[source]
+        exports, imports, private = expected[source]
         functions = symbols[2:]
         if (not code or literals or bss or tls_size or
                 symbols[:2] != [(b"", 0, 0, 0), (b"", 3, 2, 0)] or
-                len(functions) != len(exports) + len(imports) or
-                any(info != 18 or off >= len(code) for _, info, _, off in functions) or
-                {name for name, _, sec, _ in functions if sec == 1} != exports or
-                [name for name, _, sec, _ in functions if not sec] != imports or
-                [(kind, symbols[i][0]) for _, kind, i, _ in rels] != [(4, name) for name in imports]):
+                len(functions) != len(exports) + len(imports) + len(private) or
+                any(off >= len(code) for _, _, _, off in functions) or
+                {n for n, binding, sec, _ in functions if (binding, sec) == (18, 1)} != exports or
+                {n for n, binding, sec, _ in functions if (binding, sec) == (2, 1)} != private or
+                {n for n, binding, sec, _ in functions if (binding, sec) == (18, 0)} != imports or
+                {(kind, symbols[i][0]) for _, kind, i, _ in rels} != {(4, n) for n in imports | private}):
             raise ValueError(f"unexpected freestanding symbols or dependencies in {key}")
         result[source] = raw
     print(f"Verified {len(result)} freestanding kernel C objects from the guest")
@@ -483,7 +505,7 @@ def kernel_c_objects(files: dict[str, bytes]) -> dict[str, bytes]:
 
 
 def link_kernel(build: Path, units: dict[str, bytes], linker: str, guest: bytes | None = None,
-                native_c: dict[str, bytes] | None = None) -> Path:
+                native_c: dict[str, bytes] | None = None, *, extra: bytes | None = None) -> Path | None:
     """Recheck guest assembly against the normal kernel, or guest linking against LLD."""
     if units.keys() != KERNEL_ASM.keys():
         raise ValueError("incomplete guest assembly")
@@ -505,6 +527,14 @@ def link_kernel(build: Path, units: dict[str, bytes], linker: str, guest: bytes 
                 target = work / (source.stem + ".o")
                 target.write_bytes(units[source.stem])
             objects.append(target)
+        if extra is not None:
+            if guest is None or len(objects) >= 128:
+                raise ValueError("invalid kernel input boundary test")
+            # Even an empty object can affect the alignment of the last
+            # section. Use the full input sequence for the reference link.
+            target = work / "extra.o"
+            target.write_bytes(extra)
+            objects.extend([target] * (128 - len(objects)))
         # The native linker preserves mergeable strings and constants in
         # input order. Disable LLD constant folding only for this comparison.
         options = [] if guest is None else ["-O0"]
@@ -532,6 +562,9 @@ def link_kernel(build: Path, units: dict[str, bytes], linker: str, guest: bytes 
     expected[58:64] = bytes(6)
     if guest != expected:
         raise ValueError("unexpected guest kernel header, padding or trailer")
+    if extra is not None:
+        print("128 kernel objects from response files and direct paths match LLD -O0")
+        return None
     output = build / "bin" / "scene-kernel-native.elf"
     output.write_bytes(guest)
     print(f"Guest-linked kernel matches LLD -O0, {len(guest)} bytes SHA-256 {sha256(guest).hexdigest()}")

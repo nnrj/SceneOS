@@ -379,10 +379,10 @@ jobs:
       - name: Verify Release package transactions and bindings on virtio-blk
         run: python3 tools/scenectl.py smoke --preset release --packages --virtio-disk --timeout 75
 
-      - name: Check the boot ABI and range tests against Clang
+      - name: Check the boot ABI, ranges, memory, UTF-8 and framebuffer tests against Clang
         run: clang -target x86_64-unknown-none-elf -ffreestanding -Ikernel/include -Iinclude -fsyntax-only -Wall -Wextra -Werror user/compiler/tests/spans.c
 
-      - name: Compile kernel C and assembly, link and repack, then boot the USB desktop on virtio-blk
+      - name: Compile kernel C and assembly, verify both ordered links and boot the USB desktop on virtio-blk
         run: python3 tools/scenectl.py smoke --toolchain --virtio-disk --timeout 420
 
       - name: Boot the guest-linked kernel and guest-built archive under local preemption on AHCI

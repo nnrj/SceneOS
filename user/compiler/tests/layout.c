@@ -3,6 +3,7 @@
 #include <errno.h>
 #include <stdbool.h>
 #include <stdbool.h>
+#include <stdint.h>
 #ifndef SCENE_SYS_ABI
 bad header
 #else
@@ -39,6 +40,10 @@ long combine(int a, int b, long c, long d, long e, long f) {
 }
 
 int main(void) {
+    if (UINT64_C(0xffffffffffffffff) != 18446744073709551615U ||
+        UINT64_MAX + 1 || (UINT64_C(0x8000000000000000) >> 63) != 1 ||
+        sizeof(UINT32_C(0x10ffff)) != 4 || sizeof(UINT64_C(1)) != 8 ||
+        UINT32_C( 4294967295 ) + 1 || 0xffffffffffffffff != 0xffffffffffffffffLU) return 9;
     enum item values_by_id[COUNT];
     volatile bool flag = (uint64_t)UINT32_MAX + 1;
     values_by_id[FIRST] = NEXT;

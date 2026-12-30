@@ -141,28 +141,33 @@ void advance(void) {
         identifier = intern(source + token_start, token_length);
         tok = 258;
     } else if (digit(c)) {
-        long radix = 10;
-        number_value = c - '0';
+        uint64_t radix = 10;
+        uint64_t bits = (uint64_t)(c - '0');
         if (c == '0' && (d == 'x' || d == 'X')) {
             cursor = cursor + 1;
             radix = 16;
             if (hex_value(source[cursor]) >= 16) diagnostic("expected hex digit");
         } else if (c == '0' && digit(d)) diagnostic("octal numbers unsupported");
-        while (hex_value(source[cursor]) < radix) {
-            long x = hex_value(source[cursor]);
-            if (number_value > (9223372036854775807 - x) / radix) diagnostic("integer overflow");
-            number_value = number_value * radix + x;
+        while ((uint64_t)hex_value(source[cursor]) < radix) {
+            uint64_t x = (uint64_t)hex_value(source[cursor]);
+            if (bits > ((uint64_t)-1 - x) / radix) diagnostic("integer overflow");
+            bits = bits * radix + x;
             cursor = cursor + 1;
         }
-        integer_type = 2;
-        if (number_value > 2147483647) integer_type = 3;
-        if (source[cursor] == 'U' || source[cursor] == 'u') {
-            cursor = cursor + 1;
-            integer_type = 6;
-            if (number_value > 4294967295) integer_type = 7;
-        } else if (radix == 16 && number_value > 2147483647 && number_value <= 4294967295) {
-            integer_type = 6;
+        long suffix_u = source[cursor] == 'U' || source[cursor] == 'u';
+        if (suffix_u) ++cursor;
+        long suffix_l = source[cursor] == 'L' || source[cursor] == 'l';
+        if (suffix_l) ++cursor;
+        if (suffix_l && !suffix_u && (source[cursor] == 'U' || source[cursor] == 'u')) {
+            suffix_u = 1;
+            ++cursor;
         }
+        if (bits > 9223372036854775807 && !suffix_u && radix == 10) diagnostic("integer overflow");
+        if (suffix_u) integer_type = suffix_l || bits > 4294967295 ? 7 : 6;
+        else if (!suffix_l && bits <= 2147483647) integer_type = 2;
+        else if (!suffix_l && radix == 16 && bits <= 4294967295) integer_type = 6;
+        else integer_type = bits > 9223372036854775807 ? 7 : 3;
+        number_value = (long)bits;
         if (letter(source[cursor])) diagnostic("invalid integer suffix");
         tok = 256;
     } else if (c == '\'') {
