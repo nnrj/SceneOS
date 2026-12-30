@@ -41,6 +41,10 @@ framebuffer 缺失时缺省进入串口模式。RSDP 缺失或校验失败时不
 [virtio-gpu](../development/virtio-gpu.md)。此时延后输入初始化，直到
 PCI 驱动报告显示已就绪。无设备或配置失败则保留串口回退。
 
+`video=virgl` 在 QEMU 标准 VGA 帧缓冲可用时请求独立的离屏渲染设备。
+初始化失败则保留固件显示。启动工具使两种视频选项互斥，手工同时指定时
+以 `video=virtio` 为准。`console` 禁用两条显卡路径。
+
 启动适配层按 [Limine MP 协议](https://github.com/limine-bootloader/limine-protocol/blob/trunk/PROTOCOL.md#mp-multiprocessor-feature)
 将 BSP 放在槽 0，再收集最多七个 xAPIC 辅助处理器。启动令牌只由适配层解引用。
 先写入索引，再以 release 顺序原子发布入口。无 MP 响应或使用 PIC 时只运行 BSP。

@@ -24,7 +24,9 @@ Use `.\run.ps1 --usb` for an xHCI keyboard and absolute tablet, or
 
 Use `.\run.ps1 --virtio-gpu` to run the desktop on a non-VGA
 [virtio-gpu 2D display](docs/en/development/virtio-gpu.md). Ordinary boot
-keeps the firmware framebuffer. The desktop still renders in software.
+keeps the firmware framebuffer. Use `.\run.ps1 --virgl` for off-screen rendering
+on a second virtual GPU, including 125% and 150% scaling. It needs a VirGL-capable
+QEMU build and a working OpenGL backend. Window composition still runs in software.
 
 Use `ai ask 'please calculate this' '6*7'` or `ai ask calculator` in Terminal.
 [Automation](docs/en/development/automation.md) runs in user space on every boot.

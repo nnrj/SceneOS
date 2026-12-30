@@ -138,6 +138,9 @@ port fallback. See [firmware and PCI](pci.md).
 It works with `--usb`. The default remains the firmware framebuffer.
 `python tools/scenectl.py smoke --virtio-gpu --desktop` checks pixels, device
 reset and input. See [virtio-gpu checks and serial fallback](virtio-gpu.md).
+To test rendering and scaling, use `.\run.ps1 --virgl` with OpenGL and a
+VirGL-enabled QEMU. On Windows the launcher uses Python Tk and writes serial
+output to `build/<preset>/virgl.log`. See the [display checks](virtio-gpu.md).
 
 `.\run.ps1 --usb` disables i8042 and attaches an xHCI keyboard and tablet.
 Use `--usb mouse` for a relative device. `python tools/scenectl.py smoke --desktop --usb`

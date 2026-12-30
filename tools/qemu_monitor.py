@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 from queue import Empty, Queue
 from threading import Thread
@@ -57,6 +58,12 @@ class Monitor:
 
     def query_pci(self):
         return self._request("query-pci", {})
+
+    def add_windows_display(self, channel):
+        """Pass a single private connection directly to our QEMU process."""
+        info = base64.b64encode(channel.share(self.process.pid)).decode("ascii")
+        self._request("get-win32-socket", {"info": info, "fdname": "scene"})
+        self._request("add_client", {"protocol": "vnc", "fdname": "scene"})
 
     def stop(self):
         self._request("stop", {})

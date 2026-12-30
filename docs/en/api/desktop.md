@@ -9,7 +9,7 @@ A single process consumes global input. Each graphical client has a private
 address space and send drawing commands through [mailboxes](process.md).
 Clients have no direct access to the input queue or framebuffer.
 
-`include/scene/abi.h` defines these calls. Only the desktop can use 23–25 and 28.
+`include/scene/abi.h` defines these calls. Only the desktop can use 23–25, 28 and 53.
 Missing permission returns `-EACCES`, an unavailable 32-bit RGB display returns
 `-ENOENT`, and invalid user memory returns `-EFAULT`.
 
@@ -21,6 +21,7 @@ Missing permission returns `-EACCES`, an unavailable 32-bit RGB display returns
 | 26 | TRY_WAIT | Available to all parents with WAIT arguments. Return 0 for a live child or the PID on reap |
 | 27 | WINDOW_PARENT | Return the server PID to direct children of the desktop, otherwise `-EACCES` |
 | 28 | INPUT_RAW | Output a 56-byte `scene_raw_event`. Same deadline and results as INPUT |
+| 53 | PRESENT_SCALED | `scene_blit` pointer, logical width and height. Return 0 after presentation |
 
 INPUT_RAW accepts `SCENE_INPUT_ACCEPT_ABSOLUTE` as its third argument. Flag
 bit 3 (`SCENE_RAW_ABSOLUTE`) then marks `dx` and `dy` as framebuffer pixels
@@ -46,12 +47,23 @@ least 65536 pixels it partitions rows among [preemptible workers](kernel-threads
 The BSP covers failed submissions and joins all workers before returning. A source fault may leave other rows visible.
 Presentation has no frame atomicity guarantee.
 
-With [virtio-gpu](../development/virtio-gpu.md), PRESENT waits for rectangle
+With [virtio-gpu 2D](../development/virtio-gpu.md), PRESENT waits for rectangle
 transfer and flush after the row workers finish. Device failure triggers one
 reset and a full transfer. Failed recovery returns `-EIO` and revokes output.
 Later display and input calls return `-ENOENT`. After the desktop exits,
 `init` attempts a [serial recovery session](storage.md). Applications get
 no device or DMA access.
+
+PRESENT_SCALED takes a rectangle in logical coordinates. The two nonzero logical
+extents must fit within DISPLAY. Set arguments 4–6 to zero. The source starts
+at the rectangle's first pixel. Invalid dimensions or a nonzero reserved field
+return `-EINVAL`. For each physical pixel p the source index on that axis is
+`floor(p * logical / physical)`. On VirGL, both calls wait for off-screen drawing
+and readback. PRESENT uses the physical extents. If one recovery attempt fails,
+PRESENT retries the copy on VGA and PRESENT_SCALED returns `-ENODEV`.
+The same error indicates no active renderer. On `-ENODEV` or an older kernel's
+`-ENOSYS`, resample the same rectangle in user space and retry via PRESENT.
+The display and input grants survive renderer loss.
 
 A deadline of zero polls INPUT. `UINT64_MAX` waits indefinitely. Keys carry
 a printable US code point, an editing action or Ctrl+C or Ctrl+D, along with
@@ -121,7 +133,7 @@ extent is the physical extent times 100 divided by the scale percentage, rounded
 down. At least 640×480 and all open windows with borders must fit. A change
 clamps positions, cancels drags and preserves client contents. Presentation
 uses nearest-neighbor sampling, rounding both half-open rectangle edges up
-and buffering at most 64 rows. Speed scales physical motion with fractional carry.
+and buffering at most 64 rows on the software path. Speed scales physical motion with fractional carry.
 
 - WINDOW_THEMED (32) opts into the current theme in REGISTERED.color and
   WINDOW_THEME (21) updates in key, day 0 or night 1. The latest theme is

@@ -1,4 +1,4 @@
-# virtio-gpu 2D display
+# virtio-gpu display and VirGL rendering
 
 Ordinary boot uses the firmware framebuffer. Start QEMU with
 `.\run.ps1 --virtio-gpu`, optionally adding `--usb --cpus 4 --virtio-disk`.
@@ -8,7 +8,7 @@ move the pointer, drag a window and click the counter. Check for
 `virtio-gpu: first present` on serial to confirm that the desktop has submitted
 a frame. PCI enumeration alone does not establish which output is in use.
 
-## Selection and transfers
+## 2D selection and transfers
 
 - The launcher removes the default VGA device and adds a non-VGA
   `virtio-gpu-pci`. The image requests probing with `video=virtio`. Supply the
@@ -40,7 +40,7 @@ a frame. PCI enumeration alone does not establish which output is in use.
   Window state does not survive this fallback. If shutdown cannot be confirmed,
   keep the DMA and PCI resources pinned until reboot.
 
-## Automated checks
+## 2D automated checks
 
 ```powershell
 python tools/scenectl.py smoke --virtio-gpu --desktop --usb --cpus 4 --lapic-scheduler --virtio-disk --timeout 100
@@ -68,6 +68,60 @@ python tools/scenectl.py smoke --desktop --gpu-fallback loss
    unchanged `init`, command execution, disk I/O and shell restarts over COM1.
    Fault injection is confined to disposable test VMs with ordinary builds.
 
-This stage uses [QEMU's 2D backend](https://www.qemu.org/docs/master/system/devices/virtio/virtio-gpu.html).
-GPU acceleration, 3D composition, VR Shell, multiple outputs and physical
-hardware validation remain open.
+The 2D path uses [QEMU's 2D backend](https://www.qemu.org/docs/master/system/devices/virtio/virtio-gpu.html).
+
+## Off-screen VirGL rendering
+
+Run `.\run.ps1 --virgl`, optionally with `--usb --cpus 4`. Press F1, Up, Enter
+to open Settings. Apply 125% or 150%, move the pointer, drag windows and run
+commands. At 1024×768 the serial marker `VirGL rendered logical width` reports
+1024, 819 or 682. A GLSL version alone only confirms capability discovery.
+
+- Keep standard VGA and add `virtio-gpu-gl-pci` in slot 8. With `video=virgl`,
+  require the firmware buffer at VGA BAR0 in BGRX order, up to 1280×800.
+  Check the VIRGL feature, 308-byte v1 capabilities, GLSL 130 or higher,
+  triangle support, RGBA8 sampling and rendering. VGA survives a failed probe.
+- Use the [VirGL command format](https://android.googlesource.com/platform/external/virglrenderer/+/68429e8e1106d0861d9f9f180583bd8381b8bf96/src/virgl_protocol.h) for a private context, two textures
+  and a vertex buffer. Only kernel-defined [TGSI shaders](https://docs.mesa3d.org/gallium/tgsi.html) and
+  resource handles reach the device. The desktop supplies composited rectangles
+  via [PRESENT and PRESENT_SCALED](../api/desktop.md). Upload the changed
+  source, clip the covering triangle with a scissor and fetch texels using the
+  same integer mapping as pointer hit testing, even for partial updates.
+- [QEMU VirGL processing](https://github.com/qemu/qemu/blob/master/hw/display/virtio-gpu-virgl.c) includes asynchronous completion.
+  Serialize commands, waiting on individual upload, draw and readback fences.
+  Use separate DMA regions, poison opposite readback corners and compare both
+  pixels before copying to VGA at its own pitch. The corner check covers only
+  those two pixels. Each command has a two-second timeout. Rebuild once and
+  replay the damaged region. On failure detach the renderer, quarantine DMA
+  if reset is uncertain and retry from the original desktop image in software.
+  Input and display permissions survive.
+- Windows needs QEMU with VirGL, EGL and OpenGL support, plus Python Tk.
+  The launcher selects the [ANGLE backend](https://chromium.googlesource.com/angle/angle/+/refs/heads/main/src/libANGLE/Display.cpp) via
+  `ANGLE_DEFAULT_PLATFORM=gl` only for QEMU. It [passes a local socket over QMP](https://github.com/qemu/qemu/blob/master/qapi/misc.json)
+  and uses [RFB 3.8](https://www.rfc-editor.org/rfc/rfc6143.html) for VGA and input without a listening VNC
+  port or host clipboard integration. Close the window to stop the VM.
+  See `build/<preset>/virgl.log` for serial output. Local QEMU 11.0.50 still
+  prints two ANGLE `texImage2D 0x00000501` diagnostics at startup. Check the
+  actual pixels, serial results and input tests as well.
+- Interactive Linux uses GTK GL. Automated runs default to EGL. CI builders
+  without a render node use `SCENEOS_VIRGL_DISPLAY=sdl`,
+  `LIBGL_ALWAYS_SOFTWARE=1` and `xvfb-run -a`.
+
+```powershell
+python tools/scenectl.py smoke --virgl --desktop --usb --cpus 4 --lapic-scheduler --virtio-disk --timeout 140
+python tools/scenectl.py smoke --virgl --settings --timeout 135
+python tools/scenectl.py smoke --preset release --virgl --settings --usb --gpu-fallback loss --timeout 135
+python tools/scenectl.py smoke --preset release --virgl --desktop --gpu-fallback loss --timeout 145
+```
+
+Check both PCI displays, actual pixels and serial output. On Windows
+`--desktop` also checks pixels, key events and pointer movement through the
+launcher's private display channel. Reset the second device after incrementing
+the counter or saving 150% scale on the first boot. Require one recovery and
+continued interaction. With `loss`, disable memory decoding and bus mastering
+on the renderer instead. Require further commands to work in software without a
+desktop restart. The second Settings boot checks persistence and file conflicts.
+
+The desktop still composites windows. VirGL performs final sampling with an
+extra readback and VGA copy. No speedup has been established. 3D window
+composition, direct scanout, multiple outputs, hardware and VR Shell remain open.

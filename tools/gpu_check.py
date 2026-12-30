@@ -8,7 +8,9 @@ def verify_devices(monitor, firmware):
     displays = [d for bus in monitor.query_pci() for d in bus["devices"]
                 if d["class_info"]["class"] >> 8 == 3]
     classes = sorted(d["class_info"]["class"] for d in displays)
-    if classes == ([0x300, 0x380] if firmware else [0x380]):
+    vga = any(d["class_info"]["class"] == 0x300 and
+              (d["id"]["vendor"], d["id"]["device"]) == (0x1234, 0x1111) for d in displays)
+    if vga == firmware and classes == ([0x300, 0x380] if firmware else [0x380]):
         for d in displays:
             if (d["bus"] == 0 and d["slot"] == 8 and d["function"] == 0 and
                     d["qdev_id"] == "scenevideo" and d["class_info"]["class"] == 0x380 and
@@ -32,12 +34,12 @@ def listen(command):
         raise
 
 
-def reset(monitor, endpoint, *, disconnect=False):
+def reset(monitor, endpoint, *, disconnect=False, firmware=False):
     monitor.stop()
     try:
         # Use BAR4 only after OVMF has finished assigning PCI resources.
         # QEMU maps modern common configuration at offset zero.
-        device = verify_devices(monitor, False)
+        device = verify_devices(monitor, firmware)
         region = next((r for r in device["regions"] if r["bar"] == 4), None)
         if not region or region["type"] != "memory" or region["address"] <= 0 or region["size"] < 56:
             raise ValueError(f"invalid virtio PCI region {region}")

@@ -126,6 +126,8 @@ int64_t scene_syscall(uint64_t number, uint64_t a, uint64_t b, uint64_t c,
         case SCENE_SYS_WAIT:
         case SCENE_SYS_TRY_WAIT:
             return scene_process_wait_user(a, b, number == SCENE_SYS_WAIT);
+        case SCENE_SYS_PRESENT_SCALED:
+            return (d | e | f) ? -SCENE_EINVAL : scene_display_call(number, a, b, c);
         case SCENE_SYS_DISPLAY:
         case SCENE_SYS_PRESENT:
         case SCENE_SYS_INPUT:

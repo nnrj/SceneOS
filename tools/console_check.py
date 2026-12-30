@@ -126,6 +126,7 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
     check("echo serial | upper\r\n", "SERIAL")
     check("abi 51\r", "implemented")
     check("abi 52\r", "implemented")
+    check("abi 53\r", "implemented")
     if rebuilt:
         check("multi\r", "two files")
         check("multi | upper\r", "TWO FILES")

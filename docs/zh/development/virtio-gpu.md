@@ -1,4 +1,4 @@
-# virtio-gpu 二维显示
+# virtio-gpu 显示与 VirGL 渲染
 
 普通启动沿用固件帧缓冲。用 `.\run.ps1 --virtio-gpu` 启动 QEMU，或加
 `--usb --cpus 4 --virtio-disk`。在终端输入 `lspci`，检查
@@ -6,7 +6,7 @@
 移动指针、拖窗和点击计数器。串口的 `virtio-gpu: first present` 表示设备已经
 完成桌面提交。仅看到 PCI 清单中的设备无法判断桌面是否在用它。
 
-## 选择与传输
+## 二维输出的选择与传输
 
 - 脚本移除默认 VGA 并添加一个非 VGA 的 `virtio-gpu-pci`。镜像里的
   `video=virtio` 请求探测。手动使用镜像时需自己提供兼容设备。显式
@@ -27,7 +27,7 @@
   失败则撤销显示，桌面退出，由原 `init` 切换到[新的串口输入端点](../api/storage.md)。
   旧窗口状态无法在串口恢复。若无法确认设备停机，保留 DMA 和 PCI 资源直到重启。
 
-## 自动验收
+## 二维输出自动验收
 
 ```powershell
 python tools/scenectl.py smoke --virtio-gpu --desktop --usb --cpus 4 --lapic-scheduler --virtio-disk --timeout 100
@@ -50,5 +50,49 @@ python tools/scenectl.py smoke --desktop --gpu-fallback loss
    要求记录资源隔离，保留同一个 `init`，在串口运行命令、读写磁盘和重启 Shell。
    所有故障注入只作用于一次性测试虚拟机，使用正常构建。
 
-此阶段使用 [QEMU 的二维后端](https://www.qemu.org/docs/master/system/devices/virtio/virtio-gpu.html)。
-真实 GPU 加速、三维合成、VR Shell、多输出及真机验证仍待实现或验收。
+二维输出使用 [QEMU 的二维后端](https://www.qemu.org/docs/master/system/devices/virtio/virtio-gpu.html)。
+
+## VirGL 离屏渲染
+
+用 `.\run.ps1 --virgl` 启动，可加 `--usb --cpus 4`。按 F1、上、回车打开设置，
+选择 125% 或 150%，应用后移动鼠标、拖窗并运行命令。1024×768 下，串口的
+`VirGL rendered logical width` 依次报告 1024、819、682。只出现 GLSL 版本
+说明完成了能力查询，不能证明已经绘制画面。
+
+- 保留标准 VGA，在槽位 8 添加 `virtio-gpu-gl-pci`。仅当 `video=virgl`、
+  VGA BAR0 与固件帧缓冲地址匹配、位序为 BGRX 且尺寸不超过 1280×800 时尝试。
+  驱动要求 VIRGL 特性、308 字节的 v1 能力集、GLSL 至少 130、三角形和
+  RGBA8 采样及渲染支持。初始化失败仍可使用原来的 VGA。
+- 按 [VirGL 命令格式](https://android.googlesource.com/platform/external/virglrenderer/+/68429e8e1106d0861d9f9f180583bd8381b8bf96/src/virgl_protocol.h) 创建独立上下文、两个纹理和一个顶点缓冲。
+  内核构建固定的 [TGSI 着色器](https://docs.mesa3d.org/gallium/tgsi.html)，应用无法提交命令流或指定设备资源。
+  桌面通过 [PRESENT 和 PRESENT_SCALED](../api/desktop.md) 提交已合成的矩形。
+  上传源纹理的变更区域，以裁剪矩形限制三角形覆盖范围，片元着色器按整数坐标取样，
+  使缩放边缘、局部更新和指针命中使用同一映射。
+- [QEMU 的 VirGL 命令处理](https://github.com/qemu/qemu/blob/master/hw/display/virtio-gpu-virgl.c)涉及异步完成。每次只发一条命令，
+  分别等待上传、绘制、读回的栅栏。源和目标使用不同的 DMA 区域，预先改写读回区
+  两个对角像素并核对结果，成功才按固件行距复制到 VGA。此检查只覆盖两个端点。
+  单条命令超时为两秒，失败时重建一次上下文并重放受影响区域。若仍失败则停用渲染器，
+  无法确认复位时隔离 DMA。桌面从用户态原图重新提交，显示与输入授权不变。
+- Windows 需要带 VirGL、EGL 和 OpenGL 后端的 QEMU 以及 Python Tk。
+  启动器只给 QEMU 子进程设置 [ANGLE 后端](https://chromium.googlesource.com/angle/angle/+/refs/heads/main/src/libANGLE/Display.cpp) `ANGLE_DEFAULT_PLATFORM=gl`，
+  通过 [QMP 传递本机连接](https://github.com/qemu/qemu/blob/master/qapi/misc.json)，用 [RFB 3.8](https://www.rfc-editor.org/rfc/rfc6143.html) 显示 VGA 和传递键鼠。
+  不开放 VNC 监听端口，不接入宿主剪贴板。关闭窗口会结束本次虚拟机。
+  串口写入 `build/<preset>/virgl.log`。本机 QEMU 11.0.50 在启动时仍输出两条
+  ANGLE `texImage2D 0x00000501` 诊断，需结合实际画面、串口和测试结果判断。
+- Linux 交互使用 GTK GL。自动验收默认使用 EGL，在没有渲染节点的 CI 中使用
+  `SCENEOS_VIRGL_DISPLAY=sdl`、`LIBGL_ALWAYS_SOFTWARE=1` 和 `xvfb-run -a`。
+
+```powershell
+python tools/scenectl.py smoke --virgl --desktop --usb --cpus 4 --lapic-scheduler --virtio-disk --timeout 140
+python tools/scenectl.py smoke --virgl --settings --timeout 135
+python tools/scenectl.py smoke --preset release --virgl --settings --usb --gpu-fallback loss --timeout 135
+python tools/scenectl.py smoke --preset release --virgl --desktop --gpu-fallback loss --timeout 145
+```
+
+检查两块显示控制器、真实图像和串口状态。Windows 的 `--desktop` 还核对本机窗口
+通道的图像、按键及指针回显。默认在计数器加一或首次保存 150% 设置后复位第二块设备，
+要求重建一次并继续操作。`loss` 改为关闭第二块设备的内存解码和主控，要求桌面不重启，
+软件路径仍能处理后续命令。`--settings` 第二次启动验证保存结果和外部修改冲突。
+
+当前仍由桌面进程合成窗口，显卡负责输出采样，读回和 VGA 复制有额外开销。
+尚未测得相对软件路径的性能收益。保留三维窗口合成、直接输出、多显示器、真机与 VR Shell。

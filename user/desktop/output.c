@@ -11,6 +11,7 @@ static int x100, y100;
 static int source_x[MAX_W], source_y[MAX_H];
 static uint32_t *background, *band;
 static uint32_t current;
+static int try_scaled = 1;
 int mx, my;
 struct surface screen;
 
@@ -127,6 +128,21 @@ void present(struct surface src, int x, int y, int w, int h, int dest_x, int des
     if (current == 100) {
         submit(base, src.width, dest_x, dest_y, w, h);
         return;
+    }
+    if (try_scaled) {
+        const struct scene_blit area = {
+            .pixels = (uintptr_t)base, .stride = (uint32_t)src.width,
+            .x = (uint32_t)dest_x, .y = (uint32_t)dest_y, .width = (uint32_t)w, .height = (uint32_t)h
+        };
+        const int64_t result = scene_call(SCENE_SYS_PRESENT_SCALED, (uintptr_t)&area,
+            (uint32_t)screen.width, (uint32_t)screen.height, 0);
+        if (!result) {
+            return;
+        }
+        if (result != -SCENE_ENODEV && result != -SCENE_ENOSYS) {
+            _Exit(8);
+        }
+        try_scaled = 0;
     }
     const int left = edge(dest_x, screen.width, width);
     const int right = edge(dest_x + w, screen.width, width);

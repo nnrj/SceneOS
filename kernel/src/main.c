@@ -707,11 +707,13 @@ void kmain(void) {
     }
 #endif
     if (probe_gpu) {
-        if (!scene_display_start_gpu()) {
+        if (!scene_display_start_gpu(false)) {
             boot_info.console = true;
             scene_log_line("No usable display, selecting console");
         }
         start_input(!boot_info.console && !boot_info.usb);
+    } else if (boot_info.virgl && !boot_info.console && !scene_display_start_gpu(true)) {
+        scene_log_line("VirGL unavailable, continuing with firmware framebuffer");
     }
     if (!scene_program_boot(&boot_info)) {
         scene_panic("Unable to start /bin/init");

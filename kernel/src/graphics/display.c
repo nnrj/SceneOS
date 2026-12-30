@@ -7,6 +7,7 @@
 #include <scene/virtio_gpu.h>
 
 static const struct scene_framebuffer *screen;
+static const struct scene_framebuffer *firmware;
 static bool gpu;
 static scene_pid owner;
 static bool pending;
@@ -31,11 +32,12 @@ bool scene_display_init(const struct scene_framebuffer *fb) {
     return false;
 }
 
-bool scene_display_start_gpu(void) {
-    if (screen) {
+bool scene_display_start_gpu(bool virgl) {
+    if (gpu || virgl != (screen != 0)) {
         return false;
     }
-    const struct scene_framebuffer *fb = scene_virtio_gpu_start();
+    const struct scene_framebuffer *original = screen;
+    const struct scene_framebuffer *fb = scene_virtio_gpu_start(original);
     if (!fb) {
         return false;
     }
@@ -43,6 +45,7 @@ bool scene_display_start_gpu(void) {
         scene_virtio_gpu_stop();
         return false;
     }
+    firmware = original;
     gpu = true;
     return true;
 }
@@ -99,23 +102,9 @@ static void present_rows(size_t cpu, void *context) {
     task->complete[cpu] = true;
 }
 
-static int64_t present(uintptr_t address) {
-    struct blit_task task;
-    task.space = scene_space_current();
-    if (!scene_space_read(task.space, address, &task.area, sizeof(task.area))) {
-        return -SCENE_EFAULT;
-    }
-    const struct scene_blit area = task.area;
-    if (area.reserved != 0 || area.width == 0 || area.height == 0 ||
-        area.x >= screen->width || area.y >= screen->height ||
-        area.width > screen->width - area.x || area.height > screen->height - area.y ||
-        area.stride < area.width || area.stride > 4096U || area.pixels >= SCENE_USER_LIMIT) {
-        return -SCENE_EINVAL;
-    }
+static int64_t copy_pixels(struct scene_blit area) {
+    struct blit_task task = {.area = area, .space = scene_space_current()};
     task.participants = area.width * area.height >= 65536U ? (uint32_t)scene_cpu_count() : 1U;
-    for (size_t i = 0; i < task.participants; ++i) {
-        task.complete[i] = false;
-    }
     const size_t used = task.participants > 1U ? scene_thread_parallel_for(present_rows, &task) : 0;
     if (!used) {
         task.participants = 1U;
@@ -131,15 +120,41 @@ static int64_t present(uintptr_t address) {
         scene_log_u64("Display copy CPUs: ", used);
         scene_log_line("Display worker threads joined");
     }
-    if (gpu && !scene_virtio_gpu_present(&area)) {
-        /* Stop new copies before releasing (or quarantining) the DMA pages. */
-        screen = 0;
-        gpu = false;
-        scene_virtio_gpu_stop();
-        scene_log_line("virtio-gpu: presentation failed");
-        return -SCENE_EIO;
-    }
     return 0;
+}
+
+static int64_t present(uintptr_t address, uint64_t width, uint64_t height, bool scaled) {
+    struct scene_blit area;
+    if (!scene_space_read(scene_space_current(), address, &area, sizeof(area))) {
+        return -SCENE_EFAULT;
+    }
+    if (!width || !height || width > screen->width || height > screen->height ||
+        area.reserved != 0 || area.width == 0 || area.height == 0 ||
+        area.x >= width || area.y >= height ||
+        area.width > width - area.x || area.height > height - area.y ||
+        area.stride < area.width || area.stride > 4096U || area.pixels >= SCENE_USER_LIMIT) {
+        return -SCENE_EINVAL;
+    }
+    if (scaled && !firmware) {
+        return -SCENE_ENODEV;
+    }
+    const int64_t copied = copy_pixels(area);
+    if (copied || !gpu || scene_virtio_gpu_present(&area, (uint32_t)width, (uint32_t)height)) {
+        return copied;
+    }
+    /* Detach the staging surface before releasing or quarantining its DMA.
+     * A separate primary retains the last good image. Retry this rectangle
+     * from the original caller, never from an unconfirmed device buffer. */
+    screen = firmware;
+    firmware = 0;
+    gpu = false;
+    scene_virtio_gpu_stop();
+    if (screen) {
+        scene_log_line("VirGL lost, continuing on firmware framebuffer");
+        return scaled ? -SCENE_ENODEV : copy_pixels(area);
+    }
+    scene_log_line("virtio-gpu: presentation failed");
+    return -SCENE_EIO;
 }
 
 static uint32_t key_value(const struct scene_input_event *raw) {
@@ -250,7 +265,10 @@ int64_t scene_display_call(uint64_t number, uintptr_t address, uint64_t deadline
         return -SCENE_ENOENT;
     }
     if (number == SCENE_SYS_PRESENT) {
-        return present(address);
+        return present(address, screen->width, screen->height, false);
+    }
+    if (number == SCENE_SYS_PRESENT_SCALED) {
+        return present(address, deadline, options, true);
     }
     if (number == SCENE_SYS_INPUT || number == SCENE_SYS_INPUT_RAW) {
         const bool raw = number == SCENE_SYS_INPUT_RAW;

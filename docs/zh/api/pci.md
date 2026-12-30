@@ -28,7 +28,7 @@ AP 启动前一次性发布结果。块设备可在枚举后单独申请资源�
 
 | 接口 | 约定 |
 | --- | --- |
-| `scene_pci_claim(f)` | 只接受已识别的普通端点，拒绝桥、布局错误、已有所有者和活动的 MSI 或 MSI-X。显示类仅当指定 `video=virtio`、无串口请求且无固件帧缓冲时允许 [1af4:1050、038000](../development/virtio-gpu.md)。成功返回本次启动唯一非零句柄 |
+| `scene_pci_claim(f)` | 只接受已识别的普通端点，拒绝桥、布局错误、已有所有者和活动的 MSI 或 MSI-X。显示类在无串口请求时仅允许 [1af4:1050、038000](../development/virtio-gpu.md)。要求 `video=virtio` 且无固件显示，或 `video=virgl` 且固件帧缓冲匹配已启用内存解码的 `1234:1111` VGA BAR0。不探测 VGA BAR 大小。成功返回本次启动唯一非零句柄 |
 | `scene_pci_bar_size(h, i)` | 已核验的内存 BAR 字节数。无效、I/O 或 64 位 BAR 的第二项返回零 |
 | `scene_pci_region(h, i, offset, length)` | 取得内核 RW、NX、UC 的非空 MMIO 区间。禁止越界、别名和 MSI-X 表或等待位图重叠。同一所有者可复用完全覆盖请求的页映射，部分重叠失败 |
 | `scene_pci_dma_allocate(h, pages, align, out)` | 传入全零记录。以页数指定长度和二次幂对齐。返回已清零连续页的 HHDM 指针、总线地址、长度和代号 |

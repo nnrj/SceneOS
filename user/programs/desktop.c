@@ -646,7 +646,17 @@ int main(void) {
         return 3;
     }
     invalid.x = 0;
-    if (scene_call(SCENE_SYS_PRESENT, (uintptr_t)&invalid, 0, 0, 0) != -SCENE_EFAULT) {
+    const uintptr_t request = (uintptr_t)&invalid;
+    if (scene_call(SCENE_SYS_PRESENT, request, 0, 0, 0) != -SCENE_EFAULT ||
+        scene_call(SCENE_SYS_PRESENT_SCALED, UINTPTR_MAX, 1, 1, 0) != -SCENE_EFAULT ||
+        scene_call(SCENE_SYS_PRESENT_SCALED, request, 1, 1, 1) != -SCENE_EINVAL ||
+        scene_call(SCENE_SYS_PRESENT_SCALED, request, 0, 1, 0) != -SCENE_EINVAL ||
+        scene_call(SCENE_SYS_PRESENT_SCALED, request, 1, UINT64_MAX, 0) != -SCENE_EINVAL ||
+        scene_call(SCENE_SYS_PRESENT_SCALED, request, mode.width + 1U, 1, 0) != -SCENE_EINVAL) {
+        return 4;
+    }
+    invalid.x = 1;
+    if (scene_call(SCENE_SYS_PRESENT_SCALED, request, 1, 1, 0) != -SCENE_EINVAL) {
         return 4;
     }
     puts("Desktop checked invalid mode and blit buffers");

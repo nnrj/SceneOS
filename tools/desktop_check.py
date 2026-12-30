@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
+from queue import Empty
 import subprocess
 import time
 
 if __package__:
-    from . import gpu_check
+    from . import gpu_check, virgl_display
     from .qemu_monitor import Monitor
 else:
-    import gpu_check
+    import gpu_check, virgl_display
     from qemu_monitor import Monitor
 
 
@@ -113,12 +115,49 @@ def pointer(frame, x, y):
     return pixel(frame, x, y) == 0x091520 and pixel(frame, x + 1, y + 2) == 0xFFFFFF
 
 
+def check_local_display(monitor, check):
+    """Exercise the Windows launcher's actual connection before QMP input."""
+    with virgl_display.connection(monitor) as display:
+        frame = bytearray(1024 * 768 * 3)
+
+        def wait(predicate):
+            while not predicate(frame):
+                check("local display channel")
+                try:
+                    item = display.next_frame(0.2)
+                except Empty:
+                    continue
+                if len(item) == 2:
+                    if item != (1024, 768):
+                        raise ValueError(f"unexpected local display size {item}")
+                    continue
+                x, y, ppm = item
+                _, size, _, rgb = ppm.split(b"\n", 3)
+                w, h = map(int, size.split())
+                for i in range(h):
+                    offset = ((y + i) * 1024 + x) * 3
+                    frame[offset:offset + w * 3] = rgb[3 * i * w:3 * (i + 1) * w]
+
+        wait(lambda f: prompt(f, 3) and digit(f, "0") and pointer(f, 512, 384))
+        display.key(65, ord("a"), True)
+        time.sleep(0.04)
+        display.release()
+        display.pointer(532, 384, 0)
+        wait(lambda f: text_at(f, 112, 221, "a", 2, 0x79E1C2, TERM) and pointer(f, 532, 384))
+        display.key(27, 0xff1b, True)
+        time.sleep(0.04)
+        display.release()
+        display.pointer(512, 384, 0)
+        wait(lambda f: prompt(f, 3) and pointer(f, 512, 384) and not pointer(f, 532, 384))
+    print("Desktop verified: private Windows display, keyboard and pointer", flush=True)
+
+
 def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = False,
            file_manager: bool = False, clipboard: bool = False, drag_drop: bool = False,
            settings: bool = False, reboot: bool = False, codepoints: bool = False,
            phrases: bool = False, bidi: bool = False, usb: str | None = None,
            automation: bool = False, gpu: bool = False, firmware: bool = False,
-           reset_gpu: bool = False) -> None:
+           reset_gpu: bool = False, virgl: bool = False, lose_renderer: bool = False) -> None:
     directory = serial.parent
     dump = directory / "desktop-check.ppm"
     preview = directory / "desktop-clicked.png"
@@ -167,10 +206,17 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
     def candidate(char):
         expect(f"pinyin candidate U+{ord(char):04X}", lambda f: first_item(f, char))
     deadline = time.monotonic() + timeout
-    endpoint = gpu_check.listen(command) if reset_gpu else None
+    endpoint = gpu_check.listen(command) if reset_gpu or lose_renderer else None
+    local_display = os.name == "nt" and virgl and not settings and endpoint is not None
+    if local_display:
+        command.extend(["-vnc", "none"])
+    recovery_marker = ("VirGL lost, continuing on firmware framebuffer" if lose_renderer else
+                       "virtio-gpu: reset recovered, VirGL region replayed" if virgl else
+                       "virtio-gpu: reset recovered, full scanout restored")
     try:
         process = subprocess.Popen(command, cwd=directory, stdin=subprocess.PIPE,
-                                   stdout=subprocess.PIPE, text=True)
+                                   stdout=subprocess.PIPE, text=True,
+                                   env=virgl_display.environment() if virgl else None)
     except BaseException:
         if endpoint:
             endpoint.close()
@@ -671,6 +717,16 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         expect("existing configuration updated at 150 percent", lambda f:
                text(f, 120, 360, "Saved", 150, 0xBBD4E5, 0x16263A) and
                text(f, 580, 476, "DE", 150, 0xEAF3F3, 0x183448))
+        if endpoint:
+            gpu_check.reset(monitor, endpoint, firmware=firmware, disconnect=lose_renderer)
+            if usb == "tablet":
+                monitor.absolute(px - 30, py)
+            else:
+                # The second save restored normal pointer speed.
+                send("mouse_move -30 0")
+            expect("scaled pointer and saved settings after GPU interruption", lambda f:
+                   moved(f, px - 30, py, 150) and not moved(f, px, py, 150) and
+                   text(f, 120, 360, "Saved", 150, 0xBBD4E5, 0x16263A), recovery_marker)
         keys("alt-f4")
         expect("Settings closed, Terminal rethemed", lambda f:
                text(f, 88, 150, "$", 150, 0xE3EDF0, 0x091524), "Desktop reaped settings")
@@ -1139,6 +1195,8 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
             return
         expect("shell prompt, pointer and zero", lambda f: prompt(f, 3)
                and pointer(f, x, y) and digit(f, "0"), "Desktop ready")
+        if local_display:
+            check_local_display(monitor, check)
         if automation:
             automation_checks()
             return
@@ -1196,16 +1254,15 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         click()
         expect("click incremented counter", lambda f: digit(f, "1") and pointer(f, x, y))
         if endpoint:
-            gpu_check.reset(monitor, endpoint)
+            gpu_check.reset(monitor, endpoint, firmware=firmware, disconnect=lose_renderer)
             if usb == "tablet":
                 monitor.absolute(x - 20, y)
             else:
                 monitor.hmp("mouse_move -20 0")
             x -= 20
-            expect("preserved shell, counter and pointer after GPU reset", lambda f:
+            expect("preserved shell, counter and pointer after GPU interruption", lambda f:
                    digit(f, "1") and pointer(f, x, y) and not pointer(f, x + 20, y) and
-                   text_at(f, 64, 241, "HELLO", 2, 0xE3EDF0, TERM),
-                   "virtio-gpu: reset recovered, full scanout restored")
+                   text_at(f, 64, 241, "HELLO", 2, 0xE3EDF0, TERM), recovery_marker)
         # Optional human-readable copy. Assertions only use the raw PPM.
         try:
             send(f"screendump {preview.name} -f png")

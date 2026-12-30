@@ -52,6 +52,11 @@ only if both the firmware framebuffer and `console` are absent. Defer input
 setup until the PCI driver has a working display. A missing device or failed
 configuration still selects the serial fallback.
 
+`video=virgl` requests a separate off-screen renderer with a usable QEMU
+standard VGA framebuffer. Initialization failure leaves the firmware display
+active. The launcher makes the two video options exclusive. In a manual
+command line `video=virtio` wins if both are present. `console` suppresses both.
+
 Following the [Limine MP protocol](https://github.com/limine-bootloader/limine-protocol/blob/trunk/PROTOCOL.md#mp-multiprocessor-feature),
 the adapter assigns slot zero to the BSP and collects up to seven additional
 xAPIC processors. Only the adapter dereferences boot tokens. It writes the

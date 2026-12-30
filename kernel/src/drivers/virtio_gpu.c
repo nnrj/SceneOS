@@ -1,4 +1,5 @@
 #include "virtio_pci.h"
+#include "virgl.h"
 #include "../core/thread_internal.h"
 
 #include <scene/clock.h>
@@ -10,10 +11,12 @@
 #include <scene/physical.h>
 #include <scene/virtio_gpu.h>
 
-/* VIRTIO 1.2 section 5.7. One non-VGA scanout, one resource, no 3D
- * features. All DMA addresses refer to the dedicated kernel allocation. */
+/* VIRTIO 1.2 section 5.7 and the VirGL extension. A single non-VGA device
+ * owns either the 2D scanout or two off-screen textures with separate DMA. */
 #define TIMEOUT_NS UINT64_C(2000000000)
 #define SURFACE 1U
+#define VIRGL UINT64_C(1)
+#define CONTEXT 1U
 #define BGRX 2U
 #define FENCE 1U
 #define DISPLAY_EVENT 1U
@@ -24,7 +27,10 @@
 
 enum {
     DISPLAY_INFO = 0x100, CREATE = 0x101, SCANOUT = 0x103, FLUSH = 0x104,
-    TRANSFER = 0x105, ATTACH = 0x106, OK = 0x1100, OUTPUTS = 0x1101
+    TRANSFER = 0x105, ATTACH = 0x106, CAPSET_INFO = 0x108, CAPSET = 0x109,
+    CTX_CREATE = 0x200, CTX_ATTACH = 0x202, CREATE_3D = 0x204,
+    TRANSFER_3D = 0x205, DOWNLOAD_3D = 0x206, SUBMIT_3D = 0x207,
+    OK = 0x1100, OUTPUTS = 0x1101, INFO = 0x1102, CAPS = 0x1103
 };
 
 struct header {
@@ -50,22 +56,51 @@ struct request {
         struct { struct rect rect; uint32_t index, id; } scanout;
         struct { struct rect rect; uint64_t offset; uint32_t id, padding; } transfer;
         struct { struct rect rect; uint32_t id, padding; } flush;
+        struct { uint32_t index, padding; } query;
+        struct { uint32_t id, version; } caps;
+        struct { uint32_t length, init; char name[64]; } context;
+        struct {
+            uint32_t id, target, format, bind, width, height, depth, layers, level, samples, flags, padding;
+        } texture;
+        struct { uint32_t id, padding; } bind;
+        struct {
+            uint32_t x, y, z, width, height, depth;
+            uint64_t offset;
+            uint32_t id, level, stride, layer;
+        } upload;
     };
+};
+
+struct rendering {
+    struct header header;
+    struct virgl_stream stream;
+};
+
+struct capabilities {
+    uint32_t version, sampler[16], render[16], depth[16], vertex[16], flags, glsl;
+    uint32_t layers, stream_outputs, dual_targets, targets, samples, primitives;
+    uint32_t texel_buffer, uniforms, viewports, gather;
 };
 
 struct reply {
     struct header header;
-    struct output display[MAX_OUTPUTS];
+    union {
+        struct output display[MAX_OUTPUTS];
+        struct { uint32_t id, version, bytes, padding; } info;
+        struct capabilities caps;
+    };
 };
 
 struct control {
     _Alignas(16) struct virtio_ring commands, cursor;
-    struct request request;
+    union { struct request request; struct rendering rendering; };
     struct reply response;
 };
 
 _Static_assert(sizeof(struct header) == 24 && sizeof(struct rect) == 16 &&
-    sizeof(struct reply) == 408 && sizeof(struct request) == 56 &&
+    sizeof(struct reply) == 408 && sizeof(struct request) == 96 &&
+    sizeof(struct capabilities) == 308 && offsetof(struct rendering, stream.words) == 32 &&
+    offsetof(struct request, upload.offset) == 48 &&
     offsetof(struct request, attach.bus) == 32 && offsetof(struct request, transfer.offset) == 40,
     "virtio-gpu command layout");
 _Static_assert(sizeof(struct control) <= SCENE_PAGE_SIZE, "virtio-gpu control page");
@@ -73,26 +108,38 @@ _Static_assert(sizeof(struct control) <= SCENE_PAGE_SIZE, "virtio-gpu control pa
 static struct virtio_pci pci;
 static struct virtio_queue controlq, cursorq;
 static struct scene_framebuffer fb;
+static const struct scene_framebuffer *primary;
 static uint64_t sequence;
 static bool frame_sent, partial_sent;
+static uint32_t reported_width;
 
 static bool ready(void *context) {
     return virtio_ready(context);
 }
 
-/* Exactly one command in flight. Fence even the transfer, since neither
- * its backing store nor the request page may be reused early. */
-static bool submit(struct request *req, uint32_t length) {
+/* One command in flight. Keep both staging areas pinned while geometry
+ * or image transfers are outstanding. VirGL configuration responses are
+ * synchronous, data transfers and draws use the 32-bit renderer timeline. */
+static bool command(void *request, uint32_t length, uint32_t expected, uint32_t bytes) {
+    struct header *header = request;
+    const bool render = header->type == SUBMIT_3D;
     if (!virtio_healthy(&pci) || !scene_arch_interrupts_enabled() ||
-        scene_cpu_current() || sequence == UINT64_MAX) {
+        scene_cpu_current() || length < sizeof(*header) ||
+        length > (render ? sizeof(struct rendering) : sizeof(struct request)) ||
+        bytes < sizeof(struct header) || bytes > sizeof(struct reply)) {
         return false;
     }
     struct control *page = pci.dma.cpu;
-    const uint32_t expected = req->header.type == DISPLAY_INFO ? OUTPUTS : OK;
-    const uint32_t bytes = expected == OUTPUTS ? sizeof(struct reply) : sizeof(struct header);
-    req->header.flags = FENCE;
-    req->header.fence = ++sequence;
-    memcpy(&page->request, req, length);
+    const bool fenced = !(pci.features & VIRGL) || header->type == TRANSFER_3D ||
+        header->type == SUBMIT_3D || header->type == DOWNLOAD_3D;
+    /* The sole previous fence was consumed (or the queue reset) before
+     * reuse. Skip zero when the renderer's shorter timeline wraps. */
+    if (sequence == ((pci.features & VIRGL) ? UINT32_MAX : UINT64_MAX)) {
+        sequence = 0;
+    }
+    header->flags = fenced ? FENCE : 0;
+    header->fence = fenced ? ++sequence : 0;
+    memcpy((uint8_t *)page + offsetof(struct control, request), request, length);
     memset(&page->response, 0, bytes);
     struct virtio_descriptor *descs = controlq.ring->descriptors;
     descs[0] = (struct virtio_descriptor){
@@ -108,7 +155,7 @@ static bool submit(struct request *req, uint32_t length) {
     while (!virtio_ready(&controlq)) {
         const uint64_t now = scene_clock_monotonic_ns();
         if (now - start >= TIMEOUT_NS || !virtio_healthy(&pci)) {
-            scene_log_u64("virtio-gpu: command timeout ", req->header.type);
+            scene_log_u64("virtio-gpu: command timeout ", header->type);
             return false;
         }
         if (pci.msix && scene_thread_can_wait()) {
@@ -122,15 +169,60 @@ static bool submit(struct request *req, uint32_t length) {
     struct virtio_used used;
     if (!virtio_take(&pci, &controlq, &used) || used.id || used.size != bytes ||
         !virtio_healthy(&pci)) {
-        scene_log_u64("virtio-gpu: invalid completion for ", req->header.type);
+        scene_log_u64("virtio-gpu: invalid completion for ", header->type);
         return false;
     }
     const struct header h = page->response.header;
-    if (h.type != expected || h.flags != FENCE || h.fence != sequence || h.context || h.reserved) {
+    if (h.type != expected || h.flags != header->flags || h.fence != header->fence ||
+        h.context != (fenced ? header->context : 0) || h.reserved) {
         scene_log_u64("virtio-gpu: rejected response ", h.type);
         return false;
     }
     return true;
+}
+
+static bool submit(struct request *req, uint32_t length) {
+    return command(req, length, OK, sizeof(struct header));
+}
+
+static bool virgl_context(void) {
+    const struct control *page = pci.dma.cpu;
+    const volatile uint32_t *config = (volatile uint32_t *)pci.config;
+    const uint32_t sets = config[3];
+    if (!sets || sets > 16) {
+        return false;
+    }
+    for (uint32_t i = 0; i < sets; ++i) {
+        struct request query = {.header.type = CAPSET_INFO, .query.index = i};
+        if (!command(&query, sizeof(struct header) + sizeof(query.query), INFO,
+                sizeof(struct header) + sizeof(page->response.info))) {
+            return false;
+        }
+        if (page->response.info.id != 1) {
+            continue;
+        }
+        const uint32_t size = page->response.info.bytes;
+        if (!page->response.info.version || size != sizeof(struct capabilities)) {
+            return false;
+        }
+        struct request caps = {.header.type = CAPSET, .caps = {1, 1}};
+        if (!command(&caps, sizeof(struct header) + sizeof(caps.caps), CAPS,
+                sizeof(struct header) + size)) {
+            return false;
+        }
+        const struct capabilities *c = &page->response.caps;
+        const unsigned bit = 1U << (VIRGL_RGBA8 % 32);
+        scene_log_u64("virtio-gpu: VirGL GLSL ", c->glsl);
+        if (!c->version || !c->targets || !(c->render[VIRGL_RGBA8 / 32] & bit) ||
+            !(c->sampler[VIRGL_RGBA8 / 32] & bit) ||
+            !(c->primitives & (1U << 4)) || c->glsl < 130) {
+            return false;
+        }
+        struct request create = {.header = {.type = CTX_CREATE, .context = CONTEXT},
+            .context = {.length = 7, .name = "SceneOS"}};
+        return submit(&create, sizeof(struct header) + sizeof(create.context));
+    }
+    return false;
 }
 
 static bool display_info(struct rect *mode) {
@@ -142,7 +234,8 @@ static bool display_info(struct rect *mode) {
         const uint8_t generation = virtio_generation(&pci);
         const uint32_t count = config[2];
         struct request query = {.header.type = DISPLAY_INFO};
-        if (count == 0 || count > MAX_OUTPUTS || !submit(&query, sizeof(struct header))) {
+        if (count == 0 || count > MAX_OUTPUTS ||
+                !command(&query, sizeof(struct header), OUTPUTS, sizeof(struct reply))) {
             return false;
         }
         if (generation != virtio_generation(&pci) || (config[0] & DISPLAY_EVENT)) {
@@ -165,6 +258,100 @@ static bool display_info(struct rect *mode) {
     return false;
 }
 
+static bool render(struct rendering *req) {
+    const uint32_t size = req->stream.size;
+    return size && !(size & 3U) && size <= sizeof(req->stream.words) &&
+        command(req, 32U + size, OK, sizeof(struct header));
+}
+
+static bool resource(uint32_t id, struct rect mode) {
+    const bool buffer = id == VIRGL_VERTICES;
+    struct request create = {.header.type = CREATE_3D, .texture = {
+        .id = id, .target = buffer ? 0 : 2, .format = buffer ? 64 : VIRGL_RGBA8,
+        .bind = buffer ? 16 : 10, .width = buffer ? VIRGL_VERTEX_BYTES : mode.width,
+        .height = buffer ? 1 : mode.height, .depth = 1, .layers = 1
+    }};
+    struct request bind = {.header = {.type = CTX_ATTACH, .context = CONTEXT}, .bind.id = id};
+    if (!submit(&create, sizeof(struct header) + sizeof(create.texture)) ||
+        !submit(&bind, sizeof(struct header) + sizeof(bind.bind))) {
+        return false;
+    }
+    if (buffer) {
+        return true;
+    }
+    struct request attach = {.header.type = ATTACH, .attach = {
+        .id = id, .entries = 1, .bytes = mode.width * mode.height * 4U,
+        .bus = pci.dma.bus + SCENE_PAGE_SIZE + (id == VIRGL_TARGET ? PIXEL_BYTES : 0)
+    }};
+    return submit(&attach, sizeof(struct header) + sizeof(attach.attach));
+}
+
+static bool setup_renderer(struct rect mode) {
+    if (!virgl_context() || !resource(VIRGL_SOURCE, mode) ||
+        !resource(VIRGL_TARGET, mode) || !resource(VIRGL_VERTICES, mode)) {
+        return false;
+    }
+    struct rendering init = {.header = {.type = SUBMIT_3D, .context = CONTEXT}};
+    virgl_pipeline(&init.stream, mode.width, mode.height);
+    return render(&init);
+}
+
+static bool texture_transfer(struct rect rect, bool download) {
+    struct request req = {.header = {
+        .type = download ? DOWNLOAD_3D : TRANSFER_3D, .context = CONTEXT
+    }, .upload = {
+        .x = rect.x, .y = rect.y, .width = rect.width, .height = rect.height, .depth = 1,
+        .offset = rect.y * fb.pitch + rect.x * 4U, .id = download ? VIRGL_TARGET : VIRGL_SOURCE,
+        .stride = (uint32_t)fb.pitch
+    }};
+    return submit(&req, sizeof(struct header) + sizeof(req.upload));
+}
+
+/* Inverse of floor(pixel * logical / physical), also at the right edge.
+ * All dimensions have already been checked against MAX_WIDTH/MAX_HEIGHT. */
+static uint32_t edge(uint32_t value, uint32_t logical, uint32_t physical) {
+    return (value * physical + logical - 1U) / logical;
+}
+
+static bool draw(struct rect src, uint32_t width, uint32_t height) {
+    const uint32_t w = (uint32_t)fb.width, h = (uint32_t)fb.height;
+    const uint32_t left = edge(src.x, width, w), top = edge(src.y, height, h);
+    const uint32_t right = edge(src.x + src.width, width, w);
+    const uint32_t bottom = edge(src.y + src.height, height, h);
+    const struct rect dst = {left, top, right - left, bottom - top};
+    struct rendering req = {.header = {.type = SUBMIT_3D, .context = CONTEXT}};
+    virgl_draw(&req.stream, w, h, width, height, left, top, right, bottom);
+    const volatile uint32_t *pixels = (const volatile uint32_t *)fb.address;
+    volatile uint32_t *readback = (volatile uint32_t *)(fb.address + PIXEL_BYTES);
+    /* A command can retire without producing pixels on a host that rejected
+     * a shader. Poison and check opposite corners before touching VGA. */
+    const uint32_t first = pixels[src.y * w + src.x];
+    const uint32_t last = pixels[(src.y + src.height - 1U) * w + src.x + src.width - 1U];
+    const uint32_t a = top * w + left, b = (bottom - 1U) * w + right - 1U;
+    readback[a] = ~first;
+    readback[b] = ~last;
+    if (!texture_transfer(src, false) || !render(&req) || !texture_transfer(dst, true)) {
+        return false;
+    }
+    if (readback[a] != first || readback[b] != last) {
+        scene_log_line("virtio-gpu: VirGL readback mismatch");
+        return false;
+    }
+    /* The shader samples all four channels without interpreting them. We
+     * can use the same byte order as the primary BGRX framebuffer. */
+    for (uint32_t row = top; row < bottom; ++row) {
+        volatile uint32_t *out = (volatile uint32_t *)(primary->address + row * primary->pitch);
+        for (uint32_t x = left; x < right; ++x) {
+            out[x] = readback[row * w + x];
+        }
+    }
+    if (reported_width != width) {
+        reported_width = width;
+        scene_log_u64("virtio-gpu: VirGL rendered logical width ", width);
+    }
+    return true;
+}
+
 static bool update(struct rect rect) {
     struct request transfer = {.header.type = TRANSFER, .transfer = {
         .rect = rect, .offset = rect.y * fb.pitch + rect.x * 4U, .id = SURFACE
@@ -172,6 +359,18 @@ static bool update(struct rect rect) {
     struct request flush = {.header.type = FLUSH, .flush = {.rect = rect, .id = SURFACE}};
     return submit(&transfer, sizeof(struct header) + sizeof(transfer.transfer)) &&
         submit(&flush, sizeof(struct header) + sizeof(flush.flush));
+}
+
+static bool setup_scanout(struct rect mode) {
+    struct request create = {.header.type = CREATE, .create = {SURFACE, BGRX, mode.width, mode.height}};
+    struct request attach = {.header.type = ATTACH, .attach = {
+        .id = SURFACE, .entries = 1, .bus = pci.dma.bus + SCENE_PAGE_SIZE,
+        .bytes = mode.width * mode.height * 4U
+    }};
+    struct request output = {.header.type = SCANOUT, .scanout = {mode, 0, SURFACE}};
+    return submit(&create, sizeof(struct header) + sizeof(create.create)) &&
+        submit(&attach, sizeof(struct header) + sizeof(attach.attach)) &&
+        submit(&output, sizeof(struct header) + sizeof(output.scanout));
 }
 
 static bool configure(bool restore) {
@@ -184,37 +383,39 @@ static bool configure(bool restore) {
         return false;
     }
     struct rect mode = {0, 0, (uint32_t)fb.width, (uint32_t)fb.height};
-    if (!display_info(restore ? 0 : &mode)) {
+    if (!display_info(restore || primary ? 0 : &mode)) {
         return false;
     }
-    const uint32_t bytes = mode.width * mode.height * 4U;
-    struct request create = {.header.type = CREATE, .create = {SURFACE, BGRX, mode.width, mode.height}};
-    struct request attach = {.header.type = ATTACH, .attach = {
-        .id = SURFACE, .entries = 1, .bus = pci.dma.bus + SCENE_PAGE_SIZE, .bytes = bytes
-    }};
-    struct request output = {.header.type = SCANOUT, .scanout = {mode, 0, SURFACE}};
-    if (!submit(&create, sizeof(struct header) + sizeof(create.create)) ||
-        !submit(&attach, sizeof(struct header) + sizeof(attach.attach)) ||
-        !submit(&output, sizeof(struct header) + sizeof(output.scanout))) {
+    if (primary) {
+        mode.width = (uint32_t)primary->width;
+        mode.height = (uint32_t)primary->height;
+    }
+    if (!(primary ? setup_renderer(mode) : setup_scanout(mode))) {
         return false;
     }
     fb = (struct scene_framebuffer){
         .address = (uint8_t *)pci.dma.cpu + SCENE_PAGE_SIZE,
         .width = mode.width, .height = mode.height, .pitch = mode.width * 4U,
         .bits_per_pixel = 32, .red_mask_size = 8, .red_mask_shift = 16,
-        .green_mask_size = 8, .green_mask_shift = 8, .blue_mask_size = 8
+        .green_mask_size = 8, .green_mask_shift = 8, .blue_mask_size = 8,
+        .blue_mask_shift = 0
     };
-    return update(mode);
+    return primary || update(mode);
 }
 
 void scene_virtio_gpu_stop(void) {
+    primary = 0;
     fb = (struct scene_framebuffer){0};
     if (!virtio_stop(&pci)) {
         scene_log_line("virtio-gpu: reset failed, resources remain pinned");
     }
 }
 
-const struct scene_framebuffer *scene_virtio_gpu_start(void) {
+const struct scene_framebuffer *scene_virtio_gpu_start(const struct scene_framebuffer *output) {
+    if (output && (output->width > MAX_WIDTH || output->height > MAX_HEIGHT ||
+         output->red_mask_shift != 16 || output->green_mask_shift != 8 || output->blue_mask_shift)) {
+        return 0;
+    }
     if (!scene_thread_bootstrap() || pci.owner) {
         return 0;
     }
@@ -224,13 +425,16 @@ const struct scene_framebuffer *scene_virtio_gpu_start(void) {
             f->subclass != 0x80 || f->interface) {
             continue;
         }
+        primary = output;
+        reported_width = 0;
         sequence = 0;
         frame_sent = partial_sent = false;
         const size_t heap = scene_heap_allocated_bytes();
         const size_t tables = scene_paging_owned_table_count();
         const uint64_t pages = scene_physical_free_pages();
-        if (virtio_begin(&pci, f, 0, 0, 16,
-                1U + (PIXEL_BYTES + SCENE_PAGE_SIZE - 1U) / SCENE_PAGE_SIZE) && configure(false)) {
+        const size_t bytes = PIXEL_BYTES * (output ? 2U : 1U);
+        if (virtio_begin(&pci, f, output ? VIRGL : 0, 0, 16,
+                1U + (bytes + SCENE_PAGE_SIZE - 1U) / SCENE_PAGE_SIZE) && configure(false)) {
             scene_log_line(pci.msix ? "virtio-gpu: MSI-X ready" : "virtio-gpu: polling ready");
             scene_log_u64("virtio-gpu: scanout width ", fb.width);
             scene_log_u64("virtio-gpu: scanout height ", fb.height);
@@ -249,27 +453,32 @@ const struct scene_framebuffer *scene_virtio_gpu_start(void) {
     return 0;
 }
 
-bool scene_virtio_gpu_present(const struct scene_blit *area) {
-    if (!fb.address || !area || !area->width || !area->height ||
-        area->x >= fb.width || area->width > fb.width - area->x ||
-        area->y >= fb.height || area->height > fb.height - area->y) {
+bool scene_virtio_gpu_present(const struct scene_blit *area, uint32_t width, uint32_t height) {
+    if (!fb.address || !area || !area->width || !area->height || width > fb.width || height > fb.height ||
+        area->x >= width || area->width > width - area->x ||
+        area->y >= height || area->height > height - area->y) {
         return false;
     }
+    const struct rect rect = {area->x, area->y, area->width, area->height};
     volatile uint32_t *config = (volatile uint32_t *)pci.config;
     if (!virtio_healthy(&pci) || ((config[0] & DISPLAY_EVENT) && !display_info(0)) ||
-        !update((struct rect){area->x, area->y, area->width, area->height})) {
-        /* No row workers or pending waiters remain. Retry exactly once
-         * with a new resource and a full transfer, even for a tiny blit. */
+        !(primary ? draw(rect, width, height) : update(rect))) {
+        /* Rebuild once. The off-screen renderer has no retained state in the
+         * output path. Only its failed region needs replay on the intact VGA.
+         * A 2D reset discards the scanout and requires a full transfer. */
         const uint64_t interrupts = __atomic_load_n(&pci.interrupts, __ATOMIC_RELAXED);
-        if (!virtio_restart(&pci) || !configure(true)) {
+        if (!virtio_restart(&pci) || !configure(true) ||
+            (primary && !draw(rect, width, height))) {
             return false;
         }
         scene_log_u64("virtio-gpu: recovery MSI-X interrupts ",
             __atomic_load_n(&pci.interrupts, __ATOMIC_RELAXED) - interrupts);
-        scene_log_line("virtio-gpu: reset recovered, full scanout restored");
+        scene_log_line(primary ? "virtio-gpu: reset recovered, VirGL region replayed" :
+            "virtio-gpu: reset recovered, full scanout restored");
     } else if (!partial_sent && (area->x || area->y)) {
         partial_sent = true;
-        scene_log_line("virtio-gpu: partial transfer and flush complete");
+        scene_log_line(primary ? "virtio-gpu: partial VirGL draw and readback complete" :
+            "virtio-gpu: partial transfer and flush complete");
     }
     if (!frame_sent) {
         frame_sent = true;

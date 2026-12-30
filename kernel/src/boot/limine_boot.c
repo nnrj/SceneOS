@@ -147,6 +147,7 @@ bool scene_boot_collect(struct scene_boot_info *info) {
         requested(command_request.response->cmdline, "pci=ports", 9);
     const char *options = command_request.response ? command_request.response->cmdline : 0;
     info->virtio_gpu = requested(options, "video=virtio", 12);
+    info->virgl = !info->virtio_gpu && requested(options, "video=virgl", 11);
     const bool virtio = requested(options, "disk=virtio", 11);
     const bool ahci = requested(options, "disk=ahci", 9);
     info->disk = virtio && ahci ? SCENE_DISK_NONE : virtio ? SCENE_DISK_VIRTIO :

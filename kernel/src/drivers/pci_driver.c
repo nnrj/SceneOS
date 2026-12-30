@@ -201,8 +201,22 @@ static bool prepare(struct owner *o) {
 /* Display BAR sizing temporarily disables decoding. Never disturb VGA,
  * a firmware framebuffer, or a display selected by another boot mode. */
 static bool unclaimed_display(const struct scene_pci_function *f) {
-    return pci_boot && pci_boot->virtio_gpu && !pci_boot->console && !pci_boot->framebuffer &&
-        f->vendor == 0x1af4 && f->device == 0x1050 && f->subclass == 0x80 && !f->interface;
+    if (!pci_boot || pci_boot->console || f->vendor != 0x1af4 || f->device != 0x1050 ||
+            f->subclass != 0x80 || f->interface) {
+        return false;
+    }
+    const struct scene_framebuffer *fb = pci_boot->framebuffer;
+    if (!fb) {
+        return pci_boot->virtio_gpu;
+    }
+    /* A separate renderer may coexist only with a positively identified
+     * QEMU standard VGA framebuffer. Never size the VGA BARs themselves. */
+    const struct scene_pci_function *vga = scene_pci_find(3, 0, 0, 0);
+    const uintptr_t address = (uintptr_t)fb->address;
+    return pci_boot->virgl && vga && vga->vendor == 0x1234 && vga->device == 0x1111 &&
+        (vga->command & MEM_ENABLE) && !vga->malformed_bars && vga->bars[0].kind == SCENE_PCI_MEMORY32 &&
+        pci_boot->hhdm_offset && address > pci_boot->hhdm_offset &&
+        address - pci_boot->hhdm_offset == vga->bars[0].address;
 }
 
 scene_pci_handle scene_pci_claim(const struct scene_pci_function *f) {

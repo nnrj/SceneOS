@@ -1401,6 +1401,27 @@ python tools/scenectl.py smoke --mouse --timeout 10
 - 隔离原型后，`gpu-pause/` 的 Dev 二维驱动、Dev 普通启动、Release 普通启动
   三组通过。两种预设的最后一次构建均为普通配置。
 
+## 2026-12-30 VirGL 离屏渲染和缩放
+
+上面的直连显示实验保留作排障记录。现有实现使用标准 VGA 输出和单独的
+`virtio-gpu-gl-pci`。从仓库根目录运行 `.\run.ps1 --virgl`，可加 `--usb`。
+默认 `.\run.ps1` 和 `--virtio-gpu` 的路径保持独立。
+
+- 新调用 53 仅授权桌面提交逻辑矩形。VirGL v1 上下文执行固定顶点与片元程序，
+  矩形上传、绘制与读回分别等待栅栏，核对两个角后才写入 VGA。缩放和命中共用整数映射。
+  失败时重建一次，无法恢复则隔离未复位设备，在原桌面上重试软件绘制。
+- Windows 使用 EGL 和 QMP 交给 QEMU 的本机连接显示画面，不监听 VNC 端口。
+  已在一次性磁盘上走实际启动函数，用隐藏 Tk 窗口验证终端、移动、点击与滚轮。
+  本机 QEMU 11.0.50 仍打印两条 ANGLE 纹理诊断。详见[图形开发与验收](docs/zh/development/virtio-gpu.md)。
+- `build/verify/vgl-20261230/` 中 `viewer-smp` 和 `viewer-loss` 分别验收四核 USB
+  复位及 Release 轮询模式设备断开。两者都检查本机窗口通道、QMP 像素和中文文件读写。
+  `scale-reset` 和 `scale-loss` 验收首次开机 150% 缩放时复位或断开、继续操作、重启恢复。
+  `build/verify/memory-20261229/vglreg/` 有 12 组通过记录，覆盖双预设普通启动、
+  用户程序、Shell、设置、USB、二维显卡及回退。新增 Linux Mesa/Xvfb CI 尚未在本机执行。
+- 当前窗口仍在用户态软件合成，渲染器负责输出采样，尚无性能收益结论。接下来让 GPU
+  直接使用各窗口内容，验收遮挡、坐标命中、局部刷新及失效恢复。保留内核自举、真机、
+  直接输出和 VR Shell 等路线图余项。
+
 ## 建议下一步
 
 交互目标已达到。M1 初版完成，保留 M2 及以后未完项，并发审计随新模块持续更新。

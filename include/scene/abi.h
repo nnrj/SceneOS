@@ -57,9 +57,10 @@
 #define SCENE_SYS_LINK 50
 #define SCENE_SYS_ABI 51
 #define SCENE_SYS_DIR_REVISION 52
+#define SCENE_SYS_PRESENT_SCALED 53
 
 /* Architecture ABI family, independent of the SceneOS release number. */
-#define SCENE_ABI_LAST_CALL SCENE_SYS_DIR_REVISION
+#define SCENE_ABI_LAST_CALL SCENE_SYS_PRESENT_SCALED
 #define SCENE_ABI_MAJOR 1U
 #define SCENE_ABI_MINOR 1U
 #define SCENE_ABI_MACHINE 62U

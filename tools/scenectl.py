@@ -22,10 +22,10 @@ import urllib.request
 import zipfile
 
 if __package__:
-    from . import (abi_check, audio_check, console_check, data_disk, desktop_check, link_check,
+    from . import (abi_check, audio_check, console_check, data_disk, desktop_check, link_check, virgl_display,
                    network_check, package as scene_package, package_check, pci_check, qemu_monitor, text_assets, toolchain_check)
 else:
-    import abi_check, audio_check, console_check, data_disk, desktop_check, link_check, network_check
+    import abi_check, audio_check, console_check, data_disk, desktop_check, link_check, network_check, virgl_display
     import package as scene_package, package_check, pci_check, qemu_monitor, text_assets, toolchain_check
 
 
@@ -533,8 +533,8 @@ def initramfs_bytes(programs: dict[str, bytes]) -> bytes:
 
 
 def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
-    if arguments.virtio_gpu and getattr(arguments, "console", False):
-        raise SceneCtlError("--virtio-gpu requires graphical output")
+    if (arguments.virtio_gpu or arguments.virgl) and getattr(arguments, "console", False):
+        raise SceneCtlError("GPU output requires graphical boot")
     source_file = getattr(arguments, "source", None)
     if source_file is not None:
         if not source_file.is_file():
@@ -622,7 +622,7 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
     config = (ROOT / "boot" / "limine.conf").read_bytes()
     options = [word for flag, word in (("console", "console"), ("pci_ports", "pci=ports"),
                                        ("usb", "input=usb"), ("audio", "audio=hda"),
-                                       ("virtio_gpu", "video=virtio"))
+                                       ("virtio_gpu", "video=virtio"), ("virgl", "video=virgl"))
                if getattr(arguments, flag, False)]
     if arguments.net:
         options.append("net=" + arguments.net)
@@ -725,58 +725,68 @@ def usb_options(usb: str | None) -> list[str]:
             "-device", f"usb-{usb},bus=xhci.0,port=2,id=pointer"]
 
 
-def gpu_options(enabled: bool, fallback: str | None = None) -> list[str]:
-    if not enabled:
+def gpu_options(enabled: bool, fallback: str | None = None, virgl: bool = False) -> list[str]:
+    if not (enabled or virgl):
         return []
-    device = "virtio-gpu-pci,id=scenevideo,addr=8.0,xres=1024,yres=768,disable-legacy=on"
+    device = "virtio-gpu-gl-pci" if virgl else "virtio-gpu-pci"
+    device += ",id=scenevideo,addr=8.0,xres=1024,yres=768,disable-legacy=on"
     if fallback == "memory":
         device += ",max_hostmem=1048576"
-    return ["-vga", "std" if fallback == "firmware" else "none", "-device", device]
+    return ["-vga", "std" if virgl or fallback == "firmware" else "none", "-device", device]
+
+
+def launch_qemu(command: list[str], virgl: bool) -> None:
+    if virgl and os.name == "nt":
+        virgl_display.run(command)
+    else:
+        run(command + (["-display", "gtk,gl=on"] if virgl else []))
 
 
 def run_qemu_iso(emulator: str, image: Path, cpus: int, console: bool, disk: str,
-                 usb: str | None, audio: str | None, net: str | None, gpu: bool) -> None:
-    run([
+                 usb: str | None, audio: str | None, net: str | None, gpu: bool, virgl: bool) -> None:
+    launch_qemu([
         emulator,
         "-machine", "q35,i8042=off" if usb else "q35",
-        *gpu_options(gpu),
+        *gpu_options(gpu, virgl=virgl),
         *usb_options(usb),
         *audio_options(audio),
         *net_options(net),
         "-smp", str(cpus),
         "-m", "256M",
-        *qemu_display(console),
+        *(["-serial", "file:" + (image.parent / "virgl.log").as_posix()] if virgl and os.name == "nt"
+          else qemu_display(console)),
         "-no-reboot",
         "-no-shutdown",
         "-cdrom", str(image),
         "-boot", "d",
         *disk_options(data_disk.persistent(image.parent), data_disk.SERIAL, disk),
-    ])
+    ], virgl)
 
 
 def run_qemu_directory(emulator: str, image_root: Path, cpus: int, console: bool, disk: str,
-                       usb: str | None, audio: str | None, net: str | None, gpu: bool) -> None:
-    run([
+                       usb: str | None, audio: str | None, net: str | None, gpu: bool, virgl: bool) -> None:
+    launch_qemu([
         emulator,
         "-machine", "q35,i8042=off" if usb else "q35",
-        *gpu_options(gpu),
+        *gpu_options(gpu, virgl=virgl),
         *usb_options(usb),
         *audio_options(audio),
         *net_options(net),
         "-smp", str(cpus),
         "-m", "256M",
-        *firmware_options(emulator, disk != "ata" or bool(usb or audio or net or gpu)),
-        *qemu_display(console),
+        *firmware_options(emulator, disk != "ata" or bool(usb or audio or net or gpu or virgl)),
+        *(["-serial", "file:" + (image_root.parent / "virgl.log").as_posix()] if virgl and os.name == "nt"
+          else qemu_display(console)),
         "-no-reboot",
         "-no-shutdown",
         "-drive", f"format=raw,file=fat:rw:{image_root.as_posix()}",
         *disk_options(data_disk.persistent(image_root.parent), data_disk.SERIAL, disk),
-    ])
+    ], virgl)
 
 
 def command_run(arguments: argparse.Namespace) -> None:
-    if arguments.virtio_gpu and arguments.emulator != "qemu":
-        raise SceneCtlError("--virtio-gpu requires QEMU")
+    if (arguments.virtio_gpu or arguments.virgl) and arguments.emulator != "qemu":
+        raise SceneCtlError("GPU output requires QEMU")
     if arguments.net and arguments.emulator != "qemu":
         raise SceneCtlError("--net requires QEMU")
     if arguments.audio and arguments.emulator != "qemu":
@@ -791,17 +801,19 @@ def command_run(arguments: argparse.Namespace) -> None:
         use_directory = arguments.media == "directory"
         if arguments.media == "auto":
             image_tools = ("xorriso",)
-            use_directory = not any(find_tool(name) for name in image_tools)
+            use_directory = arguments.virgl or not any(find_tool(name) for name in image_tools)
 
         if use_directory:
             _, image_root = prepare_boot_tree(arguments)
             print("Using QEMU UEFI virtual FAT media (no ISO tool required).")
             run_qemu_directory(emulator, image_root, arguments.cpus, arguments.console,
-                               arguments.disk, arguments.usb, arguments.audio, arguments.net, arguments.virtio_gpu)
+                               arguments.disk, arguments.usb, arguments.audio, arguments.net,
+                               arguments.virtio_gpu, arguments.virgl)
         else:
             image = command_image(arguments)
             run_qemu_iso(emulator, image, arguments.cpus, arguments.console,
-                         arguments.disk, arguments.usb, arguments.audio, arguments.net, arguments.virtio_gpu)
+                         arguments.disk, arguments.usb, arguments.audio, arguments.net,
+                         arguments.virtio_gpu, arguments.virgl)
         return
 
     if arguments.disk != "ata":
@@ -837,8 +849,9 @@ def command_run(arguments: argparse.Namespace) -> None:
 
 
 def add_device_arguments(command: argparse.ArgumentParser) -> None:
-    command.add_argument("--virtio-gpu", action="store_true",
-                         help="use a non-VGA virtio-gpu 2D scanout")
+    video = command.add_mutually_exclusive_group()
+    video.add_argument("--virtio-gpu", action="store_true", help="use a non-VGA virtio-gpu 2D scanout")
+    video.add_argument("--virgl", action="store_true", help="render the desktop with VirGL on a second GPU")
     command.add_argument("--net", nargs="?", choices=("virtio", "e1000"), const="virtio",
                          help="enable the IPv4 service with virtio-net or e1000")
     modes = command.add_mutually_exclusive_group()
@@ -884,19 +897,27 @@ def disk_options(image: Path, serial: str, kind: str, slow: bool = False, *,
 
 def command_smoke(arguments: argparse.Namespace) -> None:
     console = arguments.console or arguments.headless
-    gpu_loss = arguments.gpu_fallback == "loss"
+    gpu_loss = arguments.gpu_fallback == "loss" and not arguments.virgl
     desktop_test = (arguments.desktop or arguments.windows or arguments.file_manager
                     or arguments.clipboard or arguments.drag_drop or arguments.settings
                     or arguments.codepoints or arguments.phrases or arguments.bidi or arguments.automation)
     if arguments.network:
         arguments.net = arguments.net or "virtio"
+    if arguments.virgl and (console or not desktop_test or arguments.gpu_fallback not in (None, "loss")):
+        raise SceneCtlError("--virgl requires a desktop test and only supports --gpu-fallback loss")
     if arguments.gpu_fallback:
         if arguments.gpu_fallback == "memory" and not arguments.headless:
             raise SceneCtlError("--gpu-fallback memory requires --headless")
-        if arguments.gpu_fallback in ("firmware", "loss") and not arguments.desktop:
-            raise SceneCtlError(f"--gpu-fallback {arguments.gpu_fallback} requires --desktop")
-        arguments.virtio_gpu = True
-    if arguments.virtio_gpu and (
+        if (arguments.gpu_fallback in ("firmware", "loss") and not arguments.desktop and
+                not (arguments.virgl and arguments.settings)):
+            raise SceneCtlError(f"--gpu-fallback {arguments.gpu_fallback} requires --desktop or --virgl --settings")
+        arguments.virtio_gpu = not arguments.virgl
+    gpu = arguments.virtio_gpu or arguments.virgl
+    interrupt_gpu = gpu and (arguments.desktop or (arguments.virgl and arguments.settings and
+                                                  not getattr(arguments, "reboot", False)))
+    reset_gpu = interrupt_gpu and not arguments.gpu_fallback
+    lose_renderer = interrupt_gpu and arguments.virgl and arguments.gpu_fallback == "loss"
+    if gpu and (
             arguments.console or arguments.keyboard or arguments.mouse or arguments.mouse_wheel or
             arguments.mouse_explorer or arguments.mouse_basic or arguments.text_input or arguments.pci or
             arguments.thread_wait or arguments.thread_preempt or arguments.exception or arguments.page_fault or
@@ -939,7 +960,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         emulator,
         "-machine", "q35,i8042=off" if arguments.headless or arguments.usb else "q35",
         *gpu_options(arguments.virtio_gpu and (not arguments.headless or arguments.gpu_fallback == "memory"),
-                     arguments.gpu_fallback),
+                     arguments.gpu_fallback, arguments.virgl),
         *usb_options(arguments.usb),
         *net_options(arguments.net, "socket,connect=127.0.0.1:{port}" if arguments.network else
                      "user,restrict=on", short_reads=arguments.network),
@@ -949,8 +970,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         if arguments.cpu_slots else str(arguments.cpus),
         "-m", "256M",
         *firmware_options(emulator, arguments.disk != "ata" or bool(
-            arguments.usb or arguments.audio or arguments.net or arguments.virtio_gpu)),
-        "-display", "none",
+            arguments.usb or arguments.audio or arguments.net or gpu)),
+        "-display", virgl_display.smoke_backend() if arguments.virgl else "none",
         "-no-reboot",
         "-no-shutdown",
         "-drive", f"format=raw,file=fat:rw:{image_root.as_posix()}",
@@ -1022,9 +1043,9 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                              drag_drop=arguments.drag_drop, settings=arguments.settings,
                              reboot=getattr(arguments, "reboot", False), codepoints=arguments.codepoints,
                              phrases=arguments.phrases, bidi=arguments.bidi, usb=arguments.usb,
-                             automation=arguments.automation, gpu=arguments.virtio_gpu,
-                             firmware=arguments.gpu_fallback == "firmware",
-                             reset_gpu=arguments.virtio_gpu and arguments.desktop and not arguments.gpu_fallback)
+                             automation=arguments.automation, gpu=gpu, virgl=arguments.virgl,
+                             firmware=arguments.virgl or arguments.gpu_fallback == "firmware",
+                             lose_renderer=lose_renderer, reset_gpu=reset_gpu)
     elif interactive_input_test:
         process = subprocess.Popen(
             command,
@@ -1337,9 +1358,9 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                     expected += ("Automation service reaped", "Init process reaped")
                 else:
                     expected += ("Desktop ready", "Desktop bitmap font ready", "Desktop pinyin index ready")
-    if arguments.virtio_gpu:
-        resets = output.count("virtio-gpu: reset recovered, full scanout restored")
-        if resets != int(arguments.desktop and not arguments.gpu_fallback) or output.count("Desktop ready") > 1:
+    if gpu:
+        resets = output.count("virtio-gpu: reset recovered,")
+        if resets != int(reset_gpu) or output.count("Desktop ready") > 1:
             raise SceneCtlError(f"unexpected GPU recovery or desktop restart, see {serial_log}")
         if resets:
             irq = re.search(r"virtio-gpu: recovery MSI-X interrupts (\d+)", output)
@@ -1359,7 +1380,19 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         else:
             expected += ("virtio-gpu: polling ready" if arguments.pic else "virtio-gpu: MSI-X ready",
                          "virtio-gpu: scanout width 1024", "virtio-gpu: scanout height 768",
+                         "virtio-gpu: partial VirGL draw and readback complete" if arguments.virgl else
                          "virtio-gpu: partial transfer and flush complete")
+            if arguments.virgl:
+                expected += ("Framebuffer width: 1024", "virtio-gpu: VirGL GLSL ",
+                             "virtio-gpu: VirGL rendered logical width 1024")
+                if arguments.settings:
+                    expected += ("virtio-gpu: VirGL rendered logical width 682",)
+                    if not getattr(arguments, "reboot", False):
+                        expected += ("virtio-gpu: VirGL rendered logical width 819",)
+                if ("command timeout" in output or "VirGL readback mismatch" in output or
+                        output.count("VirGL lost, continuing") != int(lose_renderer) or
+                        output.count("virtio-gpu: reset failed, resources remain pinned") != int(lose_renderer)):
+                    raise SceneCtlError(f"VirGL transfer or recovery failure, see {serial_log}")
             irq = re.search(r"virtio-gpu: first present, MSI-X interrupts (\d+)", output)
             if not irq or (int(irq[1]) == 0) != arguments.pic:
                 raise SceneCtlError(f"virtio-gpu completion or display failure, see {serial_log}")
@@ -1845,8 +1878,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                 "Local timer idle wait and callback without IRQ0: verified",
                 "Local timer stall and PIT recovery: verified",
             )
-    allowed_failure = {"memory": "virtio-gpu: initialization failed",
-                       "loss": "virtio-gpu: presentation failed"}.get(arguments.gpu_fallback)
+    allowed_failure = ("virtio-gpu: initialization failed" if arguments.gpu_fallback == "memory" else
+                       "virtio-gpu: presentation failed" if gpu_loss else None)
     if any(output.count(marker) != int(marker == allowed_failure) for marker in desktop_check.FAILURES):
         raise SceneCtlError("desktop or window client failed during serial smoke test")
     if "[EXCEPTION]" in output and not (
@@ -1990,7 +2023,8 @@ def parser() -> argparse.ArgumentParser:
     smoke.add_argument("--preset", choices=("dev", "release"), default="dev")
     add_device_arguments(smoke)
     smoke.add_argument("--gpu-fallback", choices=("memory", "firmware", "loss"),
-                       help="limit GPU memory with --headless, keep VGA or lose the live GPU with --desktop")
+                       help="limit GPU memory with --headless, keep VGA or lose the live GPU with --desktop, "
+                            "or lose VirGL at 150 percent scale with --virgl --settings")
     smoke.add_argument("--usb", nargs="?", choices=("tablet", "mouse"), const="tablet",
                        help="use only xHCI HID keyboard and tablet or relative mouse")
     smoke.add_argument("--pci-ports", action="store_true", help="force legacy PCI configuration access")
