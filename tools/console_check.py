@@ -143,6 +143,11 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
               "/data/mem.o /data/memory.o\r", "Compiled native package")
         check("pkg install /data/routes.spk\r", "routes 1")
         check("pkg run routes\r", "MADT routes, IRQ callbacks and interrupt state verified")
+        check("cc -c /share/sdk/src/kernel/devices.c /data/devices.o -ffreestanding\r", "Compiled relocatable ELF")
+        check("cc -o /data/devices.spk devices 1 /data/devices.o /share/peer.o /data/keys.o "
+              "/data/ps2key.o /data/ps2ptr.o\r", "Compiled native package")
+        check("pkg install /data/devices.spk\r", "devices 1")
+        check("pkg run devices\r", "Clang return ABI, key state, PS/2 keyboard and pointer verified")
 
         def reject(line: str, reason: str, location: str = "") -> None:
             send((line + "\r").encode())
@@ -188,11 +193,23 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
             ("typedef int (*cb)(int); int f(cb g){return g(1,2);}", "extra argument"),
             ("typedef int (*cb)(int); int g(void); void f(void){cb x=g;}", "incompatible callback"),
             ("typedef int (*cb)(int); void f(cb g){g++;}", "invalid callback arithmetic"),
+            ('int f(void){int v[];return 0;}', "missing array initializer"),
+            ('int f(void){int v[]={};return 0;}', "empty inferred array"),
+            ('void f(void){int v[]={1,,2};}', "missing initializer"),
+            ('void f(void){static int v[3];}', "expected static const"),
+            ('void f(void){static const uint8_t s[]={256};}', "expected byte constant"),
+            ('struct a{int x;}; struct a f(void){return 0;}', "incompatible struct assignment"),
+            ('struct a{long a[3];}; struct a f(int a,int b,int c,int d,int e,int f);', "too many arguments for struct result"),
+            ('void f(void){__asm__ volatile ("unknown");}', "unsupported inline assembly"),
+            ('void f(void){__asm__ volatile ("pause" : : : "cc");}', "unsupported asm clobber"),
+            ('void f(int x){__asm__ volatile ("inb %1, %0" : "=a"(x) : "Nd"(12));}', "expected byte output"),
+            ('void f(void){__asm__ volatile ("outb %0, %1" : : "a"(1), "r"(2));}', "expected port constraint"),
+            ('#elif defined(A)', "unmatched conditional"),
         )
         for source, reason in invalid:
             check(f"echo '{source}' > /data/reject.c\r", "")
             reject("cc -c /data/reject.c /data/bad.elf -ffreestanding", reason)
-        print(f"Checked boot, ACPI, MADT, IRQ and {len(invalid)} freestanding diagnostics")
+        print(f"Checked boot, ACPI, interrupts, input and {len(invalid)} freestanding diagnostics")
         check("cc /share/demo/entry.c /data/demo.spk demo 1\r", "Compiled native package")
         check("pkg install /data/demo.spk\r", "demo 1")
         check("pkg run demo\r", "nested source verified")

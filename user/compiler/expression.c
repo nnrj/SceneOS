@@ -116,7 +116,10 @@ long primary(void) {
         return result;
     }
     if (i) {
-        local_address(local_slot[i]);
+        if (local_constant[i]) {
+            wide(0x8d, 5);
+            reference(1, local_slot[i]);
+        } else local_address(local_slot[i]);
         if (local_array[i]) {
             array_bytes = width(local_type[i]) * local_array[i];
             return local_type[i] + 256;
@@ -197,7 +200,8 @@ long unary(void) {
             return update_value(result, operation, 1);
         }
         if (tok == '.' || tok == '-' + '>' * 256) {
-            long owner = aggregate(result) ? result : -result;
+            long temporary = tok == '.' && aggregate(result);
+            long owner = temporary ? result : -result;
             if (tok != '.') owner = operand(result) - 256;
             if (!aggregate(owner)) diagnostic("struct expected");
             advance();
@@ -208,6 +212,10 @@ long unary(void) {
             result = -field_type[item];
             array_bytes = width(field_type[item]) * field_array[item];
             if (field_array[item]) result = field_type[item] + 256;
+            else if (temporary) {
+                if (aggregate(-result)) result = -result;
+                else result = value(result);
+            }
             continue;
         }
         if (!take('[')) break;

@@ -634,6 +634,7 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
                 arguments.kernel_asm, sdk["share/sdk/kernel.rsp"], len(toolchain_check.kernel_inputs(build_directory)))
             programs.update(cases)
             programs.update(toolchain_check.archive_lists())
+            programs.update(toolchain_check.devices_test(build_directory, find_tool("clang")))
             for test in ("spans.c", "routes.c"):
                 programs[f"share/sdk/src/kernel/{test}"] = (ROOT / "user/compiler/tests" / test).read_bytes()
             toolchain_check.fill_archive(programs)
@@ -1556,7 +1557,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         expected += ("Native compiler rebuilt itself byte for byte",
                      "Local-exec TLS and dynamic errno verified",
                      "Linked static compiler, shell and cross-file TLS with original libc",
-                     "missing _start", "invalid TLS relocation", "unsupported TLS layout",
+                     "cc link  missing _start", "invalid TLS relocation", "unsupported TLS layout",
                      "thread-local function", "conflicting global type", "thread-local storage too large",
                      "insufficient TLS for runtime", "missing closing parenthesis",
                      "Guest header guards, unsigned math and nested ABI layout verified",
@@ -1566,8 +1567,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                      "cat: no such file /data/missing", "usage: wc [-c] < file",
                      "Relinked compiler identical, cross-file globals and private names verified",
                      "Missing, duplicate, malformed and conflicting link inputs rejected",
-                     "missing main", "duplicate symbol", "undefined variable",
-                     "expected x86-64 relocatable ELF", "invalid section table", "invalid object section",
+                     "cc link  missing main", "cc /data/first.o  duplicate symbol", "undefined variable",
+                     "cc /data/sh.spk  expected x86-64 relocatable ELF", "invalid section table", "invalid object section",
                      "invalid object relocations", "invalid object symbol", "unterminated object strings",
                      "invalid relocation range", "unsupported object relocation", "invalid named addend",
                      "invalid local addend", "Invalid assembly rejected without publishing objects",
@@ -2003,18 +2004,22 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         toolchain_check.link_kernel(build_directory, units, linker, after["CHECK.ELF"],
                                     native_c, extra=after["EMPTY.O"])
         shutil.copy2(serial_log, build_directory / "toolchain-second-boot.log")
-        third = parser().parse_args(["smoke", "--preset", arguments.preset, "--desktop", "--usb",
-                                     "--cpus", str(arguments.cpus), "--timeout", str(arguments.timeout)])
-        third.disk = arguments.disk
-        third.lapic_scheduler = arguments.lapic_scheduler
-        third.rebuilt = programs
-        third.kernel_asm = units
-        third.relinker = linker
-        third.guest_kernel = after["KERNEL.ELF"]
-        third.kernel_c = native_c
-        third.guest_archive = after["BOOT.CPI"]
-        command_smoke(third)
-        print("Guest-linked kernel and guest newc archive booted and passed USB desktop interaction")
+        # Reuse the exact same guest outputs with fresh disks. The USB boot
+        # disables i8042, so it cannot cover the PS/2 or COM1 receive paths.
+        for label, flags in (("serial", ["--console"]), ("ps2", ["--desktop"]), ("usb", ["--desktop", "--usb"])):
+            native = parser().parse_args(["smoke", "--preset", arguments.preset, *flags,
+                                          "--cpus", str(arguments.cpus), "--timeout", str(arguments.timeout)])
+            native.disk = arguments.disk
+            native.lapic_scheduler = arguments.lapic_scheduler
+            native.rebuilt = programs
+            native.kernel_asm = units
+            native.relinker = linker
+            native.guest_kernel = after["KERNEL.ELF"]
+            native.kernel_c = native_c
+            native.guest_archive = after["BOOT.CPI"]
+            command_smoke(native)
+            shutil.copy2(serial_log, build_directory / f"toolchain-{label}-boot.log")
+        print("Guest-linked kernel and guest newc archive passed COM1, PS/2 and USB interaction")
         return
     if arguments.packages or arguments.files or arguments.settings:
         if arguments.packages:

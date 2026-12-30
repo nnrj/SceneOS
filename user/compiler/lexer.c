@@ -15,6 +15,7 @@ long token_start;
 long token_length;
 char *spelling[4096];
 long source_file;
+char *link_input;
 
 void diagnostic(char *reason) {
     char digits[20];
@@ -26,11 +27,14 @@ void diagnostic(char *reason) {
         n = n / 10;
     }
     write_all(2, "cc ", 3);
-    if (source_file) {
-        write_all(2, spelling[source_file], strlen(spelling[source_file]));
-        write_all(2, ":", 1);
+    if (link_input) write_all(2, link_input, strlen(link_input));
+    else {
+        if (source_file) {
+            write_all(2, spelling[source_file], strlen(spelling[source_file]));
+            write_all(2, ":", 1);
+        }
+        write_all(2, digits + end, (size_t)(20 - end));
     }
-    write_all(2, digits + end, (size_t)(20 - end));
     write_all(2, "  ", 2);
     write_all(2, reason, strlen(reason));
     write_all(2, "\n", 1);

@@ -453,15 +453,18 @@ Host LLD relinks `bin/scene-kernel-rebuilt.elf` with all seven guest assembly ob
 After verifying its entry and four load segments, the second boot runs this kernel
 with a guest-built shell and compiler from a temporary archive. It rebuilds the
 static compiler from the original tree, the shell, `mkinit` and seven assembly objects, then compiles the original `ranges.c`,
-`memory.c`, `utf8.c`, `framebuffer.c`, `acpi.c`, `hpet.c`, `madt.c` and `irq.c`.
-SceneOS links the kernel using `/share/sdk/kernel.rsp`, tests memory, ranges,
-UTF-8, graphics, ACPI, interrupt routing and callbacks with the same objects,
-verifies a separate 128-object link and packs the boot filesystem.
+`memory.c`, `utf8.c`, `framebuffer.c`, `acpi.c`, `hpet.c`, `madt.c`, `irq.c`, key state,
+PS/2 controller, protocols and input drivers, COM1 and PIT. These 16 C objects
+go into the kernel via `/share/sdk/kernel.rsp`. Tests cover memory, ranges, UTF-8,
+graphics, ACPI, interrupts, input and structure returns in both directions with
+Clang. A separate 128-object link precedes boot filesystem packaging.
 Inspect `toolchain-second-boot.log` and `toolchain-second-boot.raw`.
-The third boot uses the verified `bin/scene-kernel-native.elf` and
-`bin/initramfs-native.cpio`, checks HPET, APIC, PCI ECAM, IRQ registration and the
-online CPU count, exercises the USB keyboard, pointer and desktop and
-saves `serial.log`. To try it manually, use `python tools/scenectl.py run --kernel-sdk`
+Boots three through five use the same verified `bin/scene-kernel-native.elf` and
+`bin/initramfs-native.cpio`. Check HPET, APIC, PCI ECAM, IRQ registration and the
+online CPU count, then exercise COM1, the PS/2 desktop and the USB desktop.
+Inspect `toolchain-serial-boot.log`, `toolchain-ps2-boot.log` and `toolchain-usb-boot.log`
+respectively. The last log is also available as `serial.log`.
+To try it manually, use `python tools/scenectl.py run --kernel-sdk`
 and then run `sh -e < /share/sdk/kernel.sh` and [`mkinit /data/boot.cpi`](user-programs.md)
 in Terminal with unused output paths.
 

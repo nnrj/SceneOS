@@ -197,7 +197,8 @@ distinguishes SDK declarations from private declarations. The compiler builds
 the firmware and device range checks against the original `boot.h`. It also
 builds the memory operations, UTF-8 codec,
 boot graphics, ACPI lookup, HPET access, MADT routing and the IRQ registry.
-The registry calls device handlers built by Clang through function pointers.
+Guest-built PIT, COM1 and PS/2 controller and input drivers use the same IRQ
+registry. The PS/2 driver and the Clang-built USB driver share guest-built key state.
 The [kernel linker](../../../user/compiler/kernel.c) reads an
 ordered list of these objects, guest assembly and the remaining host objects.
 It groups input snapshots in shared allocations and uses the same bytes in both

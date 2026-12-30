@@ -43,13 +43,13 @@ long extent_expression(long priority) {
  * 32-bit storage. Keep enumerators in the file-scope ordinary namespace. */
 long file_enum;
 long enum_type(void) {
-    long id = name_token();
+    long id = tok == '{' ? 0 : name_token();
     if (!take('{')) {
         if (tag_type[id] != 6) diagnostic("unknown enum");
         return 6;
     }
     if (tag_type[id] || !file_enum || depth || layout_depth) diagnostic("invalid enum definition");
-    tag_type[id] = 6;
+    if (id) tag_type[id] = 6;
     long n = 0;
     while (1) {
         long item = name_token();
@@ -138,16 +138,82 @@ void initialize_slot(long t, long count, long offset) {
     }
 }
 
+/* Determine the length before reserving a slot. Tokenization treats strings
+ * and character constants as single tokens, even when they contain commas.
+ * Rewind before parsing expressions so their side effects occur once. */
+long inferred_count(void) {
+    if (tok != '{') diagnostic("expected array initializer list");
+    long start = token_start;
+    long literals = literal_size;
+    long nesting = 0;
+    long count = 0;
+    long element = 0;
+    while (1) {
+        advance();
+        if (!tok) diagnostic("unterminated initializer");
+        if (!nesting && tok == '}') break;
+        if (!nesting && tok == ',') {
+            if (!element) diagnostic("missing initializer");
+            ++count;
+            element = 0;
+        } else {
+            element = 1;
+            if (tok == '(' || tok == '[' || tok == '{') ++nesting;
+            if (tok == ')' || tok == ']' || tok == '}') --nesting;
+            if (nesting < 0) diagnostic("invalid initializer");
+        }
+    }
+    count += element;
+    if (!count) diagnostic("empty inferred array");
+    literal_size = literals;
+    cursor = start;
+    advance();
+    return count;
+}
+
+/* Read-only local byte arrays occupy a range of the literal section for
+ * the whole process lifetime. No stack stores are emitted on entry. */
+void constant_bytes(long id, long t, long count) {
+    if (t != 5 && t != 1) diagnostic("expected constant byte array");
+    if (count > 131072 - literal_size) diagnostic("literal pool full");
+    local_symbol(id, t, count, literal_size, 1);
+    need('{');
+    long i = 0;
+    while (!take('}')) {
+        if (i == count) diagnostic("too many array initializers");
+        if (tok != 256 || number_value < 0 || number_value > (t == 5 ? 255 : 127))
+            diagnostic("expected byte constant");
+        literal_byte(number_value);
+        ++i;
+        advance();
+        if (take('}')) break;
+        need(',');
+    }
+    while (i++ < count) literal_byte(0);
+}
+
 void declaration(void) {
+    long readonly = keyword("static");
+    if (readonly && !keyword("const")) diagnostic("expected static const");
     long shared = base_type();
     while (1) {
         long t = pointer_declarator(shared);
         long id = 0;
         if (tok == '(') t = callback_declarator(t, &id);
         else id = name_token();
-        long count = array_bound();
-        local(id, t, count);
-        if (take('=')) initialize_slot(t, count, frame);
+        long count = array_length(1);
+        long init = take('=');
+        if (count < 0) {
+            if (!init) diagnostic("missing array initializer");
+            count = inferred_count();
+        }
+        if (readonly) {
+            if (!count || !init) diagnostic("expected constant byte array");
+            constant_bytes(id, t, count);
+        } else {
+            local(id, t, count);
+            if (init) initialize_slot(t, count, frame);
+        }
         if (!take(',')) break;
     }
     need(';');
@@ -161,12 +227,17 @@ long loops;
 long loop_top;
 
 void statement(void);
+
+long local_declaration(void) {
+    return type_start() || is_word("static");
+}
+
 void block(void) {
     need('{');
     long previous = scope;
     scope = locals;
     while (!take('}')) {
-        if (type_start()) declaration();
+        if (local_declaration()) declaration();
         else statement();
     }
     locals = scope;
@@ -218,7 +289,7 @@ void switch_body(void) {
             if (fallback) diagnostic("duplicate default");
             fallback = pc;
             need(':');
-        } else if (type_start()) declaration();
+        } else if (local_declaration()) declaration();
         else statement();
     }
     long end = jump();
@@ -265,10 +336,97 @@ void loop_body(long head, long done) {
     loop_top = old_top;
 }
 
+/* Copy precisely the object size. A small result might end immediately
+ * before an unmapped page. Use a padded slot for register extraction. */
+void return_record(void) {
+    long t = return_type;
+    if (memory_result[t]) {
+        local_address(return_address_slot);
+        value(-260);
+        push_value();
+        assign_value(t, expression(1));
+    } else {
+        long slot = reserve_local(t, 0);
+        clear_slot(slot, width(t) > 8 ? 16 : 8);
+        local_address(slot);
+        push_value();
+        assign_value(t, expression(1));
+        if (width(t) > 8) {
+            wide(0x8b, 0x95); /* mov rdx,[rbp-slot+8] */
+            displacement(8 - slot);
+        }
+        wide(0x8b, 0x85); /* mov rax,[rbp-slot] */
+        displacement(-slot);
+    }
+}
+
+/* The freestanding subset models register operands explicitly. Clang's
+ * "Nd" permits DX for any port, including a compile-time constant. */
+long asm_string(char *text) {
+    if (tok != 257 || literal_size - number_value != (long)strlen(text) + 1 ||
+        strcmp(text, literal + number_value)) return 0;
+    literal_size = number_value;
+    advance();
+    return 1;
+}
+
+void inline_statement(void) {
+    if (!freestanding || !keyword("volatile")) diagnostic("expected freestanding volatile asm");
+    need('(');
+    if (asm_string("pause")) {
+        if (take(':')) {
+            need(':');
+            need(':');
+            if (!asm_string("memory")) diagnostic("unsupported asm clobber");
+        }
+        pair(0xf3, 0x90);
+    } else {
+        long input_op = asm_string("inb %1, %0");
+        if (!input_op && !asm_string("outb %0, %1")) diagnostic("unsupported inline assembly");
+        need(':');
+        long output_type = 0;
+        if (input_op) {
+            if (!asm_string("=a")) diagnostic("expected accumulator output");
+            need('(');
+            output_type = expression(1);
+            if (output_type != -5 && output_type != -1) diagnostic("expected byte output");
+            need(')');
+            push_value();
+            need(':');
+        } else {
+            need(':');
+            if (!asm_string("a")) diagnostic("expected accumulator input");
+            need('(');
+            if (operand(expression(1)) >= 256) diagnostic("expected byte input");
+            need(')');
+            push_value();
+            need(',');
+        }
+        if (!asm_string("Nd")) diagnostic("expected port constraint");
+        need('(');
+        if (operand(expression(1)) >= 256) diagnostic("expected port number");
+        need(')');
+        if (take(':') && !asm_string("memory")) diagnostic("unsupported asm clobber");
+        wide(0x89, 0xc2); /* mov rdx, rax */
+        if (input_op) {
+            emit(0xec); /* in al, dx */
+            store_at(-output_type);
+        } else {
+            emit(0x58);
+            --stacked;
+            emit(0xee); /* out dx, al */
+        }
+    }
+    need(')');
+    need(';');
+}
+
 void parse_statement(void) {
     if (tok == '{') block();
+    else if (keyword("__asm__")) inline_statement();
     else if (keyword("return")) {
-        if (return_type != 4) {
+        if (aggregate(return_type)) return_record();
+        else if (return_type != 4) {
             operand(expression(1));
             narrow(return_type);
         }
@@ -300,7 +458,7 @@ void parse_statement(void) {
         need('(');
         long previous = scope;
         scope = locals;
-        if (type_start()) declaration();
+        if (local_declaration()) declaration();
         else if (!take(';')) {
             value(expression(1));
             need(';');
@@ -353,16 +511,18 @@ void function(long id, long ret, long sdk) {
     if (global_type[id] && global_type[id] != -ret) {
         diagnostic("conflicting function type");
     }
-    if (aggregate(ret)) diagnostic("struct result unsupported");
+    long hidden = aggregate(ret) && memory_result[ret];
     long i = 0;
     locals = 0;
     scope = 0;
     frame = 0;
+    if (hidden) return_address_slot = reserve_local(260, 0);
     if (!take(')')) {
         while (1) {
             long t = parse_type();
             if (t == 4 && !i && take(')')) break;
             if (i == 6) diagnostic("at most six parameters");
+            if (hidden && i == 5) diagnostic("too many arguments for struct result");
             long parameter = 0;
             if (tok == '(') t = callback_declarator(t, &parameter);
             else parameter = name_token();
@@ -386,6 +546,7 @@ void function(long id, long ret, long sdk) {
         if (sdk) imported[id] = -1;
         return;
     }
+    if (aggregate(ret) && !record_bytes[ret]) diagnostic("incomplete result type");
     if (defined[id]) diagnostic("function defined twice");
     defined[id] = 1;
     address[id] = pc;
@@ -394,14 +555,15 @@ void function(long id, long ret, long sdk) {
     wide(0x89, 0xe5);
     wide(0x81, 0xec);
     long prologue = displacement(0);
+    if (hidden) save_parameter(0, return_address_slot);
     i = 0;
     while (i < locals) {
-        save_parameter(i, local_slot[i + 1]);
+        save_parameter(i + hidden, local_slot[i + 1]);
         i = i + 1;
     }
     need('{');
     while (!take('}')) {
-        if (type_start()) declaration();
+        if (local_declaration()) declaration();
         else statement();
     }
     pair(0x31, 0xc0);
@@ -445,6 +607,7 @@ void compile(void) {
         long sdk = system_source[token_start];
         keyword("_Noreturn");
         long private_name = keyword("static");
+        long inline_hint = private_name && keyword("inline");
         long external = keyword("extern");
         long per_thread = keyword("_Thread_local");
         long is_enum = is_word("enum");
@@ -458,6 +621,7 @@ void compile(void) {
         if (enumerator[id]) diagnostic("conflicting enumerator");
         if (private_name && (external || (global_type[id] && !internal[id]))) diagnostic("conflicting linkage");
         if (private_name) internal[id] = 1;
+        if (inline_hint && tok != '(') diagnostic("expected inline function");
         if (take('(')) {
             if (per_thread) diagnostic("thread-local function");
             function(id, t, sdk);

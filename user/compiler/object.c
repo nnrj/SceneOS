@@ -396,7 +396,11 @@ void link_objects(long count, char **paths, long revision) {
     compile();
     memset(literal, 0, (size_t)literal_size);
     literal_size = 0;
+    /* SDK prototypes have been parsed. ELF validation errors refer to the
+     * current object. Whole-program resolution has no input line. */
+    source_file = 0;
     for (long i = 0; i < count; ++i) {
+        link_input = paths[i];
         object_bytes = input_length(paths[i]);
         object = scene_map((size_t)object_bytes);
         if (!object) diagnostic("cannot allocate object");
@@ -406,4 +410,5 @@ void link_objects(long count, char **paths, long revision) {
         read_relocations();
         if (scene_unmap(object)) diagnostic("object unmap failed");
     }
+    link_input = "link";
 }

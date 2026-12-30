@@ -133,10 +133,11 @@ and LLVM links and reboots with a guest-built shell, compiler and static libc.
 The second boot uses all seven guest-assembled kernel objects after checking
 the entry and all four load segments. SceneOS compiles the original boot range
 checks, memory operations, UTF-8 codec, boot graphics, ACPI lookup,
-HPET clock, MADT routing and IRQ registry. It links the kernel
-with the remaining host Clang objects in the order given by `/share/sdk/kernel.rsp`.
+HPET clock, MADT routing, IRQ registry, keyboard state, PS/2 controller,
+keyboard and mouse drivers, COM1 and PIT. It links these 16 C objects and
+the assembly with 56 host Clang objects in the order given by `/share/sdk/kernel.rsp`.
 The rebuilt `mkinit` creates the boot filesystem.
-A third boot exercises the USB desktop with both verified guest outputs.
+Three more boots exercise COM1, the PS/2 desktop and the USB desktop with both verified guest outputs.
 Try `python tools/scenectl.py run --kernel-sdk`, then run
 `sh -e < /share/sdk/kernel.sh` and `mkinit /data/boot.cpi` in Terminal on
 a clean data disk. The commands leave the active boot media untouched.

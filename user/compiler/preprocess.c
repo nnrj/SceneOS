@@ -192,6 +192,8 @@ void include_file(long p, long end) {
             target_macro("UINT64_MAX", "18446744073709551615UL");
             target_macro("UINTPTR_MAX", "18446744073709551615UL");
             target_macro("UINT32_MAX", "4294967295U");
+            target_macro("UINT16_MAX", "65535");
+            target_macro("UINT8_MAX", "255");
             stdint_seen = 1;
         }
         return;
@@ -223,15 +225,23 @@ void directive(long p, long end, long base) {
         } else {
             if (parent & 2) diagnostic("duplicate else");
             conditional_stack[conditional_depth - 1] = parent | 2;
-            enabled = parent && !enabled;
+            enabled = (parent & 1) && !(parent & 4);
         }
         return;
     }
-    if (!strcmp(kind, "ifdef") || !strcmp(kind, "ifndef") || !strcmp(kind, "if")) {
-        if (conditional_depth == 32) diagnostic("conditional depth limit");
+    long alternative = !strcmp(kind, "elif");
+    if (alternative || !strcmp(kind, "ifdef") || !strcmp(kind, "ifndef") || !strcmp(kind, "if")) {
+        /* bit 0: active parent, bit 1: final else, bit 2: branch selected */
+        if (alternative) {
+            if (base == conditional_depth) diagnostic("unmatched conditional");
+            if (conditional_stack[conditional_depth - 1] & 2) diagnostic("elif after else");
+        } else {
+            if (conditional_depth == 32) diagnostic("conditional depth limit");
+            conditional_stack[conditional_depth++] = enabled;
+        }
         long invert = !strcmp(kind, "ifndef");
         long grouped = 0;
-        if (!strcmp(kind, "if")) {
+        if (alternative || !strcmp(kind, "if")) {
             if (p < end && raw[p] == '!') {
                 invert = 1;
                 p = blanks(p + 1, end);
@@ -252,9 +262,9 @@ void directive(long p, long end, long base) {
             p = blanks(p + 1, end);
         }
         if (p != end) diagnostic("extra conditional tokens");
-        conditional_stack[conditional_depth] = enabled;
-        conditional_depth = conditional_depth + 1;
-        enabled = enabled && present != invert;
+        long state = conditional_stack[conditional_depth - 1];
+        enabled = (state & 1) && !(state & 4) && present != invert;
+        if (enabled) conditional_stack[conditional_depth - 1] |= 4;
         return;
     }
     if (!enabled) return;

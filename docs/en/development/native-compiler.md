@@ -148,8 +148,8 @@ for this build. With all listed output paths free, run
 and leaves `/data/kernel.elf` on disk. Boot files stay untouched. A failed
 command stops the script and leaves earlier successful objects in place.
 
-The script assembles seven objects, compiles eight original C sources and runs
-`cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 23 ordered
+The script assembles seven objects, compiles 16 original C sources and runs
+`cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 35 ordered
 input paths with `cat /share/sdk/kernel.rsp`. The linker accepts a mix of direct
 paths and lists under the [input limits](../api/runtime-linking.md).
 To try the C steps individually on an empty disk, use these commands.
@@ -164,6 +164,14 @@ cc -c /share/sdk/src/kernel/acpi.c /data/acpi.o -ffreestanding
 cc -c /share/sdk/src/kernel/hpet.c /data/hpet.o -ffreestanding
 cc -c /share/sdk/src/kernel/madt.c /data/madt.o -ffreestanding
 cc -c /share/sdk/src/kernel/irq.c /data/irqcore.o -ffreestanding
+cc -c /share/sdk/src/kernel/key_state.c /data/keys.o -ffreestanding
+cc -c /share/sdk/src/kernel/ps2_keyboard.c /data/ps2kbd.o -ffreestanding
+cc -c /share/sdk/src/kernel/ps2_keyboard_protocol.c /data/ps2key.o -ffreestanding
+cc -c /share/sdk/src/kernel/ps2_controller.c /data/i8042.o -ffreestanding
+cc -c /share/sdk/src/kernel/ps2_mouse.c /data/ps2mse.o -ffreestanding
+cc -c /share/sdk/src/kernel/ps2_mouse_protocol.c /data/ps2ptr.o -ffreestanding
+cc -c /share/sdk/src/kernel/timer.c /data/pit.o -ffreestanding
+cc -c /share/sdk/src/kernel/serial.c /data/serial.o -ffreestanding
 ```
 
 This mode skips implicit user headers. Angle brackets first search
@@ -195,8 +203,9 @@ and absent from a default boot.
 - By default the [preprocessor](../../../user/compiler/preprocess.c) includes
   the actual `scene.h` and `string.h` from `/share/sdk/include`. Include `errno.h`
   when needed. By default angle brackets search only this tree. Object macros, `#undef`,
-  `#ifdef`, `#ifndef`, `#if defined(NAME)`, `#if !defined(NAME)`, `#else` and `#endif` work. Fixed-width integers, `uintptr_t`
+  `#ifdef`, `#ifndef`, `#if defined(NAME)`, `#if !defined(NAME)`, `#elif defined(NAME)`, `#else` and `#endif` work. Fixed-width integers, `uintptr_t`
   and `size_t` are built in. C diagnostics use `cc path:line  reason`.
+  User links report malformed objects by path and whole-program errors as `cc link`.
   Each file may occupy up to 128 KiB. Combined raw input including headers
   must be under 256 KiB and expanded source may occupy at most 256 KiB.
 - `#include "sub/local.h"` resolves relative to the file containing the directive.
@@ -206,7 +215,7 @@ and absent from a default boot.
   The nesting limit is 12 including the entry file. Private declarations grant
   no runtime imports.
 - The compiler accepts `volatile`, `_Bool` and three macros from `<stdbool.h>`.
-  `<stdint.h>` supplies `UINT32_MAX`, `UINT64_MAX` and `UINTPTR_MAX`.
+  `<stdint.h>` supplies `UINT8_MAX`, `UINT16_MAX`, `UINT32_MAX`, `UINT64_MAX` and `UINTPTR_MAX`.
   `UINT32_C` and `UINT64_C` accept one unsuffixed decimal or hexadecimal
   integer token. The lexer supports `U`, `L`, `UL` and `LU` in either case
   and the full unsigned 64-bit range. Named
@@ -222,12 +231,21 @@ and absent from a default boot.
   `_Static_assert(sizeof(type) == constant, "message")` are available.
 - File-scope `typedef` and function pointers support indirect calls through
   parameters, variables and record fields. Declare prototypes before use.
-  Direct and indirect calls take up to six scalar arguments.
+  Direct and indirect calls take up to six scalar arguments. A
+  [structure return](../api/runtime-linking.md) through memory leaves
+  room for five explicit arguments.
 - Local structures support positional and single-member designators, nested
   braces, same-type assignment and block-scope compound literals. Omitted
   members start at zero. A flexible array must follow other fields at the
   end of a record. Its elements do not contribute to the record size.
   Member `_Alignas` accepts up to 16 bytes. TLS alignment remains limited to eight.
+- Local arrays can infer their length from a braced initializer. Block-scope
+  `static const` byte arrays occupy read-only storage. Anonymous enums and
+  `static inline` functions are supported. Inlining is optional.
+- Freestanding code accepts `__asm__ volatile` for `pause`, `inb %1, %0` and
+  `outb %0, %1`. The accumulator constraints are `a` and `=a`. The `Nd`
+  port operand uses DX. A `memory` clobber is supported. Other templates
+  and constraints fail compilation.
 - Braced `switch` statements support top-level labels in the body, fallthrough,
   nesting, `break` and `continue` into an enclosing loop. Case constants use
   the array bound expression subset and may have a leading minus sign.
@@ -241,7 +259,7 @@ and absent from a default boot.
   and `const` is unenforced. The user stack is 64 KiB. Runtime recursion,
   pointers and array bounds are unchecked.
 - Parsing depth is limited to 56, function frames to 32 KiB, global storage
-  to 12 MiB and machine code to 1 MiB. Full preprocessing, structure arguments and returns,
+  to 12 MiB and machine code to 1 MiB. Full preprocessing, structure arguments
   and floating point remain open. Rebuilding
   the kernel or boot media independently is further work.
 
@@ -309,9 +327,12 @@ objects into the [routing test](../../../user/compiler/tests/routes.c).
 Check LAPIC, x2APIC, dual I/O APICs, overrides, an address above 4 GiB and
 15 individually damaged entries. Control interrupt masking to verify failed
 registration rollback, indirect dispatch, detach and state restoration.
-Verify 36 compiler diagnostics and eight list failures. Inspect symbols and
-relocations in all eight C objects, firmware signature strings and private
-zero-filled data for HPET and IRQ. The third boot requires a stable HPET
+Link keyboard state and both protocol objects with a Clang-built
+[peer](../../../user/compiler/tests/devices.c). Check structure returns in
+both directions, Pause, repeated keys, LED retry, mouse negotiation,
+overflow rejection and horizontal scroll. Verify 48 compiler diagnostics
+and eight list failures. Inspect symbols and relocations in all 16 C objects,
+firmware signatures, Pause bytes and private zero-filled data. Subsequent boots require a stable HPET
 clock, PCI ECAM, MADT discovery, IRQ registration and all requested CPUs online.
 For a second link mix multiple lists and direct paths, adding empty objects up
 to 128 inputs. Account for alignment padding even for empty sections.
@@ -328,7 +349,8 @@ directories and 126-byte paths. `/data/full.cpi` must match that boot's
 archive exactly. The default runtime list omits optional kernel build inputs
 and test data from `/data/boot.cpi`. This runtime archive
 must match the independently generated host reference byte for byte.
-The third boot uses the guest's `bin/scene-kernel-native.elf` and
-`bin/initramfs-native.cpio` directly for USB keyboard, pointer, window,
-Terminal, pinyin and Chinese FAT32 path checks. The remaining 64 kernel C
+Boots three through five reuse the guest's `bin/scene-kernel-native.elf` and
+`bin/initramfs-native.cpio`. Test COM1 IRQ4 input, pipes and shell respawn.
+Then exercise windows, Terminal, pinyin and Chinese FAT32 paths with PS/2
+and USB keyboards and pointers separately. The remaining 56 kernel C
 objects, some programs and the outer boot media still require host tools.

@@ -1603,6 +1603,23 @@ python tools/scenectl.py smoke --mouse --timeout 10
 - 还剩 64 个宿主内核 C 目标。接续键盘状态与 PS/2 协议，需支持按 ABI 返回键盘事件、
   推断局部数组长度和静态只读数据。保留 USB 并加验机内内核的 PS/2 桌面。
 
+## 2026-12-30 按键、PS/2、COM1 和 PIT 自举
+
+- 机内编译键盘状态、PS/2 控制器、键鼠协议及两个设备驱动、COM1 串口和 PIT。
+  普通内核共 72 个 C 目标，现有 16 个由机内从原始源码生成。另有 7 个机内汇编目标，
+  余下 56 个 C 目标放在 12 个宿主归档中。清单共 35 个路径。
+- 机内 cc 增加寄存器与隐藏结果指针两类结构返回、局部数组长度推断、局部静态
+  只读字节数组和内核字节端口指令。链接错误按对象路径或全局 link 报告。
+  `devices.c` 的 Clang 和机内两半在同一用户进程双向调用，验证 8、16、5、24 字节
+  结果、按键重复、Pause、LED 超时重试和滚轮、侧键与溢出包。48 个错误输入均被拒绝。
+- `build/verify/vgl-20261230/ps2-seed2.log` 和 `ps2-dev2.log`、`ps2-rel2.log`
+  通过。初代和 Dev virtio-blk、双核 Release LAPIC AHCI 自举生成的 16 个目标相同。
+  每套自举运行 5 次，最后三次使用同一份机内内核和归档验收 COM1、PS/2、USB，
+  分别保留 toolchain-serial-boot.log、toolchain-ps2-boot.log 和 toolchain-usb-boot.log。
+  `build/verify/memory-20261229/nativeps2/` 的 8 项独立回归通过。Linux CI 未运行。
+- 后续接续日志、串口编辑、时间戳和本地定时器等内核单元。保持 Clang 双向校验，
+  不将用户进程协议测试代替实际设备启动。内核仍有宿主依赖，完整自举未完成。
+
 ## 建议下一步
 
 交互目标已达到。M1 初版完成，保留 M2 及以后未完项，并发审计随新模块持续更新。

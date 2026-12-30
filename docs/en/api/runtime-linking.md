@@ -118,7 +118,14 @@ Function pointers occupy eight bytes. Indirect calls use the same System V
 AMD64 argument registers and stack alignment as direct calls. Each of the 16
 [IRQ registry](../../../kernel/src/core/irq.c) entries holds a callback and its
 context, for 256 bytes in total. Record assignments copy the fixed-size object.
-Function arguments and results remain restricted to scalars and pointers.
+Six general-purpose argument registers carry scalars or pointers. For the
+supported integer and pointer structures of at most 16 bytes with naturally
+aligned fields, RAX carries the first eight bytes and RDX any remainder.
+For larger records or unaligned members the caller passes result storage
+in RDI, shifting the explicit arguments. RAX returns the same address.
+[Bidirectional tests](../../../user/compiler/tests/devices.c) cover key events,
+two-register results, an unaligned record and a 24-byte result. Structure
+parameters still require an explicit pointer.
 
 The separate [static kernel linker](../../../user/compiler/kernel.c) accepts
 up to 13 arguments after `cc -kernel OUTPUT`. Each is a file or an `@LIST`

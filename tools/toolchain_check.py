@@ -27,6 +27,14 @@ KERNEL_C = {
     "hpet.c": ("kernel/hpet.c", "HPET.O", "kernel/src/arch/x86_64/hpet.c"),
     "madt.c": ("kernel/madt.c", "MADT.O", "kernel/src/arch/x86_64/madt.c"),
     "irq.c": ("kernel/irq.c", "IRQCORE.O", "kernel/src/core/irq.c"),
+    "key_state.c": ("kernel/key_state.c", "KEYS.O", "kernel/src/drivers/input/key_state.c"),
+    "ps2_keyboard.c": ("kernel/ps2_keyboard.c", "PS2KBD.O", "kernel/src/drivers/input/ps2_keyboard.c"),
+    "ps2_keyboard_protocol.c": ("kernel/ps2_keyboard_protocol.c", "PS2KEY.O", "kernel/src/drivers/input/ps2_keyboard_protocol.c"),
+    "ps2_controller.c": ("kernel/ps2_controller.c", "I8042.O", "kernel/src/drivers/input/ps2_controller.c"),
+    "ps2_mouse.c": ("kernel/ps2_mouse.c", "PS2MSE.O", "kernel/src/drivers/input/ps2_mouse.c"),
+    "ps2_mouse_protocol.c": ("kernel/ps2_mouse_protocol.c", "PS2PTR.O", "kernel/src/drivers/input/ps2_mouse_protocol.c"),
+    "timer.c": ("kernel/timer.c", "PIT.O", "kernel/src/arch/x86_64/timer.c"),
+    "serial.c": ("kernel/serial.c", "SERIAL.O", "kernel/src/arch/x86_64/serial.c"),
 }
 
 
@@ -430,11 +438,29 @@ def kernel_sdk(build: Path) -> dict[str, bytes]:
     result["share/sdk/kernel.sh"] = ("\n".join(commands) + "\n").encode("ascii")
     for header in ("kernel/include/scene/boot.h", "kernel/include/scene/framebuffer.h", "include/scene/utf8.h",
                    "kernel/include/scene/paging.h", "kernel/include/scene/physical.h",
-                   "kernel/include/scene/irq.h", "kernel/include/scene/arch.h"):
+                   "kernel/include/scene/irq.h", "kernel/include/scene/arch.h", "include/scene/keys.h",
+                   "kernel/include/scene/input.h", "kernel/include/scene/wait.h", "kernel/include/scene/timer.h",
+                   "kernel/include/scene/ps2_controller.h", "kernel/include/scene/ps2_keyboard.h",
+                   "kernel/include/scene/ps2_mouse.h", "kernel/include/scene/serial.h"):
         result[f"share/sdk/{header}"] = (ROOT.parent / header).read_bytes()
+    for header in ("key_state.h", "ps2_keyboard_protocol.h", "ps2_mouse_protocol.h"):
+        result[f"share/sdk/src/kernel/{header}"] = (ROOT.parent / "kernel/src/drivers/input" / header).read_bytes()
     for header in ("acpi.h", "apic.h", "madt.h"):
         result[f"share/sdk/src/kernel/{header}"] = (ROOT.parent / "kernel/src/arch/x86_64" / header).read_bytes()
     return result
+
+
+def devices_test(build: Path, clang: str) -> dict[str, bytes]:
+    """Link actual Clang callers and callees into the guest's user-mode driver test."""
+    source = ROOT / "compiler/tests/devices.c"
+    with tempfile.TemporaryDirectory(dir=build) as temp:
+        target = Path(temp) / "peer.o"
+        subprocess.run([clang, "--target=x86_64-unknown-none-elf", "-ffreestanding", "-std=c17",
+                        "-Ikernel/include", "-Ikernel/src/drivers/input", "-Iinclude", "-Wall", "-Wextra",
+                        "-Werror", "-O1", "-fno-stack-protector", "-fno-asynchronous-unwind-tables",
+                        "-fno-ident", "-fno-addrsig", "-mno-red-zone", "-c", str(source), "-o", str(target)],
+                       cwd=ROOT.parent, check=True, timeout=30)
+        return {"share/sdk/src/kernel/devices.c": source.read_bytes(), "share/peer.o": target.read_bytes()}
 
 
 def archive_lists() -> dict[str, bytes]:
@@ -531,6 +557,58 @@ def kernel_c_objects(files: dict[str, bytes]) -> dict[str, bytes]:
         "irq.c": ({b"scene_irq_attach", b"scene_irq_detach", b"scene_irq_dispatch", b"scene_irq_registered_count"},
                   {b"scene_arch_irq_enable", b"scene_arch_irq_disable", b"scene_arch_interrupts_save",
                    b"scene_arch_interrupts_restore"}, {b"attach_locked", b"detach_locked"}),
+        "key_state.c": ({b"key_modifiers", b"key_transition"}, set(), set()),
+        "ps2_keyboard.c": (
+            {b"scene_ps2_keyboard_init", b"scene_ps2_keyboard_service", b"scene_ps2_keyboard_leds",
+             b"scene_ps2_keyboard_scancodes"},
+            {b"scene_input_push_key", b"scene_ps2_decode_key", b"scene_ps2_led_step", b"scene_ps2_led_reply",
+             b"scene_arch_interrupts_save", b"scene_arch_interrupts_restore", b"scene_arch_interrupts_enabled",
+             b"scene_irq_attach", b"scene_ps2_device_command", b"scene_ps2_status", b"scene_ps2_try_write_keyboard",
+             b"scene_ps2_read_data", b"scene_timer_ticks"},
+            {b"handle_scancode", b"keyboard_irq"}),
+        "ps2_keyboard_protocol.c": (
+            {b"scene_ps2_decode_key", b"scene_ps2_led_step", b"scene_ps2_led_reply"},
+            {b"key_modifiers", b"key_transition"}, {b"decode_standard", b"decode_extended"}),
+        "ps2_controller.c": (
+            {b"scene_ps2_controller_init", b"scene_ps2_device_command", b"scene_ps2_device_read", b"scene_ps2_status",
+             b"scene_ps2_try_write_keyboard", b"scene_ps2_read_data"}, {b"scene_arch_interrupts_enabled"},
+            {b"read_port8", b"write_port8", b"wait_input_ready", b"wait_output_ready",
+             b"write_controller_command", b"write_data", b"flush_output"}),
+        "ps2_mouse.c": (
+            {b"scene_ps2_mouse_init", b"scene_ps2_mouse_has_wheel", b"scene_ps2_mouse_has_extra_buttons",
+             b"scene_ps2_mouse_packets"},
+            {b"scene_arch_interrupts_enabled", b"scene_input_push_pointer", b"scene_irq_attach", b"scene_irq_detach",
+             b"scene_ps2_device_command", b"scene_ps2_device_read", b"scene_ps2_status", b"scene_ps2_read_data",
+             b"scene_ps2_mouse_negotiate", b"scene_ps2_mouse_decoder_init", b"scene_ps2_mouse_decode"},
+            {b"mouse_command", b"mouse_read", b"mouse_irq"}),
+        "ps2_mouse_protocol.c": (
+            {b"scene_ps2_mouse_negotiate", b"scene_ps2_mouse_decoder_init", b"scene_ps2_mouse_decode"},
+            set(), {b"identify", b"select_mode", b"valid_id", b"signed_field"}),
+        "timer.c": ({b"scene_timer_init", b"scene_timer_frequency", b"scene_timer_ticks", b"scene_timer_wait_ticks"},
+                    {b"scene_arch_timestamp_counter", b"scene_irq_attach"}, {b"write_port8", b"handle_timer_irq"}),
+        "serial.c": ({b"scene_serial_init", b"scene_serial_receive", b"scene_serial_write_char", b"scene_serial_write"},
+                     {b"scene_arch_interrupts_save", b"scene_arch_interrupts_restore", b"scene_irq_attach"},
+                     {b"out8", b"in8", b"line_status", b"serial_irq"}),
+    }
+    globals_by_unit = {
+        "hpet.c": {b"hpet_base": 0, b"hpet_frequency_hz": 8, b"hpet_ready": 16},
+        "irq.c": {b"registrations": 0, b"registration_count": 256},
+        "ps2_keyboard.c": {b"decoder": 0, b"leds": 120, b"received_scancodes": 136, b"initialized": 144},
+        "ps2_mouse.c": {b"decoder": 0, b"initialized": 32, b"received_packets": 40},
+        "timer.c": {b"elapsed_ticks": 0, b"configured_frequency": 8},
+        "serial.c": {b"serial_available": 0, b"receiver": 8},
+    }
+    local_export_calls = {
+        "madt.c": {b"madt_locate"},
+        "key_state.c": {b"key_modifiers"},
+        "ps2_controller.c": {b"scene_ps2_device_read", b"scene_ps2_status", b"scene_ps2_read_data"},
+        "serial.c": {b"scene_serial_write_char"},
+    }
+    constants = {
+        "acpi.c": b"RSD PTR \0XSDT\0RSDT\0",
+        "hpet.c": b"HPET\0",
+        "madt.c": b"APIC\0",
+        "ps2_keyboard_protocol.c": bytes.fromhex("e1 1d 45 e1 9d c5"),
     }
     result = {}
     for source, (_, key, _) in KERNEL_C.items():
@@ -538,15 +616,10 @@ def kernel_c_objects(files: dict[str, bytes]) -> dict[str, bytes]:
         code, literals, bss, symbols, rels = object_parts(raw)
         tls_size = struct.unpack_from("<Q", raw, 64 + 9 * 64 + 32)[0]
         exports, imports, private = expected[source]
-        variables = {b"hpet_base": 0, b"hpet_frequency_hz": 8, b"hpet_ready": 16} if source == "hpet.c" else {}
-        if source == "irq.c":
-            variables = {b"registrations": 0, b"registration_count": 256}
-        strings = {"acpi.c": b"RSD PTR \0XSDT\0RSDT\0", "hpet.c": b"HPET\0",
-                   "madt.c": b"APIC\0"}.get(source, b"")
+        variables = globals_by_unit.get(source, {})
+        strings = constants.get(source, b"")
         offsets = {0, 9, 14} if source == "acpi.c" else {0} if strings else set()
-        calls = {(4, n) for n in imports | private}
-        if source == "madt.c":
-            calls.add((4, b"madt_locate"))
+        calls = {(4, n) for n in imports | private | local_export_calls.get(source, set())}
         data = {(2, n) for n in variables}
         if (not code or literals != strings or bss != (max(variables.values(), default=-8) + 8) or tls_size or
                 symbols[:2] != [(b"", 0, 0, 0), (b"", 3, 2, 0)] or

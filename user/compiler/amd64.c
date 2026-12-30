@@ -107,6 +107,7 @@ long record_count;
 long record_bytes[256];
 long record_align[256];
 char flexible[256];
+char memory_result[256];
 long bss_alignment;
 long field_count;
 long field_owner[4096];
@@ -247,7 +248,6 @@ long parse_type(void) {
 /* Parse a named pointer-to-function declarator such as (*irq)(int).
  * An inner prototype may omit parameter names. */
 long callback_declarator(long ret, long *name) {
-    if (aggregate(ret)) diagnostic("struct result unsupported");
     need('(');
     need('*');
     *name = name_token();
@@ -372,6 +372,15 @@ void layout_struct(long t, long packed) {
     }
     if (!bytes || bytes > 12582912 || group) diagnostic("invalid struct size");
     record_bytes[t] = aligned(bytes, record_align[t]);
+    /* The supported field types have only INTEGER and MEMORY classes
+     * in the AMD64 ABI. Misalignment propagates through nested records. */
+    if (record_bytes[t] > 16) memory_result[t] = 1;
+    for (long j = 1; j <= field_count; ++j) {
+        if (field_owner[j] != t) continue;
+        long inner = field_type[j];
+        if (field_offset[j] % alignment_of(inner) || (aggregate(inner) && memory_result[inner]))
+            memory_result[t] = 1;
+    }
     layout_depth = layout_depth - 1;
 }
 
@@ -483,6 +492,8 @@ long local_id[1024];
 long local_type[1024];
 long local_slot[1024];
 long local_array[1024];
+char local_constant[1024];
+long return_address_slot;
 long locals;
 long scope;
 long return_type;
@@ -505,13 +516,18 @@ long reserve_local(long t, long count) {
     return frame;
 }
 
-void local(long id, long t, long count) {
+void local_symbol(long id, long t, long count, long slot, long readonly) {
     if (locals >= 1023 || lookup(id) > scope) diagnostic("duplicate or excessive local");
     locals = locals + 1;
     local_id[locals] = id;
     local_type[locals] = t;
     local_array[locals] = count;
-    local_slot[locals] = reserve_local(t, count);
+    local_constant[locals] = (char)readonly;
+    local_slot[locals] = slot;
+}
+
+void local(long id, long t, long count) {
+    local_symbol(id, t, count, reserve_local(t, count), 0);
 }
 
 long expression(long priority);
@@ -534,6 +550,17 @@ long function_call(long id, long indirect) {
         t = callback_return[indirect - 3072];
         push_value();
     } else if (global_type[id] >= 0 || lookup(id)) diagnostic("undeclared function");
+    long slot = 0;
+    long hidden = 0;
+    if (aggregate(t)) {
+        slot = reserve_local(t, 0);
+        hidden = memory_result[t];
+        if (hidden) {
+            if (count == 6) diagnostic("too many arguments for struct result");
+            local_address(slot);
+            push_value();
+        }
+    }
     if (!take(')')) {
         while (1) {
             if (i >= count) diagnostic("extra argument");
@@ -545,6 +572,7 @@ long function_call(long id, long indirect) {
         }
     }
     if (i != count) diagnostic("missing argument");
+    i += hidden;
     while (i) {
         i = i - 1;
         pop_argument(i);
@@ -565,6 +593,18 @@ long function_call(long id, long indirect) {
     if (stacked & 1) {
         wide(0x83, 0xc4);
         emit(8);
+    }
+    if (aggregate(t)) {
+        if (!hidden) {
+            wide(0x89, 0x85); /* mov [rbp-slot], rax */
+            displacement(-slot);
+            if (width(t) > 8) {
+                wide(0x89, 0x95); /* mov [rbp-slot+8], rdx */
+                displacement(8 - slot);
+            }
+        }
+        local_address(slot);
+        return t;
     }
     /* The SysV ABI only guarantees the low byte of a _Bool result. */
     narrow(t == 10 ? 5 : t);
