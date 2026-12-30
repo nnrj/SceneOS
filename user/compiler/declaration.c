@@ -65,51 +65,90 @@ long enum_type(void) {
     return 6;
 }
 
-long array_bound(void) {
+long array_length(long incomplete) {
     if (!take('[')) return 0;
+    if (incomplete && take(']')) return -1;
     long count = extent_expression(1);
     if (count < 1 || count > 8388608) diagnostic("invalid array bound");
     need(']');
     return count;
 }
 
-void initialize_array(long t, long count) {
+long array_bound(void) {
+    return array_length(0);
+}
+
+/* Aggregates live in a stable stack slot. An initializer expression can
+ * allocate further compound literals, so never infer its base from frame. */
+void clear_slot(long offset, long size) {
+    local_address(offset);
+    wide(0x89, 0xc7);
+    emit(0xb9);
+    displacement(size);
+    pair(0x31, 0xc0);
+    pair(0xf3, 0xaa); /* rep stosb */
+}
+
+void initialize_slot(long t, long count, long offset);
+
+void initialize_record(long t, long offset) {
+    descend();
     need('{');
-    long i = 0;
-    long bytes = width(t);
+    clear_slot(offset, width(t));
+    long item = 1;
     while (!take('}')) {
-        if (i == count) diagnostic("too many array initializers");
-        local_address(frame - i * bytes);
-        push_value();
-        operand(expression(1));
-        store_at(t);
-        i++;
+        if (take('.')) {
+            item = member(t, name_token());
+            if (!item) diagnostic("unknown initializer member");
+            need('=');
+        } else {
+            while (item <= field_count && field_owner[item] != t) ++item;
+            if (item > field_count) diagnostic("too many struct initializers");
+        }
+        if (field_array[item] < 0) diagnostic("cannot initialize flexible array");
+        long at = field_offset[item];
+        initialize_slot(field_type[item], field_array[item], offset - at);
+        ++item;
+        /* An anonymous union contributes one positional initializer. */
+        while (item <= field_count && (field_owner[item] != t || field_offset[item] == at)) ++item;
         if (take('}')) break;
         need(',');
     }
-    if (i < count) {
-        local_address(frame - i * bytes);
-        wide(0x89, 0xc7); /* mov rdi, rax */
-        emit(0xb9);
-        displacement(bytes * (count - i));
-        pair(0x31, 0xc0);
-        pair(0xf3, 0xaa); /* rep stosb */
+    --depth;
+}
+
+void initialize_slot(long t, long count, long offset) {
+    if (count) {
+        need('{');
+        long i = 0;
+        long bytes = width(t);
+        while (!take('}')) {
+            if (i == count) diagnostic("too many array initializers");
+            initialize_slot(t, 0, offset - i * bytes);
+            ++i;
+            if (take('}')) break;
+            need(',');
+        }
+        if (i < count) clear_slot(offset - i * bytes, bytes * (count - i));
+    } else if (aggregate(t) && tok == '{') initialize_record(t, offset);
+    else {
+        local_address(offset);
+        push_value();
+        assign_value(t, expression(1));
     }
 }
 
 void declaration(void) {
-    long t = parse_type();
-    long id = name_token();
-    long count = array_bound();
-    local(id, t, count);
-    if (take('=')) {
-        if (count) initialize_array(t, count);
-        else {
-            local_address(frame);
-            push_value();
-            operand(expression(1));
-            store_at(t);
-        }
+    long shared = base_type();
+    while (1) {
+        long t = pointer_declarator(shared);
+        long id = 0;
+        if (tok == '(') t = callback_declarator(t, &id);
+        else id = name_token();
+        long count = array_bound();
+        local(id, t, count);
+        if (take('=')) initialize_slot(t, count, frame);
+        if (!take(',')) break;
     }
     need(';');
 }
@@ -130,6 +169,72 @@ void block(void) {
         if (type_start()) declaration();
         else statement();
     }
+    locals = scope;
+    scope = previous;
+}
+
+void finish_breaks(long mark) {
+    while (exit_count > mark) {
+        exit_count = exit_count - 1;
+        bind(breaks[exit_count], pc);
+    }
+}
+
+long switches;
+long case_count;
+long case_value[2048];
+long case_offset[2048];
+
+/* Jump over the body on entry. The dispatch table compares the saved
+ * controlling value exactly once per label. Contiguous body code preserves
+ * fallthrough and an enclosing loop still owns continue. */
+void switch_body(void) {
+    need('(');
+    long t = integer_rank(operand(expression(1)));
+    if (t >= 256) diagnostic("switch requires integer");
+    need(')');
+    need('{');
+    long dispatch = jump();
+    long mark = exit_count;
+    long start = case_count;
+    long fallback = 0;
+    long previous = scope;
+    scope = locals;
+    ++switches;
+    while (!take('}')) {
+        if (keyword("case")) {
+            long negative = take('-');
+            long n = extent_expression(1);
+            if (negative) n = -n;
+            if (t == 6) n = (uint32_t)n;
+            need(':');
+            if (case_count == 2048) diagnostic("too many cases");
+            for (long i = start; i < case_count; ++i) {
+                if (case_value[i] == n) diagnostic("duplicate case");
+            }
+            case_value[case_count] = n;
+            case_offset[case_count++] = pc;
+        } else if (keyword("default")) {
+            if (fallback) diagnostic("duplicate default");
+            fallback = pc;
+            need(':');
+        } else if (type_start()) declaration();
+        else statement();
+    }
+    long end = jump();
+    bind(dispatch, pc);
+    wide(0x89, 0xc2); /* mov rdx, rax */
+    for (long i = start; i < case_count; ++i) {
+        constant(case_value[i]);
+        wide(0x39, 0xc2);
+        pair(0x0f, 0x84);
+        bind(displacement(0), case_offset[i]);
+    }
+    if (fallback) bind(jump(), fallback);
+    bind(end, pc);
+    finish_breaks(mark);
+    case_count = start;
+    --switches;
     locals = scope;
     scope = previous;
 }
@@ -155,10 +260,7 @@ void loop_body(long head, long done) {
             bind(loop_continue[continue_count], condition_at);
         }
     } else if (done) bind(done, pc);
-    while (exit_count > mark) {
-        exit_count = exit_count - 1;
-        bind(breaks[exit_count], pc);
-    }
+    finish_breaks(mark);
     loops = loops - 1;
     loop_top = old_top;
 }
@@ -184,6 +286,8 @@ void parse_statement(void) {
             statement();
             bind(next, pc);
         } else bind(fail, pc);
+    } else if (keyword("switch")) {
+        switch_body();
     } else if (keyword("do")) {
         loop_body(-1, pc);
     } else if (keyword("while")) {
@@ -220,7 +324,7 @@ void parse_statement(void) {
         locals = scope;
         scope = previous;
     } else if (keyword("break")) {
-        if (!loops || exit_count >= 4096) diagnostic("invalid break");
+        if ((!loops && !switches) || exit_count >= 4096) diagnostic("invalid break");
         breaks[exit_count] = jump();
         exit_count = exit_count + 1;
         need(';');
@@ -259,9 +363,11 @@ void function(long id, long ret, long sdk) {
             long t = parse_type();
             if (t == 4 && !i && take(')')) break;
             if (i == 6) diagnostic("at most six parameters");
-            long parameter = name_token();
+            long parameter = 0;
+            if (tok == '(') t = callback_declarator(t, &parameter);
+            else parameter = name_token();
             if (tok == '[') {
-                array_bound();
+                array_length(1);
                 t = t + 256;
             }
             if (aggregate(t)) diagnostic("struct parameter unsupported");
@@ -326,6 +432,16 @@ void compile(void) {
             need(';');
             continue;
         }
+        if (keyword("typedef")) {
+            long base = parse_type();
+            long name = 0;
+            if (tok == '(') base = callback_declarator(base, &name);
+            else name = name_token();
+            if (global_type[name] || enumerator[name]) diagnostic("conflicting typedef");
+            alias_type[name] = base;
+            need(';');
+            continue;
+        }
         long sdk = system_source[token_start];
         keyword("_Noreturn");
         long private_name = keyword("static");
@@ -336,7 +452,9 @@ void compile(void) {
         long t = parse_type();
         file_enum = 0;
         if (!per_thread && (aggregate(t) || (is_enum && t == 6)) && take(';')) continue;
-        long id = name_token();
+        long id = 0;
+        if (tok == '(') t = callback_declarator(t, &id);
+        else id = name_token();
         if (enumerator[id]) diagnostic("conflicting enumerator");
         if (private_name && (external || (global_type[id] && !internal[id]))) diagnostic("conflicting linkage");
         if (private_name) internal[id] = 1;
@@ -347,6 +465,7 @@ void compile(void) {
             long count = array_bound();
             if (global_type[id] && (global_type[id] != t || array_value[id] != count || tls_value[id] != per_thread))
                 diagnostic("conflicting global type");
+            if (count && aggregate(t) && flexible[t]) diagnostic("array of flexible records");
             tls_value[id] = per_thread;
             global_type[id] = t;
             array_value[id] = count;
@@ -356,10 +475,13 @@ void compile(void) {
                 if (defined[id]) diagnostic("duplicate global");
                 defined[id] = 1;
                 if (per_thread) {
+                    if (alignment_of(t) > 8) diagnostic("unsupported TLS layout");
                     address[id] = tls_size;
                     tls_size = aligned(tls_size + symbol_size[id], 8);
                     if (tls_size > 65536) diagnostic("thread-local storage too large");
                 } else {
+                    if (alignment_of(t) > bss_alignment) bss_alignment = alignment_of(t);
+                    zero_size = aligned(zero_size, alignment_of(t));
                     address[id] = zero_size;
                     zero_size = aligned(zero_size + symbol_size[id], 8);
                     if (zero_size > 12582912) diagnostic("global storage too large");

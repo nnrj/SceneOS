@@ -379,8 +379,8 @@ jobs:
       - name: Verify Release package transactions and bindings on virtio-blk
         run: python3 tools/scenectl.py smoke --preset release --packages --virtio-disk --timeout 75
 
-      - name: Check boot and ACPI layouts and freestanding tests against Clang
-        run: clang -target x86_64-unknown-none-elf -ffreestanding -Ikernel/include -Ikernel/src/arch/x86_64 -Iinclude -fsyntax-only -Wall -Wextra -Werror user/compiler/tests/spans.c
+      - name: Check boot, MADT, IRQ and CPU context layouts against Clang
+        run: clang -target x86_64-unknown-none-elf -ffreestanding -Ikernel/include -Ikernel/src/arch/x86_64 -Iinclude -fsyntax-only -Wall -Wextra -Werror user/compiler/tests/spans.c user/compiler/tests/routes.c
 
       - name: Rebuild the compiler from its source tree and boot both guest outputs on virtio-blk
         run: python3 tools/scenectl.py smoke --toolchain --virtio-disk --timeout 420

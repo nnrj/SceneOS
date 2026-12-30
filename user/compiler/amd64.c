@@ -106,6 +106,8 @@ char enumerator[4096];
 long record_count;
 long record_bytes[256];
 long record_align[256];
+char flexible[256];
+long bss_alignment;
 long field_count;
 long field_owner[4096];
 long field_name[4096];
@@ -146,13 +148,48 @@ long common_type(long a, long b) {
 }
 
 long array_bound(void);
+long array_length(long incomplete);
+long extent_expression(long priority);
+
+long alignment_of(long t) {
+    if (aggregate(t)) return record_align[t];
+    return width(t);
+}
+
+long callback(long t) {
+    return t >= 3072 && t < 3328;
+}
+
+/* Callback types are interned separately from ordinary symbol names. */
+long callback_count;
+long callback_return[256];
+long callback_arity[256];
+long callback_param[1536];
+
+long callback_type(long ret, long count, long *types) {
+    long index = 0;
+    while (index < callback_count) {
+        if (callback_return[index] == ret && callback_arity[index] == count &&
+            !memcmp(callback_param + 6 * index, types, (size_t)count * sizeof(long))) return 3072 + index;
+        index++;
+    }
+    if (index == 256) diagnostic("too many callback types");
+    callback_count++;
+    callback_return[index] = ret;
+    callback_arity[index] = count;
+    memcpy(callback_param + 6 * index, types, (size_t)count * sizeof(long));
+    return 3072 + index;
+}
 void layout_struct(long t, long packed);
 long enum_type(void);
 
-long parse_type(void) {
+long base_type(void) {
     long t = 0;
     while (keyword("const") || keyword("volatile")) {}
-    if (keyword("char") || keyword("int8_t")) t = 1;
+    if (tok == 258 && alias_type[identifier]) {
+        t = alias_type[identifier];
+        advance();
+    } else if (keyword("char") || keyword("int8_t")) t = 1;
     else if (keyword("int") || keyword("int32_t")) t = 2;
     else if (keyword("long") || keyword("int64_t")) t = 3;
     else if (keyword("void")) t = 4;
@@ -191,12 +228,50 @@ long parse_type(void) {
         if (tok == '{') layout_struct(t, packed);
         else if (packed) diagnostic("packed attribute requires definition");
     } else diagnostic("type expected");
+    return t;
+}
+
+long pointer_declarator(long t) {
     while (take('*')) {
-        if (t >= 2048) diagnostic("pointer too deep");
+        if (t >= 2048 && !callback(t)) diagnostic("pointer too deep");
         t = t + 256;
         while (keyword("const") || keyword("volatile")) {}
     }
     return t;
+}
+
+long parse_type(void) {
+    return pointer_declarator(base_type());
+}
+
+/* Parse a named pointer-to-function declarator such as (*irq)(int).
+ * An inner prototype may omit parameter names. */
+long callback_declarator(long ret, long *name) {
+    if (aggregate(ret)) diagnostic("struct result unsupported");
+    need('(');
+    need('*');
+    *name = name_token();
+    need(')');
+    need('(');
+    long types[6];
+    long count = 0;
+    if (!take(')')) {
+        while (1) {
+            long t = parse_type();
+            if (t == 4 && !count && take(')')) break;
+            if (count == 6) diagnostic("at most six parameters");
+            if (aggregate(t) || t == 4) diagnostic("invalid callback parameter");
+            if (tok == 258) name_token();
+            if (tok == '[') {
+                array_length(1);
+                t += 256;
+            }
+            types[count++] = t;
+            if (take(')')) break;
+            need(',');
+        }
+    }
+    return callback_type(ret, count, types);
 }
 
 long aligned(long size, long alignment) {
@@ -238,6 +313,7 @@ void layout_struct(long t, long packed) {
             group = 0;
             continue;
         }
+        if (flexible[t]) diagnostic("flexible array must be last");
         if (keyword("union")) {
             if (group) diagnostic("nested union");
             need('{');
@@ -246,23 +322,41 @@ void layout_struct(long t, long packed) {
             max_size = 0;
             continue;
         }
-        long base = parse_type();
+        long requested = 0;
+        if (keyword("_Alignas")) {
+            need('(');
+            requested = extent_expression(1);
+            need(')');
+            if (requested > 16 || (requested & (requested - 1))) diagnostic("invalid member alignment");
+        }
+        long shared = base_type();
         while (1) {
-            long id = name_token();
+            long base = pointer_declarator(shared);
+            long id = 0;
+            if (tok == '(') base = callback_declarator(base, &id);
+            else id = name_token();
             if (field_count >= 4095 || member(t, id)) diagnostic("duplicate or excessive member");
             long i = field_count + 1;
             field_count = i;
             field_owner[i] = t;
             field_name[i] = id;
             field_type[i] = base;
-            field_array[i] = array_bound();
+            field_array[i] = array_length(1);
             long size = width(base);
-            long alignment = size;
-            if (aggregate(base)) alignment = record_align[base];
+            long alignment = alignment_of(base);
+            if (aggregate(base) && flexible[base]) diagnostic("nested flexible array");
             /* Preserve the inner record's size and field offsets. Only
              * its placement in this record becomes byte-aligned. */
             if (packed) alignment = 1;
-            if (field_array[i]) size = size * field_array[i];
+            if (requested) {
+                if (requested < alignment) diagnostic("weakened member alignment");
+                alignment = requested;
+            }
+            if (field_array[i] < 0) {
+                if (group || !bytes || tok != ';') diagnostic("invalid flexible array");
+                flexible[t] = 1;
+                size = 0;
+            } else if (field_array[i]) size = size * field_array[i];
             if (size > 12582912) diagnostic("field too large");
             if (alignment > record_align[t]) record_align[t] = alignment;
             if (group) {
@@ -321,6 +415,7 @@ long value(long t) {
 
 long operand(long t) {
     if (t == 4) diagnostic("void value");
+    if (aggregate(t)) diagnostic("struct value unsupported");
     return value(t);
 }
 
@@ -402,50 +497,75 @@ long lookup(long id) {
     return 0;
 }
 
+long reserve_local(long t, long count) {
+    if (count && aggregate(t) && flexible[t]) diagnostic("array of flexible records");
+    if (!count) count = 1;
+    frame = aligned(frame + width(t) * count, alignment_of(t) > 8 ? 16 : 8);
+    if (frame > 32768) diagnostic("function frame too large");
+    return frame;
+}
+
 void local(long id, long t, long count) {
     if (locals >= 1023 || lookup(id) > scope) diagnostic("duplicate or excessive local");
     locals = locals + 1;
     local_id[locals] = id;
     local_type[locals] = t;
     local_array[locals] = count;
-    if (!count) count = 1;
-    frame = (frame + width(t) * count + 7) & -8;
-    if (frame > 32768) diagnostic("function frame too large");
-    local_slot[locals] = frame;
+    local_slot[locals] = reserve_local(t, count);
 }
 
 long expression(long priority);
 
-long function_call(long id) {
+void convert_argument(long to, long from) {
+    if (callback(to) && to != from && (callback(from) || from >= 256))
+        diagnostic("incompatible callback");
+    narrow(to);
+}
+
+long function_call(long id, long indirect) {
     long i = 0;
-    if (global_type[id] >= 0 || lookup(id)) diagnostic("undeclared function");
+    long count = arity[id];
+    long *types = signature + id * 6;
+    long t = -global_type[id];
+    if (indirect) {
+        if (!callback(indirect)) diagnostic("not a callback");
+        count = callback_arity[indirect - 3072];
+        types = callback_param + (indirect - 3072) * 6;
+        t = callback_return[indirect - 3072];
+        push_value();
+    } else if (global_type[id] >= 0 || lookup(id)) diagnostic("undeclared function");
     if (!take(')')) {
         while (1) {
-            if (i >= arity[id]) diagnostic("extra argument");
-            operand(expression(1));
-            narrow(signature[id * 6 + i]);
+            if (i >= count) diagnostic("extra argument");
+            convert_argument(types[i], operand(expression(1)));
             push_value();
             i = i + 1;
             if (take(')')) break;
             need(',');
         }
     }
-    if (i != arity[id]) diagnostic("missing argument");
+    if (i != count) diagnostic("missing argument");
     while (i) {
         i = i - 1;
         pop_argument(i);
+    }
+    if (indirect) {
+        emit(0x58); /* pop rax after the arguments, before stack alignment */
+        --stacked;
     }
     if (stacked & 1) {
         wide(0x83, 0xec);
         emit(8);
     }
-    emit(0xe8);
-    reference(3, id);
+    if (indirect) pair(0xff, 0xd0);
+    else {
+        emit(0xe8);
+        reference(3, id);
+    }
     if (stacked & 1) {
         wide(0x83, 0xc4);
         emit(8);
     }
-    long t = -global_type[id];
     /* The SysV ABI only guarantees the low byte of a _Bool result. */
     narrow(t == 10 ? 5 : t);
     return t;

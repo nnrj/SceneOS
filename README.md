@@ -132,8 +132,8 @@ your own source. `smoke --toolchain` compares compiler generations, verifies gue
 and LLVM links and reboots with a guest-built shell, compiler and static libc.
 The second boot uses all seven guest-assembled kernel objects after checking
 the entry and all four load segments. SceneOS compiles the original boot range
-checks, memory operations, UTF-8 codec, boot graphics, ACPI lookup and
-HPET clock. It links the kernel
+checks, memory operations, UTF-8 codec, boot graphics, ACPI lookup,
+HPET clock, MADT routing and IRQ registry. It links the kernel
 with the remaining host Clang objects in the order given by `/share/sdk/kernel.rsp`.
 The rebuilt `mkinit` creates the boot filesystem.
 A third boot exercises the USB desktop with both verified guest outputs.

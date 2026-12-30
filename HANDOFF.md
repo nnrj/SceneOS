@@ -1586,6 +1586,23 @@ python tools/scenectl.py smoke --mouse --timeout 10
   Release 双核 AHCI 文件回归通过，见 build/verify/vgl-20261230/tree-files2.log。
   Linux CI 未运行。还剩 66 个内核 C 目标，接续 MADT 解析和中断路由。
 
+## 2026-12-30 MADT 拓扑和核心 IRQ 自举
+
+- `cc` 支持末尾柔性数组、16 字节成员对齐、结构赋值、块内复合字面量、局部结构
+  初始化、函数指针、间接调用和有界 switch。保留原版 arch.h、irq.h、madt.h。
+  MADT 表解析和核心注册表直接用原始源码生成 `madt.o` 与 `irqcore.o`，汇编入口仍为
+  `irq.o`。内核清单共 23 个路径，含 8 个 C 目标、7 个汇编目标和 8 个宿主归档。
+- `routes.c` 把同一批目标链接到用户进程，验收 APIC、x2APIC、两个 IOAPIC、
+  15 处单独损坏、截断、重复解析、注册回滚、回调和状态恢复。CI 加入 Clang 布局检查。
+  第三次启动验证 IRQ 注册、实际 CPU 数和 APIC，再用 USB 输入交互。
+- `build/verify/vgl-20261230/madt-*.log` 中两次普通 SDK 构建和 Dev virtio-blk、
+  Release 双核 LAPIC AHCI 自举通过。8 个内核 C 目标及两种构建的初代、重建版
+  编译结果逐字节一致。79 与 128 项链接均与 LLD 核对，机内启动归档和桌面通过。
+  `build/verify/memory-20261229/nativeirq/` 另 6 项通过，两种 SMP 配置、PIC 键鼠、
+  Dev 和 Release 普通启动。Linux CI 未运行。
+- 还剩 64 个宿主内核 C 目标。接续键盘状态与 PS/2 协议，需支持按 ABI 返回键盘事件、
+  推断局部数组长度和静态只读数据。保留 USB 并加验机内内核的 PS/2 桌面。
+
 ## 建议下一步
 
 交互目标已达到。M1 初版完成，保留 M2 及以后未完项，并发审计随新模块持续更新。

@@ -130,9 +130,9 @@ cc -static /data/sh.elf /data/start.o /data/shell.o /data/libc.o /data/strings.o
 成功时终端打印 `Linked SceneOS kernel ELF`。产物是 `/data/kernel.elf`，
 不会改写当前启动文件。任一命令失败都会停止，已成功写出的目标文件保留。
 
-脚本汇编 7 个目标，直接编译 6 份原始 C 源码，最后执行
+脚本汇编 7 个目标，直接编译 8 份原始 C 源码，最后执行
 `cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`。可用 `cat /share/sdk/kernel.rsp`
-查看 20 个有序输入路径。直接文件名和清单可以混用，详见[链接限制](../api/runtime-linking.md)。
+查看 23 个有序输入路径。直接文件名和清单可以混用，详见[链接限制](../api/runtime-linking.md)。
 在空盘上单独试编 C 源码可用以下命令。再次运行完整脚本前需腾出这些输出路径。
 
 ```text
@@ -142,11 +142,14 @@ cc -c /share/sdk/src/kernel/utf8.c /data/utf8.o -ffreestanding
 cc -c /share/sdk/src/kernel/framebuffer.c /data/frame.o -ffreestanding
 cc -c /share/sdk/src/kernel/acpi.c /data/acpi.o -ffreestanding
 cc -c /share/sdk/src/kernel/hpet.c /data/hpet.o -ffreestanding
+cc -c /share/sdk/src/kernel/madt.c /data/madt.o -ffreestanding
+cc -c /share/sdk/src/kernel/irq.c /data/irqcore.o -ffreestanding
 ```
 
 该模式不预载用户态声明。尖括号先搜索 `/share/sdk/kernel/include/`，
 再搜索公共 SDK。脚本使用原版 `scene/boot.h`、`scene/memory.h`、
-`scene/utf8.h`、`scene/framebuffer.h`、`scene/physical.h` 和 `scene/paging.h`。
+`scene/utf8.h`、`scene/framebuffer.h`、`scene/physical.h`、`scene/paging.h`、
+`scene/irq.h` 和 `scene/arch.h`。`irqcore.o` 对应 C 注册表，`irq.o` 对应中断入口汇编。
 双引号可读取私有头，例如 `"acpi.h"` 和 `"apic.h"`。下文的相对路径规则适用于两种编译模式。
 宿主只把剩余相邻的 Clang C 目标按 CMake 顺序收入 System V `ar` 归档。
 [机内链接器](../../../user/compiler/kernel.c)保留所有成员，第一轮记录节布局
@@ -182,6 +185,13 @@ cc -c /share/sdk/src/kernel/hpet.c /data/hpet.o -ffreestanding
   短路和条件表达式。支持 `if/else`、`while`、`do/while`、`for`、`break`、
   `continue` 和 `return`。支持具名结构、嵌套成员、匿名联合和 SDK 所用的
   `_Static_assert(sizeof(类型) == 常量, "说明")`。
+- 支持文件级 `typedef`、函数指针声明和间接调用，覆盖以参数、变量和结构成员保存的回调。
+  回调与直接调用共用最多六个标量参数的约定。原型需要先声明，结构参数和结构返回值仍不支持。
+- 局部结构支持位置或单层成员名指定的初始化、嵌套花括号、同类型赋值和块内复合字面量。
+  未指定部分清零。柔性数组只能放在有其他成员的结构末尾，不计入结构大小。
+  成员 `_Alignas` 支持到 16 字节，TLS 仍至多 8 字节对齐。
+- `switch` 需要花括号，标签放在该块的顶层，支持贯穿、嵌套、`break` 与外层循环的 `continue`。
+  `case` 使用数组长度的常量表达式子集，也允许在前面写负号。
 - 支持文件级零初始化 `_Thread_local`，可前置 `static` 或 `extern`。
   使用[本地执行模型](../api/runtime-linking.md)，链接器合并各文件的 TLS 块。
   `__builtin_trap()` 发出 UD2，用于 `_Exit` 意外返回的路径。
@@ -189,7 +199,7 @@ cc -c /share/sdk/src/kernel/hpet.c /data/hpet.o -ffreestanding
   遵守实际[运行库声明](../../../user/include/scene.h)。仅部分类型检查，`const` 不强制只读。
   栈为 64 KiB，不检查运行期递归深度、指针或数组下标。
 - 解析深度限 56，函数局部存储限 32 KiB，全局存储限 12 MiB，机器码限 1 MiB。
-  暂缺完整预处理、结构按值传递和浮点。尚不能独立构建内核或启动介质。
+  暂缺完整预处理、结构按值传参和返回和浮点。尚不能独立构建内核或启动介质。
 
 ## 自举验收
 
@@ -233,9 +243,12 @@ Shell 的两个 C 库和[内存汇编例程](../../../common/arch/x86_64/memory.
 检查乱序相邻区间、空洞、非固件重叠、半开边界、地址溢出、不完整内存图和双向重叠复制。
 还检查 UTF-8 四字节标量、错误恢复和截断，以及帧缓冲行距、颜色和边界。
 用未对齐的 RSDT 和 XSDT 验证表查找，检查校验和、越界地址和截断。
-另验收 17 个编译错误和 8 组错误清单。宿主核对 6 个 C 目标的符号、重定位、
-固件签名字面量和 HPET 的私有零填充区。第三次启动要求由机内生成的代码实际
-提供稳定的 HPET 时钟、APIC 和 PCI ECAM 查表。另一次链接混用路径和多份清单，加空目标至 128 个，
+在[中断路由进程](../../../user/compiler/tests/routes.c)内链接同一批 MADT、IRQ 和内存目标。
+检查 LAPIC、x2APIC、双 I/O APIC、覆盖路由、超 4 GiB 地址和 15 处逐项损坏的记录。
+用可控的中断屏蔽状态验证注册失败回滚、间接回调、注销和状态恢复。
+另验收 36 个编译错误和 8 组错误清单。宿主核对 8 个 C 目标的符号、重定位、
+固件签名字面量和 HPET、IRQ 的私有零填充区。第三次启动实际检查 HPET 时钟、
+PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和多份清单，加空目标至 128 个，
 保留空节引入的对齐填充。两种输入顺序都按各自的完整清单验收。
 对同一批输入另用 LLD `-O0` 链接，关闭常量合并。只去掉参照文件的
 节目录字段及最后一个装载段之后的内容，其他字节必须与机内产物完全一致。
@@ -247,4 +260,4 @@ Shell 的两个 C 库和[内存汇编例程](../../../common/arch/x86_64/memory.
 另用默认运行清单生成 `/data/boot.cpi`，不携带可选的内核编译输入和测试数据。
 完整 newc 归档须与宿主独立生成的参照逐字节一致。第三次启动直接使用机内
 `bin/scene-kernel-native.elf` 和 `bin/initramfs-native.cpio`，验收 USB 键鼠、
-窗口、终端、拼音和 FAT32 中文路径。其余 66 个内核 C 目标、部分程序和外层介质仍需宿主。
+窗口、终端、拼音和 FAT32 中文路径。其余 64 个内核 C 目标、部分程序和外层介质仍需宿主。

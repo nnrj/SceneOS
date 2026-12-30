@@ -84,7 +84,7 @@ void write_object(void) {
         }
     }
     object_section(3, 15, 8, 3, reloc, zero_size);
-    little(object + 256 + 48, 8, 8);
+    little(object + 256 + 48, 8, bss_alignment > 8 ? bss_alignment : 8);
     object_section(4, 20, 4, 0, reloc, fixes * 24);
     table_info(4, 5, 1);
     object_section(5, 31, 2, 0, symtab, symbols * 24);

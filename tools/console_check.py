@@ -138,6 +138,11 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
               "/data/mem.o /data/memory.o /data/utf8.o /data/frame.o /data/acpi.o\r", "Compiled native package")
         check("pkg install /data/spans.spk\r", "spans 1")
         check("pkg run spans\r", "Kernel ranges, memory, UTF-8, framebuffer and ACPI verified")
+        check("cc -c /share/sdk/src/kernel/routes.c /data/routes.o -ffreestanding\r", "Compiled relocatable ELF")
+        check("cc -o /data/routes.spk routes 1 /data/routes.o /data/madt.o /data/irqcore.o "
+              "/data/mem.o /data/memory.o\r", "Compiled native package")
+        check("pkg install /data/routes.spk\r", "routes 1")
+        check("pkg run routes\r", "MADT routes, IRQ callbacks and interrupt state verified")
 
         def reject(line: str, reason: str, location: str = "") -> None:
             send((line + "\r").encode())
@@ -146,26 +151,48 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
                        for part in response.splitlines()):
                 raise ValueError(f"COM1 missing kernel diagnostic {reason!r}, tail {response[-140:]!r}")
 
-        for source, reason in (("int f(void){ return puts(0); }", "undeclared function"),
-                               ("enum a { X, X };", "duplicate enumerator"),
-                               ("enum a { X=2147483647, Y };", "enum value out of range"),
-                               ("enum a { X }; int X;", "conflicting enumerator"),
-                               ("enum a { X }; struct a;", "conflicting tag"),
-                               ("enum a v;", "unknown enum"),
-                               ("int f(enum a { X } x);", "invalid enum definition"),
-                               ("long f(void){ return 0x10000000000000000UL; }", "integer overflow"),
-                               ("long f(void){ return 18446744073709551616U; }", "integer overflow"),
-                               ("long f(void){ return 1UUL; }", "invalid integer suffix"),
-                               ("struct __attribute__((aligned)) a { int b; };", "unsupported struct attribute"),
-                               ("struct __attribute__((packed)) a;", "packed attribute requires definition"),
-                               ("enum a { X = 1U << 32 };", "invalid bound shift"),
-                               ("enum a { X = 1U << 31 };", "array bound out of range"),
-                               ('#include "../sdk.h"', "invalid include path"),
-                               ('#include "/boot.h"', "invalid include path"),
-                               ('#include "reject.c"', "include depth limit")):
+        invalid = (
+            ("int f(void){ return puts(0); }", "undeclared function"),
+            ("enum a { X, X };", "duplicate enumerator"),
+            ("enum a { X=2147483647, Y };", "enum value out of range"),
+            ("enum a { X }; int X;", "conflicting enumerator"),
+            ("enum a { X }; struct a;", "conflicting tag"),
+            ("enum a v;", "unknown enum"),
+            ("int f(enum a { X } x);", "invalid enum definition"),
+            ("long f(void){ return 0x10000000000000000UL; }", "integer overflow"),
+            ("long f(void){ return 18446744073709551616U; }", "integer overflow"),
+            ("long f(void){ return 1UUL; }", "invalid integer suffix"),
+            ("struct __attribute__((aligned)) a { int b; };", "unsupported struct attribute"),
+            ("struct __attribute__((packed)) a;", "packed attribute requires definition"),
+            ("enum a { X = 1U << 32 };", "invalid bound shift"),
+            ("enum a { X = 1U << 31 };", "array bound out of range"),
+            ('#include "../sdk.h"', "invalid include path"),
+            ('#include "/boot.h"', "invalid include path"),
+            ('#include "reject.c"', "include depth limit"),
+            ("struct a { int x[]; };", "invalid flexible array"),
+            ("struct a { int x; char a[]; char b; };", "flexible array must be last"),
+            ("struct a { int x; char a[]; }; struct a arr[1];", "array of flexible records"),
+            ("struct a { int x; char a[]; }; struct b { struct a sub; };", "nested flexible array"),
+            ("struct a { int x; char a[]; }; int f(struct a *p){return sizeof(p->a);}", "sizeof flexible array"),
+            ("struct a { int x; char a[]; }; void f(void){struct a x={1,2};}", "cannot initialize flexible array"),
+            ("struct a { _Alignas(3) char x; };", "invalid member alignment"),
+            ("struct a { _Alignas(2) int x; };", "weakened member alignment"),
+            ("struct a { int x; }; void f(void){struct a a={1,2};}", "too many struct initializers"),
+            ("struct a { int x; }; void f(void){struct a a={.y=2};}", "unknown initializer member"),
+            ("struct a { int x; }; void f(void){struct a a; a=3;}", "incompatible struct assignment"),
+            ("void f(void){switch(1){case 1: case 1: break;}}", "duplicate case"),
+            ("void f(void){switch(1){default: default: break;}}", "duplicate default"),
+            ("void f(int *p){switch(p){break;}}", "switch requires integer"),
+            ("void f(int v){switch(v){case 1: continue;}}", "continue outside loop"),
+            ("typedef int (*cb)(int); int f(cb g){return g();}", "missing argument"),
+            ("typedef int (*cb)(int); int f(cb g){return g(1,2);}", "extra argument"),
+            ("typedef int (*cb)(int); int g(void); void f(void){cb x=g;}", "incompatible callback"),
+            ("typedef int (*cb)(int); void f(cb g){g++;}", "invalid callback arithmetic"),
+        )
+        for source, reason in invalid:
             check(f"echo '{source}' > /data/reject.c\r", "")
             reject("cc -c /data/reject.c /data/bad.elf -ffreestanding", reason)
-        print("Checked ranges, memory, UTF-8, framebuffer, ACPI and 17 freestanding diagnostics")
+        print(f"Checked boot, ACPI, MADT, IRQ and {len(invalid)} freestanding diagnostics")
         check("cc /share/demo/entry.c /data/demo.spk demo 1\r", "Compiled native package")
         check("pkg install /data/demo.spk\r", "demo 1")
         check("pkg run demo\r", "nested source verified")

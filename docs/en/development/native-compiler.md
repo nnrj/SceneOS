@@ -148,8 +148,8 @@ for this build. With all listed output paths free, run
 and leaves `/data/kernel.elf` on disk. Boot files stay untouched. A failed
 command stops the script and leaves earlier successful objects in place.
 
-The script assembles seven objects, compiles six original C sources and runs
-`cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 20 ordered
+The script assembles seven objects, compiles eight original C sources and runs
+`cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 23 ordered
 input paths with `cat /share/sdk/kernel.rsp`. The linker accepts a mix of direct
 paths and lists under the [input limits](../api/runtime-linking.md).
 To try the C steps individually on an empty disk, use these commands.
@@ -162,15 +162,18 @@ cc -c /share/sdk/src/kernel/utf8.c /data/utf8.o -ffreestanding
 cc -c /share/sdk/src/kernel/framebuffer.c /data/frame.o -ffreestanding
 cc -c /share/sdk/src/kernel/acpi.c /data/acpi.o -ffreestanding
 cc -c /share/sdk/src/kernel/hpet.c /data/hpet.o -ffreestanding
+cc -c /share/sdk/src/kernel/madt.c /data/madt.o -ffreestanding
+cc -c /share/sdk/src/kernel/irq.c /data/irqcore.o -ffreestanding
 ```
 
 This mode skips implicit user headers. Angle brackets first search
 `/share/sdk/kernel/include/` and then the public SDK. The script uses the
 original `scene/boot.h`, `scene/memory.h`, `scene/utf8.h`, `scene/framebuffer.h`,
-`scene/physical.h` and `scene/paging.h`. Quoted private headers such as
-`"acpi.h"` and `"apic.h"` follow the same relative path rules in both modes.
-The host packs the remaining
-adjacent Clang C objects into System V `ar` archives in CMake link order. The
+`scene/physical.h`, `scene/paging.h`, `scene/irq.h` and `scene/arch.h`.
+`irqcore.o` contains the C registry and `irq.o` the interrupt entry assembly.
+Quoted private headers such as `"acpi.h"` and `"apic.h"` follow the same
+relative path rules in both modes. The host packs the remaining adjacent
+Clang C objects into System V `ar` archives in CMake link order. The
 [native linker](../../../user/compiler/kernel.c) includes every member and
 records section layouts and global definitions in the first pass. It copies
 bytes and resolves relocations from the same input snapshots in the second.
@@ -217,6 +220,17 @@ and absent from a default boot.
   `for`, `break`, `continue` and `return`. Named structures, nested members,
   anonymous unions and the SDK assertion form
   `_Static_assert(sizeof(type) == constant, "message")` are available.
+- File-scope `typedef` and function pointers support indirect calls through
+  parameters, variables and record fields. Declare prototypes before use.
+  Direct and indirect calls take up to six scalar arguments.
+- Local structures support positional and single-member designators, nested
+  braces, same-type assignment and block-scope compound literals. Omitted
+  members start at zero. A flexible array must follow other fields at the
+  end of a record. Its elements do not contribute to the record size.
+  Member `_Alignas` accepts up to 16 bytes. TLS alignment remains limited to eight.
+- Braced `switch` statements support top-level labels in the body, fallthrough,
+  nesting, `break` and `continue` into an enclosing loop. Case constants use
+  the array bound expression subset and may have a leading minus sign.
 - File-scope zero-initialized `_Thread_local` supports a leading `static` or
   `extern`. The linker combines per-file blocks using the
   [local-exec model](../api/runtime-linking.md). `__builtin_trap()` emits UD2
@@ -227,7 +241,7 @@ and absent from a default boot.
   and `const` is unenforced. The user stack is 64 KiB. Runtime recursion,
   pointers and array bounds are unchecked.
 - Parsing depth is limited to 56, function frames to 32 KiB, global storage
-  to 12 MiB and machine code to 1 MiB. Full preprocessing, structures by value,
+  to 12 MiB and machine code to 1 MiB. Full preprocessing, structure arguments and returns,
   and floating point remain open. Rebuilding
   the kernel or boot media independently is further work.
 
@@ -290,11 +304,15 @@ ranges, gaps, non-firmware overlaps, half-open bounds, address overflow,
 incomplete maps and copies overlapping in both directions. Check four-byte
 UTF-8, malformed and truncated sequences, framebuffer pitch, colors and bounds.
 Use unaligned RSDT and XSDT data to verify lookup, checksum failures,
-out-of-range addresses and truncation. Verify 17 compiler diagnostics and
-eight list failures. Inspect symbols and relocations in all six C objects,
-firmware signature strings and the HPET driver's private zero-filled data.
-The third boot requires a stable HPET clock and successful APIC and PCI ECAM
-initialization through the guest-built ACPI code.
+out-of-range addresses and truncation. Link the same MADT, IRQ and memory
+objects into the [routing test](../../../user/compiler/tests/routes.c).
+Check LAPIC, x2APIC, dual I/O APICs, overrides, an address above 4 GiB and
+15 individually damaged entries. Control interrupt masking to verify failed
+registration rollback, indirect dispatch, detach and state restoration.
+Verify 36 compiler diagnostics and eight list failures. Inspect symbols and
+relocations in all eight C objects, firmware signature strings and private
+zero-filled data for HPET and IRQ. The third boot requires a stable HPET
+clock, PCI ECAM, MADT discovery, IRQ registration and all requested CPUs online.
 For a second link mix multiple lists and direct paths, adding empty objects up
 to 128 inputs. Account for alignment padding even for empty sections.
 For each complete input sequence use
@@ -312,5 +330,5 @@ and test data from `/data/boot.cpi`. This runtime archive
 must match the independently generated host reference byte for byte.
 The third boot uses the guest's `bin/scene-kernel-native.elf` and
 `bin/initramfs-native.cpio` directly for USB keyboard, pointer, window,
-Terminal, pinyin and Chinese FAT32 path checks. The remaining 66 kernel C
+Terminal, pinyin and Chinese FAT32 path checks. The remaining 64 kernel C
 objects, some programs and the outer boot media still require host tools.

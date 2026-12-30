@@ -25,6 +25,8 @@ KERNEL_C = {
     "framebuffer.c": ("kernel/framebuffer.c", "FRAME.O", "kernel/src/graphics/framebuffer.c"),
     "acpi.c": ("kernel/acpi.c", "ACPI.O", "kernel/src/arch/x86_64/acpi.c"),
     "hpet.c": ("kernel/hpet.c", "HPET.O", "kernel/src/arch/x86_64/hpet.c"),
+    "madt.c": ("kernel/madt.c", "MADT.O", "kernel/src/arch/x86_64/madt.c"),
+    "irq.c": ("kernel/irq.c", "IRQCORE.O", "kernel/src/core/irq.c"),
 }
 
 
@@ -427,9 +429,10 @@ def kernel_sdk(build: Path) -> dict[str, bytes]:
     commands.append("cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp")
     result["share/sdk/kernel.sh"] = ("\n".join(commands) + "\n").encode("ascii")
     for header in ("kernel/include/scene/boot.h", "kernel/include/scene/framebuffer.h", "include/scene/utf8.h",
-                   "kernel/include/scene/paging.h", "kernel/include/scene/physical.h"):
+                   "kernel/include/scene/paging.h", "kernel/include/scene/physical.h",
+                   "kernel/include/scene/irq.h", "kernel/include/scene/arch.h"):
         result[f"share/sdk/{header}"] = (ROOT.parent / header).read_bytes()
-    for header in ("acpi.h", "apic.h"):
+    for header in ("acpi.h", "apic.h", "madt.h"):
         result[f"share/sdk/src/kernel/{header}"] = (ROOT.parent / "kernel/src/arch/x86_64" / header).read_bytes()
     return result
 
@@ -523,6 +526,11 @@ def kernel_c_objects(files: dict[str, bytes]) -> dict[str, bytes]:
                    {b"scene_acpi_find_table", b"scene_boot_device_span", b"scene_arch_apic_reserved",
                     b"scene_paging_map", b"scene_paging_unmap"},
                    {b"read_register", b"write_register"}),
+        "madt.c": ({b"madt_find_cpu", b"madt_parse", b"madt_check_pins", b"madt_locate", b"madt_route_irq"},
+                   {b"memcpy", b"memcmp"}, {b"read32", b"cpu", b"io", b"override"}),
+        "irq.c": ({b"scene_irq_attach", b"scene_irq_detach", b"scene_irq_dispatch", b"scene_irq_registered_count"},
+                  {b"scene_arch_irq_enable", b"scene_arch_irq_disable", b"scene_arch_interrupts_save",
+                   b"scene_arch_interrupts_restore"}, {b"attach_locked", b"detach_locked"}),
     }
     result = {}
     for source, (_, key, _) in KERNEL_C.items():
@@ -531,11 +539,16 @@ def kernel_c_objects(files: dict[str, bytes]) -> dict[str, bytes]:
         tls_size = struct.unpack_from("<Q", raw, 64 + 9 * 64 + 32)[0]
         exports, imports, private = expected[source]
         variables = {b"hpet_base": 0, b"hpet_frequency_hz": 8, b"hpet_ready": 16} if source == "hpet.c" else {}
-        strings = {"acpi.c": b"RSD PTR \0XSDT\0RSDT\0", "hpet.c": b"HPET\0"}.get(source, b"")
+        if source == "irq.c":
+            variables = {b"registrations": 0, b"registration_count": 256}
+        strings = {"acpi.c": b"RSD PTR \0XSDT\0RSDT\0", "hpet.c": b"HPET\0",
+                   "madt.c": b"APIC\0"}.get(source, b"")
         offsets = {0, 9, 14} if source == "acpi.c" else {0} if strings else set()
         calls = {(4, n) for n in imports | private}
+        if source == "madt.c":
+            calls.add((4, b"madt_locate"))
         data = {(2, n) for n in variables}
-        if (not code or literals != strings or bss != len(variables) * 8 or tls_size or
+        if (not code or literals != strings or bss != (max(variables.values(), default=-8) + 8) or tls_size or
                 symbols[:2] != [(b"", 0, 0, 0), (b"", 3, 2, 0)] or
                 len(symbols) != 2 + len(exports) + len(imports) + len(private) + len(variables) or
                 any(off >= len(code) for _, _, sec, off in symbols if sec == 1) or

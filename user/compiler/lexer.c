@@ -224,8 +224,11 @@ void need(long token) {
     if (!take(token)) diagnostic("unexpected token or missing delimiter");
 }
 
+long alias_type[4096];
+
 long type_start(void) {
-    return is_word("long") || is_word("int") || is_word("char") || is_word("void") ||
+    return (tok == 258 && alias_type[identifier]) ||
+        is_word("long") || is_word("int") || is_word("char") || is_word("void") ||
         is_word("const") || is_word("size_t") || is_word("unsigned") || is_word("struct") ||
         is_word("int64_t") || is_word("int32_t") || is_word("int16_t") || is_word("int8_t") ||
         is_word("uint64_t") || is_word("uint32_t") || is_word("uint16_t") || is_word("uint8_t") ||
@@ -236,7 +239,8 @@ long type_start(void) {
 long name_token(void) {
     if (tok != 258 || type_start() || is_word("return") || is_word("if") ||
         is_word("else") || is_word("while") || is_word("for") || is_word("break") ||
-        is_word("continue") || is_word("sizeof")) diagnostic("expected identifier");
+        is_word("continue") || is_word("switch") || is_word("case") || is_word("default") ||
+        is_word("typedef") || is_word("_Alignas") || is_word("sizeof")) diagnostic("expected identifier");
     long id = identifier;
     advance();
     return id;

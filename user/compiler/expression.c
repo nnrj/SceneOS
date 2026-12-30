@@ -10,12 +10,15 @@ long object_size(void) {
         long saved_pc = pc;
         long saved_fixes = fixes;
         long saved_literals = literal_size;
+        long saved_frame = frame;
         long t = expression(1);
+        if (array_bytes < 0) diagnostic("sizeof flexible array");
         if (array_bytes) size = array_bytes;
         else size = width(t < 0 ? -t : t);
         pc = saved_pc;
         fixes = saved_fixes;
         literal_size = saved_literals;
+        frame = saved_frame;
     }
     need(')');
     return size;
@@ -26,6 +29,7 @@ long update_value(long type, long op, long postfix) {
     push_value();
     long t = operand(type);
     long delta = 1;
+    if (callback(t)) diagnostic("invalid callback arithmetic");
     if (t >= 256) delta = width(t - 256);
     if (op == '-' * 257) delta = -delta;
     if (postfix) wide(0x89, 0xc2);
@@ -35,6 +39,27 @@ long update_value(long type, long op, long postfix) {
     if (postfix) wide(0x89, 0xd0);
     return t;
 }
+
+/* A struct expression carries its address. Assignment evaluates both
+ * operands before copying, even if the initializer reads the destination. */
+void assign_value(long to, long from) {
+    if (aggregate(to)) {
+        if (from != -to && from != to) diagnostic("incompatible struct assignment");
+        wide(0x89, 0xc6); /* mov rsi, rax */
+        emit(0x5f); /* pop rdi */
+        --stacked;
+        wide(0x89, 0xf8); /* mov rax, rdi */
+        emit(0xb9);
+        displacement(width(to));
+        pair(0xf3, 0xa4); /* rep movsb */
+        return;
+    }
+    long rhs = operand(from);
+    if (callback(to) && rhs != to && rhs >= 256) diagnostic("incompatible callback");
+    store_at(to);
+}
+
+void initialize_record(long t, long offset);
 
 long primary(void) {
     array_bytes = 0;
@@ -56,6 +81,13 @@ long primary(void) {
         if (type_start()) {
             long cast_to = parse_type();
             need(')');
+            if (aggregate(cast_to) && tok == '{') {
+                long offset = reserve_local(cast_to, 0);
+                initialize_record(cast_to, offset);
+                local_address(offset);
+                array_bytes = 0;
+                return -cast_to;
+            }
             long cast_from = expression(12);
             if (cast_to != 4) operand(cast_from);
             array_bytes = 0;
@@ -72,17 +104,17 @@ long primary(void) {
         return 7;
     }
     long id = name_token();
-    if (take('(')) {
+    long i = lookup(id);
+    if (!i && global_type[id] <= 0 && take('(')) {
         if (!strcmp(spelling[id], "__builtin_trap")) {
             need(')');
             pair(0x0f, 0x0b);
             return 4;
         }
-        long result = function_call(id);
+        long result = function_call(id, 0);
         array_bytes = 0;
         return result;
     }
-    long i = lookup(id);
     if (i) {
         local_address(local_slot[i]);
         if (local_array[i]) {
@@ -95,7 +127,12 @@ long primary(void) {
         constant(enum_value[id]);
         return 2;
     }
-    if (global_type[id] <= 0) diagnostic("unknown variable");
+    if (global_type[id] < 0) {
+        wide(0x8d, 5);
+        reference(3, id);
+        return callback_type(-global_type[id], arity[id], signature + 6 * id);
+    }
+    if (!global_type[id]) diagnostic("unknown variable");
     if (tls_value[id]) {
         /* mov rax, [fs:0] followed by add rax, symbol@tpoff */
         emit(0x64);
@@ -131,6 +168,7 @@ long unary(void) {
         }
         t = operand(t);
         if (op == '*') {
+            if (callback(t)) return t;
             if (t < 256 || t == 260) diagnostic("invalid dereference");
             return 256 - t;
         }
@@ -148,13 +186,18 @@ long unary(void) {
     }
     long result = primary();
     while (1) {
+        if (take('(')) {
+            result = function_call(0, operand(result));
+            array_bytes = 0;
+            continue;
+        }
         if (tok == '+' * 257 || tok == '-' * 257) {
             long operation = tok;
             advance();
             return update_value(result, operation, 1);
         }
         if (tok == '.' || tok == '-' + '>' * 256) {
-            long owner = -result;
+            long owner = aggregate(result) ? result : -result;
             if (tok != '.') owner = operand(result) - 256;
             if (!aggregate(owner)) diagnostic("struct expected");
             advance();
@@ -169,7 +212,7 @@ long unary(void) {
         }
         if (!take('[')) break;
         long pointer = operand(result);
-        if (pointer < 256) diagnostic("index requires pointer");
+        if (pointer < 256 || callback(pointer)) diagnostic("index requires pointer");
         push_value();
         if (operand(expression(1)) >= 256) diagnostic("integer index expected");
         need(']');
@@ -217,6 +260,7 @@ long binary(long op, long lhs, long rhs) {
         if (op == '>' + '=' * 256) compare_result(uns ? 0x93 : 0x9d);
         return 2;
     }
+    if (callback(lhs) || callback(rhs)) diagnostic("invalid callback arithmetic");
     if (op == '-' && lhs >= 256 && rhs >= 256) {
         if (lhs != rhs) diagnostic("incompatible pointer difference");
         long stride = width(lhs - 256);
@@ -293,15 +337,15 @@ long expression(long priority) {
         if (level == 1) {
             if (t >= 0) diagnostic("assignment requires an object");
             push_value();
-            if (op == '=') operand(expression(level));
+            if (op == '=') assign_value(-t, expression(level));
             else {
                 long lhs = operand(t);
                 push_value();
                 long right = operand(expression(level));
                 binary(op % (op > 65535 ? 65536 : 256), lhs, right);
+                store_at(-t);
             }
             t = -t;
-            store_at(t);
         } else if (level == 2 || level == 3) {
             operand(t);
             long skip = branch(level == 2);

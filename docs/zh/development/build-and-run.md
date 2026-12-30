@@ -370,12 +370,12 @@ Dev 使用无日志旧盘，Release 使用带日志新盘。只在首轮核验�
 `bin/scene-kernel-rebuilt.elf`，核对入口和 4 个装载段。第二轮用该内核和临时归档
 运行机内生成的 Shell 和编译器，从原始目录重建静态编译器、Shell、`mkinit` 及 7 个汇编目标。
 脚本还编译原版 `ranges.c`、`memory.c`、`utf8.c`、`framebuffer.c`、
-`acpi.c` 和 `hpet.c`，
-按 `/share/sdk/kernel.rsp` 链接内核。用同一批目标检查地址、内存复制、UTF-8
-、画面与 ACPI 表，另用 128 个输入核对链接结果，然后生成启动归档。
+`acpi.c`、`hpet.c`、`madt.c` 和 `irq.c`，按 `/share/sdk/kernel.rsp` 链接内核。
+用同一批目标检查地址、内存复制、UTF-8、画面、ACPI 表、中断路由与回调，
+另用 128 个输入核对链接结果，然后生成启动归档。
 串口保存在 `toolchain-second-boot.log`，盘保存在 `toolchain-second-boot.raw`。
 第三轮从核对过的 `bin/scene-kernel-native.elf` 和 `bin/initramfs-native.cpio`
-启动，检查 HPET 时钟、APIC 和 PCI ECAM，再测试 USB 键鼠与桌面，串口保存在 `serial.log`。手动体验可用
+启动，检查 HPET 时钟、APIC、PCI ECAM、中断注册和上线 CPU 数，再测试 USB 键鼠与桌面，串口保存在 `serial.log`。手动体验可用
 `python tools/scenectl.py run --kernel-sdk`，再在终端执行 `sh -e < /share/sdk/kernel.sh`
 和 [`mkinit /data/boot.cpi`](user-programs.md)，预先确保输出路径空闲。
 

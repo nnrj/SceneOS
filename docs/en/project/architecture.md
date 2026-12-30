@@ -193,9 +193,12 @@ The [native compiler](../development/native-compiler.md) produces objects, stati
 executables, PIEs and packages in a user process with SDK headers, ordinary VFS
 publication and `pkg` startup. Host and guest share the compiler entry and
 source tree. The guest preprocessor tracks file and line origins and
-distinguishes SDK declarations from private declarations. The compiler builds the firmware and device range checks
-against the original `boot.h` and builds the memory operations, UTF-8 codec,
-boot graphics, ACPI lookup and HPET register access. The [kernel linker](../../../user/compiler/kernel.c) reads an
+distinguishes SDK declarations from private declarations. The compiler builds
+the firmware and device range checks against the original `boot.h`. It also
+builds the memory operations, UTF-8 codec,
+boot graphics, ACPI lookup, HPET access, MADT routing and the IRQ registry.
+The registry calls device handlers built by Clang through function pointers.
+The [kernel linker](../../../user/compiler/kernel.c) reads an
 ordered list of these objects, guest assembly and the remaining host objects.
 It groups input snapshots in shared allocations and uses the same bytes in both
 passes to produce a static higher-half kernel.

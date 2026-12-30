@@ -107,9 +107,18 @@ includes and private declarations.
 It requires explicit includes and keeps unresolved functions as external symbols.
 Kernel linking uses no user runtime. A `_Bool` occupies one byte, stores 0 or 1 and
 returns in AL. Nonnegative enums use unsigned four-byte storage.
-A `struct __attribute__((packed))` definition places members at byte boundaries
-and uses byte alignment for the record. A nested ordinary record retains its
-size and internal offsets. AMD64 integer accesses may be unaligned.
+Members use natural alignment by default. A member `_Alignas` can raise the
+record alignment to 16 bytes. Stack slots and `.bss` preserve this alignment.
+A flexible array contributes padding for its starting offset but no elements.
+A `struct __attribute__((packed))` places fields at byte boundaries by default.
+Nested ordinary structures retain their size and internal offsets. AMD64
+integer accesses may be unaligned.
+
+Function pointers occupy eight bytes. Indirect calls use the same System V
+AMD64 argument registers and stack alignment as direct calls. Each of the 16
+[IRQ registry](../../../kernel/src/core/irq.c) entries holds a callback and its
+context, for 256 bytes in total. Record assignments copy the fixed-size object.
+Function arguments and results remain restricted to scalars and pointers.
 
 The separate [static kernel linker](../../../user/compiler/kernel.c) accepts
 up to 13 arguments after `cc -kernel OUTPUT`. Each is a file or an `@LIST`
