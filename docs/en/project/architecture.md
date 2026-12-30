@@ -191,7 +191,9 @@ code and RELRO before running constructors or calling the entry.
 
 The [native compiler](../development/native-compiler.md) produces objects, static
 executables, PIEs and packages in a user process with SDK headers, ordinary VFS
-publication and `pkg` startup. It compiles the firmware and device range checks
+publication and `pkg` startup. Host and guest share the compiler entry and
+source tree. The guest preprocessor tracks file and line origins and
+distinguishes SDK declarations from private declarations. The compiler builds the firmware and device range checks
 against the original `boot.h` and builds the memory operations, UTF-8 codec,
 boot graphics, ACPI lookup and HPET register access. The [kernel linker](../../../user/compiler/kernel.c) reads an
 ordered list of these objects, guest assembly and the remaining host objects.

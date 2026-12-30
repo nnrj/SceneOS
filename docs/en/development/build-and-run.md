@@ -452,7 +452,7 @@ Use `python tools/scenectl.py smoke --toolchain --timeout 420` for
 Host LLD relinks `bin/scene-kernel-rebuilt.elf` with all seven guest assembly objects.
 After verifying its entry and four load segments, the second boot runs this kernel
 with a guest-built shell and compiler from a temporary archive. It rebuilds the
-shell, `mkinit` and seven assembly objects, then compiles the original `ranges.c`,
+static compiler from the original tree, the shell, `mkinit` and seven assembly objects, then compiles the original `ranges.c`,
 `memory.c`, `utf8.c`, `framebuffer.c`, `acpi.c` and `hpet.c`. SceneOS links the kernel using
 `/share/sdk/kernel.rsp`, tests memory, ranges, UTF-8, graphics and ACPI with the same
 objects, verifies a separate 128-object link and packs the boot filesystem.

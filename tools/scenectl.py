@@ -1976,10 +1976,12 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             raise SceneCtlError("post-boot shell rebuild differs")
         if after.get("MKINIT.ELF") != programs["bin/mkinit"]:
             raise SceneCtlError("post-boot mkinit rebuild differs")
+        if after.get("CC.ELF") != programs["bin/cc"]:
+            raise SceneCtlError("post-boot static compiler rebuild differs")
         print("Rebuilt all seven kernel assembly objects byte for byte after reboot")
         print("Guest-built static compiler, shell and libc booted and ran over COM1")
-        print("Static shell and mkinit rebuilt byte for byte after reboot")
-        if (after.get("HOLD.ELF") != b"keep\n" or "BAD.ELF" in after or "BAD.CPI" in after or
+        print("Static compiler, shell and mkinit rebuilt byte for byte after reboot")
+        if (after.get("HOLD.ELF") != b"keep\n" or "BAD.ELF" in after or "BAD.CPI" in after or "BAD.SPK" in after or
                 any(k.endswith((".CCT", ".MKT")) for k in after)):
             raise SceneCtlError("failed kernel or archive build changed the disk or left staging files")
         tiny = initramfs_bytes({"bin/init": (build_directory / "bin" / "init.elf").read_bytes(),

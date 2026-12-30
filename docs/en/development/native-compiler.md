@@ -167,9 +167,8 @@ cc -c /share/sdk/src/kernel/hpet.c /data/hpet.o -ffreestanding
 This mode skips implicit user headers. Angle brackets first search
 `/share/sdk/kernel/include/` and then the public SDK. The script uses the
 original `scene/boot.h`, `scene/memory.h`, `scene/utf8.h`, `scene/framebuffer.h`,
-`scene/physical.h` and `scene/paging.h`. Quoted private headers like `"acpi.h"`
-and `"apic.h"` resolve only beside the immediate includer. Their names cannot
-contain separators or consecutive dots. They grant no user runtime imports.
+`scene/physical.h` and `scene/paging.h`. Quoted private headers such as
+`"acpi.h"` and `"apic.h"` follow the same relative path rules in both modes.
 The host packs the remaining
 adjacent Clang C objects into System V `ar` archives in CMake link order. The
 [native linker](../../../user/compiler/kernel.c) includes every member and
@@ -194,9 +193,15 @@ and absent from a default boot.
   the actual `scene.h` and `string.h` from `/share/sdk/include`. Include `errno.h`
   when needed. By default angle brackets search only this tree. Object macros, `#undef`,
   `#ifdef`, `#ifndef`, `#if defined(NAME)`, `#if !defined(NAME)`, `#else` and `#endif` work. Fixed-width integers, `uintptr_t`
-  and `size_t` are built in. Line numbers refer to the current input file.
-  Combined raw input including headers must be under 256 KiB and expanded
-  source may occupy at most 256 KiB.
+  and `size_t` are built in. C diagnostics use `cc path:line  reason`.
+  Each file may occupy up to 128 KiB. Combined raw input including headers
+  must be under 256 KiB and expanded source may occupy at most 256 KiB.
+- `#include "sub/local.h"` resolves relative to the file containing the directive.
+  Returning from an include restores the outer directory. Paths permit letters,
+  digits, underscores, dots and forward slashes in up to 96 bytes. Absolute
+  paths, empty components, a standalone dot or consecutive dots are rejected.
+  The nesting limit is 12 including the entry file. Private declarations grant
+  no runtime imports.
 - The compiler accepts `volatile`, `_Bool` and three macros from `<stdbool.h>`.
   `<stdint.h>` supplies `UINT32_MAX`, `UINT64_MAX` and `UINTPTR_MAX`.
   `UINT32_C` and `UINT64_C` accept one unsuffixed decimal or hexadecimal
@@ -229,8 +234,9 @@ and absent from a default boot.
 ## Bootstrap acceptance
 
 Host Clang builds the seed from [cc.c](../../../user/programs/cc.c). The boot
-archive concatenates the same compiler fragments in include order into
-`/share/cc.c`. The guest emits AMD64 instructions, PC-relative references,
+archive keeps that same entry at `/share/cc.c` with 11 original files in
+`/share/compiler/`. Both compilers follow its includes. The guest checks per-file
+and translation unit limits independently. The guest emits AMD64 instructions, PC-relative references,
 [ELF64 PIEs and packages](../api/runtime-linking.md) directly. This requires
 neither a compiler service nor writable executable mappings. The
 [package manager](packages.md) starts installed programs.
@@ -269,8 +275,10 @@ The entry point, four load headers and all loaded bytes must match the normal
 kernel, including Limine requests, permissions and zero-fill ranges. Boot that
 kernel with a fresh disk and a temporary archive containing the four checked
 guest-linked static programs. Over COM1, run the cross-file TLS program and
-pipelines, then rebuild the shell, `mkinit` and seven assembly objects with the rebuilt
-compiler. Both generations must match byte for byte. Run the kernel script
+pipelines, then rebuild the static compiler, shell, `mkinit` and seven assembly
+objects. Both generations must match byte for byte. Two inputs over 68 KiB
+each test nested includes and lookup of same-named files. Check paths and
+line numbers in diagnostics, private imports and invalid paths. Run the kernel script
 and check 12 rejected links covering truncated archives, missing entry,
 duplicate and missing symbols, section permissions, relocation types, symbol
 indices, spans, overlap, overflow and pre-existing output. Check that existing
@@ -295,7 +303,7 @@ the reference section directory fields and the bytes after the last load.
 Every remaining byte must match the guest output.
 
 The guest-built [`mkinit`](user-programs.md) reads the boot list, substituting
-the freshly built shell and archive utility. Check 20 rejection cases plus
+the freshly built compiler, shell and archive utility. Check 20 rejection cases plus
 an unsorted list, an empty file and replaced contents. The second boot also
 repacks the full SDK from a reverse-ordered list with 512 files, 256 implicit
 directories and 126-byte paths. `/data/full.cpi` must match that boot's

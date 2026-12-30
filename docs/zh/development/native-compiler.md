@@ -147,8 +147,7 @@ cc -c /share/sdk/src/kernel/hpet.c /data/hpet.o -ffreestanding
 该模式不预载用户态声明。尖括号先搜索 `/share/sdk/kernel/include/`，
 再搜索公共 SDK。脚本使用原版 `scene/boot.h`、`scene/memory.h`、
 `scene/utf8.h`、`scene/framebuffer.h`、`scene/physical.h` 和 `scene/paging.h`。
-双引号只读取当前包含文件的同目录私有头，例如 `"acpi.h"` 和 `"apic.h"`，
-不能带路径分隔符或连续的点。私有头不引入用户态运行库符号。
+双引号可读取私有头，例如 `"acpi.h"` 和 `"apic.h"`。下文的相对路径规则适用于两种编译模式。
 宿主只把剩余相邻的 Clang C 目标按 CMake 顺序收入 System V `ar` 归档。
 [机内链接器](../../../user/compiler/kernel.c)保留所有成员，第一轮记录节布局
 和全局定义，第二轮从同一批只读快照复制数据、解析重定位。它按
@@ -167,8 +166,11 @@ cc -c /share/sdk/src/kernel/hpet.c /data/hpet.o -ffreestanding
 - [预处理器](../../../user/compiler/preprocess.c)默认自动读取 `/share/sdk/include` 中实际的
   `scene.h` 和 `string.h`，按需包含 `errno.h`。默认尖括号只搜索该目录。
   支持对象宏、`#undef`、`#ifdef`、`#ifndef`、`#if defined(NAME)`、`#if !defined(NAME)`、`#else` 和 `#endif`。
-  固定宽度整数、`uintptr_t` 与 `size_t` 由编译器提供。诊断行号来自当前输入文件。
-  含头文件的原始输入总计小于 256 KiB，展开后至多 256 KiB。
+  固定宽度整数、`uintptr_t` 与 `size_t` 由编译器提供。C 诊断使用 `cc 路径:行号  原因`。
+  每个文件最多 128 KiB，含头文件的原始输入总计小于 256 KiB，展开后至多 256 KiB。
+- `#include "sub/local.h"` 从写有该指令的文件所在目录开始查找。嵌套包含返回后恢复外层目录。
+  路径最多 96 字节，允许字母、数字、下划线、点和正斜杠。拒绝绝对路径、空分量、
+  单独的 `.` 和连续两个点。含入口文件的嵌套深度最多为 12。私有头中的声明不提供运行库导入。
 - 支持 `volatile` 限定符、`_Bool` 和 `<stdbool.h>` 的三个宏。
   `<stdint.h>` 提供 `UINT32_MAX`、`UINT64_MAX` 和 `UINTPTR_MAX`。
   `UINT32_C` 和 `UINT64_C` 接收单个无后缀十进制或十六进制整数。
@@ -192,7 +194,8 @@ cc -c /share/sdk/src/kernel/hpet.c /data/hpet.o -ffreestanding
 ## 自举验收
 
 初代由宿主 Clang 编译 [cc.c](../../../user/programs/cc.c)。
-启动归档按同一包含顺序原样拼接编译器各部分到 `/share/cc.c`。
+启动归档保留同一入口 `/share/cc.c` 和 `/share/compiler/` 下的 11 个原始文件。
+宿主和机内都按入口中的包含顺序读取源码。单个文件的限制与整个翻译单元的限制分别检查。
 机内直接生成 AMD64 指令、PC 相对引用、[ELF64 PIE 和应用包](../api/runtime-linking.md)。
 没有运行期编译服务或可写可执行映射。应用经[包管理器](packages.md)启动。
 
@@ -220,8 +223,9 @@ Shell 的两个 C 库和[内存汇编例程](../../../common/arch/x86_64/memory.
 `bin/scene-kernel-rebuilt.elf`。必须与普通内核的入口、4 个装载段头和段内字节
 完全一致，含 Limine 请求、段权限及零填充范围。第二次启动使用此内核、
 含机内链接的四个静态程序的临时归档和全新数据盘。通过 COM1 运行跨文件 TLS
-程序和管道，使用机内编译器重建 Shell、`mkinit` 及全部 7 个汇编目标，宿主逐字节核对
-两轮结果。通过脚本生成内核。12 组错误或冲突链接覆盖截断归档、入口缺失、
+程序和管道，使用机内编译器重建静态编译器、Shell、`mkinit` 及全部 7 个汇编目标，
+宿主逐字节核对两轮结果。两份各超过 68 KiB 的输入验证嵌套包含和同名文件查找，
+另查错误文件名及行号、私有头导入限制和非法路径。通过脚本生成内核。12 组错误或冲突链接覆盖截断归档、入口缺失、
 符号冲突和缺失、错误节权限、重定位类型、索引、范围、重叠、溢出及已有文件。
 检查原文件内容保持不变，失败时没有新输出或残余暂存文件。
 
@@ -237,7 +241,7 @@ Shell 的两个 C 库和[内存汇编例程](../../../common/arch/x86_64/memory.
 节目录字段及最后一个装载段之后的内容，其他字节必须与机内产物完全一致。
 
 机内构建的 [`mkinit`](user-programs.md) 从清单读取启动文件，替换为刚生成的
-Shell 与打包工具。核对 20 组无效输入、乱序清单、空文件和替换后的实际内容。
+编译器、Shell 与打包工具。核对 20 组无效输入、乱序清单、空文件和替换后的实际内容。
 第二次启动还从反序清单重打包满容量 SDK，覆盖 512 个普通文件、256 个隐式目录
 和 126 字节路径。`/data/full.cpi` 必须逐字节还原第二次启动的原始归档。
 另用默认运行清单生成 `/data/boot.cpi`，不携带可选的内核编译输入和测试数据。

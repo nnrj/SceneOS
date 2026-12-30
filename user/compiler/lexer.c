@@ -1,5 +1,5 @@
-/* SceneOS native C compiler. This and the following fragments are also
- * installed, in order, as one translation unit for native recompilation.
+/* SceneOS native C compiler. The entry at /share/cc.c includes the
+ * original files from /share/compiler in one translation unit.
  * No generated assembler, host libraries or host callbacks. */
 
 char source[262146];
@@ -13,6 +13,8 @@ long number_value;
 long identifier;
 long token_start;
 long token_length;
+char *spelling[4096];
+long source_file;
 
 void diagnostic(char *reason) {
     char digits[20];
@@ -24,6 +26,10 @@ void diagnostic(char *reason) {
         n = n / 10;
     }
     write_all(2, "cc ", 3);
+    if (source_file) {
+        write_all(2, spelling[source_file], strlen(spelling[source_file]));
+        write_all(2, ":", 1);
+    }
     write_all(2, digits + end, (size_t)(20 - end));
     write_all(2, "  ", 2);
     write_all(2, reason, strlen(reason));
@@ -51,7 +57,6 @@ char names[131072];
 long names_size;
 long first_name[2048];
 long next_name[4096];
-char *spelling[4096];
 long name_count;
 long intern(char *s, long n) {
     long i = 0;
@@ -128,8 +133,11 @@ void advance(void) {
             cursor = cursor + 2;
         } else break;
     }
-    if (c) line_no = source_line[cursor];
-    else if (cursor) line_no = source_line[cursor - 1];
+    if (c || cursor) {
+        long location = source_line[c ? cursor : cursor - 1];
+        line_no = location & 262143;
+        source_file = location >> 18;
+    }
     tok = c;
     token_start = cursor;
     if (!c) return;

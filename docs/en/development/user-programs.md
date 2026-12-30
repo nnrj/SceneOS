@@ -17,6 +17,8 @@ It rejects truncation, missing trailers, duplicates, file/directory collisions,
 dot components, links and out-of-range records. Read the actual public header at
 `/share/sdk/include/scene/abi.h` and sources for the shell, six commands, `mkinit`,
 startup assembly, system call wrappers, string and memory libraries in `/share/sdk/src`.
+The compiler entry `/share/cc.c` includes the implementation files from
+`/share/compiler/` using their original relative paths.
 `--programs` checks unordered and conflicting entries, both capacity limits and
 failure rollback. `--files` checks relative paths, enumeration and read-only
 enforcement. Run `cat /share/sdk/include/scene/newc.h` to inspect the limits.

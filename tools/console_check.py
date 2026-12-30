@@ -139,10 +139,10 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
         check("pkg install /data/spans.spk\r", "spans 1")
         check("pkg run spans\r", "Kernel ranges, memory, UTF-8, framebuffer and ACPI verified")
 
-        def reject(line: str, reason: str) -> None:
+        def reject(line: str, reason: str, location: str = "") -> None:
             send((line + "\r").encode())
             response = until(b"/ $ ")
-            if not any(part.startswith(b"cc ") and part.endswith(b"  " + reason.encode())
+            if not any(part.startswith(b"cc " + location.encode()) and part.endswith(b"  " + reason.encode())
                        for part in response.splitlines()):
                 raise ValueError(f"COM1 missing kernel diagnostic {reason!r}, tail {response[-140:]!r}")
 
@@ -166,6 +166,20 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
             check(f"echo '{source}' > /data/reject.c\r", "")
             reject("cc -c /data/reject.c /data/bad.elf -ffreestanding", reason)
         print("Checked ranges, memory, UTF-8, framebuffer, ACPI and 17 freestanding diagnostics")
+        check("cc /share/demo/entry.c /data/demo.spk demo 1\r", "Compiled native package")
+        check("pkg install /data/demo.spk\r", "demo 1")
+        check("pkg run demo\r", "nested source verified")
+        reject("cc /share/demo/err.c /data/bad.spk demo 1", "unknown variable", "/share/demo/sub/error.h:2 ")
+        check("echo 'int private_api(void);' > /data/local.h\r", "")
+        check("echo '#include \"local.h\"' > /data/local.c\r", "")
+        check("echo 'int main(void){return private_api();}' >> /data/local.c\r", "")
+        reject("cc /data/local.c /data/bad.spk demo 1", "undefined function")
+        for path in ("../local.h", "./local.h", "a/../local.h", "a//local.h", "a/", "/data/local.h"):
+            check(f"echo '#include \"{path}\"' > /data/local.c\r", "")
+            reject("cc -c /data/local.c /data/bad.elf", "invalid include path")
+        check("echo '#include \"demo/sub/first.h\"' > /data/local.c\r", "")
+        reject("cc -c /data/local.c /data/bad.elf", "cannot open source or header")
+        print("Verified relative includes, file diagnostics and private header isolation")
         bad = kernel_command.replace("/data/kernel.elf", "/data/bad.elf")
         check("echo 'extern int unused;' > /data/empty.c\r", "")
         check("cc -c /data/empty.c /data/empty.o -ffreestanding\r", "Compiled relocatable ELF")
@@ -201,6 +215,9 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
         check("cc -a /share/sdk/src/runtime.asm /data/runtime.o\r", "Compiled relocatable ELF")
     check("cc -c /share/sdk/src/string.c /data/string.o\r", "Compiled relocatable ELF")
     if kernel_command is not None:
+        check("cc -c /share/cc.c /data/cc.o\r", "Compiled relocatable ELF")
+        check("cc -static /data/cc.elf /data/runtime.o /data/cc.o /data/libc.o /data/string.o "
+              "/data/mem.o /data/memory.o\r", "Linked static ELF")
         check("cc -c /share/sdk/src/sh.c /data/sh.o\r", "Compiled relocatable ELF")
         check("cc -static /data/sh.elf /data/runtime.o /data/sh.o /data/libc.o /data/string.o "
               "/data/mem.o /data/memory.o\r", "Linked static ELF")
@@ -220,7 +237,8 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
               "Created newc boot archive")
         print("Rejected 20 bad newc lists, input files or conflicting outputs")
         check("mkinit /data/full.cpi /share/full.lst\r", "Created newc boot archive")
-        check("mkinit /data/boot.cpi /share/sdk/boot.list bin/sh /data/sh.elf bin/mkinit /data/mkinit.elf\r",
+        check("mkinit /data/boot.cpi /share/sdk/boot.list bin/sh /data/sh.elf bin/mkinit /data/mkinit.elf "
+              "bin/cc /data/cc.elf\r",
               "Created newc boot archive")
     check("cc -c /share/sdk/src/echo.c /data/echo.o\r", "Compiled relocatable ELF")
     check("cc -o /data/greet.spk greet 1 /data/string.o /data/echo.o\r", "Compiled native package")

@@ -97,6 +97,12 @@ For kernel entry tables the assembler can also produce `.rela.rodata`. Each
 eight-byte `dq` uses `R_X86_64_64` with a zero addend and a code label in the
 same file.
 
+Quoted C includes resolve relative to the current source. Their declarations
+grant no runtime imports. Only public SDK system headers grant imports in
+hosted mode. Diagnostics report `path:line` in the original input.
+[Bootstrap tests](../development/native-compiler.md) cover nested relative
+includes and private declarations.
+
 `cc -c SOURCE OUTPUT.o -ffreestanding` emits an AMD64 relocatable ELF object.
 It requires explicit includes and keeps unresolved functions as external symbols.
 Kernel linking uses no user runtime. A `_Bool` occupies one byte, stores 0 or 1 and

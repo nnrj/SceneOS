@@ -17,7 +17,9 @@ long freestanding;
 
 void append_source(char c) {
     if (output_size >= 262144) diagnostic("expanded source too large");
-    source_line[output_size] = (int)line_no;
+    /* A file has at most 131072 physical lines. The upper 12 bits of
+     * the location hold its interned path, or zero for assembly. */
+    source_line[output_size] = (int)((source_file << 18) | line_no);
     system_source[output_size] = (char)from_header;
     source[output_size] = c;
     output_size = output_size + 1;
@@ -137,25 +139,29 @@ void target_macro(char *name, char *replacement) {
 
 long stdbool_seen;
 long stdint_seen;
-char *current_file;
 
 void include_file(long p, long end) {
-    long local_header = freestanding && p < end && raw[p] == '"';
+    long local_header = p < end && raw[p] == '"';
     if (p >= end || (!local_header && raw[p] != '<')) diagnostic("expected SDK include");
     long closer = local_header ? '"' : '>';
     long a = p + 1;
     p = a;
     while (p < end && raw[p] != closer) {
         char c = raw[p];
-        if (!(letter(c) || digit(c) || c == '.' || (!local_header && c == '/')) ||
-            (c == '.' && p + 1 < end && raw[p + 1] == '.')) diagnostic("invalid include path");
+        if (!(letter(c) || digit(c) || c == '.' || c == '/') ||
+            (c == '/' && (p == a || raw[p - 1] == '/')) ||
+            (c == '.' && p + 1 < end && raw[p + 1] == '.') ||
+            (c == '.' && (p == a || raw[p - 1] == '/') && (p + 1 == end ||
+                raw[p + 1] == '/' || raw[p + 1] == closer))) diagnostic("invalid include path");
         p = p + 1;
     }
     if (p == end || p == a || p - a > 96 || blanks(p + 1, end) != end) diagnostic("invalid include");
+    if (raw[p - 1] == '/') diagnostic("invalid include path");
     if (local_header) {
-        /* A quoted private header is a sibling of its immediate includer.
-         * It never grants imports, even for sources under /data. */
+        /* Resolve below the immediate includer. A private header cannot
+         * grant imports, even for sources under /data. */
         char sibling[SCENE_PATH_CAP];
+        char *current_file = spelling[source_file];
         long n = (long)strlen(current_file);
         while (n && current_file[n - 1] != '/') --n;
         if (n + p - a >= SCENE_PATH_CAP) diagnostic("long local header path");
@@ -291,8 +297,8 @@ void preprocess(char *path, long header) {
     long base = conditional_depth;
     long saved = line_no;
     long old_origin = from_header;
-    char *previous = current_file;
-    current_file = path;
+    long previous = source_file;
+    source_file = intern(path, (long)strlen(path));
     from_header = header;
     line_no = 1;
     header_depth = header_depth + 1;
@@ -315,7 +321,7 @@ void preprocess(char *path, long header) {
     if (conditional_depth != base) diagnostic("unterminated conditional");
     if (comment) diagnostic("unterminated comment");
     from_header = old_origin;
-    current_file = previous;
+    source_file = previous;
     header_depth = header_depth - 1;
     line_no = saved;
 }

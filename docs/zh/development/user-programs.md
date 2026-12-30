@@ -15,6 +15,7 @@ Get-Content build/dev/serial.log -Tail 10
 索引最多 512 个普通文件和 256 个隐式目录，拒绝截断、无尾标、重复名、
 文件与目录冲突、点路径、链接和越界项。访问 `/share/sdk/include/scene/abi.h`
 可读取实际公共头，`/share/sdk/src` 提供 Shell、六个命令、`mkinit`、启动汇编、系统调用封装、字符串与内存库的原始源码。
+`/share/cc.c` 是编译器入口，按原相对路径读取 `/share/compiler/` 下的实现文件。
 `--programs` 检查乱序、冲突、文件和目录各自的容量边界以及失败回滚。
 `--files` 检查相对路径、目录枚举与保护。可用 `cat /share/sdk/include/scene/newc.h` 查看上限。
 

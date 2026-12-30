@@ -30,11 +30,14 @@ KERNEL_C = {
 
 def sources() -> dict[str, bytes]:
     seed = (ROOT / "programs/cc.c").read_text(encoding="utf-8")
-    pieces = re.findall(r'^#include "\.\./compiler/([a-z0-9]+\.c)"$', seed, re.M)
-    if not pieces or set(pieces) != {p.name for p in (ROOT / "compiler").glob("*.c")}:
+    pieces = re.findall(r'^#include "compiler/([a-z0-9]+\.c)"$', seed, re.M)
+    available = {p.name for p in (ROOT / "compiler").glob("*.c")}
+    if not pieces or len(pieces) != len(available) or set(pieces) != available:
         raise ValueError("inconsistent native compiler sources")
-    code = b"\n".join((ROOT / "compiler" / fn).read_bytes() for fn in pieces)
-    result = {"share/cc.c": code, "share/primes.c": (ROOT / "examples/primes.c").read_bytes()}
+    result = {"share/cc.c": (ROOT / "programs/cc.c").read_bytes(),
+              "share/primes.c": (ROOT / "examples/primes.c").read_bytes()}
+    for piece in pieces:
+        result[f"share/compiler/{piece}"] = (ROOT / "compiler" / piece).read_bytes()
     for name in ("scene.h", "errno.h", "string.h"):
         result["share/sdk/include/" + name] = (ROOT / "include" / name).read_bytes()
     for name in ("scene/abi.h", "scene/memory.h", "scene/newc.h"):
@@ -447,6 +450,16 @@ def archive_lists() -> dict[str, bytes]:
     result = {f"share/reject{i}.lst": data for i, data in enumerate(invalid)}
     result["share/tiny.lst"] = b"share/new\r\nbin/init\nshare/empty"
     result["share/empty"] = b""
+    # Cross the single file limit with two independent includes. The
+    # nested include must resolve relative to its own parent.
+    result["share/demo/entry.c"] = (
+        b'#include "sub/first.h"\n#include "second.h"\n'
+        b'int main(void){return VALUE == 42 ? puts("nested source verified") : 1;}\n')
+    result["share/demo/sub/first.h"] = b" " * 70000 + b'\n#include "second.h"\n'
+    result["share/demo/sub/second.h"] = b"#define FIRST_VALUE 40\n"
+    result["share/demo/second.h"] = b" " * 70000 + b"\n#define VALUE (FIRST_VALUE + 2)\n"
+    result["share/demo/err.c"] = b'#include "sub/error.h"\nint main(void){return 0;}\n'
+    result["share/demo/sub/error.h"] = b"\nint wrong(void){return absent;}\n"
     return result
 
 
