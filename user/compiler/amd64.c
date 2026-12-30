@@ -112,6 +112,8 @@ long record_bytes[256];
 long record_used[256];
 long record_align[256];
 char flexible[256];
+char is_union[256];
+char anonymous_union[256];
 char memory_result[256];
 long bss_alignment;
 long field_count;
@@ -256,7 +258,9 @@ long base_type(void) {
             keyword("int");
             t = 6;
         }
-    } else if (keyword("struct")) {
+    } else if (is_word("struct") || is_word("union")) {
+        long overlay = is_word("union");
+        advance();
         long packed = keyword("__attribute__");
         if (packed) {
             need('(');
@@ -267,10 +271,12 @@ long base_type(void) {
         }
         long id = tok == '{' ? 0 : name_token();
         t = tag_type[id];
-        if (t && !aggregate(t)) diagnostic("conflicting tag");
+        if (t && (!aggregate(t) || is_union[t] != overlay)) diagnostic("conflicting tag");
         if (!t) {
             if (record_count >= 240) diagnostic("too many struct types");
             t = 16 + record_count++;
+            is_union[t] = (char)overlay;
+            anonymous_union[t] = (char)(overlay && !id);
             if (id) tag_type[id] = t;
         }
         if (tok == '{') layout_struct(t, packed);
@@ -335,7 +341,8 @@ long member(long t, long id) {
     return 0;
 }
 
-/* Anonymous unions share a base address, aligned for the largest member. */
+/* Union members share offset zero. An anonymous union promotes its
+ * fields into the enclosing record at the union's aligned offset. */
 long layout_depth;
 void layout_struct(long t, long packed) {
     layout_depth = layout_depth + 1;
@@ -343,33 +350,9 @@ void layout_struct(long t, long packed) {
     if (record_align[t]) diagnostic("struct already defined");
     record_align[t] = 1;
     long bytes = 0;
-    long group = 0;
-    long max_size = 0;
-    long group_align = 1;
     need('{');
-    while (1) {
-        if (take('}')) {
-            if (!group) break;
-            if (!max_size) diagnostic("empty union");
-            need(';');
-            bytes = aligned(bytes, group_align);
-            while (group <= field_count) {
-                if (field_owner[group] == t) field_offset[group] = bytes;
-                group = group + 1;
-            }
-            bytes = bytes + aligned(max_size, group_align);
-            group = 0;
-            continue;
-        }
-        if (flexible[t]) diagnostic("flexible array must be last");
-        if (keyword("union")) {
-            if (group) diagnostic("nested union");
-            need('{');
-            group = field_count + 1;
-            group_align = 1;
-            max_size = 0;
-            continue;
-        }
+    while (!take('}')) {
+        if (flexible[t] && !is_union[t]) diagnostic("flexible array must be last");
         long requested = 0;
         if (keyword("_Alignas")) {
             need('(');
@@ -377,7 +360,31 @@ void layout_struct(long t, long packed) {
             need(')');
             if (requested > 16 || (requested & (requested - 1))) diagnostic("invalid member alignment");
         }
+        long overlay = is_word("union");
         long shared = base_type();
+        if (overlay && take(';')) {
+            if (is_union[t] || !anonymous_union[shared] || flexible[shared]) diagnostic("invalid anonymous union");
+            long align = packed ? 1 : alignment_of(shared);
+            if (requested) {
+                if (requested < align) diagnostic("weakened member alignment");
+                align = requested;
+            }
+            if (align > record_align[t]) record_align[t] = align;
+            bytes = aligned(bytes, align);
+            long end = field_count;
+            for (long j = 1; j <= end; ++j) {
+                if (field_owner[j] != shared) continue;
+                if (field_count >= 4095 || member(t, field_name[j])) diagnostic("duplicate or excessive member");
+                long i = ++field_count;
+                field_owner[i] = t;
+                field_name[i] = field_name[j];
+                field_offset[i] = bytes;
+                field_type[i] = field_type[j];
+                field_array[i] = field_array[j];
+            }
+            bytes += width(shared);
+            continue;
+        }
         while (1) {
             long base = pointer_declarator(shared);
             long id = 0;
@@ -393,7 +400,10 @@ void layout_struct(long t, long packed) {
             field_type[i] = base;
             long size = width(base);
             long alignment = alignment_of(base);
-            if (aggregate(base) && flexible[base]) diagnostic("nested flexible array");
+            if (aggregate(base) && flexible[base]) {
+                if (!is_union[t] || field_array[i]) diagnostic("nested flexible array");
+                flexible[t] = 1;
+            }
             /* Preserve the inner record's size and field offsets. Only
              * its placement in this record becomes byte-aligned. */
             if (packed) alignment = 1;
@@ -402,15 +412,15 @@ void layout_struct(long t, long packed) {
                 alignment = requested;
             }
             if (field_array[i] < 0) {
-                if (group || !bytes || tok != ';') diagnostic("invalid flexible array");
+                if (is_union[t] || !bytes || tok != ';') diagnostic("invalid flexible array");
                 flexible[t] = 1;
                 size = 0;
             } else if (field_array[i]) size = size * field_array[i];
             if (size > 12582912) diagnostic("field too large");
             if (alignment > record_align[t]) record_align[t] = alignment;
-            if (group) {
-                if (alignment > group_align) group_align = alignment;
-                if (size > max_size) max_size = size;
+            if (is_union[t]) {
+                field_offset[i] = 0;
+                if (size > bytes) bytes = size;
             } else {
                 field_offset[i] = aligned(bytes, alignment);
                 bytes = field_offset[i] + size;
@@ -419,7 +429,7 @@ void layout_struct(long t, long packed) {
         }
         need(';');
     }
-    if (!bytes || bytes > 12582912 || group) diagnostic("invalid struct size");
+    if (!bytes || bytes > 12582912) diagnostic("invalid struct size");
     record_bytes[t] = aligned(bytes, record_align[t]);
     /* The supported field types have only INTEGER and MEMORY classes
      * in the AMD64 ABI. Misalignment propagates through nested records. */

@@ -138,8 +138,11 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
                   "Compiled relocatable ELF")
         check("cc -c /share/sdk/src/kernel/core/thread.c /data/thrsmp.o -ffreestanding -D SCENEOS_SMP_SELF_TEST\r",
               "Compiled relocatable ELF")
+        check("cc -c /share/sdk/src/kernel/core/block.c /data/blktest.o -ffreestanding -D SCENEOS_BLOCK_SELF_TEST\r",
+              "Compiled relocatable ELF")
         for source, output, macro in (("exceptions", "idtist", "SCENEOS_EXCEPTION_SELF_TEST"),
-                                      ("interrupts", "intspic", "SCENEOS_FORCE_PIC")):
+                                      ("interrupts", "intspic", "SCENEOS_FORCE_PIC"),
+                                      ("pci", "pcitest", "SCENEOS_PCI_SELF_TEST")):
             check(f"cc -c /share/sdk/src/kernel/arch/x86_64/{source}.c /data/{output}.o -ffreestanding -D {macro}\r",
                   "Compiled relocatable ELF")
         check("cc -c /share/sdk/src/kernel/spans.c /data/spans.o -ffreestanding\r", "Compiled relocatable ELF")
@@ -184,6 +187,14 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
             ("enum a { X=2147483647, Y };", "enum value out of range"),
             ("enum a { X }; int X;", "conflicting enumerator"),
             ("enum a { X }; struct a;", "conflicting tag"),
+            ("struct a { int x; }; union a;", "conflicting tag"),
+            ("union a { int x; int y[]; };", "invalid flexible array"),
+            ("union a { int x; long y; }; union a u={1,2};", "too many struct initializers"),
+            ("struct s{int n; int x[];};union u{struct s a;int y;};union u v[2];", "array of flexible records"),
+            ("struct a{int x;union{int y;long x;};};", "duplicate or excessive member"),
+            ("struct a{int x;};struct b{int x;};void f(struct a a,struct b b){a=1?a:b;}",
+             "incompatible conditional records"),
+            ("struct a{int x;};void f(struct a a){a=0?1:a;}", "incompatible conditional records"),
             ("enum a v;", "unknown enum"),
             ("int f(enum a { X } x);", "invalid enum definition"),
             ("long f(void){ return 0x10000000000000000UL; }", "integer overflow"),
@@ -247,6 +258,11 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
             ('void f(void){__asm__ volatile ("pause" : : : "cc");}', "unsupported asm clobber"),
             ('void f(int x){__asm__ volatile ("inb %1, %0" : "=a"(x) : "Nd"(12));}', "expected byte output"),
             ('void f(void){__asm__ volatile ("outb %0, %1" : : "a"(1), "r"(2));}', "expected port constraint"),
+            ('void f(int x){__asm__ volatile ("inw %1, %0":"=a"(x):"Nd"(2));}', "expected 16-bit output"),
+            ('void f(short x){__asm__ volatile ("inl %1, %0":"=a"(x):"Nd"(2));}', "expected 32-bit output"),
+            ('void f(int x){__asm__ volatile ("outw %0, %1"::"a"(x),"Nd"(2));}', "expected 16-bit input"),
+            ('void f(long x){__asm__ volatile ("outl %0, %1"::"a"(x),"Nd"(2));}', "expected 32-bit input"),
+            ('void f(int x){__asm__ volatile ("outl %0, %1"::"a"(x),"Nd"(2):"cc");}', "unsupported asm clobber"),
             ('void f(void){static const char s[2]="abc";}', "string initializer too long"),
             ('void f(int x){__asm__ volatile ("cpuid" : "=b"(x));}', "expected 32-bit output constraint"),
             ('void f(long x){__asm__ volatile ("cpuid":"+a"(x));}', "expected 32-bit output"),

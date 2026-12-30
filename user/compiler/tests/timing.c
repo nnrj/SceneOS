@@ -24,6 +24,42 @@ static const enum priority minimum[] = { LOW, HIGH, NORMAL, HIGH };
 
 struct flags { uint8_t before; bool ready; uint8_t after; };
 
+struct window { uint64_t base; uint16_t segment; uint8_t first, last; };
+struct header { uint32_t count; uint32_t entries[]; };
+union packet { struct header head; uint8_t bytes[32]; };
+struct tagged {
+    uint8_t tag;
+    union {
+        uint64_t word;
+        struct window span;
+    };
+    uint8_t tail;
+};
+_Static_assert(sizeof(union packet) == 32 && offsetof(union packet, bytes) == 0 &&
+    offsetof(struct tagged, word) == 8 && offsetof(struct tagged, span) == 8 &&
+    offsetof(struct tagged, tail) == 24 && sizeof(struct tagged) == 32, "union offsets");
+
+static struct window select_window(int take, struct window *windows, int *calls) {
+    return take ? windows[(*calls)++] : (struct window){.segment = 9};
+}
+
+static int check_windows(void) {
+    union packet packet = {0};
+    if (packet.head.count || packet.bytes[31]) return 39;
+    packet.head.count = 0x030201;
+    if (packet.bytes[0] != 1 || packet.bytes[2] != 3) return 40;
+    struct tagged entry = {.tag = 7, .span = {11, 12, 13, 14}, .tail = 15};
+    if (entry.word != 11 || entry.span.last != 14 || entry.tail != 15) return 41;
+    int calls = 0;
+    struct window result = select_window(0, &entry.span, &calls);
+    if (calls || result.segment != 9 || result.base || result.first || result.last) return 42;
+    result = select_window(1, &entry.span, &calls);
+    entry.word = 42;
+    if (calls != 1 || result.base != 11 || result.segment != 12 || result.first != 13 ||
+            result.last != 14 || entry.tag != 7 || entry.tail != 15) return 43;
+    return 0;
+}
+
 struct stack_set {
     uint8_t tag;
     _Alignas(16) uint8_t ist[4][32];
@@ -199,6 +235,7 @@ int main(void) {
     if (!error) error = check_bits();
     if (!error) error = check_workers();
     if (!error) error = check_stacks();
+    if (!error) error = check_windows();
     if (!error) error = check_math();
     if (!error) error = check_hardware();
     if (error) return error;

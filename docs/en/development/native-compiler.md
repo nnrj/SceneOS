@@ -148,8 +148,8 @@ for this build. With all listed output paths free, run
 and leaves `/data/kernel.elf` on disk. Boot files stay untouched. A failed
 command stops the script and leaves earlier successful objects in place.
 
-The script assembles seven objects, compiles 40 original C sources and runs
-`cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 56 ordered
+The script assembles seven objects, compiles 45 original C sources and runs
+`cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 60 ordered
 input paths with `cat /share/sdk/kernel.rsp`. The linker accepts a mix of direct
 paths and lists under the [input limits](../api/runtime-linking.md).
 To try the C steps individually on an empty disk, use these commands.
@@ -196,6 +196,11 @@ cc -c /share/sdk/src/kernel/arch/x86_64/exceptions.c /data/idt.o -ffreestanding
 cc -c /share/sdk/src/kernel/arch/x86_64/interrupts.c /data/ints.o -ffreestanding
 cc -c /share/sdk/src/kernel/arch/x86_64/descriptors.c /data/gdt.o -ffreestanding
 cc -c /share/sdk/src/kernel/arch/x86_64/apic.c /data/apic.o -ffreestanding
+cc -c /share/sdk/src/kernel/arch/x86_64/pci.c /data/pcicfg.o -ffreestanding
+cc -c /share/sdk/src/kernel/drivers/pci.c /data/pci.o -ffreestanding
+cc -c /share/sdk/src/kernel/drivers/pci_driver.c /data/pcidrv.o -ffreestanding
+cc -c /share/sdk/src/kernel/arch/x86_64/ata.c /data/ata.o -ffreestanding
+cc -c /share/sdk/src/kernel/core/block.c /data/block.o -ffreestanding
 ```
 
 This mode skips implicit user headers. Angle brackets first search
@@ -268,12 +273,15 @@ and absent from a default boot.
   prefix and postfix updates, compound assignments including `<<=` and `>>=`, short-circuit and conditional
   expressions are supported. Control flow includes `if/else`, `while`, `do/while`,
   `for`, `break`, `continue` and `return`. Named structures, nested members,
-  anonymous unions, `long long`, `_Alignof(type)` and
+  named and anonymous unions, `long long`, `_Alignof(type)` and
   `_Static_assert(constant expression, "message")` are available. Assertions
   and integer initializers use signed or unsigned 32/64-bit target arithmetic,
   shifts, bitwise operations, comparisons and logic. Unsigned arithmetic wraps.
   Signed overflow, negative or out-of-width shifts and zero divisors fail.
   Both logical operands must be valid. Bounds and enums retain the limits above.
+  Conditional expressions may select between two records of the same type.
+  A union can back a flexible header with a byte array, as in the
+  [MCFG test](../../../kernel/src/arch/x86_64/pci.c). A single `{0}` works for a nested first member.
 - File-scope `typedef` and function pointers support indirect calls through
   parameters, variables and record fields. Declare prototypes before use.
   Direct and indirect calls accept up to twelve explicit arguments. Fixed-size
@@ -295,9 +303,9 @@ and absent from a default boot.
   Byte arrays also accept strings. The compiler accepts anonymous structures
   and enums, comma-separated declarations, `static inline` and `static _Noreturn`
   functions, and comma-separated expressions in the iteration part of a `for` loop.
-- Freestanding code accepts `__asm__ volatile` for `pause`, `inb %1, %0` and
-  `outb %0, %1`. The accumulator constraints are `a` and `=a`. The `Nd`
-  port operand uses DX. It also supports the kernel's
+- Freestanding code accepts `__asm__ volatile` for `pause`, `inb/inw/inl` and
+  `outb/outw/outl`. The `Nd` port operand uses DX and the data operand uses
+  AL, AX or EAX. It also supports the kernel's
   [cpuid](../../../kernel/src/arch/x86_64/cpuid.h) and fenced
   [rdtsc](../../../kernel/src/arch/x86_64/tsc.c) templates, and
   [integer and boolean atomics](../api/runtime-linking.md).
@@ -412,8 +420,10 @@ compare failure writeback, add and subtract wraparound, atomic OR and bit scans
 at both widths. Check priority tables, clock corrections, saturation and timer rounding.
 Check sparse matrices, row pointers passed through callbacks, alignment and
 single evaluation of the `+a` output address.
-Verify 143 compiler diagnostics and eight list failures.
-Inspect symbols and relocations in all 40 C objects, firmware signatures, read-only
+Check union layout, evaluation of just the selected branch and the independence
+of the returned record.
+Verify 155 compiler diagnostics and eight list failures.
+Inspect symbols and relocations in all 45 C objects, firmware signatures, read-only
 TLS address and alignment, and zero-filled data. Later boots check monotonic progress,
 PCI ECAM, MADT discovery, IRQ registration and all requested CPUs online.
 For a second link mix multiple lists and direct paths, adding empty objects up
@@ -431,7 +441,7 @@ directories and 126-byte paths. `/data/full.cpi` must match that boot's
 archive exactly. The default runtime list omits optional kernel build inputs
 and test data from `/data/boot.cpi`. This runtime archive
 must match the independently generated host reference byte for byte.
-For boots three through nineteen, LLD links the guest C and assembly objects with
+For boots three through twenty-three, LLD links the guest C and assembly objects with
 the original kernel tests. Keep test files with the same basenames as production
 sources. Check reservations, bitmap placement, aligned allocation, fragmentation,
 exhaustion and recovery. Boot four checks shared kernel branches, rollback,
@@ -456,12 +466,18 @@ vector 3 on IST4. With the ordinary `idt.o`, check addresses, access and privile
 for a kernel page fault and a thread guard fault. Build `intspic.o` with
 `-D SCENEOS_FORCE_PIC` to check preemption and input wakeups with the PIC and PIT.
 Test periodic and one-shot delivery, draining and PIT recovery with eight CPU slots.
-Then check PCI MSI-X ownership and restoration, xHCI removal and restart.
-The host still compiles the PCI and xHCI drivers for these boots.
-Boots twenty through twenty-three reuse the guest's `bin/scene-kernel-native.elf` and
+Build `pcitest.o` with `-D SCENEOS_PCI_SELF_TEST` to enumerate via both ECAM and
+CF8/CFC. Check the functions and assigned BARs reported by QMP, then compare
+the complete inventories from both access paths line by line. Check MSI-X ownership and
+restoration, DMA rollback, xHCI removal and restart. Build `blktest.o` with
+`-D SCENEOS_BLOCK_SELF_TEST` for the ATA, virtio-blk and AHCI boots. Test queues,
+slow writes, cancellation, flushing and readback on disposable media and compare
+the entire disk. All three use guest-compiled block service code. The guest
+builds the ATA driver. The host still compiles virtio-blk and AHCI.
+Boots twenty-four through twenty-seven reuse the guest's `bin/scene-kernel-native.elf` and
 `bin/initramfs-native.cpio`. Remove the Q35 HPET and check the TSC frequency
 against the PIT measurement. Restore HPET and check for a stable clock.
 Both boots test COM1 IRQ4 input, pipes and shell respawn. Then exercise
 windows, Terminal, pinyin and Chinese FAT32 paths with PS/2 and USB input
-separately. The remaining 32 kernel C objects, some programs and the outer
+separately. The remaining 27 kernel C objects, some programs and the outer
 boot media still require host tools.

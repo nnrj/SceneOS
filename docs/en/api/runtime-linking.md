@@ -126,6 +126,10 @@ Two-dimensional arrays store consecutive rows with the natural alignment of
 their elements. Parameters retain the inner bound and pass a single row pointer.
 Direct calls, indirect calls and assignments check row types. One subscript selects
 the row and the next selects the element.
+Union members start at offset zero. The union size rounds up to the strictest
+member alignment. An anonymous union in a structure exposes its member names
+at one shared offset. A conditional expression selects the address of the live
+record. Assignments, arguments and returns keep their normal copy semantics.
 A `struct __attribute__((packed))` places fields at byte boundaries by default.
 Nested ordinary structures retain their size and internal offsets. AMD64
 integer accesses may be unaligned.
@@ -171,6 +175,12 @@ The other form takes explicit `a` and `c` inputs. With `rdmsr`, the `c` input se
 the register and `=a` and `=d` receive the low and high 32 bits. The `wrmsr`
 inputs `c`, `a` and `d` supply the index and both halves in order. It requires a
 `"memory"` clobber. Both MSR instructions require kernel privilege.
+[ATA](../../../kernel/src/arch/x86_64/ata.c) transfers sectors through a 16-bit data port.
+[PCI](../../../kernel/src/arch/x86_64/pci.c) saves and restores its selector with
+32-bit access and writes 16-bit control fields. Input requires an `=a` lvalue,
+output uses `a` and both take an `Nd` port. The `inw` and `outw` forms emit
+`66 ed` and `66 ef`. The `inl` and `outl` forms emit `ed` and `ef`. Port
+templates accept an optional `"memory"` clobber.
 The [page table code](../../../kernel/src/arch/x86_64/paging.c) uses
 `mov %%cr3, %0` with `=r` and a 64-bit integer lvalue. Both `mov %0, %%cr3`
 and `invlpg (%0)` require a 64-bit `r` input and a `"memory"` clobber.

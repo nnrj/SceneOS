@@ -506,6 +506,14 @@ void descend(void) {
     if (depth > 56) diagnostic("nesting limit");
 }
 
+/* An aggregate result is already represented by its address. Select
+ * the address from the live branch and expose it as a non-lvalue. */
+long conditional_value(long t) {
+    if (aggregate(-t)) return -t;
+    if (aggregate(t)) return t;
+    return operand(t);
+}
+
 /* Pratt parser with lazy conversion of lvalues. The right side of
  * assignment may itself be an assignment. Only one arm of && or ||
  * executes when the left operand determines the result. */
@@ -516,15 +524,20 @@ long expression(long priority) {
         if (take('?')) {
             operand(t);
             long alternate = branch(0);
-            long yes = operand(expression(1));
+            long yes = conditional_value(expression(1));
             need(':');
             long finish = jump();
             bind(alternate, pc);
-            long no = operand(expression(2));
+            long no = conditional_value(expression(2));
             bind(finish, pc);
             array_bytes = 0;
-            t = common_type(yes, no);
-            narrow(t);
+            if (aggregate(yes) || aggregate(no)) {
+                if (yes != no) diagnostic("incompatible conditional records");
+                t = yes;
+            } else {
+                t = common_type(yes, no);
+                narrow(t);
+            }
             continue;
         }
         long op = tok;

@@ -108,6 +108,21 @@ void initialize_record(long t, long offset, char *image) {
     descend();
     need('{');
     zero_initializer(offset, width(t), image);
+    /* A single zero initializes even a nested first member, including
+     * the header of a union backed by a larger byte array. */
+    if (tok == 256 && !number_value) {
+        long start = token_start;
+        long literals = literal_size;
+        advance();
+        take(',');
+        if (take('}')) {
+            --depth;
+            return;
+        }
+        literal_size = literals;
+        cursor = start;
+        advance();
+    }
     long item = 1;
     long nested = 0;
     while (!take('}')) {
@@ -652,6 +667,50 @@ void page_control(long invalidate) {
     }
 }
 
+/* IN and OUT always use DX. The operand-size prefix selects AX
+ * instead of EAX for the word forms used by ATA and PCI. */
+void port_transfer(long input, long bytes) {
+    need(':');
+    long t = 0;
+    if (input) {
+        if (!asm_string("=a")) diagnostic("expected accumulator output");
+        need('(');
+        t = -expression(1);
+        if (bytes == 1 && t != 5 && t != 1) diagnostic("expected byte output");
+        if (bytes == 2 && t != 8 && t != 9) diagnostic("expected 16-bit output");
+        if (bytes == 4 && t != 2 && t != 6) diagnostic("expected 32-bit output");
+        need(')');
+        push_value();
+        need(':');
+    } else {
+        need(':');
+        if (!asm_string("a")) diagnostic("expected accumulator input");
+        need('(');
+        t = operand(expression(1));
+        if (bytes == 1 && t >= 256) diagnostic("expected byte input");
+        if (bytes == 2 && t != 8 && t != 9) diagnostic("expected 16-bit input");
+        if (bytes == 4 && t != 2 && t != 6) diagnostic("expected 32-bit input");
+        need(')');
+        push_value();
+        need(',');
+    }
+    if (!asm_string("Nd")) diagnostic("expected port constraint");
+    need('(');
+    if (operand(expression(1)) >= 256) diagnostic("expected port number");
+    need(')');
+    if (take(':') && !asm_string("memory")) diagnostic("unsupported asm clobber");
+    wide(0x89, 0xc2); /* mov rdx, rax */
+    if (!input) {
+        emit(0x58);
+        --stacked;
+    }
+    if (bytes == 2) emit(0x66);
+    if (input) {
+        emit(bytes == 1 ? 0xec : 0xed);
+        store_at(t);
+    } else emit(bytes == 1 ? 0xee : 0xef);
+}
+
 void inline_statement(void) {
     if (!freestanding || !keyword("volatile")) diagnostic("expected freestanding volatile asm");
     need('(');
@@ -685,43 +744,13 @@ void inline_statement(void) {
             if (!asm_string("memory")) diagnostic("unsupported asm clobber");
         }
         pair(0xf3, 0x90);
-    } else {
-        long input_op = asm_string("inb %1, %0");
-        if (!input_op && !asm_string("outb %0, %1")) diagnostic("unsupported inline assembly");
-        need(':');
-        long output_type = 0;
-        if (input_op) {
-            if (!asm_string("=a")) diagnostic("expected accumulator output");
-            need('(');
-            output_type = expression(1);
-            if (output_type != -5 && output_type != -1) diagnostic("expected byte output");
-            need(')');
-            push_value();
-            need(':');
-        } else {
-            need(':');
-            if (!asm_string("a")) diagnostic("expected accumulator input");
-            need('(');
-            if (operand(expression(1)) >= 256) diagnostic("expected byte input");
-            need(')');
-            push_value();
-            need(',');
-        }
-        if (!asm_string("Nd")) diagnostic("expected port constraint");
-        need('(');
-        if (operand(expression(1)) >= 256) diagnostic("expected port number");
-        need(')');
-        if (take(':') && !asm_string("memory")) diagnostic("unsupported asm clobber");
-        wide(0x89, 0xc2); /* mov rdx, rax */
-        if (input_op) {
-            emit(0xec); /* in al, dx */
-            store_at(-output_type);
-        } else {
-            emit(0x58);
-            --stacked;
-            emit(0xee); /* out dx, al */
-        }
-    }
+    } else if (asm_string("inb %1, %0")) port_transfer(1, 1);
+    else if (asm_string("inw %1, %0")) port_transfer(1, 2);
+    else if (asm_string("inl %1, %0")) port_transfer(1, 4);
+    else if (asm_string("outb %0, %1")) port_transfer(0, 1);
+    else if (asm_string("outw %0, %1")) port_transfer(0, 2);
+    else if (asm_string("outl %0, %1")) port_transfer(0, 4);
+    else diagnostic("unsupported inline assembly");
     need(')');
     need(';');
 }

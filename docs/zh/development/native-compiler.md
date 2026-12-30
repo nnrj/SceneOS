@@ -130,9 +130,9 @@ cc -static /data/sh.elf /data/start.o /data/shell.o /data/libc.o /data/strings.o
 成功时终端打印 `Linked SceneOS kernel ELF`。产物是 `/data/kernel.elf`，
 不会改写当前启动文件。任一命令失败都会停止，已成功写出的目标文件保留。
 
-脚本汇编 7 个目标，直接编译 40 份原始 C 源码，最后执行
+脚本汇编 7 个目标，直接编译 45 份原始 C 源码，最后执行
 `cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`。可用 `cat /share/sdk/kernel.rsp`
-查看 56 个有序输入路径。直接文件名和清单可以混用，详见[链接限制](../api/runtime-linking.md)。
+查看 60 个有序输入路径。直接文件名和清单可以混用，详见[链接限制](../api/runtime-linking.md)。
 在空盘上单独试编 C 源码可用以下命令。再次运行完整脚本前需腾出这些输出路径。
 
 ```text
@@ -176,6 +176,11 @@ cc -c /share/sdk/src/kernel/arch/x86_64/exceptions.c /data/idt.o -ffreestanding
 cc -c /share/sdk/src/kernel/arch/x86_64/interrupts.c /data/ints.o -ffreestanding
 cc -c /share/sdk/src/kernel/arch/x86_64/descriptors.c /data/gdt.o -ffreestanding
 cc -c /share/sdk/src/kernel/arch/x86_64/apic.c /data/apic.o -ffreestanding
+cc -c /share/sdk/src/kernel/arch/x86_64/pci.c /data/pcicfg.o -ffreestanding
+cc -c /share/sdk/src/kernel/drivers/pci.c /data/pci.o -ffreestanding
+cc -c /share/sdk/src/kernel/drivers/pci_driver.c /data/pcidrv.o -ffreestanding
+cc -c /share/sdk/src/kernel/arch/x86_64/ata.c /data/ata.o -ffreestanding
+cc -c /share/sdk/src/kernel/core/block.c /data/block.o -ffreestanding
 ```
 
 该模式不预载用户态声明。尖括号先搜索 `/share/sdk/kernel/include/`，
@@ -228,11 +233,13 @@ cc -c /share/sdk/src/kernel/arch/x86_64/apic.c /data/apic.o -ffreestanding
 - 整数有 8、16、32 和 64 位，支持有符号和无符号运算、十进制、八进制与十六进制、
   字符与字符串、同类型指针相减、类型转换、`sizeof(类型或表达式)`、前后缀增减、复合赋值（含 `<<=`、`>>=`）、
   短路和条件表达式。支持 `if/else`、`while`、`do/while`、`for`、`break`、
-  `continue` 和 `return`。支持具名结构、嵌套成员、匿名联合、`long long`、
+  `continue` 和 `return`。支持具名结构、嵌套成员、具名和匿名联合、`long long`、
   `_Alignof(类型)` 和 `_Static_assert(常量表达式, "说明")`。断言和整数初值按目标平台的
   32/64 位有符号或无符号类型计算，支持算术、移位、按位、比较和逻辑运算。
   无符号运算按位宽回绕。拒绝有符号溢出、超出位宽的移位、负移位量及零除数。
   逻辑运算的两侧均须有效。数组长度和枚举仍使用前述范围。
+  条件表达式可在两个同类型结构或联合之间选择。联合可用字节数组为带柔性数组的表头提供存储，
+  例如 [MCFG 测试](../../../kernel/src/arch/x86_64/pci.c)。单独的 `{0}` 支持嵌套的首成员。
 - 支持文件级 `typedef`、函数指针声明和间接调用，覆盖以参数、变量和结构成员保存的回调。
   直接和间接调用最多十二个显式参数。固定布局结构支持[按值传入和返回](../api/runtime-linking.md)。
   超出寄存器容量的结构整体放在栈上。含柔性数组的结构请通过指针传递。调用前先声明原型。
@@ -245,8 +252,8 @@ cc -c /share/sdk/src/kernel/arch/x86_64/apic.c /data/apic.o -ffreestanding
 - 局部和文件级数组支持从花括号推断长度。块内 `static const` 整数和枚举数组
   按元素对齐存入只读区，字节数组还可用字符串初始化。支持匿名结构、匿名枚举、
   逗号分隔的声明、`static inline` 和 `static _Noreturn` 函数。`for` 的迭代部分可写多个逗号分隔的表达式。
-- 独立编译模式接受 `__asm__ volatile` 中的 `pause`、`inb %1, %0` 和 `outb %0, %1`。
-  输入输出用 `a` 或 `=a` 约束，`Nd` 端口使用 DX。另支持内核使用的
+- 独立编译模式接受 `__asm__ volatile` 中的 `pause`、`inb/inw/inl` 和 `outb/outw/outl`。
+  端口约束 `Nd` 使用 DX，数据使用 AL、AX 或 EAX。另支持内核使用的
   [cpuid](../../../kernel/src/arch/x86_64/cpuid.h) 和带前后屏障的
   [rdtsc](../../../kernel/src/arch/x86_64/tsc.c) 模板及[整数与布尔原子操作](../api/runtime-linking.md)。
   [描述符表](../../../kernel/src/arch/x86_64/descriptors.c)用二维数组分配辅助 CPU 栈和每核四个 IST。
@@ -326,7 +333,8 @@ Shell 的两个 C 库和[内存汇编例程](../../../common/arch/x86_64/memory.
 单字节布尔交换与相邻字节、32/64 位整数原子操作、比较失败回写、加减回绕、原子按位或、
 两种位宽的首尾零位计数、调度优先级表、时间校正、换算饱和和本地定时器舍入。
 另验稀疏二维数组、回调参数、行地址、对齐和 `+a` 输出地址仅求值一次。
-检查 143 个编译错误和 8 组错误清单。宿主核对 40 个 C 目标的符号、重定位、
+验证联合布局、条件表达式仅执行选中分支、结构返回后的独立性。
+检查 155 个编译错误和 8 组错误清单。宿主核对 45 个 C 目标的符号、重定位、
 固件签名、只读 TLS 地址常量及其对齐和零填充区。后续启动检查单调时钟推进、
 PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和多份清单，加空目标至 128 个，
 保留空节引入的对齐填充。两种输入顺序都按各自的完整清单验收。
@@ -339,7 +347,7 @@ PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和�
 和 126 字节路径。`/data/full.cpi` 必须逐字节还原第二次启动的原始归档。
 另用默认运行清单生成 `/data/boot.cpi`，不携带可选的内核编译输入和测试数据。
 完整 newc 归档须与宿主独立生成的参照逐字节一致。
-第三至十九次启动由 LLD 用机内目标链接内核测试代码，保留同名的测试源文件。
+第三至二十三次启动由 LLD 用机内目标链接内核测试代码，保留同名的测试源文件。
 先检查物理页保留、位图选址、对齐连续分配、碎片、耗尽与回收。第四次检查私有页表创建、
 共享分支同步、失败回滚、跨页复制和抢占。地址空间及程序测试各自用机内编译器重新编译
 `paging.c`，分别指定 `-D SCENEOS_SPACE_SELF_TEST` 和 `-D SCENEOS_PROGRAM_SELF_TEST`。
@@ -354,10 +362,15 @@ PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和�
 断点测试使用 `-D SCENEOS_EXCEPTION_SELF_TEST` 构建 `idtist.o`，检查向量 3 切换到 IST4。
 用普通 `idt.o` 验证内核缺页和线程保护页写入的故障地址、访问类型和权限。
 另用 `-D SCENEOS_FORCE_PIC` 构建 `intspic.o`，检查 PIC 与 PIT 下的抢占和输入唤醒。
-用八个 CPU 槽位检查本地定时器的周期、单次触发、排空与 PIT 恢复。再检查 PCI MSI-X 的占用和恢复，
-以及 xHCI 设备移除和重启。PCI 和 xHCI 驱动本轮仍由宿主编译。
-第二十至二十三次启动直接使用机内
+用八个 CPU 槽位检查本地定时器的周期、单次触发、排空与 PIT 恢复。
+用 `-D SCENEOS_PCI_SELF_TEST` 构建 `pcitest.o`，经 ECAM 和 CF8/CFC 分别枚举设备，
+核对 QMP 报告的功能与已分配 BAR，另逐行比对两条路径下的全部功能和 BAR 记录。
+检查 MSI-X 的占用和恢复、DMA 回滚、xHCI 移除和重启。
+用 `-D SCENEOS_BLOCK_SELF_TEST` 构建 `blktest.o`，在独立临时盘上检查 ATA、virtio-blk、
+AHCI 的排队、慢写、取消、刷盘和回读，核对整个磁盘内容。后三轮共用机内块服务代码，
+其中 ATA 驱动由机内编译，virtio-blk 和 AHCI 驱动仍由宿主编译。
+第二十四至二十七次启动直接使用机内
 `bin/scene-kernel-native.elf` 和 `bin/initramfs-native.cpio`。先移除 Q35 的 HPET，
 核对 TSC 频率与 PIT 实测值一致，再恢复 HPET。两次均检查 COM1 IRQ4 输入、管道和
 Shell 重启。最后分别用 PS/2 和 USB 键鼠验收窗口、终端、拼音和 FAT32 中文路径。
-其余 32 个内核 C 目标、部分程序和外层介质仍需宿主。
+其余 27 个内核 C 目标、部分程序和外层介质仍需宿主。

@@ -178,6 +178,12 @@ MADT 拓扑和 IRQ 注册表。机内编译的 PIT、COM1、PS/2 控制器、键
 104 字节 TSS、32 KiB 内核栈和四个 16 KiB 的 IST 栈。辅助 CPU 另有独立的 32 KiB 启动栈。
 [APIC 驱动](../../../kernel/src/arch/x86_64/apic.c)读取 IA32_APIC_BASE，对照 MADT 选择控制器，
 配置本地定时器、IOAPIC 路由和处理器间中断。
+自举按完整的源文件路径区分[PCI 配置](../../../kernel/src/arch/x86_64/pci.c)、
+[设备枚举](../../../kernel/src/drivers/pci.c)和[测试](../../../kernel/src/tests/pci.c)。
+前两者与[设备资源管理](../../../kernel/src/drivers/pci_driver.c)均由机内编译器生成。
+枚举代码导出 `pci_boot`，供驱动层校验 MMIO 与 DMA 范围。
+[块服务](../../../kernel/src/core/block.c)通过设备回调驱动机内编译的
+[ATA](../../../kernel/src/arch/x86_64/ata.c) 和宿主编译的 virtio-blk、AHCI。
 [内核链接器](../../../user/compiler/kernel.c)按清单读取这些目标和其余宿主 C 目标，
 合并分配输入快照的存储空间，再从同一份快照完成两轮链接，
 按现有布局生成高地址静态内核。自举回归核对宿主 LLD 结果后才把机内产物交给 Limine。

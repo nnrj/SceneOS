@@ -1792,6 +1792,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "User process lifecycle: verified",
         )
     if arguments.pci:
+        expected += ("PCI config: CF8/CFC" if arguments.pci_ports else "PCI ECAM windows: 1",)
         if not arguments.pic:
             expected += ("PCI MSI-X ownership and restoration: verified",)
         expected += ("ACPI ranges, MCFG, device pages and PCI layouts: verified",
@@ -2036,12 +2037,18 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         # require a fresh LLD link with the original CMake test harnesses.
         for label in ("physical", "address-space", "heap", "threads", "thread-preempt",
                       "thread-idle", "smp", "process", "programs", "thread-wait", "text-input",
-                      "exception", "page-fault", "thread-guard", "pic", "lapic-timer", "pci"):
-            flags = ["--pic", "--thread-preempt"] if label == "pic" else ["--" + label]
+                      "exception", "page-fault", "thread-guard", "pic", "lapic-timer",
+                      "pci", "pci-ports", "block-ata", "block-virtio", "block-ahci"):
+            # Several boots share one instrumented object. Keep all other
+            # production units, including the PCI bus driver, unchanged.
+            test = label.partition("-")[0] if label.startswith(("block-", "pci-")) else label
+            flags = ["--pic", "--thread-preempt"] if test == "pic" else ["--" + test]
+            minimum = 4 if label in ("smp", "block-ata") else 2 if test in ("pci", "block") else 1
             stress = parser().parse_args(["smoke", "--preset", arguments.preset, *flags,
-                                          "--cpus", str(max(4, arguments.cpus) if label == "smp" else arguments.cpus),
-                                          "--timeout", str(arguments.timeout)])
-            stress.disk = arguments.disk
+                                          "--cpus", str(max(arguments.cpus, minimum)), "--timeout", str(arguments.timeout)])
+            stress.pci_ports = label == "pci-ports"
+            stress.disk = label.removeprefix("block-") if stress.block else arguments.disk
+            stress.slow_disk = stress.block
             stress.lapic_scheduler = label == "smp" or (arguments.lapic_scheduler and not stress.lapic_timer)
             if stress.lapic_timer:
                 # Keep offline MADT entries while exercising delivery, drain and PIT recovery.
@@ -2053,14 +2060,16 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             stress.kernel_asm = units
             stress.relinker = linker
             # Match the guest C configuration to the selected CMake test.
-            stress.kernel_c = (toolchain_check.kernel_c_objects(after, test=label)
-                               if label in toolchain_check.TEST_OBJECTS else native_c)
+            stress.kernel_c = (toolchain_check.kernel_c_objects(after, test=test)
+                               if test in toolchain_check.TEST_OBJECTS else native_c)
             stress.native_tests = True
             # The program test adds /bin/lifecycle to the boot filesystem.
             if not stress.programs:
                 stress.guest_archive = after["BOOT.CPI"]
             command_smoke(stress)
             shutil.copy2(serial_log, build_directory / f"toolchain-{label}-boot.log")
+            if label == "pci-ports":
+                pci_check.compare_access_paths(build_directory / "toolchain-pci-boot.log", serial_log)
         # Reuse the exact same guest outputs with fresh disks. The USB boot
         # disables i8042, so it cannot cover the PS/2 or COM1 receive paths.
         # Remove the HPET device on the first COM1 boot to test runtime fallback

@@ -91,6 +91,20 @@ def compare(log: str, buses: list[dict]) -> None:
     print(f"QMP verified {len(seen)} PCI functions and {len(checked)} decoded BARs")
 
 
+def compare_access_paths(ecam: Path, ports: Path) -> None:
+    """Compare the complete enumeration, including BARs omitted by query-pci."""
+    def inventory(path: Path, marker: str) -> list[str]:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        if marker not in lines:
+            raise ValueError(f"missing {marker} in {path}")
+        return [line for line in lines if line.startswith(("BDF ", "BAR "))]
+
+    entries = inventory(ecam, "PCI ECAM windows: 1")
+    if not entries or entries != inventory(ports, "PCI config: CF8/CFC"):
+        raise ValueError("PCI enumeration differs between ECAM and CF8/CFC")
+    print(f"ECAM and CF8/CFC agree on all {len(entries)} function and BAR records")
+
+
 def verify(command: list[str], serial: Path, timeout: int) -> None:
     deadline = time.monotonic() + timeout
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as guest:

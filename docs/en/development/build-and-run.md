@@ -457,13 +457,13 @@ static compiler from the original tree, the shell, `mkinit` and seven assembly o
 PS/2 controller, protocols and input drivers, COM1, PIT, log, console, TSC,
 monotonic clock, local timer, timer queue, memory guard, physical page allocator, x86-64 page tables, slab allocator, kernel
 heap, input queue, text translation, archive index, ELF loader, private memory regions,
-SMP startup, parallel dispatch, thread scheduling, context initialization, exception and interrupt dispatch, GDT and TSS setup and APIC control.
-These 40 C objects go into the kernel via
+SMP startup, parallel dispatch, thread scheduling, context initialization, exception and interrupt dispatch, GDT and TSS setup, APIC control, PCI configuration and enumeration, device resource management, ATA and the block service.
+These 45 C objects go into the kernel via
 `/share/sdk/kernel.rsp`. Tests cover memory, ranges, UTF-8, graphics, ACPI,
 interrupts, input, timing, atomics, structure arguments and returns in both directions with
 Clang. A separate 128-object link precedes boot filesystem packaging.
 Inspect `toolchain-second-boot.log` and `toolchain-second-boot.raw`.
-For boots three through nineteen, LLD combines the 40 guest C objects and seven
+For boots three through twenty-three, LLD combines the 45 guest C objects and seven
 assembly objects from boot two with the kernel tests.
 Check reservations, contiguous allocation, fragmentation, exhaustion and recovery
 in `toolchain-physical-boot.log`. Inspect `toolchain-address-space-boot.log`
@@ -496,8 +496,14 @@ and `toolchain-text-input-boot.log`.
 and keyboard IRQ wakeups.
 Inspect `toolchain-lapic-timer-boot.log` for eight MADT slots, the enabled CPU count,
 one-shot and periodic delivery, pending interrupt drain and PIT recovery.
-Check MSI-X ownership and restoration, xHCI removal and restart in `toolchain-pci-boot.log`.
-Boots twenty through twenty-three use the same verified `bin/scene-kernel-native.elf` and
+Check ECAM and CF8/CFC against QMP in `toolchain-pci-boot.log` and
+`toolchain-pci-ports-boot.log`. Check functions, BARs, MSI-X ownership and restoration,
+xHCI removal and restart. Inspect `toolchain-block-ata-boot.log`,
+`toolchain-block-virtio-boot.log` and `toolchain-block-ahci-boot.log` for slow writes,
+queue cancellation, flushing, readback and full disk comparison on at least four,
+two and two CPUs respectively. The last two also inject I/O errors. PCI and block tests
+use `PCITEST.O` and `BLKTEST.O` respectively. Ordinary kernels use `PCICFG.O` and `BLOCK.O`.
+Boots twenty-four through twenty-seven use the same verified `bin/scene-kernel-native.elf` and
 `bin/initramfs-native.cpio`. Check APIC, PCI ECAM, IRQ registration, monotonic
 clock progress and the online CPU count. Test COM1 without HPET for calibrated
 TSC fallback, then with HPET. Exercise the PS/2 desktop and the USB desktop.

@@ -59,6 +59,11 @@ KERNEL_C = {
     "interrupts.c": ("kernel/arch/x86_64/interrupts.c", "INTS.O", "kernel/src/arch/x86_64/interrupts.c"),
     "descriptors.c": ("kernel/arch/x86_64/descriptors.c", "GDT.O", "kernel/src/arch/x86_64/descriptors.c"),
     "apic.c": ("kernel/arch/x86_64/apic.c", "APIC.O", "kernel/src/arch/x86_64/apic.c"),
+    "arch/pci.c": ("kernel/arch/x86_64/pci.c", "PCICFG.O", "kernel/src/arch/x86_64/pci.c"),
+    "drivers/pci.c": ("kernel/drivers/pci.c", "PCI.O", "kernel/src/drivers/pci.c"),
+    "pci_driver.c": ("kernel/drivers/pci_driver.c", "PCIDRV.O", "kernel/src/drivers/pci_driver.c"),
+    "ata.c": ("kernel/arch/x86_64/ata.c", "ATA.O", "kernel/src/arch/x86_64/ata.c"),
+    "block.c": ("kernel/core/block.c", "BLOCK.O", "kernel/src/core/block.c"),
 }
 
 
@@ -414,36 +419,41 @@ def kernel_segments(raw: bytes) -> tuple[int, list]:
     return header[4], segments
 
 
-def kernel_inputs(build: Path, *, tests: bool = False) -> list[Path]:
+def kernel_inputs(build: Path, *, tests: bool = False) -> list[tuple[Path, str | None]]:
     """Use only the active CMake target, in its actual link order."""
     directory = (build / "kernel" / "CMakeFiles" / "scene-kernel.dir").resolve()
     manifest = build / "kernel" / "kernel-inputs.txt"
     paths = [Path(line).resolve() for line in manifest.read_text(encoding="utf-8").splitlines()]
     names = set()
     native = set()
+    # Architecture, bus and test code may all be named pci.c. Resolve
+    # the source once for both the guest script and the reference link.
+    units = {(src[7:] if src.startswith("kernel/") else "__/" + src): unit
+             for unit, (_, _, src) in KERNEL_C.items()}
+    result = []
     for path in paths:
         if not path.is_relative_to(directory) or path.suffix not in (".obj", ".o"):
             raise ValueError(f"unexpected object path {path}")
         source = path.with_suffix("")
         relative = source.relative_to(directory).as_posix()
+        unit = units.get(relative)
+        result.append((path, unit))
         if tests and (relative.startswith("src/tests/") and source.suffix == ".c" or
                       relative in ("src/arch/x86_64/thread_test.asm", "src/arch/x86_64/parallel_test.asm",
                                    "src/arch/x86_64/preempt_test.asm", "src/arch/x86_64/process_test.asm")):
             continue
         if source.suffix == ".c":
-            if source.name in KERNEL_C:
-                original = KERNEL_C[source.name][2]
-                expected = original[7:] if original.startswith("kernel/") else "__/" + original
-                if source.name in native or relative != expected:
-                    raise ValueError(f"ambiguous kernel unit {source.name}")
-                native.add(source.name)
+            if unit is not None:
+                if unit in native:
+                    raise ValueError(f"duplicate kernel unit {relative}")
+                native.add(unit)
             continue
         if source.suffix != ".asm" or source.stem not in KERNEL_ASM or source.stem in names:
             raise ValueError(f"unexpected kernel input {source}")
         names.add(source.stem)
     if names != KERNEL_ASM.keys() or native != KERNEL_C.keys() or len(paths) > 128:
         raise ValueError("incomplete or oversized kernel input set")
-    return paths
+    return result
 
 
 def kernel_sdk(build: Path) -> dict[str, bytes]:
@@ -458,11 +468,11 @@ def kernel_sdk(build: Path) -> dict[str, bytes]:
             result[inputs[-1][1:]] = bytes(archive)
             archive.clear()
 
-    for i, path in enumerate(kernel_inputs(build)):
+    for i, (path, unit) in enumerate(kernel_inputs(build)):
         source = path.with_suffix("")
-        if source.name in KERNEL_C:
+        if unit is not None:
             flush()
-            src, obj, original = KERNEL_C[source.name]
+            src, obj, original = KERNEL_C[unit]
             result[f"share/sdk/src/{src}"] = (ROOT.parent / original).read_bytes()
             inputs.append("/data/" + obj.lower())
             commands.append(f"cc -c /share/sdk/src/{src} {inputs[-1]} -ffreestanding")
@@ -500,11 +510,13 @@ def kernel_sdk(build: Path) -> dict[str, bytes]:
                    "kernel/include/scene/slab.h", "kernel/include/scene/heap.h",
                    "kernel/include/scene/image.h", "kernel/include/scene/text_input.h",
                    "kernel/include/scene/exceptions.h", "kernel/include/scene/interrupts.h",
+                   "kernel/include/scene/block.h", "kernel/include/scene/ata.h",
+                   "kernel/include/scene/pci.h", "kernel/include/scene/pci_driver.h",
                    "include/scene/newc.h", "include/scene/keymap.h", "kernel/include/scene/process.h"):
         result[f"share/sdk/{header}"] = (ROOT.parent / header).read_bytes()
     for header in ("memory/guard.h", "memory/space_internal.h", "arch/x86_64/cpuid.h",
                    "arch/x86_64/smp.h", "arch/x86_64/apic.h", "arch/x86_64/acpi.h", "arch/x86_64/madt.h",
-                   "tests/address_space.h", "tests/smp.h",
+                   "tests/address_space.h", "tests/smp.h", "drivers/pci_internal.h",
                    "arch/x86_64/user.h", "core/process_internal.h", "core/clock_internal.h",
                    "core/thread_internal.h", "core/thread_private.h",
                    "core/local_timer_math.h", "core/local_timer_internal.h"):
@@ -633,11 +645,24 @@ TEST_OBJECTS = {
     "smp": ("thread.c", "THRSMP.O"),
     "exception": ("exceptions.c", "IDTIST.O"),
     "pic": ("interrupts.c", "INTSPIC.O"),
+    "pci": ("arch/pci.c", "PCITEST.O"),
+    "block": ("block.c", "BLKTEST.O"),
 }
 
 
 def check_instructions(code: bytes, symbols: list, source: str, key: str) -> None:
     checks = {
+        "arch/pci.c": {
+            b"\x48\x89\xc2\xed\x89\xc0\x59\x89\x01": [b"in32"],
+            b"\x48\x89\xc2\x58\xef": [b"out32"],
+            b"\x48\x89\xc2\x58\x66\xef": [b"pci_set16"],
+        },
+        "ata.c": {
+            b"\x48\x89\xc2\xec\x48\x0f\xb6\xc0": [b"in8"],
+            b"\x48\x89\xc2\x58\xee": [b"out8"],
+            b"\x48\x89\xc2\x66\xed\x48\x0f\xb7\xc0": [b"read_sector"],
+            b"\x48\x89\xc2\x58\x66\xef": [b"write_one"],
+        },
         "paging.c": {
             b"\x0f\x20\xd8": [b"scene_paging_init"],
             b"\x0f\x22\xd8": [b"scene_paging_take_ownership", b"scene_space_switch"],
@@ -899,6 +924,49 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
              b"scene_arch_kernel_stack_top", b"scene_panic", b"scene_arch_idt_set_gate", b"scene_irq_dispatch",
              b"scene_apic_spurious_stub", b"scene_local_timer_stub", b"scene_tlb_stub", b"scene_work_stub"},
             {b"write_port8", b"io_wait", b"write_masks", b"remap_pic", b"end_of_interrupt"}),
+        "arch/pci.c": (
+            {b"scene_pci_ecam", b"pci_windows_init", b"pci_window_count", b"pci_window_at", b"pci_open",
+             b"pci_edit", b"pci_set16", b"pci_set_bar", b"pci_mmio_span", b"pci_close", b"pci_get"},
+            {b"scene_boot_device_span", b"scene_acpi_find_table", b"scene_arch_apic_reserved",
+             b"scene_arch_interrupts_save", b"scene_arch_interrupts_restore", b"scene_log_line", b"scene_log_u64",
+             b"scene_panic", b"scene_paging_map", b"scene_paging_unmap", b"scene_paging_translate"},
+            {b"read_cpuid", b"x86_physical_bits", b"platform_span", b"bus_address", b"parse_windows",
+             b"in32", b"out32", b"ports_available", b"locate", b"open_view", b"selector"}),
+        "drivers/pci.c": (
+            {b"scene_pci_init", b"scene_pci_count", b"scene_pci_at", b"scene_pci_find", b"scene_pci_read32",
+             b"pci_known", b"pci_decode_bars", b"pci_capabilities"},
+            {b"scene_pci_ecam", b"pci_windows_init", b"pci_window_count", b"pci_window_at", b"pci_open",
+             b"pci_close", b"pci_get", b"scene_memory_guard_enter", b"scene_memory_guard_leave", b"scene_panic",
+             b"scene_physical_allocate", b"scene_physical_free"},
+            {b"append", b"describe", b"scan_bus"}),
+        "pci_driver.c": (
+            {b"scene_pci_claim", b"scene_pci_bar_size", b"scene_pci_region", b"scene_pci_release",
+             b"scene_pci_msix_attach", b"scene_pci_msix_detach", b"scene_pci_msi_attach", b"scene_pci_msi_detach",
+             b"scene_pci_dma_allocate", b"scene_pci_master", b"scene_pci_dma_free"},
+            {b"scene_pci_count", b"scene_pci_at", b"scene_pci_find", b"pci_known", b"pci_edit", b"pci_set16",
+             b"pci_set_bar", b"pci_mmio_span", b"pci_close", b"pci_get", b"scene_memory_guard_enter",
+             b"scene_memory_guard_leave", b"scene_arch_message_attach", b"scene_arch_message_detach",
+             b"scene_arch_interrupts_enabled", b"scene_cpu_current", b"scene_heap_allocate", b"scene_heap_free",
+             b"scene_panic", b"memset", b"scene_paging_map", b"scene_paging_unmap",
+             b"scene_physical_allocate_contiguous", b"scene_physical_free_contiguous"},
+            {b"msix_layout", b"available", b"discard", b"lookup", b"set_command", b"current", b"distinct",
+             b"measure", b"prepare", b"unclaimed_display", b"unmap_pages", b"map_range", b"configure_message",
+             b"msi_word", b"restore_msi", b"configure_msi"}),
+        "ata.c": (
+            {b"scene_ata_probe"},
+            {b"scene_block_active", b"scene_clock_ready", b"scene_clock_monotonic_ns", b"scene_log_hex",
+             b"scene_log_u64", b"scene_thread_preempt_disable", b"scene_thread_preempt_enable",
+             b"scene_thread_sleep_until", b"scene_thread_can_wait", b"scene_thread_bootstrap"},
+            {b"flush", b"in8", b"out8", b"settle", b"poll", b"read_sector", b"issue", b"read_one",
+             b"write_one", b"identify"}),
+        "block.c": (
+            {b"scene_block_start", b"scene_block_stop", b"scene_block_active", b"scene_block_attached",
+             b"scene_block_read", b"scene_block_write", b"scene_block_flush"},
+            {b"scene_log_u64", b"scene_panic", b"scene_thread_create_with_priority", b"scene_thread_preempt_disable",
+             b"scene_thread_preempt_enable", b"scene_thread_preemption_get_info", b"scene_thread_yield",
+             b"scene_thread_reap", b"scene_thread_current", b"scene_thread_wait", b"scene_wait_queue_wake_one",
+             b"scene_condition_lock", b"scene_condition_unlock", b"scene_thread_can_wait", b"scene_thread_bootstrap"},
+            {b"execute", b"take", b"serve", b"completed", b"submit", b"transfer"}),
         "descriptors.c": (
             {b"scene_secondary_stack", b"scene_secondary_descriptors", b"scene_arch_descriptors_init",
              b"scene_arch_ist_index", b"scene_arch_select_kernel_stack", b"scene_arch_kernel_stack_top"},
@@ -1001,14 +1069,27 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
         expected["thread.c"][1].add(b"scene_test_wait_gap")
     if test == "pic":
         expected["interrupts.c"][1].remove(b"scene_arch_apic_init")
-    # The assembly entry tables are imported as objects, unlike the individual stubs.
+    if test == "pci":
+        expected["arch/pci.c"][0].add(b"pci_test_mcfg")
+        expected["arch/pci.c"][1].update({b"scene_paging_map_new", b"scene_paging_query_flags"})
+    if test == "block":
+        expected["block.c"][0].update({b"scene_test_block_pending", b"scene_test_block_balanced"})
+        expected["block.c"][1].add(b"scene_cpu_current")
+    # Distinguish imported objects from functions and public BSS from private storage.
+    exported_data = {"drivers/pci.c": {b"pci_boot": 24}}
     external_data = {
+        "pci_driver.c": {b"pci_boot"},
         "exceptions.c": {b"scene_exception_stubs"},
         "interrupts.c": {b"scene_interrupt_stubs", b"scene_message_stubs"},
     }
     # Eight CPU descriptor blocks, each with a 32 KiB ring 0 stack and four 16 KiB ISTs.
     ap_stacks = 8 * (160 + 32768 + 4 * 16384)
     globals_by_unit = {
+        "arch/pci.c": {b"ecam": 0, b"ecam_count": 512, b"ports": 520, b"windows": 536,
+                       b"window_count": 544, b"use_ports": 552},
+        "drivers/pci.c": {b"devices": 0},
+        "pci_driver.c": {b"owners": 0, b"regions": 8},
+        "block.c": {b"service": 0},
         "descriptors.c": {b"cpus": 0, b"ap_stacks": ap_stacks},
         "apic.c": {b"topology": 0, b"local_apic": 3416, b"bootstrap_apic_id": 3424, b"apic_ready": 3432},
         "exceptions.c": {b"interrupt_descriptor_table": 0},
@@ -1052,6 +1133,7 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
                      b"bsp_notifications": 6968, b"finite_waits": 6976, b"finite_ap_waits": 6984},
     }
     initialized = {
+        "pci_driver.c": ({b"next_handle": 0, b"next_cookie": 8}, struct.pack("<QQ", 1, 1)),
         "heap.c": ({b"committed_end": 0}, struct.pack("<Q", 0xffffc00000000000)),
         "input.c": ({b"next_id": 0}, struct.pack("<Q", 1)),
         # The initial range excludes the low MiB. All 63 unused slots must be zero.
@@ -1063,8 +1145,12 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
     # Most final variables occupy one rounded scalar slot. These units
     # instead end with arrays or records whose full extent is required.
     bss_sizes = {"console.c": 12400, "guard.c": 48, "slab.c": 16, "input.c": 3768, "paging.c": 24712,
-                 "exceptions.c": 4096, "interrupts.c": 512, "descriptors.c": ap_stacks + 7 * 32768}
+                 "exceptions.c": 4096, "interrupts.c": 512, "descriptors.c": ap_stacks + 7 * 32768,
+                 "drivers/pci.c": 32, "block.c": 96 if test == "block" else 64}
     local_export_calls = {
+        "arch/pci.c": {b"pci_open", b"pci_close"} if test == "pci" else set(),
+        "drivers/pci.c": {b"pci_known", b"pci_decode_bars", b"pci_capabilities"},
+        "block.c": {b"scene_block_active"},
         "apic.c": {b"scene_arch_apic_current", b"scene_arch_local_timer_pending", b"scene_arch_local_timer_stop"},
         "exceptions.c": {b"scene_arch_idt_load", b"scene_arch_idt_set_gate"},
         "interrupts.c": {b"scene_arch_interrupts_save", b"scene_arch_interrupts_restore",
@@ -1106,6 +1192,16 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
                          b"System call outside a user process\0"),
         "apic.c": (b"IPI delivery stalled\0APIC\0Local APIC identity differs from CPUID\0"
                    b"MADT processors: \0MADT enabled processors: \0MADT IOAPICs: \0"),
+        "arch/pci.c": (b"MCFG\0PCI ECAM windows: \0PCI config: CF8/CFC\0Invalid PCI control write\0"
+                       b"Invalid PCI BAR write\0Lost PCI configuration mapping\0" + (b"MCFG\0" if test == "pci" else b"")),
+        "drivers/pci.c": b"Failed to release PCI inventory\0",
+        "pci_driver.c": (b"Invalid PCI resource ownership\0PCI BAR restoration failed\0PCI command restoration failed\0"
+                         b"Lost PCI MMIO mapping\0Cannot disable invalid MSI-X route\0Cannot disable MSI\0"
+                         b"Cannot restore MSI registers\0Lost PCI DMA pages\0"),
+        "ata.c": (b"ATA command failed, status: \0ATA error register: \0ATA data timeout, status: \0"
+                  b"ATA ready timeout, status: \0ATA elapsed ns: \0"),
+        "block.c": (b"Block flush failed: \0Block write failed at LBA: \0Block read failed at LBA: \0"
+                    b"Block device error: \0Cannot retire block worker\0"),
         "hpet.c": b"HPET\0",
         "madt.c": b"APIC\0",
         "ps2_keyboard_protocol.c": bytes.fromhex("e1 1d 45 e1 9d c5"),
@@ -1145,6 +1241,7 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
         tls_size = struct.unpack_from("<Q", raw, 64 + 9 * 64 + 32)[0]
         exports, imports, private = expected[source]
         variables = globals_by_unit.get(source, {})
+        public = exported_data.get(source, {})
         tables = external_data.get(source, set())
         strings = constants.get(source, b"")
         readonly, prefix, required_align, references = readonly_data.get(source, ({}, b"", 1, set()))
@@ -1161,11 +1258,12 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
         bss_alignment = struct.unpack_from("<Q", raw, 64 + 3 * 64 + 48)[0]
         required_bss_align = 16 if source in ("descriptors.c", "thread.c", "parallel.c") else 8
         expected_bss = bss_sizes.get(source, max(variables.values(), default=-8) + 8)
-        data = {(2, n) for n in variables.keys() | writable.keys() | readonly.keys() | tables}
+        data = {(2, n) for n in variables.keys() | public.keys() | writable.keys() | readonly.keys() | tables}
         if (not code or literals != prefix + strings or alignment != required_align or
                 bss != expected_bss or bss_alignment != required_bss_align or tls_size or
                 symbols[:2] != [(b"", 0, 0, 0), (b"", 3, 2, 0)] or
-                len(symbols) != 2 + sum(map(len, (exports, imports, private, variables, writable, readonly, tables))) or
+                len(symbols) != 2 + sum(map(len, (exports, imports, private, variables, public,
+                                                  writable, readonly, tables))) or
                 any(off >= len(code) for _, _, sec, off in symbols if sec == 1) or
                 {n for n, binding, sec, _ in symbols if (binding, sec) == (18, 1)} != exports or
                 {n for n, binding, sec, _ in symbols if (binding, sec) == (2, 1)} != private or
@@ -1173,6 +1271,7 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
                 {n for n, binding, sec, _ in symbols if (binding, sec) == (17, 0)} != tables or
                 {n: off for n, binding, sec, off in symbols if (binding, sec) == (1, 2)} != readonly or
                 {n: off for n, binding, sec, off in symbols if (binding, sec) == (1, 3)} != variables or
+                {n: off for n, binding, sec, off in symbols if (binding, sec) == (17, 3)} != public or
                 {n: off for n, binding, sec, off in symbols if (binding, sec) == (1, 10)} != writable or
                 {(kind, symbols[i][0]) for _, kind, i, _ in rels if i != 1} != calls | data or
                 {(kind, add + 4) for _, kind, i, add in rels if i == 1} != {(2, i) for i in offsets}):
@@ -1197,16 +1296,16 @@ def link_kernel(build: Path, units: dict[str, bytes], linker: str, guest: bytes 
     with tempfile.TemporaryDirectory(dir=build) as temp:
         work = Path(temp)
         objects = []
-        for path in kernel_inputs(build, tests=tests):
+        for path, unit in kernel_inputs(build, tests=tests):
             source = path.with_suffix("")
             # Test sources such as tests/slab.c and tests/timer_queue.c
             # intentionally share basenames with the code under test.
             if tests and (source.parent.name == "tests" or source.name.endswith("_test.asm")):
                 objects.append(path)
                 continue
-            if native_c is not None and source.name in native_c:
-                target = work / (source.name + ".o")
-                target.write_bytes(native_c[source.name])
+            if native_c is not None and unit is not None:
+                target = work / KERNEL_C[unit][1]
+                target.write_bytes(native_c[unit])
             elif source.suffix == ".c":
                 objects.append(path)
                 continue

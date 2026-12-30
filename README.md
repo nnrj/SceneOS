@@ -137,14 +137,14 @@ HPET clock, MADT routing, IRQ registry, keyboard state, PS/2 controller,
 keyboard and mouse drivers, COM1, PIT, log, console, TSC, monotonic clock, local timer,
 timer queue, memory guard, physical page allocator, x86-64 page tables, slab allocator, heap, input queue, text translation,
 archive index, ELF loader, private regions, SMP startup, parallel dispatch, thread scheduling,
-context initialization, exception and interrupt dispatch, GDT and TSS setup and APIC control.
-It links these 40 C objects and the assembly with 32 host Clang objects in the order given by `/share/sdk/kernel.rsp`.
+context initialization, exception and interrupt dispatch, GDT and TSS setup, APIC control, PCI configuration and enumeration, device resource management, ATA and the block service.
+It links these 45 C objects and the assembly with 27 host Clang objects in the order given by `/share/sdk/kernel.rsp`.
 The rebuilt `mkinit` creates the boot filesystem.
-Seventeen LLD-linked test kernels check physical allocation, private roots, heap, timers,
-thread growth, preemption, register isolation, exception stacks, guard faults, PIC fallback, LAPIC recovery, MSI-X, SMP, archives, ELF and input. Only address space and
+Twenty-one LLD-linked test kernels check physical allocation, private roots, heap, timers,
+thread growth, preemption, register isolation, exception stacks, guard faults, PIC fallback, LAPIC recovery, PCI enumeration, MSI-X, disk queues, SMP, archives, ELF and input. Only address space and
 program tests use guest-built paging objects with fault injection. Only the SMP
 test uses a thread object instrumented for wakeups during a stack switch.
-The IST4 breakpoint and forced PIC tests use separate guest-built variants.
+The IST4 breakpoint, forced PIC, PCI and block tests use separate guest-built variants.
 Four more boots use both verified guest outputs to test COM1 with and without HPET,
 the PS/2 desktop and the USB desktop.
 Try `python tools/scenectl.py run --kernel-sdk`, then run

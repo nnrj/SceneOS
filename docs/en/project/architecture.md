@@ -239,6 +239,13 @@ sets up a private GDT, 104-byte TSS, 32 KiB kernel stack and four 16 KiB IST sta
 per CPU. Each secondary CPU has a separate 32 KiB startup stack. The
 [APIC driver](../../../kernel/src/arch/x86_64/apic.c) reads IA32_APIC_BASE,
 checks the MADT and configures local timers, IOAPIC routes and interprocessor interrupts.
+Bootstrap identifies [PCI configuration](../../../kernel/src/arch/x86_64/pci.c),
+[enumeration](../../../kernel/src/drivers/pci.c) and [test code](../../../kernel/src/tests/pci.c)
+by full source path. The guest builds both production units and the
+[resource manager](../../../kernel/src/drivers/pci_driver.c). Enumeration exports
+`pci_boot` to the driver layer for MMIO and DMA checks. The guest builds the
+[block service](../../../kernel/src/core/block.c), which dispatches requests to the
+guest-compiled [ATA driver](../../../kernel/src/arch/x86_64/ata.c) or host-compiled virtio-blk and AHCI drivers.
 The [kernel linker](../../../user/compiler/kernel.c) reads an
 ordered list of these objects, guest assembly and the remaining host objects.
 It groups input snapshots in shared allocations and uses the same bytes in both
