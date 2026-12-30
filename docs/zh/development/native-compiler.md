@@ -122,6 +122,22 @@ cc -static /data/sh.elf /data/start.o /data/shell.o /data/libc.o /data/strings.o
 `/data/sh.elf` 是供启动归档使用的静态映像。当前普通启动只从只读归档
 装载静态程序。要在本次开机内直接运行自己编译的应用，使用上文的包流程。
 
+## 在机内链接内核
+
+运行 `python tools/scenectl.py run --kernel-sdk` 或为 `image` 加同一选项。
+在终端用 `cat /share/sdk/kernel.sh` 查看本次构建的命令。确保脚本所列的
+`/data` 输出都不存在，然后执行 `sh -e < /share/sdk/kernel.sh`。
+成功时终端打印 `Linked SceneOS kernel ELF`。产物是 `/data/kernel.elf`，
+不会改写当前启动文件。任一命令失败都会停止，已成功写出的目标文件保留。
+
+脚本执行 7 次 `cc -a`，再调用 `cc -kernel OUTPUT.elf INPUT.o|INPUT.a ...`。
+宿主按 CMake 实际链接顺序把相邻的 Clang C 目标原样收入 System V `ar` 归档。
+[机内链接器](../../../user/compiler/kernel.c)保留所有成员，第一轮记录节布局
+和全局定义，第二轮从同一批只读快照复制数据、解析重定位。它按
+[内核链接脚本](../../../kernel/linker/x86_64.ld)的布局生成静态 ELF，
+保留常量出现的顺序，省略节目录和调试信息。详见[限制](../api/runtime-linking.md)。
+普通启动默认不附带这些 C 目标。
+
 ## 语言和链接边界
 
 - 每个源文件独立编译，程序入口 `int main(void)` 或 `int main(int argc, char **argv)`。
@@ -180,4 +196,11 @@ Shell 的两个 C 库和[内存汇编例程](../../../common/arch/x86_64/memory.
 完全一致，含 Limine 请求、段权限及零填充范围。第二次启动使用此内核、
 含机内链接的三个静态程序的临时归档和全新数据盘。通过 COM1 运行跨文件 TLS
 程序和管道，用重建的编译器重建 Shell 及全部 7 个汇编目标，宿主逐字节核对
-两轮结果。内核 C 编译、最终链接和介质打包仍使用宿主工具。
+两轮结果。通过脚本生成内核。12 组错误或冲突链接覆盖截断归档、入口缺失、
+符号冲突和缺失、错误节权限、重定位类型、索引、范围、重叠、溢出及已有文件。
+检查原文件内容保持不变，失败时没有新输出或残余暂存文件。
+
+宿主对同一批输入另用 LLD `-O0` 链接，关闭常量合并。只去掉参照文件的
+节目录字段及最后一个装载段之后的内容，其他字节必须与机内产物完全一致。
+第三次启动使用机内的 `bin/scene-kernel-native.elf`，验收 USB 键鼠、窗口、
+终端、拼音和 FAT32 中文路径。内核 C 编译和介质打包仍使用宿主工具。

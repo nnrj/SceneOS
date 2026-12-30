@@ -191,9 +191,10 @@ code and RELRO before running constructors or calling the entry.
 
 The [native compiler](../development/native-compiler.md) produces objects, static
 executables, PIEs and packages in a user process with SDK headers, ordinary VFS
-publication and `pkg` startup. During bootstrap, host LLD links every assembly
-object from the guest with the original kernel C objects. Limine boots that
-kernel after the host verifies its load segments.
+publication and `pkg` startup. The [kernel linker](../../../user/compiler/kernel.c)
+combines all guest assembly objects and host Clang C objects in a user process.
+It produces a static higher-half kernel. Bootstrap tests compare it with LLD
+before passing the guest output to Limine.
 The loader validates [directory revisions](../api/storage.md) of the consulted
 package directories while allowing redirected output elsewhere.
 The kernel reports call numbers via [ABI discovery](../api/process.md). Libraries

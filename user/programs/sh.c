@@ -228,16 +228,17 @@ int main(int argc, char **argv) {
     if (argc == 3 && strcmp(argv[1], "-c") == 0) {
         return execute(argv[2], &stop);
     }
-    if (argc != 1) {
-        error("usage: sh [-c command]");
+    int batch = argc == 2 && strcmp(argv[1], "-e") == 0;
+    if (argc != 1 && !batch) {
+        error("usage: sh [-c command | -e]");
         return 2;
     }
     char line[LINE_MAX];
     int status = 0;
     while (!stop) {
         char cwd[SCENE_PATH_CAP];
-        if (getcwd(cwd, sizeof(cwd)) < 0 || write_all(1, cwd, strlen(cwd)) ||
-            write_all(1, " $ ", 3)) {
+        if (!batch && (getcwd(cwd, sizeof(cwd)) < 0 || write_all(1, cwd, strlen(cwd)) ||
+            write_all(1, " $ ", 3))) {
             return 1;
         }
         size_t length = 0;
@@ -247,11 +248,17 @@ int main(int argc, char **argv) {
             const int64_t n = read(0, &c, 1);
             if (n == -SCENE_EIO) {
                 error("input line discarded");
+                if (batch) return 1;
                 length = 0;
                 break;
             }
+            if (batch && n == 0 && (length || overflow)) break;
             if (n <= 0) {
                 return n == 0 ? status : 1;
+            }
+            if (batch && !c) {
+                error("zero byte in script");
+                return 2;
             }
             if (c == '\n') {
                 break;
@@ -264,10 +271,12 @@ int main(int argc, char **argv) {
         }
         if (overflow) {
             error("line too long");
+            if (batch) return 2;
             continue;
         }
         line[length] = 0;
         status = execute(line, &stop);
+        if (batch && status) return status;
     }
     return status;
 }

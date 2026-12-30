@@ -95,7 +95,19 @@ up to 8. The linker accepts section and file-local
 symbols, global functions and objects and untyped NASM code definitions.
 For kernel entry tables the assembler can also produce `.rela.rodata`. Each
 eight-byte `dq` uses `R_X86_64_64` with a zero addend and a code label in the
-same file. Host LLD resolves these references when linking the static kernel.
+same file.
+
+The separate [static kernel linker](../../../user/compiler/kernel.c) accepts
+up to 13 input paths after `cc -kernel OUTPUT` and up to 128 objects including
+System V `ar` members. It includes every object in order, skipping archive
+indexes and long-name tables. It resolves strong globals, locals and section
+symbols with AMD64 static relocations `64`, `PC32`, `PLT32` and `32S`.
+The base is `0xffffffff80000000` and the entry symbol is `kmain`. Four
+4 KiB-aligned `PT_LOAD` segments hold read-only Limine requests, executable
+read-only code, read-only constants and writable data. The last segment
+includes page-aligned zero-fill. Limits are 1200 KiB on disk and 12 MiB for
+BSS. The fixed layout has no general script interpreter, kernel TLS, weak
+symbols or dynamic relocations.
 
 For the guest application linker, RELA records must target code in increasing,
 non-overlapping order. Named global

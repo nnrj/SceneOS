@@ -131,8 +131,10 @@ packages or `cc -static` for boot archive executables. Use `--source FILE` to su
 your own source. `smoke --toolchain` compares compiler generations, verifies guest
 and LLVM links and reboots with a guest-built shell, compiler and static libc.
 The second boot uses all seven guest-assembled kernel objects after checking
-the entry and all four load segments. Clang still compiles kernel C on the host
-and LLD performs the final kernel link.
+the entry and all four load segments. SceneOS then links the kernel itself
+using host Clang C objects. A third boot exercises the USB desktop on this
+kernel after comparison with LLD. Try `python tools/scenectl.py run --kernel-sdk`
+and run `sh -e < /share/sdk/kernel.sh` in Terminal on a clean data disk.
 
 Try the [package manager](docs/en/development/packages.md) with
 `pkg install /share/units2.spk` and `pkg run units 68 f c` for 20.

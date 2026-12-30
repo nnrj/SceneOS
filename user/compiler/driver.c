@@ -42,13 +42,15 @@ int main(int argc, char **argv) {
     long emit_object = argc > 1 && !strcmp(argv[1], "-c");
     long link = argc > 1 && !strcmp(argv[1], "-o");
     long standalone = argc > 1 && !strcmp(argv[1], "-static");
+    long kernel = argc > 1 && !strcmp(argv[1], "-kernel");
     if (assembly ? (argc != 4 && (argc != 6 || strcmp(argv[4], "-D"))) :
-        emit_object ? argc != 4 : link ? argc < 6 : standalone ? argc < 4 : argc != 5) {
+        emit_object ? argc != 4 : link ? argc < 6 : (standalone || kernel) ? argc < 4 : argc != 5) {
         puts("cc SOURCE OUTPUT.spk NAME RELEASE");
         puts("cc -c SOURCE OUTPUT.o");
         puts("cc -a SOURCE OUTPUT.o [-D SYMBOL]");
         puts("cc -o OUTPUT.spk NAME RELEASE INPUT.o ...");
         puts("cc -static OUTPUT.elf INPUT.o ...");
+        puts("cc -kernel OUTPUT.elf INPUT.o|INPUT.a ...");
         return 2;
     }
     line_no = 1;
@@ -63,6 +65,12 @@ int main(int argc, char **argv) {
         write_object();
         save(argv[3], revision, object, object_bytes);
         puts("Compiled relocatable ELF");
+        return 0;
+    }
+    if (kernel) {
+        long length = link_kernel(argc - 3, argv + 3, revision);
+        save(argv[2], revision, package_bytes, length);
+        puts("Linked SceneOS kernel ELF");
         return 0;
     }
     if (standalone) {

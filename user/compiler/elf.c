@@ -94,6 +94,22 @@ long resolve(long standalone) {
     return address[entry];
 }
 
+void elf_header(long type, long entry, long count) {
+    elf[0] = 127;
+    memcpy(elf + 1, "ELF", 3);
+    elf[4] = 2;
+    elf[5] = 1;
+    elf[6] = 1;
+    little(elf + 16, 2, type);
+    little(elf + 18, 2, 62);
+    little(elf + 20, 4, 1);
+    little(elf + 24, 8, entry);
+    little(elf + 32, 8, 64);
+    little(elf + 52, 2, 64);
+    little(elf + 54, 2, 56);
+    little(elf + 56, 2, count);
+}
+
 long native_image(long standalone) {
     long entry = resolve(standalone);
     image_base = standalone ? 0x400000 : 0;
@@ -106,20 +122,8 @@ long native_image(long standalone) {
     if (prefix + bss > 1228800) diagnostic("image too large");
     /* scene-c@1 also needs its errno cell in the loader's 64 KiB area. */
     if (!standalone && tls_size > 65528) diagnostic("insufficient TLS for runtime");
-    elf[0] = 127;
-    memcpy(elf + 1, "ELF", 3);
-    elf[4] = 2;
-    elf[5] = 1;
-    elf[6] = 1;
-    little(elf + 16, 2, standalone ? 2 : 3);
-    little(elf + 18, 2, 62);
-    little(elf + 20, 4, 1);
-    little(elf + 24, 8, image_base + entry + text);
-    little(elf + 32, 8, 64);
-    little(elf + 52, 2, 64);
-    little(elf + 54, 2, 56);
     long count = standalone ? 4 : 7;
-    little(elf + 56, 2, count + (tls_size != 0));
+    elf_header(standalone ? 2 : 3, image_base + entry + text, count + (tls_size != 0));
     long start = standalone ? 0 : 1;
     segment(start, 1, 4, 0, text, text);
     segment(start + 1, 1, 5, text, pc, pc);

@@ -1477,6 +1477,23 @@ python tools/scenectl.py smoke --mouse --timeout 10
   窗口和普通启动。Linux CI 待跑。接续机内内核链接、内核 C 编译和启动介质重建，
   保留其他系统命令及直接输出、立体显示、跟踪与 VR Shell 等工作。
 
+## 2026-12-30 机内静态链接普通内核
+
+- 在 `72bf2b1` 基础上，`cc -kernel` 直接读取 AMD64 目标或 System V `ar` 归档，
+  从原始节表和符号重建四段布局，解析 64、PC32、PLT32 和 32S 重定位，检查 Limine
+  边界标记。运行 `python tools/scenectl.py run --kernel-sdk` 后，在终端用
+  `cat /share/sdk/kernel.sh` 核对输出均空闲，执行 `sh -e < /share/sdk/kernel.sh`。
+  `sh -e` 隐藏提示符且遇错即停。当前 72 个 C 目标由宿主 Clang 编译，归档不预链接。
+- 自举第二轮使用机内编译器和 Shell 重建全部 7 个汇编目标，生成 `/data/kernel.elf`。
+  新增 12 组拒绝链接或覆盖测试。第二轮日志、盘为 `toolchain-second-boot.log`、
+  `toolchain-second-boot.raw`。LLD `-O0` 保留常量顺序，去除节目录与尾部元数据后，
+  机内 ELF 逐字节一致。第三轮从 `bin/scene-kernel-native.elf` 启动并验收 USB 桌面。
+- Dev virtio-blk 自举见 `build/verify/vgl-20261230/klink-dev2.log`，内核 279816 字节。
+  `build/verify/memory-20261229/klinkreg/` 6 组回归通过，含 Release 双核 AHCI 自举
+  （271624 字节）、四核应用、Dev 四核 Shell、串口与两种普通启动。单独检查 6 个
+  内核文件，54 处头部及装载段变异均被拒绝。Linux CI 待跑。接续机内启动归档、
+  内核 C 编译及完整介质重建。
+
 ## 建议下一步
 
 交互目标已达到。M1 初版完成，保留 M2 及以后未完项，并发审计随新模块持续更新。

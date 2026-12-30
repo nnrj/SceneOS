@@ -568,7 +568,8 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
     if not kernel.is_file():
         raise SceneCtlError(f"kernel output is missing: {kernel}")
     if hasattr(arguments, "kernel_asm"):
-        kernel = toolchain_check.link_kernel(build_directory, arguments.kernel_asm, arguments.relinker)
+        kernel = toolchain_check.link_kernel(build_directory, arguments.kernel_asm, arguments.relinker,
+                                             getattr(arguments, "guest_kernel", None))
 
     image_root = build_directory / "media-root"
     if image_root.exists():
@@ -585,6 +586,12 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
                      "aid", "ai", "intent", "ld-scene", "pkg", "abi", "cc")
     }
     programs.update(toolchain_check.sources())
+    if getattr(arguments, "kernel_sdk", False):
+        sdk = toolchain_check.kernel_sdk(build_directory)
+        programs.update(sdk)
+        if hasattr(arguments, "kernel_asm"):
+            programs.update(toolchain_check.kernel_rejections(arguments.kernel_asm))
+            arguments.kernel_command = sdk["share/sdk/kernel.sh"].decode("ascii").splitlines()[-1]
     if getattr(arguments, "rebuilt", None):
         programs.update(arguments.rebuilt)
     if getattr(arguments, "toolchain", False):
@@ -1023,6 +1030,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     else:
         data_path = build_directory / ("files-test.raw" if arguments.files else
                                        "toolchain-test.raw" if arguments.toolchain else
+                                       "toolchain-second-boot.raw" if hasattr(arguments, "kernel_command") else
                                        "packages-test.raw" if arguments.packages else "smoke-data.raw")
         if not getattr(arguments, "reboot", False):
             data_path.unlink(missing_ok=True)
@@ -1045,7 +1053,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         network_check.verify(command, serial_log, arguments.timeout)
     elif console or gpu_loss:
         console_check.verify(command, serial_log, arguments.timeout, arguments.net,
-                             rebuilt=bool(getattr(arguments, "rebuilt", None)), gpu_loss=gpu_loss)
+                             kernel_command=getattr(arguments, "kernel_command", None), gpu_loss=gpu_loss)
     elif arguments.audio:
         audio_check.verify(command, serial_log, arguments.timeout, capture, arguments.pic)
     elif arguments.pci:
@@ -1936,9 +1944,10 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         second.lapic_scheduler = arguments.lapic_scheduler
         second.rebuilt = programs
         second.kernel_asm = units
+        second.kernel_sdk = True
         second.relinker = linker
         command_smoke(second)
-        after = data_disk.read_volume(build_directory / "smoke-data.raw")
+        after = data_disk.read_volume(build_directory / "toolchain-second-boot.raw")
         if any(after.get(toolchain_check.KERNEL_ASM[name]) != raw for name, raw in units.items()):
             raise SceneCtlError("post-boot kernel assembly differs")
         if after.get("SH.ELF") != programs["bin/sh"]:
@@ -1946,6 +1955,21 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         print("Rebuilt all seven kernel assembly objects byte for byte after reboot")
         print("Guest-built static compiler, shell and libc booted and ran over COM1")
         print("Static shell rebuilt byte for byte after reboot")
+        if after.get("HOLD.ELF") != b"keep\n" or "BAD.ELF" in after or any(k.endswith(".CCT") for k in after):
+            raise SceneCtlError("failed kernel link changed the disk or left staging files")
+        if not after.get("KERNEL.ELF"):
+            raise SceneCtlError("missing guest-linked kernel")
+        shutil.copy2(serial_log, build_directory / "toolchain-second-boot.log")
+        third = parser().parse_args(["smoke", "--preset", arguments.preset, "--desktop", "--usb",
+                                     "--cpus", str(arguments.cpus), "--timeout", str(arguments.timeout)])
+        third.disk = arguments.disk
+        third.lapic_scheduler = arguments.lapic_scheduler
+        third.rebuilt = programs
+        third.kernel_asm = units
+        third.relinker = linker
+        third.guest_kernel = after["KERNEL.ELF"]
+        command_smoke(third)
+        print("Guest-linked kernel booted and passed USB desktop interaction")
         return
     if arguments.packages or arguments.files or arguments.settings:
         if arguments.packages:
@@ -2012,6 +2036,8 @@ def parser() -> argparse.ArgumentParser:
         if name != "clean":
             command.add_argument("--lapic-scheduler", action="store_true")
         if name == "image":
+            command.add_argument("--kernel-sdk", action="store_true",
+                                 help="include kernel C objects and a native build script in /share/sdk")
             command.add_argument("--audio", action="store_true", help="enable HDA output")
             command.add_argument("--source", type=Path, help="include C or assembly source as /share/input.c")
             command.add_argument("--package", type=Path, help="include an application or library as /share/input.spk")
@@ -2027,6 +2053,8 @@ def parser() -> argparse.ArgumentParser:
         command.set_defaults(handler=handler)
 
     run_command = subcommands.add_parser("run")
+    run_command.add_argument("--kernel-sdk", action="store_true",
+                             help="include kernel C objects and a native build script in /share/sdk")
     run_command.add_argument("--source", type=Path, help="include C or assembly source as /share/input.c")
     run_command.add_argument("--package", type=Path, help="include an application or library as /share/input.spk")
     run_command.add_argument("--wav", type=Path, help="include WAV as /share/input.wav with --audio")
@@ -2116,7 +2144,7 @@ def parser() -> argparse.ArgumentParser:
     fault_tests.add_argument(
         "--toolchain",
         action="store_true",
-        help="bootstrap the compiler, validate packages and boot a kernel linked with guest assembly",
+        help="bootstrap the compiler, link the kernel in SceneOS and boot its USB desktop",
     )
     fault_tests.add_argument(
         "--packages",

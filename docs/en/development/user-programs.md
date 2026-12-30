@@ -131,7 +131,10 @@ command returns the child's exit code.
 or `lspci > /data/pci.txt`. The command reads a boot snapshot with no
 configuration writes or hotplug refresh.
 
-`/bin/sh` accepts a command via `-c` or reads lines from standard input. It
+`/bin/sh` accepts a command via `-c` or reads lines from standard input.
+`sh -e < FILE` suppresses prompts, executes the last line even without a
+final newline and stops at the first failing command or pipeline, returning
+its status. A pipeline uses the last stage's exit code. The shell
 supports single and double quotes, escaping, up to eight pipeline stages,
 input on the first stage and truncating or appending output on the last.
 Bare command names resolve in `/bin`. Builtins are `help`, `cd` and `exit`.

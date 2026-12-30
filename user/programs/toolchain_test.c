@@ -180,7 +180,13 @@ static bool shell(void) {
     const char script[] = "cd /data\npwd\necho test | upper\nexit\necho unreachable\n";
     const int fd = open("/data/check.sh", SCENE_O_WRONLY | SCENE_O_CREAT | SCENE_O_EXCL);
     if (fd < 0 || write_all(fd, script, sizeof(script) - 1) || close(fd)) return false;
-    return !run("pkg run sh </data/check.sh >/data/out") &&
+    const char fail[] = "echo before\nno-such-command\necho unreachable\n";
+    const int bad = open("/data/stop.sh", SCENE_O_WRONLY | SCENE_O_CREAT | SCENE_O_EXCL);
+    if (bad < 0 || write_all(bad, fail, sizeof(fail) - 1) || close(bad) ||
+        run("pkg run sh -e </data/stop.sh >/data/out") != 127 || !output("before\n") ||
+        unlink("/data/stop.sh")) return false;
+    return !run("pkg run sh -e </data/check.sh >/data/out") && output("/data\nTEST\n") &&
+        !run("pkg run sh </data/check.sh >/data/out") &&
         output("/ $ /data $ /data\n/data $ TEST\n/data $ ");
 }
 

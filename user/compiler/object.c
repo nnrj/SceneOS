@@ -184,7 +184,7 @@ char *table_name(long section, long offset) {
     return p + offset;
 }
 
-void read_sections(void) {
+long read_section_table(void) {
     if (object[0] != 127 || memcmp(object + 1, "ELF\x02\x01\x01", 6) ||
         field(object + 16, 2) != 1 || field(object + 18, 2) != 62 || field(object + 20, 4) != 1 ||
         field(object + 24, 8) || field(object + 32, 8) || field(object + 48, 4) ||
@@ -231,6 +231,12 @@ void read_sections(void) {
         }
     }
     if (!symbol_section) diagnostic("missing symbol table");
+    return names_section;
+}
+
+void read_sections(void) {
+    long names_section = read_section_table();
+    long table = field(object + 40, 8);
     for (long i = 1; i < section_count; ++i) {
         struct input_section *s = &parts[i];
         char *name = table_name(names_section, field(object + table + 64 * i, 4));
@@ -285,7 +291,7 @@ long symbol_name(char *s) {
     return intern(s, length);
 }
 
-void read_symbols(void) {
+char *read_symbol_table(void) {
     struct input_section *s = &parts[symbol_section];
     symbol_count = s->size / 24;
     if (s->stride != 24 || s->size % 24 || !symbol_count || symbol_count > 4097 ||
@@ -294,6 +300,12 @@ void read_symbols(void) {
     for (long i = 0; i < 24; ++i) {
         if (base[i]) diagnostic("invalid null symbol");
     }
+    return base;
+}
+
+void read_symbols(void) {
+    struct input_section *s = &parts[symbol_section];
+    char *base = read_symbol_table();
     for (long i = 1; i < symbol_count; ++i) {
         char *p = base + 24 * i;
         long section = field(p + 6, 2);

@@ -322,59 +322,150 @@ def verify_lld(files: dict[str, bytes], binary_dir: Path, linker: str) -> None:
 
 def kernel_segments(raw: bytes) -> tuple[int, list]:
     """Require identical boot requests, loaded bytes, BSS and permissions."""
+    if len(raw) < 64 + 4 * 56:
+        raise ValueError("truncated kernel headers")
     header = struct.unpack_from("<16sHHIQQQIHHHHHH", raw)
     if (header[0][:7] != b"\x7fELF\x02\x01\x01" or header[1:4] != (2, 62, 1) or
             header[5] != 64 or header[8:11] != (64, 56, 4)):
         raise ValueError("invalid kernel ELF header")
     segments = []
+    next_offset = 4096
     for i, flags in enumerate((4, 5, 4, 6)):
         ph = struct.unpack_from("<II6Q", raw, 64 + 56 * i)
         kind, rights, start, addr, phys, size, memory, alignment = ph
         if (kind != 1 or rights != flags or alignment != 4096 or addr != phys or
+                start != next_offset or addr != 0xffffffff80000000 + start - 4096 or
+                addr + memory > 1 << 64 or (i < 3 and size != memory) or
                 not size or size > memory or start + size > len(raw) or
                 (i == 1 and not addr <= header[4] < addr + size)):
             raise ValueError(f"invalid kernel load segment {i}")
         segments.append((ph, raw[start:start + size]))
+        next_offset = (start + size + 4095) & -4096
     return header[4], segments
 
 
-def link_kernel(build: Path, units: dict[str, bytes], linker: str) -> Path:
-    """Use only verified guest assembly and this build's actual C objects."""
+def kernel_inputs(build: Path) -> list[Path]:
+    """Use only the active CMake target, in its actual link order."""
+    directory = (build / "kernel" / "CMakeFiles" / "scene-kernel.dir").resolve()
+    manifest = build / "kernel" / "kernel-inputs.txt"
+    paths = [Path(line).resolve() for line in manifest.read_text(encoding="utf-8").splitlines()]
+    names = set()
+    for path in paths:
+        if not path.is_relative_to(directory) or path.suffix not in (".obj", ".o"):
+            raise ValueError(f"unexpected object path {path}")
+        source = path.with_suffix("")
+        if source.suffix == ".c":
+            continue
+        if source.suffix != ".asm" or source.stem not in KERNEL_ASM or source.stem in names:
+            raise ValueError(f"unexpected kernel input {source}")
+        names.add(source.stem)
+    if names != KERNEL_ASM.keys() or len(paths) > 128:
+        raise ValueError("incomplete or oversized kernel input set")
+    return paths
+
+
+def kernel_sdk(build: Path) -> dict[str, bytes]:
+    """Group consecutive unmodified C objects in deterministic System V ar files."""
+    result = {}
+    commands = []
+    inputs = []
+    archive = bytearray()
+
+    def flush() -> None:
+        if archive:
+            result[inputs[-1][1:]] = bytes(archive)
+            archive.clear()
+
+    for i, path in enumerate(kernel_inputs(build)):
+        source = path.with_suffix("")
+        if source.suffix == ".c":
+            if not archive:
+                inputs.append(f"/share/sdk/c{i}.a")
+                archive.extend(b"!<arch>\n")
+            raw = path.read_bytes()
+            name = f"c{i}.o/"
+            archive.extend(f"{name:<16}{0:<12}{0:<6}{0:<6}{'100644':<8}{len(raw):<10}".encode("ascii"))
+            archive.extend(b"\x60\n" + raw)
+            if len(raw) % 2:
+                archive.extend(b"\n")
+        else:
+            flush()
+            name = source.stem
+            inputs.append("/data/" + KERNEL_ASM[name].lower())
+            src = "memory" if name == "memory" else "kernel/" + name
+            commands.append(f"cc -a /share/sdk/src/{src}.asm {inputs[-1]}")
+    flush()
+    if len(inputs) > 13 or any(len(raw) > 2621440 for raw in result.values()):
+        raise ValueError("kernel inputs exceed guest command or archive limits")
+    commands.append("cc -kernel /data/kernel.elf " + " ".join(inputs))
+    result["share/sdk/kernel.sh"] = ("\n".join(commands) + "\n").encode("ascii")
+    return result
+
+
+def kernel_rejections(units: dict[str, bytes]) -> dict[str, bytes]:
+    """Change one field in the verified exception object for each negative case."""
+    raw = units["exceptions"]
+    table = struct.unpack_from("<Q", raw, 64 + 10 * 64 + 24)[0]
+    result = {"share/short.a": b"!<arch>\n" + b" " * 56}
+    for name, fmt, pos, value in (("type", "I", table + 8, 99),
+                                  ("index", "I", table + 12, 0xffffffff),
+                                  ("span", "Q", table, 32 * 8 - 4),
+                                  ("overlap", "Q", table + 24, 4),
+                                  ("range", "q", table + 16, 0x7fffffff),
+                                  ("overflow", "q", table + 16, 0x80000000),
+                                  ("writable", "Q", 64 + 2 * 64 + 8, 3)):
+        damaged = bytearray(raw)
+        struct.pack_into("<" + fmt, damaged, pos, value)
+        result[f"share/{name}.o"] = bytes(damaged)
+    return result
+
+
+def link_kernel(build: Path, units: dict[str, bytes], linker: str, guest: bytes | None = None) -> Path:
+    """Recheck guest assembly against the normal kernel, or guest linking against LLD."""
     if units.keys() != KERNEL_ASM.keys():
         raise ValueError("incomplete guest assembly")
-    directory = build / "kernel" / "CMakeFiles" / "scene-kernel.dir"
     output = build / "bin" / "scene-kernel-rebuilt.elf"
     with tempfile.TemporaryDirectory(dir=build) as temp:
         work = Path(temp)
         objects = []
-        used = set()
-        manifest = build / "kernel" / "kernel-inputs.txt"
-        for line in manifest.read_text(encoding="utf-8").splitlines():
-            path = Path(line).resolve()
-            if not path.is_relative_to(directory) or path.suffix not in (".obj", ".o"):
-                raise ValueError(f"unexpected object path {path}")
+        for path in kernel_inputs(build):
             source = path.with_suffix("")
             if source.suffix == ".c":
                 objects.append(path)
                 continue
-            name = source.stem
-            if source.suffix != ".asm" or name not in units or name in used:
-                raise ValueError(f"unexpected kernel input {source}")
-            used.add(name)
-            target = work / (name + ".o")
-            target.write_bytes(units[name])
+            target = work / (source.stem + ".o")
+            target.write_bytes(units[source.stem])
             objects.append(target)
-        if used != units.keys():
-            raise ValueError("not all guest kernel objects were used")
-        subprocess.run([linker, "-static", "--build-id=none", "-z", "max-page-size=0x1000",
+        # The native linker preserves mergeable strings and constants in
+        # input order. Disable LLD constant folding only for this comparison.
+        options = [] if guest is None else ["-O0"]
+        comparison = work / "reference.elf"
+        subprocess.run([linker, *options, "-static", "--build-id=none", "-z", "max-page-size=0x1000",
                         "-T", str(ROOT.parent / "kernel/linker/x86_64.ld"),
-                        *map(str, objects), "-o", str(output)], check=True, timeout=30)
-    reference = (build / "bin" / "scene-kernel.elf").read_bytes()
-    rebuilt = output.read_bytes()
-    if kernel_segments(rebuilt) != kernel_segments(reference):
-        raise ValueError("kernel entry, load segments or contents changed with guest assembly")
-    print(f"All {len(used)} guest assembly objects linked, kernel entry and four load segments identical")
-    print(f"Guest-assembled kernel SHA-256 {sha256(rebuilt).hexdigest()}")
+                        *map(str, objects), "-o", str(comparison)], check=True, timeout=30)
+        rebuilt = comparison.read_bytes()
+    if guest is None:
+        reference = (build / "bin" / "scene-kernel.elf").read_bytes()
+        if kernel_segments(rebuilt) != kernel_segments(reference):
+            raise ValueError("kernel entry, load segments or contents changed with guest assembly")
+        print(f"All {len(units)} guest assembly objects linked, kernel entry and four load segments identical")
+        print(f"Guest-assembled kernel SHA-256 {sha256(rebuilt).hexdigest()}")
+        output.write_bytes(rebuilt)
+        return output
+    # Compare every output byte. A stripped guest image has no section
+    # table. Remove only the host's section directory fields and trailer.
+    entry, segments = kernel_segments(rebuilt)
+    if kernel_segments(guest) != (entry, segments):
+        raise ValueError("guest kernel entry, load segments or contents differ from LLD -O0")
+    last, data = segments[-1]
+    expected = bytearray(rebuilt[:last[2] + len(data)])
+    expected[40:48] = bytes(8)
+    expected[58:64] = bytes(6)
+    if guest != expected:
+        raise ValueError("unexpected guest kernel header, padding or trailer")
+    output = build / "bin" / "scene-kernel-native.elf"
+    output.write_bytes(guest)
+    print(f"Guest-linked kernel matches LLD -O0, {len(guest)} bytes SHA-256 {sha256(guest).hexdigest()}")
     return output
 
 

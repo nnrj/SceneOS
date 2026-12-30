@@ -14,7 +14,7 @@ else:
 
 
 def verify(command: list[str], serial_log: Path, timeout: int, net: str | None = None,
-           rebuilt: bool = False, gpu_loss: bool = False) -> None:
+           kernel_command: str | None = None, gpu_loss: bool = False) -> None:
     # Redirected QEMU stdio on Windows consumes CR and can drop burst input.
     # A loopback socket preserves octets and supplies UART backpressure.
     with ExitStack() as stack, socket.socket() as endpoint:
@@ -43,7 +43,7 @@ def verify(command: list[str], serial_log: Path, timeout: int, net: str | None =
                         gpu_check.reset(monitor, fault, disconnect=True)
                         monitor.hmp("sendkey a 30")
 
-                    exercise(channel, log, deadline, net, forward, rebuilt, disconnect if fault else None)
+                    exercise(channel, log, deadline, net, forward, kernel_command, disconnect if fault else None)
             finally:
                 guest.kill()
                 guest.wait(timeout=5)
@@ -51,7 +51,7 @@ def verify(command: list[str], serial_log: Path, timeout: int, net: str | None =
 
 
 def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | None, forward: int,
-             rebuilt: bool = False, disconnect=None) -> None:
+             kernel_command: str | None = None, disconnect=None) -> None:
     pending = bytearray()
 
     def until(marker: bytes) -> bytes:
@@ -129,19 +129,41 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
     check("abi 53\r", "implemented")
     check("abi 54\r", "implemented")
     check("abi 55\r", "implemented")
-    if rebuilt:
+    if kernel_command is not None:
         check("multi\r", "two files")
         check("multi | upper\r", "TWO FILES")
-        for source, target in (("halt", "halt"), ("descriptors", "desc"), ("user", "user"),
-                               ("context", "context"), ("exceptions", "except"), ("interrupts", "irq")):
-            check(f"cc -a /share/sdk/src/kernel/{source}.asm /data/{target}.o\r", "Compiled relocatable ELF")
+        check("sh -e < /share/sdk/kernel.sh\r", "Linked SceneOS kernel ELF")
+
+        def reject(line: str, reason: str) -> None:
+            send((line + "\r").encode())
+            response = until(b"/ $ ")
+            if not any(part.startswith(b"cc ") and part.endswith(b"  " + reason.encode())
+                       for part in response.splitlines()):
+                raise ValueError(f"COM1 missing kernel diagnostic {reason!r}, tail {response[-140:]!r}")
+
+        bad = kernel_command.replace("/data/kernel.elf", "/data/bad.elf")
+        reject("cc -kernel /data/bad.elf /share/short.a", "truncated kernel archive")
+        reject("cc -kernel /data/bad.elf /data/memory.o", "missing kernel entry")
+        reject(bad + " /data/desc.o", "duplicate kernel symbol")
+        reject(bad.replace(" /data/desc.o", ""), "undefined kernel symbol")
+        for name, reason in (("type", "unsupported kernel relocation"),
+                             ("index", "invalid kernel relocation"),
+                             ("span", "invalid kernel relocation"),
+                             ("overlap", "invalid kernel relocation"),
+                             ("range", "kernel relocation outside section"),
+                             ("overflow", "kernel relocation overflow"),
+                             ("writable", "unsupported kernel section")):
+            reject(bad.replace("/data/except.o", f"/share/{name}.o"), reason)
+        check("echo keep > /data/hold.elf\r", "")
+        reject(bad.replace("/data/bad.elf", "/data/hold.elf"), "output exists or cannot be published")
+        check("cat /data/hold.elf\r", "keep")
+        print("Rejected 12 invalid or conflicting kernel links")
         check("cc -c /share/sdk/src/runtime.c /data/libc.o\r", "Compiled relocatable ELF")
         check("cc -a /share/sdk/src/runtime.asm /data/runtime.o\r", "Compiled relocatable ELF")
     check("cc -c /share/sdk/src/string.c /data/string.o\r", "Compiled relocatable ELF")
-    if rebuilt:
+    if kernel_command is not None:
         check("cc -c /share/sdk/src/sh.c /data/sh.o\r", "Compiled relocatable ELF")
         check("cc -c /share/sdk/src/memory.c /data/mem.o\r", "Compiled relocatable ELF")
-        check("cc -a /share/sdk/src/memory.asm /data/memory.o\r", "Compiled relocatable ELF")
         check("cc -static /data/sh.elf /data/runtime.o /data/sh.o /data/libc.o /data/string.o "
               "/data/mem.o /data/memory.o\r", "Linked static ELF")
     check("cc -c /share/sdk/src/echo.c /data/echo.o\r", "Compiled relocatable ELF")

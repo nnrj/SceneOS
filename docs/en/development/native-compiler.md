@@ -139,6 +139,26 @@ cc -static /data/sh.elf /data/start.o /data/shell.o /data/libc.o /data/strings.o
 static executables only from the read-only archive. Use the package workflow
 above to run a new application in the current session.
 
+## Link a kernel in SceneOS
+
+Run `python tools/scenectl.py run --kernel-sdk` or add the same option to
+`image`. In Terminal, use `cat /share/sdk/kernel.sh` to inspect the commands
+for this build. With all listed output paths free, run
+`sh -e < /share/sdk/kernel.sh`. Success prints `Linked SceneOS kernel ELF`
+and leaves `/data/kernel.elf` on disk. Boot files stay untouched. A failed
+command stops the script and leaves earlier successful objects in place.
+
+The script runs `cc -a` seven times followed by
+`cc -kernel OUTPUT.elf INPUT.o|INPUT.a ...`. The host packs adjacent Clang
+C objects unchanged into System V `ar` archives in CMake link order. The
+[native linker](../../../user/compiler/kernel.c) includes every member and
+records section layouts and global definitions in the first pass. It copies
+bytes and resolves relocations from the same input snapshots in the second.
+It follows the [kernel script's layout](../../../kernel/linker/x86_64.ld),
+preserves constant order and omits debug data and the section directory.
+See [linker limits](../api/runtime-linking.md). The C objects are optional
+and absent from a default boot.
+
 ## Language and linkage limits
 
 - Compile each file independently. The program entry is `int main(void)` or `int main(int argc, char **argv)`.
@@ -221,5 +241,15 @@ kernel, including Limine requests, permissions and zero-fill ranges. Boot that
 kernel with a fresh disk and a temporary archive containing the three checked
 guest-linked static programs. Over COM1, run the cross-file TLS program and
 pipelines, then rebuild the shell and seven assembly objects with the rebuilt
-compiler. Both generations must match byte for byte. Kernel C compilation,
-final linking and media packaging still use host tools.
+compiler. Both generations must match byte for byte. Run the kernel script
+and check 12 rejected links covering truncated archives, missing entry,
+duplicate and missing symbols, section permissions, relocation types, symbol
+indices, spans, overlap, overflow and pre-existing output. Check that existing
+contents survive and no failed output or temporary file remains.
+
+For the same inputs use LLD `-O0` to disable constant merging. Remove only
+the reference section directory fields and the bytes after the last load.
+Every remaining byte must match the guest output. A third boot uses the
+guest-linked `bin/scene-kernel-native.elf` for USB keyboard, pointer, window,
+Terminal, pinyin and Chinese FAT32 path checks. Kernel C compilation and media
+packaging still use host tools.
