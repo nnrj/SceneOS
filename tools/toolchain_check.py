@@ -84,6 +84,11 @@ KERNEL_C = {
     "fat_transaction.c": ("kernel/fs/fat_transaction.c", "FATTX.O", "kernel/src/fs/fat_transaction.c"),
     "fat32.c": ("kernel/fs/fat32.c", "FAT32.O", "kernel/src/fs/fat32.c"),
     "vfs.c": ("kernel/fs/vfs.c", "VFS.O", "kernel/src/fs/vfs.c"),
+    "ipc.c": ("kernel/core/ipc.c", "IPC.O", "kernel/src/core/ipc.c"),
+    "request.c": ("kernel/core/request.c", "REQUEST.O", "kernel/src/core/request.c"),
+    "process.c": ("kernel/core/process.c", "PROCESS.O", "kernel/src/core/process.c"),
+    "syscall.c": ("kernel/core/syscall.c", "SYSCALL.O", "kernel/src/core/syscall.c"),
+    "program.c": ("kernel/core/program.c", "PROGRAM.O", "kernel/src/core/program.c"),
 }
 
 
@@ -516,7 +521,8 @@ def kernel_inputs(build: Path, *, tests: bool = False) -> list[tuple[Path, str |
         result.append((path, unit))
         if tests and (relative.startswith("src/tests/") and source.suffix == ".c" or
                       relative in ("src/arch/x86_64/thread_test.asm", "src/arch/x86_64/parallel_test.asm",
-                                   "src/arch/x86_64/preempt_test.asm", "src/arch/x86_64/process_test.asm")):
+                                   "src/arch/x86_64/preempt_test.asm", "src/arch/x86_64/process_test.asm",
+                                   "src/arch/x86_64/ipc_test.asm")):
             continue
         if source.suffix == ".c":
             if unit is not None:
@@ -575,7 +581,7 @@ def kernel_sdk(build: Path) -> dict[str, bytes]:
     commands.append("cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp")
     result["share/sdk/kernel.sh"] = ("\n".join(commands) + "\n").encode("ascii")
     result["share/sdk/kernel/include/casefold.h"] = (ROOT.parent / "third_party/text/casefold.h").read_bytes()
-    for header in ("kernel/include/scene/fat32.h", "kernel/include/scene/vfs.h",
+    for header in ("kernel/include/scene/fat32.h", "kernel/include/scene/vfs.h", "kernel/include/scene/program.h",
                    "kernel/include/scene/boot.h", "kernel/include/scene/framebuffer.h", "include/scene/utf8.h",
                    "kernel/include/scene/paging.h", "kernel/include/scene/physical.h", "kernel/include/scene/descriptors.h",
                    "kernel/include/scene/irq.h", "kernel/include/scene/arch.h", "include/scene/keys.h",
@@ -597,6 +603,7 @@ def kernel_sdk(build: Path) -> dict[str, bytes]:
                    "include/scene/newc.h", "include/scene/keymap.h", "kernel/include/scene/process.h"):
         result[f"share/sdk/{header}"] = (ROOT.parent / header).read_bytes()
     for header in ("memory/guard.h", "memory/space_internal.h", "arch/x86_64/cpuid.h",
+                   "core/request_internal.h", "memory/regions.h", "tests/program.h",
                    "arch/x86_64/smp.h", "arch/x86_64/apic.h", "arch/x86_64/acpi.h", "arch/x86_64/madt.h",
                    "tests/address_space.h", "tests/smp.h", "drivers/pci_internal.h", "drivers/virtio_pci.h",
                    "drivers/ethernet.h", "core/ipc_internal.h", "drivers/hda.h",
@@ -742,18 +749,38 @@ def kernel_cases(units: dict[str, bytes], response: bytes, count: int) -> tuple[
     return result, command
 
 
+# CMake harnesses can instrument more than one production translation unit.
+# Use the same per-source selections when compiling and checking the objects.
+SLAB_CHECK = "SCENEOS_CHECK_PROGRAM_SLABS"
 TEST_OBJECTS = {
-    "programs": ("paging.c", "PTPROG.O"),
-    "address-space": ("paging.c", "PTSPACE.O"),
-    "smp": ("thread.c", "THRSMP.O"),
-    "exception": ("exceptions.c", "IDTIST.O"),
-    "pic": ("interrupts.c", "INTSPIC.O"),
-    "pci": ("arch/pci.c", "PCITEST.O"),
-    "block": ("block.c", "BLKTEST.O"),
-    "audio": ("audio.c", "AUDTEST.O"),
-    "files": ("vfs.c", "VFILES.O"),
-    "shell": ("vfs.c", "VSHELL.O"),
+    "programs": {"paging.c": ("PTPROG.O", "SCENEOS_PROGRAM_SELF_TEST"),
+                 "program.c": ("PROGTEST.O", "SCENEOS_PROGRAM_SELF_TEST")},
+    "address-space": {"paging.c": ("PTSPACE.O", "SCENEOS_SPACE_SELF_TEST")},
+    "smp": {"thread.c": ("THRSMP.O", "SCENEOS_SMP_SELF_TEST")},
+    "exception": {"exceptions.c": ("IDTIST.O", "SCENEOS_EXCEPTION_SELF_TEST")},
+    "pic": {"interrupts.c": ("INTSPIC.O", "SCENEOS_FORCE_PIC")},
+    "pci": {"arch/pci.c": ("PCITEST.O", "SCENEOS_PCI_SELF_TEST")},
+    "block": {"block.c": ("BLKTEST.O", "SCENEOS_BLOCK_SELF_TEST")},
+    "audio": {"audio.c": ("AUDTEST.O", "SCENEOS_AUDIO_SELF_TEST"),
+              "program.c": ("PROGAUD.O", SLAB_CHECK, "SCENEOS_AUDIO_SELF_TEST")},
+    "files": {"vfs.c": ("VFILES.O", "SCENEOS_FILES_SELF_TEST"),
+              "program.c": ("PROGFILE.O", SLAB_CHECK, "SCENEOS_FILES_SELF_TEST")},
+    "shell": {"vfs.c": ("VSHELL.O", "SCENEOS_SHELL_SELF_TEST"),
+              "program.c": ("PROGSH.O", SLAB_CHECK, "SCENEOS_SHELL_SELF_TEST")},
+    "ipc": {"ipc.c": ("IPCTEST.O", "SCENEOS_IPC_SELF_TEST")},
+    "network": {"program.c": ("PROGNET.O", SLAB_CHECK, "SCENEOS_NETWORK_SELF_TEST")},
+    "packages": {"program.c": ("PROGSLAB.O", SLAB_CHECK)},
 }
+
+
+def variant_commands() -> list[str]:
+    commands = []
+    for variants in TEST_OBJECTS.values():
+        for unit, (output, *macros) in variants.items():
+            path = KERNEL_C[unit][0]
+            flags = "".join(f" -D {name}" for name in macros)
+            commands.append(f"cc -c /share/sdk/src/{path} /data/{output.lower()} -ffreestanding{flags}")
+    return commands
 
 
 def check_instructions(code: bytes, symbols: list, source: str, key: str) -> None:
@@ -831,7 +858,7 @@ def check_instructions(code: bytes, symbols: list, source: str, key: str) -> Non
             b"\x0f\x20\xd0": [b"scene_arch_exception_dispatch"] * 2,
             # Only the focused breakpoint test assigns a gate to IST4.
             bytes.fromhex("48 b8 04 00 00 00 00 00 00 00 48 0f b6 c0 59 88 01"):
-                [b"scene_arch_exceptions_init"] if key == TEST_OBJECTS["exception"][1] else [],
+                [b"scene_arch_exceptions_init"] if key == TEST_OBJECTS["exception"]["exceptions.c"][0] else [],
         },
         "interrupts.c": {
             b"\xfb\x31\xc0\xc9\xc3": [b"scene_arch_interrupts_enable"],
@@ -927,8 +954,8 @@ def kernel_c_objects(files: dict[str, bytes], pools: dict[str, bytes], *, test: 
     }
     paging_data = {b"next_space_id": 0}
     paging_image = struct.pack("<Q", 1)
-    variant, alternate = TEST_OBJECTS[test] if test else ("", "")
-    if variant == "paging.c":
+    variants = TEST_OBJECTS[test] if test else {}
+    if "paging.c" in variants:
         paging_exports.add(b"scene_test_space_allocation_limit")
         paging_data[b"allocation_limit"] = 8
         paging_image += b"\xff" * 8
@@ -945,7 +972,63 @@ def kernel_c_objects(files: dict[str, bytes], pools: dict[str, bytes], *, test: 
     hid = {b"hid_pointer_parse", b"hid_pointer_decode", b"hid_keyboard_decode", b"hid_keyboard_tick", b"hid_leds"}
     xhci = {b"xhci_start", b"xhci_stop", b"xhci_connected", b"xhci_address", b"xhci_disable", b"xhci_packet",
             b"xhci_configure", b"xhci_control", b"xhci_interrupt_in", b"xhci_poll"}
+    message_io = {b"scene_space_current", b"scene_space_read", b"scene_space_write", b"scene_process_current",
+                  b"scene_thread_wait_until", b"scene_wait_queue_wake_one", b"scene_wait_queue_wake_all",
+                  b"scene_process_mailbox", b"scene_condition_lock", b"scene_condition_unlock"}
     expected = {
+        "ipc.c": (
+            {b"scene_mailbox_init", b"scene_mailbox_forget", b"scene_ipc_permitted", b"scene_ipc_notify_exit",
+             b"scene_ipc_send", b"scene_ipc_receive", b"scene_ipc_allow"},
+            message_io | {b"scene_request_recheck"},
+            {b"readable", b"allowed", b"grant", b"enqueue", b"wait_error"}),
+        "request.c": (
+            {b"scene_service_publish", b"scene_service_desktop", b"scene_service_lookup",
+             b"scene_request_call", b"scene_request_recheck"},
+            message_io | {b"scene_ipc_permitted", b"scene_thread_can_wait", b"scene_thread_bootstrap",
+                          b"scene_clock_monotonic_ns", b"memcpy", b"memset"},
+            {b"permitted", b"wait_error", b"finish", b"active", b"cycle", b"completed", b"request",
+             b"select_request", b"lookup", b"accept_request", b"reply"}),
+        "process.c": (
+            {b"scene_process_spawn", b"scene_process_spawn_args", b"scene_process_spawn_streams",
+             b"scene_process_current", b"scene_process_parent", b"scene_process_count", b"scene_process_try_wait",
+             b"scene_process_wait", b"scene_process_reap_orphans", b"scene_process_exit", b"scene_process_files",
+             b"scene_process_fault", b"scene_process_wait_user", b"scene_process_memory", b"scene_process_link",
+             b"scene_process_authorized", b"scene_process_mailbox"},
+            {b"scene_arch_enter_user", b"scene_arch_interrupts_save", b"scene_arch_interrupts_restore",
+             b"scene_space_create", b"scene_space_destroy", b"scene_space_current", b"scene_space_map",
+             b"scene_space_query", b"scene_space_read", b"scene_space_write", b"scene_audio_release",
+             b"scene_cpu_current", b"scene_arch_interrupts_disable", b"scene_panic", b"scene_slab_allocate",
+             b"scene_slab_free", b"scene_thread_preempt_disable", b"scene_thread_preempt_enable",
+             b"scene_thread_preemption_get_info", b"scene_thread_current", b"scene_thread_wait",
+             b"scene_wait_queue_wake_all", b"scene_files_init", b"scene_files_redirect", b"scene_files_release",
+             b"scene_mailbox_init", b"scene_mailbox_forget", b"scene_ipc_notify_exit", b"scene_thread_create_process",
+             b"scene_thread_reap_process", b"scene_condition_lock", b"scene_condition_unlock",
+             b"scene_thread_user_return", b"scene_thread_exit_locked", b"scene_region_map",
+             b"scene_region_unmap", b"scene_region_seal"},
+            {b"start", b"current", b"prepare_stack", b"arguments", b"release", b"finish", b"child_link", b"reap",
+             b"child_done"}),
+        "syscall.c": (
+            {b"scene_syscall_local", b"scene_syscall"},
+            {b"scene_space_current", b"scene_space_write", b"scene_process_current", b"scene_process_parent",
+             b"scene_process_exit", b"scene_audio_call", b"scene_nic_call", b"scene_entropy_read", b"scene_pci_at",
+             b"scene_clock_monotonic_ns", b"scene_display_compose", b"scene_display_call", b"scene_program_spawn_user",
+             b"scene_thread_yield", b"scene_thread_sleep_until", b"scene_vfs_local", b"scene_vfs_call",
+             b"scene_process_wait_user", b"scene_process_memory", b"scene_process_link", b"scene_service_lookup",
+             b"scene_request_call", b"scene_thread_user_set_affinity", b"scene_ipc_send", b"scene_ipc_receive",
+             b"scene_ipc_allow"}, set()),
+        "program.c": (
+            {b"scene_program_boot", b"scene_program_collect", b"scene_program_spawn_user"},
+            {b"scene_space_current", b"scene_space_read", b"scene_process_spawn_streams", b"scene_process_current",
+             b"scene_process_try_wait", b"scene_audio_start", b"scene_audio_collect", b"scene_console_start",
+             b"scene_initramfs_mount", b"scene_initramfs_open", b"scene_elf_interpreted", b"scene_elf_load",
+             b"scene_heap_allocate", b"scene_heap_free", b"scene_display_lost", b"scene_display_grant",
+             b"scene_log_line", b"scene_log_hex", b"scene_log_u64", b"scene_panic", b"scene_nic_start",
+             b"scene_nic_publish", b"scene_nic_stop", b"scene_entropy_start", b"scene_thread_preempt_disable",
+             b"scene_thread_preempt_enable", b"scene_thread_preemption_start", b"scene_thread_preemption_stop",
+             b"scene_vfs_init", b"scene_vfs_start", b"scene_vfs_abort_start", b"scene_vfs_recover_console",
+             b"scene_vfs_executable", b"scene_files_valid_streams", b"scene_process_files", b"scene_usb_start",
+             b"scene_usb_collect", b"scene_service_publish", b"scene_service_desktop", b"scene_service_lookup"},
+            {b"launch"}),
         "fat_name.c": (
             fat_names, {b"memcmp", b"memmove", b"memset", b"scene_text_input_encode_utf8", b"scene_utf8_feed"},
             {b"scalar", b"fold", b"allowed", b"valid_end", b"short_char", b"plain_key", b"checksum"}),
@@ -1427,6 +1510,19 @@ def kernel_c_objects(files: dict[str, bytes], pools: dict[str, bytes], *, test: 
              b"rotate_worker", b"export_user", b"idle_deadline", b"reap_locked", b"reap_owned", b"queue_valid",
              b"block_locked", b"join_locked", b"notify_waiters"}),
     }
+    ipc_data = {b"writable": 0}
+    if test == "ipc":
+        expected["ipc.c"][0].update({b"scene_test_ipc_cpus", b"scene_test_ipc_blocked_senders"})
+        expected["ipc.c"][1].update({b"scene_cpu_current", b"scene_wait_queue_pending"})
+        ipc_data.update({b"send_cpus": 16, b"receive_cpus": 24})
+    check_slabs = SLAB_CHECK in variants.get("program.c", ())
+    if check_slabs:
+        expected["program.c"][1].add(b"scene_slab_stats")
+    program_calls = {"programs": b"scene_program_self_test", "network": b"scene_entropy_stop",
+                     "audio": b"scene_test_audio_results", "files": b"scene_test_disk_coverage",
+                     "shell": b"scene_test_stream_coverage"}
+    if test in program_calls:
+        expected["program.c"][1].add(program_calls[test])
     if test == "smp":
         expected["thread.c"][1].add(b"scene_test_wait_gap")
     if test == "pic":
@@ -1455,7 +1551,7 @@ def kernel_c_objects(files: dict[str, bytes], pools: dict[str, bytes], *, test: 
                 b"first_waiter": 128, b"last_waiter": 136, b"volume_busy": 144, b"stamps": 152,
                 b"last_cookie": 2200, b"next_stamp": 2208}
     vfs_messages = b""
-    if variant == "vfs.c":
+    if "vfs.c" in variants:
         expected["vfs.c"][1].add(b"scene_log_u64")
         if test == "shell":
             expected["vfs.c"][0].add(b"scene_test_stream_coverage")
@@ -1469,6 +1565,10 @@ def kernel_c_objects(files: dict[str, bytes], pools: dict[str, bytes], *, test: 
             vfs_data.update({b"disk_readers": 128, b"disk_writers": 136})
             vfs_messages = b"FAT32 read CPU mask: \0FAT32 write CPU mask: \0"
     globals_by_unit = {
+        "ipc.c": ipc_data,
+        "process.c": {b"processes": 0, b"exits": 8, b"count": 24},
+        "program.c": {b"root": 0, b"init": 24592, b"network": 24600, b"automation": 24608},
+        "request.c": {b"requests": 0, b"incoming": 8, b"services": 24},
         "vfs.c": vfs_data,
         "virtio_gpu.c": {b"pci": 0, b"controlq": 120, b"cursorq": 144, b"fb": 168, b"primary": 208,
                          b"sequence": 216, b"frame_sent": 224, b"partial_sent": 232, b"depth_capable": 240,
@@ -1535,6 +1635,8 @@ def kernel_c_objects(files: dict[str, bytes], pools: dict[str, bytes], *, test: 
                      b"bsp_notifications": 6968, b"finite_waits": 6976, b"finite_ap_waits": 6984},
     }
     initialized = {
+        "request.c": ({b"next_token": 0}, struct.pack("<Q", 1)),
+        "process.c": ({b"process_cache": 0, b"next_pid": 32}, struct.pack("<QQ16xQ", 3160, 8, 1)),
         # 32-byte slab cache, two 96-byte inputs, the serial pointer and the output handle.
         "vfs.c": ({b"file_cache": 0, b"console_in": 32, b"recovery_in": 128, b"serial_input": 224,
                    b"console_out": 232}, struct.pack("<QQ220xI88x", 96, 8, 1)),
@@ -1549,11 +1651,15 @@ def kernel_c_objects(files: dict[str, bytes], pools: dict[str, bytes], *, test: 
     }
     # Most final variables occupy one rounded scalar slot. These units
     # instead end with arrays or records whose full extent is required.
-    bss_sizes = {"console.c": 12400, "guard.c": 48, "slab.c": 16, "input.c": 3768, "paging.c": 24712,
+    bss_sizes = {"ipc.c": 32 if test == "ipc" else 16, "request.c": 64,
+                 "console.c": 12400, "guard.c": 48, "slab.c": 16, "input.c": 3768, "paging.c": 24712,
                  "exceptions.c": 4096, "interrupts.c": 512, "descriptors.c": ap_stacks + 7 * 32768,
                  "virtio_block.c": 184, "ahci.c": 128, "usb.c": 3296,
                  "drivers/pci.c": 32, "block.c": 96 if test == "block" else 64}
     local_export_calls = {
+        "ipc.c": {b"scene_mailbox_forget"},
+        "process.c": {b"scene_process_spawn_args", b"scene_process_spawn_streams", b"scene_process_current",
+                      b"scene_process_try_wait", b"scene_process_files"},
         "fat_name.c": {b"fat_make_alias", b"fat_match", b"fat_short_text"},
         "fat_transaction.c": {b"fat_room"},
         "vfs.c": {b"scene_files_valid_streams"},
@@ -1612,6 +1718,22 @@ def kernel_c_objects(files: dict[str, bytes], pools: dict[str, bytes], *, test: 
         "parallel.c": ({}, b"Parallel worker still executing\0" + priorities, 4, {0, 32}),
     }
     constants = {
+        "process.c": (b"System call outside a user process\0Wrong user process context\0"
+                      b"Process address space teardown failed\0Process teardown failed\0Process exit outside BSP\0"
+                      b"Invalid process exit\0Process worker still live\0"),
+        "program.c": (b"/bin/desktop\0/bin/sh\0/bin/intent\0/bin/pkg\0/bin/ld-scene\0Cannot register desktop\0"
+                      b"Lost user argument copy\0Boot initramfs: ready\0console\0COM1 input: IRQ 4 ready\0"
+                      b"idle\0No console input available\0" +
+                      (b"ELF64 and initramfs self-test failed\0" if test == "programs" else b"") +
+                      b"/bin/init\0Cannot register init\0/bin/aid\0Cannot start automation service\0"
+                      b"/bin/netd\0Cannot register network service\0Network device unavailable\0"
+                      b"HDA output unavailable\0USB input controller unavailable\0Automation service fault: \0" +
+                      (b"Automation service failed\0" if check_slabs else b"") +
+                      b"Automation service reaped\0Network service exit: \0Network service fault: \0"
+                      b"Network DMA released\0" + (b"Network cleanup failed\0" if test == "network" else b"") +
+                      b"Init status: \0Init fault plus one: \0Init fault address: \0Init failed\0" +
+                      (b"Leaked objects after user program exit\0Process and file slab reclamation: verified\0"
+                       if check_slabs else b"") + b"Init process reaped\0"),
         "fat32.c": b"Lost FAT alias map\0",
         "fat_transaction.c": (b"SCNJNL01\0FAT recovery buffer lost\0FAT32 recovered sectors: \0"
                               b"SCNJNL01\0FAT transaction buffer lost\0"),
@@ -1708,8 +1830,8 @@ def kernel_c_objects(files: dict[str, bytes], pools: dict[str, bytes], *, test: 
     }
     result = {}
     for source, (_, key, _) in KERNEL_C.items():
-        if source == variant:
-            key = alternate
+        if source in variants:
+            key = variants[source][0]
         raw = files[key]
         writable, image = initialized.get(source, ({}, b""))
         callbacks = {}

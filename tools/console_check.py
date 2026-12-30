@@ -8,9 +8,9 @@ import time
 from typing import BinaryIO
 
 if __package__:
-    from . import gpu_check, qemu_monitor
+    from . import gpu_check, qemu_monitor, toolchain_check
 else:
-    import gpu_check, qemu_monitor
+    import gpu_check, qemu_monitor, toolchain_check
 
 
 def verify(command: list[str], serial_log: Path, timeout: int, net: str | None = None,
@@ -133,23 +133,8 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
         check("multi\r", "two files")
         check("multi | upper\r", "TWO FILES")
         check("sh -e < /share/sdk/kernel.sh\r", "Linked SceneOS kernel ELF")
-        for output, macro in (("ptprog", "SCENEOS_PROGRAM_SELF_TEST"), ("ptspace", "SCENEOS_SPACE_SELF_TEST")):
-            check(f"cc -c /share/sdk/src/kernel/arch/x86_64/paging.c /data/{output}.o -ffreestanding -D {macro}\r",
-                  "Compiled relocatable ELF")
-        check("cc -c /share/sdk/src/kernel/core/thread.c /data/thrsmp.o -ffreestanding -D SCENEOS_SMP_SELF_TEST\r",
-              "Compiled relocatable ELF")
-        check("cc -c /share/sdk/src/kernel/core/block.c /data/blktest.o -ffreestanding -D SCENEOS_BLOCK_SELF_TEST\r",
-              "Compiled relocatable ELF")
-        check("cc -c /share/sdk/src/kernel/core/audio.c /data/audtest.o -ffreestanding -D SCENEOS_AUDIO_SELF_TEST\r",
-              "Compiled relocatable ELF")
-        for output, macro in (("vfiles", "SCENEOS_FILES_SELF_TEST"), ("vshell", "SCENEOS_SHELL_SELF_TEST")):
-            check(f"cc -c /share/sdk/src/kernel/fs/vfs.c /data/{output}.o -ffreestanding -D {macro}\r",
-                  "Compiled relocatable ELF")
-        for source, output, macro in (("exceptions", "idtist", "SCENEOS_EXCEPTION_SELF_TEST"),
-                                      ("interrupts", "intspic", "SCENEOS_FORCE_PIC"),
-                                      ("pci", "pcitest", "SCENEOS_PCI_SELF_TEST")):
-            check(f"cc -c /share/sdk/src/kernel/arch/x86_64/{source}.c /data/{output}.o -ffreestanding -D {macro}\r",
-                  "Compiled relocatable ELF")
+        for command in toolchain_check.variant_commands():
+            check(command + "\r", "Compiled relocatable ELF")
         check("cc -c /share/sdk/src/kernel/spans.c /data/spans.o -ffreestanding\r", "Compiled relocatable ELF")
         check("cc -o /data/spans.spk spans 1 /data/spans.o /data/ranges.o "
               "/data/mem.o /data/memory.o /data/utf8.o /data/frame.o /data/acpi.o\r", "Compiled native package")
@@ -186,7 +171,18 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
                "invalid command-line macro")
         check("cc -c /share/sdk/src/kernel/parent.c /data/parent.o -ffreestanding -D ONE\r",
               "Compiled relocatable ELF")
+        flags = "cc -c /share/sdk/src/kernel/parent.c /data/bad.elf -ffreestanding -D ONE"
+        reject(flags + " -D TWO=2", "invalid command-line macro")
+        reject(flags + " -D ONE", "target macro already defined")
+        reject(flags + " -E TWO", "expected -D")
         invalid = (
+            ("int f(void){goto missing;}", "undefined label"),
+            ("void f(void){done:;{done:;}}", "duplicate label"),
+            ("void f(void){done:;}void g(void){goto done;}", "undefined label"),
+            ("int f(void){goto 42;}", "expected identifier"),
+            ("int f(void){goto return;}", "expected identifier"),
+            ("void f(void){goto a a:;}", "unexpected token or missing delimiter"),
+            ("void f(void){int goto;}", "expected identifier"),
             ("int f(void){ return puts(0); }", "undeclared function"),
             ("enum a { X, X };", "duplicate enumerator"),
             ("enum a { X=2147483647, Y };", "enum value out of range"),
@@ -404,6 +400,10 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
                 check(f"echo '{line}' {'>>' if i else '>'} /data/reject.c\r", "")
             reject("cc -c /data/reject.c /data/bad.elf -ffreestanding", reason)
         print(f"Checked boot, ACPI, interrupts, input, timing and {len(invalid)} freestanding diagnostics")
+        check("echo 'int f(void){' > /data/jump.c\r", "")
+        check("echo 'goto absent;' >> /data/jump.c\r", "")
+        check("echo 'return 0;}' >> /data/jump.c\r", "")
+        reject("cc -c /data/jump.c /data/bad.elf", "undefined label", "/data/jump.c:2 ")
         check("cc /share/demo/entry.c /data/demo.spk demo 1\r", "Compiled native package")
         check("pkg install /data/demo.spk\r", "demo 1")
         check("pkg run demo\r", "nested source verified")

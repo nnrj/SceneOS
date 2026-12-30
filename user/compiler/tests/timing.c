@@ -353,6 +353,25 @@ static int check_strings(void) {
 
 _Static_assert(TITLE_SIZE == 15, "outer scope");
 
+/* Each exit shares one cleanup path. A label and a variable may have
+ * the same spelling, and the label is private to this function. */
+static int check_labels(int stop) {
+    int done = 0;
+    int n = 0;
+retry:
+    for (int i = 0; i < 4; ++i) {
+        ++n;
+        if (n == stop) goto done;
+        done += n;
+        if (n == 3) goto retry;
+    }
+    goto finish;
+done /* cleanup */ :
+    done += 10;
+finish:
+    return done;
+}
+
 int puts(const char *text);
 
 int main(void) {
@@ -363,6 +382,7 @@ int main(void) {
     static const uint64_t empty[3][5];
     for (unsigned i = 0; i < sizeof(zero); ++i) if (zero[i]) return 60;
     if (empty[0][0] || empty[2][4] || ((uintptr_t)empty & 7)) return 61;
+    if (check_labels(2) != 11 || check_labels(6) != 25 || check_labels(0) != 28) return 62;
     int error = check_strings();
     if (!error) error = check_atomic();
     if (!error) error = check_bits();

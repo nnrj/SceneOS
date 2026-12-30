@@ -130,9 +130,9 @@ cc -static /data/sh.elf /data/start.o /data/shell.o /data/libc.o /data/strings.o
 成功时终端打印 `Linked SceneOS kernel ELF`。产物是 `/data/kernel.elf`，
 不会改写当前启动文件。任一命令失败都会停止，已成功写出的目标文件保留。
 
-脚本汇编 7 个目标，直接编译 65 份原始 C 源码，最后执行
+脚本汇编 7 个目标，直接编译 70 份原始 C 源码，最后执行
 `cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`。可用 `cat /share/sdk/kernel.rsp`
-查看 75 个有序输入路径。直接文件名和清单可以混用，详见[链接限制](../api/runtime-linking.md)。
+查看 78 个有序输入路径。直接文件名和清单可以混用，详见[链接限制](../api/runtime-linking.md)。
 在空盘上单独试编 C 源码可用以下命令。再次运行完整脚本前需腾出这些输出路径。
 
 ```text
@@ -201,6 +201,11 @@ cc -c /share/sdk/src/kernel/fs/fat_name.c /data/fatname.o -ffreestanding
 cc -c /share/sdk/src/kernel/fs/fat_transaction.c /data/fattx.o -ffreestanding
 cc -c /share/sdk/src/kernel/fs/fat32.c /data/fat32.o -ffreestanding
 cc -c /share/sdk/src/kernel/fs/vfs.c /data/vfs.o -ffreestanding
+cc -c /share/sdk/src/kernel/core/ipc.c /data/ipc.o -ffreestanding
+cc -c /share/sdk/src/kernel/core/request.c /data/request.o -ffreestanding
+cc -c /share/sdk/src/kernel/core/process.c /data/process.o -ffreestanding
+cc -c /share/sdk/src/kernel/core/syscall.c /data/syscall.o -ffreestanding
+cc -c /share/sdk/src/kernel/core/program.c /data/program.o -ffreestanding
 ```
 
 该模式不预载用户态声明。尖括号先搜索 `/share/sdk/kernel/include/`，
@@ -209,7 +214,8 @@ cc -c /share/sdk/src/kernel/fs/vfs.c /data/vfs.o -ffreestanding
 `scene/irq.h`、`scene/arch.h`、`scene/clock.h` 和 `scene/process.h`。`irqcore.o` 对应 C 注册表，`irq.o` 对应中断入口汇编。
 双引号可读取私有头，例如 `"acpi.h"`、`"apic.h"` 和 `"regions.h"`。
 文件系统使用同一份 `casefold.h`、`scene/fat32.h`、`scene/vfs.h` 和两个私有 FAT 头。
-`-ffreestanding` 后可加 `-D SYMBOL`，将一个标识符定义为 1。普通页表和线程目标不带测试宏。
+在 `-ffreestanding` 后可重复指定 `-D SYMBOL`，每个宏定义为 1。16 个参数的上限允许五对。
+同名宏、带值的名字和其他选项会报错。普通内核不带测试宏。
 宿主只把剩余相邻的 Clang C 目标按 CMake 顺序收入 System V `ar` 归档。
 [机内链接器](../../../user/compiler/kernel.c)保留所有成员，第一轮记录节布局
 和全局定义，第二轮从同一批只读快照复制数据、解析重定位。它按
@@ -299,6 +305,8 @@ cc -c /share/sdk/src/kernel/fs/vfs.c /data/vfs.o -ffreestanding
   [中断分发](../../../kernel/src/arch/x86_64/interrupts.c)使用 `sti`、`cli` 和读取 RFLAGS 的模板。
   只读汇编入口表作为外部数据导入，单个入口按函数引用。
   这些特权指令只在内核执行。其他模板和约束拒绝。
+- 支持函数内的标号和向前、向后 `goto`。标号可以与普通局部变量同名，后接一条语句。
+  每个函数最多 4096 个跳转。重复标号立即报错，未定义标号在函数末尾按引用位置报告。
 - `switch` 需要花括号，标签放在该块的顶层，支持贯穿、嵌套、`break` 与外层循环的 `continue`。
   `case` 使用数组长度的常量表达式子集，也允许在前面写负号。
 - 支持文件级零初始化 `_Thread_local`，可前置 `static` 或 `extern`。
@@ -367,7 +375,7 @@ Shell 的两个 C 库和[内存汇编例程](../../../common/arch/x86_64/memory.
 另验稀疏二维数组、回调参数、行地址、对齐和 `+a` 输出地址仅求值一次。
 验证联合布局、条件表达式仅执行选中分支、结构返回后的独立性。检查结构数组与二维数组的单零初始化、
 六种线程栅栏以及 8 位和 16 位比较失败回写时的相邻元素。
-检查 205 个编译错误和 8 组错误清单。宿主核对 65 个 C 目标的符号、重定位、
+检查 212 个编译错误和 8 组错误清单。宿主核对 70 个 C 目标的符号、重定位、
 固件签名、只读 TLS 地址常量及其对齐和零填充区。后续启动检查单调时钟推进、
 PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和多份清单，加入
 [稀疏回调表](../../../user/compiler/tests/callbacks.c)和空目标至 128 个。检查同一目标内的稀疏可写指针、
@@ -386,7 +394,7 @@ PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和�
 比对全部 4620 字节，包括未指定键位的零值、修饰键、小键盘导航与组合字符。
 还比对 VirGL 的 4 段着色器、对齐填充和 6 个三角形索引，共 700 字节。
 核对 FAT 文件名处理的 210 条 Unicode 折叠记录、替换字符和 13 个长名偏移，共 3377 字节。
-第三至三十六次启动由 LLD 用机内目标链接内核测试代码，保留同名的测试源文件。
+第三至四十次启动由 LLD 用机内目标链接内核测试代码，保留同名的测试源文件。
 先检查物理页保留、位图选址、对齐连续分配、碎片、耗尽与回收。第四次检查私有页表创建、
 共享分支同步、失败回滚、跨页复制和抢占。地址空间及程序测试各自用机内编译器重新编译
 `paging.c`，分别指定 `-D SCENEOS_SPACE_SELF_TEST` 和 `-D SCENEOS_PROGRAM_SELF_TEST`。
@@ -395,6 +403,9 @@ PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和�
 检查 slab 回收、96 个线程的轮转与栈回收、加权抢占、延迟抢占、定时队列扩容与取消、
 至少四核下的并发分配、远程 TLB 失效和迁移、
 启动归档容量与回滚、输入队列唤醒与订阅、PS/2 文本输入。程序测试另带 `/bin/lifecycle`。
+用带同一程序测试宏的 `progtest.o` 检查完整的 16 个参数、过长字符串和不可读地址。
+后两条路径经 `goto done` 释放已复制参数。网络、音频、文件和 Shell 测试的 `program.c`
+同时传入各自的测试宏及 `SCENEOS_CHECK_PROGRAM_SLABS`，保留退出时的对象回收检查。
 用机内编译的 ELF 加载器和私有区域代码检查 TLS 保护页、旧程序、分配回滚、映像冲突及匿名页隔离。
 进程测试核对 512 字节初始浮点映像、x87、MMX、XMM0 至 XMM15、FS 基址与 GS 选择子隔离。
 在支持硬件虚拟化的环境可[严格检查两种 SIMD 异常](build-and-run.md)。
@@ -422,11 +433,15 @@ Shell 管道、FAT32 请求与响应及 DMA 回收。
 重启时按日志恢复 4 个扇区，继续释放剩余 14 个簇，复核长文件名、别名、目录修订号与两份 FAT。
 第 36 次用 `vshell.o` 检查共享偏移、管道并发、命令重定向和回收。两种变体分别定义
 `SCENEOS_FILES_SELF_TEST`、`SCENEOS_SHELL_SELF_TEST`，至少两个 CPU 参与读写。
-第三十七至四十一次启动直接使用机内
+第 37 次用 `ipctest.o` 验证八核收发掩码 255、八个阻塞发送者、FIFO 顺序、超时、
+撤权和接收者退出。第 38 次切到 PIC，移除 HPET，要求 TSC 回退和单核掩码 1。
+第 39 和 40 次用 `progslab.o`（只定义 `SCENEOS_CHECK_PROGRAM_SLABS`）检查软件包安装、
+私有运行库和升级拒绝。在版本切换中断后重启，恢复 2 个扇区并核对版本历史和回滚。
+第四十一至四十五次启动直接使用机内
 `bin/scene-kernel-native.elf` 和 `bin/initramfs-native.cpio`。先移除 Q35 的 HPET，
 核对 TSC 频率与 PIT 实测值一致，再恢复 HPET。两次均检查 COM1 IRQ4 输入、管道和
 Shell 重启。再分别用 PS/2 和 USB 键鼠验收窗口、终端、拼音和 FAT32 中文路径。
-第 41 次使用 USB 和 virtio-gpu，要求初次显示和复位恢复均有 MSI-X 中断。
+第 45 次使用 USB 和 virtio-gpu，要求初次显示和复位恢复均有 MSI-X 中断。
 在具备 OpenGL 的宿主，可给 `--toolchain` 追加 `--toolchain-virgl`。另两次用同一内核和归档
 启动 VirGL，分别检查八窗口预览中的复位重放和渲染器断开后的固件显示回退。
-其余 7 个内核 C 目标（入口、Limine、IPC、进程、程序、请求与系统调用）、部分程序和外层介质仍需宿主。
+普通内核的入口和 Limine 适配、部分程序及外层启动介质仍依赖宿主。

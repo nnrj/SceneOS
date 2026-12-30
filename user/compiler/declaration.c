@@ -894,9 +894,47 @@ void inline_statement(void) {
     need(';');
 }
 
+/* Labels have function scope, independent of ordinary local variables.
+ * Every statement boundary has the same fixed RBP frame and empty
+ * temporary stack. No dynamic array bounds or cleanup scopes exist. */
+int label_pc[4096];
+struct label_reference {
+    int name;
+    int place;
+    int location;
+};
+struct label_reference transfers[4096];
+long transfer_count;
+
+void resolve_labels(void) {
+    for (long i = 0; i < transfer_count; ++i) {
+        long target = label_pc[transfers[i].name];
+        if (!target) {
+            long location = transfers[i].location;
+            line_no = location & 262143;
+            source_file = location >> 18;
+            diagnostic("undefined label");
+        }
+        bind(transfers[i].place, target);
+    }
+}
+
 void parse_statement(void) {
     if (tok == '{') block();
-    else if (keyword("__asm__")) inline_statement();
+    else if (tok == 258 && skip_trivia() == ':') {
+        long id = name_token();
+        if (label_pc[id]) diagnostic("duplicate label");
+        label_pc[id] = (int)pc;
+        need(':');
+        statement();
+    } else if (keyword("goto")) {
+        if (transfer_count == 4096) diagnostic("too many goto statements");
+        struct label_reference *ref = &transfers[transfer_count++];
+        ref->location = source_line[token_start];
+        ref->name = (int)name_token();
+        need(';');
+        ref->place = (int)jump();
+    } else if (keyword("__asm__")) inline_statement();
     else if (keyword("return")) {
         if (aggregate(return_type)) return_record();
         else if (return_type != 4) {
@@ -1044,11 +1082,14 @@ void function(long id, long ret, long sdk) {
         }
         i = i + 1;
     }
+    memset(label_pc, 0, sizeof(label_pc));
+    transfer_count = 0;
     need('{');
     while (!take('}')) {
         if (local_declaration()) declaration();
         else statement();
     }
+    resolve_labels();
     pair(0x31, 0xc0);
     pair(0xc9, 0xc3);
     little(code + prologue, 4, (frame + 15) & -16);

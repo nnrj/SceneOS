@@ -1208,10 +1208,9 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         # line so stopping the VM cannot truncate the expected diagnosis.
         fault_end = (b"IST index: 4" if arguments.exception else
                      b"Page fault privilege: supervisor" if arguments.page_fault or arguments.thread_guard else None)
-        # Files and shell tests terminate after collecting CPU coverage and
-        # reaping init even when linked with the guest-built objects.
-        desktop_boot = getattr(arguments, "native_tests", False) and not (arguments.files or arguments.shell)
-        finished = b"Desktop ready" if desktop_boot else b"Init process reaped"
+        # Boot-to-completion tests reap init, including when using guest objects.
+        reaps_init = arguments.toolchain or arguments.packages or arguments.files or arguments.shell
+        finished = b"Init process reaped" if reaps_init else b"Desktop ready"
         with subprocess.Popen(command, cwd=ROOT) as process:
             try:
                 deadline = time.monotonic() + arguments.timeout
@@ -2061,12 +2060,12 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                       "pci", "pci-ports", "block-ata", "block-virtio", "block-ahci",
                       "block-virtio-pic", "block-ahci-pic", "network-virtio", "network-e1000",
                       "network-virtio-pic", "network-e1000-pic", "audio", "audio-pic", "usb-pic", "gpu-pic",
-                      "files", "shell"):
-            # Several boots share one instrumented object. Keep all other
-            # production units, including the PCI bus driver, unchanged.
+                      "files", "shell", "ipc", "ipc-pic", "packages"):
+            # Several boots share a set of instrumented objects. Keep all
+            # other production units, including the PCI bus driver, unchanged.
             family, _, device = label.partition("-")
             devices = ("block", "network", "pci", "audio", "usb", "gpu")
-            test = family if family in devices else label
+            test = family if family in devices or family == "ipc" else label
             if test == "pic":
                 flags = ["--pic", "--thread-preempt"]
             elif test == "usb":
@@ -2079,11 +2078,15 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                 flags.extend(("--net", device.removesuffix("-pic")))
             if label == "pci-ports":
                 flags.append("--pci-ports")
-            if label.endswith("-pic"):
+            if label == "ipc-pic":
+                flags.append("--pic")
+            elif label.endswith("-pic"):
                 flags.extend(("--pic", "--pci-ports"))
-            minimum = 2 if test in devices or test in ("files", "shell") else 1
+            minimum = 2 if test in devices or test in ("files", "shell", "packages") else 1
             if label in ("smp", "block-ata", "network-virtio", "audio"):
                 minimum = 4
+            if label == "ipc":
+                minimum = 8
             stress = parser().parse_args(["smoke", "--preset", arguments.preset, *flags,
                                           "--cpus", str(max(arguments.cpus, minimum)), "--timeout", str(arguments.timeout)])
             stress.disk = device.removesuffix("-pic") if stress.block else arguments.disk
@@ -2092,8 +2095,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             if stress.lapic_timer:
                 # Keep offline MADT entries while exercising delivery, drain and PIT recovery.
                 stress.cpu_slots = 8
-            stress.no_hpet = label == "smp"
-            if stress.process:
+            stress.no_hpet = label in ("smp", "ipc-pic")
+            if stress.process or (stress.ipc and not stress.pic):
                 stress.accel = arguments.accel
             stress.rebuilt = programs
             stress.kernel_asm = units
@@ -2105,11 +2108,13 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                 stress.kernel_c = {**stress.kernel_c, "interrupts.c": variants["pic"]["interrupts.c"]}
             stress.native_tests = True
             # These tests add their own executables or fixtures to the boot filesystem.
-            if not (stress.programs or stress.network or stress.audio or stress.files or stress.shell):
+            if not (stress.programs or stress.network or stress.audio or stress.files or
+                    stress.shell or stress.packages):
                 stress.guest_archive = after["BOOT.CPI"]
             command_smoke(stress)
-            if stress.files:
-                shutil.copy2(build_directory / "files-first-boot.log", build_directory / "toolchain-files-first-boot.log")
+            if stress.files or stress.packages:
+                shutil.copy2(build_directory / f"{label}-first-boot.log",
+                             build_directory / f"toolchain-{label}-first-boot.log")
             shutil.copy2(serial_log, build_directory / f"toolchain-{label}-boot.log")
             if stress.audio:
                 shutil.copy2(build_directory / "audio-test.wav", build_directory / f"toolchain-{label}.wav")
@@ -2277,8 +2282,8 @@ def parser() -> argparse.ArgumentParser:
     smoke.add_argument("--slow-disk", action="store_true",
                        help="limit disposable --block media to two write requests per second")
     smoke.add_argument("--accel", choices=("tcg", "whpx", "kvm"), default="tcg",
-                       help="use hardware for --process (also within --toolchain, all SIMD traps required), "
-                            "--programs, --ipc, --shell or --smp")
+                       help="use hardware for --process (all SIMD traps required), --programs, --ipc, "
+                            "--shell or --smp. Within --toolchain this applies to --process and APIC --ipc")
     fault_tests = smoke.add_mutually_exclusive_group()
     fault_tests.add_argument("--console", action="store_true",
                              help="exercise COM1 and the shell with a usable framebuffer")

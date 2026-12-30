@@ -457,13 +457,13 @@ static compiler from the original tree, the shell, `mkinit` and seven assembly o
 PS/2 controller, protocols and input drivers, COM1, PIT, log, console, TSC,
 monotonic clock, local timer, timer queue, memory guard, physical page allocator, x86-64 page tables, slab allocator, kernel
 heap, input queue, text translation, archive index, ELF loader, private memory regions,
-SMP startup, parallel dispatch, thread scheduling, context initialization, exception and interrupt dispatch, GDT and TSS setup, APIC control, PCI configuration and enumeration, device resource management, the block service, ATA, the virtio PCI transport, virtio-blk, AHCI, virtio-rng, virtio-net, e1000, the NIC service, HDA driver and mixer, xHCI, USB input service, HID decoder, keyboard layouts, display service, virtio-gpu, VirGL, FAT names, journal, FAT32 and VFS.
-These 65 C objects go into the kernel via
+SMP startup, parallel dispatch, thread scheduling, context initialization, exception and interrupt dispatch, GDT and TSS setup, APIC control, PCI configuration and enumeration, device resource management, the block service, ATA, the virtio PCI transport, virtio-blk, AHCI, virtio-rng, virtio-net, e1000, the NIC service, HDA driver and mixer, xHCI, USB input service, HID decoder, keyboard layouts, display service, virtio-gpu, VirGL, FAT names, journal, FAT32, VFS, processes, IPC, requests, system calls and program launch.
+These 70 C objects go into the kernel via
 `/share/sdk/kernel.rsp`. Tests cover memory, ranges, UTF-8, graphics, ACPI,
 interrupts, input, timing, atomics, structure arguments and returns in both directions with
 Clang. A separate 128-object link with a sparse callback table and empty objects precedes boot filesystem packaging.
 Inspect `toolchain-second-boot.log` and `toolchain-second-boot.raw`.
-For boots three through thirty-six, LLD combines the 65 guest C objects and seven
+For boots three through forty, LLD combines the 70 guest C objects and seven
 assembly objects from boot two with the kernel tests.
 Check reservations, contiguous allocation, fragmentation, exhaustion and recovery
 in `toolchain-physical-boot.log`. Inspect `toolchain-address-space-boot.log`
@@ -481,8 +481,8 @@ Inspect `toolchain-process-boot.log` for x87, MMX, XMM, FS and GS isolation duri
 preemption. On Windows with WHPX, run
 `python tools/scenectl.py smoke --toolchain --virtio-disk --accel whpx`
 to require DIVSD #XM and LDMXCSR #GP in both rounds. Use `--accel kvm` on Linux
-with KVM. Only the process test uses hardware acceleration. Other boots use
-TCG. In a default TCG run, only the known alternative result in both rounds
+with KVM. Only the process test and the eight-CPU APIC mailbox test use
+hardware acceleration. Other boots use TCG. In a default TCG run, only the known alternative result in both rounds
 can produce a warning instead of a trap verification failure.
 Check archive capacity and rollback, ELF loading, TLS guards, anonymous page isolation,
 input wakeups and subscriptions, and
@@ -530,7 +530,14 @@ Interrupt a cluster release between boots. Require four restored sectors,
 Inspect `toolchain-shell-boot.log` for redirection, pipe EOF, shared offsets and
 cleanup on boot 36. File and pipe I/O and archive reads must cover all online
 CPUs, at least two.
-Boots 37 through 41 use the same verified `bin/scene-kernel-native.elf` and
+For boots 37 and 38 inspect `toolchain-ipc-boot.log` and `toolchain-ipc-pic-boot.log`.
+Expect send and receive mask 255 with eight CPUs and 1 under PIC without HPET,
+using the calibrated TSC. Check ordering of eight blocked senders and receiver
+exit on both boots. For boots 39 and 40, inspect `toolchain-packages-first-boot.log`
+and `toolchain-packages-boot.log`. Check installation, rejected upgrades and runtime
+binding. Recover two sectors after an interrupted version switch, then verify
+history, rollback and both FAT copies.
+Boots 41 through 45 use the same verified `bin/scene-kernel-native.elf` and
 `bin/initramfs-native.cpio`. Check APIC, PCI ECAM, IRQ registration, monotonic
 clock progress and the online CPU count. Test COM1 without HPET for calibrated
 TSC fallback, then with HPET. Exercise PS/2, USB and 2D virtio-gpu with MSI-X.

@@ -371,11 +371,11 @@ Dev 使用无日志旧盘，Release 使用带日志新盘。只在首轮核验�
 运行机内生成的 Shell 和编译器，从原始目录重建静态编译器、Shell、`mkinit` 及 7 个汇编目标。
 脚本还编译原版 `ranges.c`、`memory.c`、`utf8.c`、`framebuffer.c`、
 `acpi.c`、`hpet.c`、`madt.c`、`irq.c`、按键状态、PS/2 控制器与两种协议及驱动、
-串口、PIT、日志、控制台、TSC、单调时钟、本地定时器、定时队列、内存锁、物理页分配器、x86-64 页表、slab、内核堆、输入队列、文本输入、启动归档索引、ELF 加载器和私有内存区域，以及多核启动、并行分发、线程调度、上下文初始化、异常和中断分发、GDT 与 TSS、APIC 控制、PCI 配置与枚举、设备资源管理、块服务、ATA、virtio PCI 传输层、virtio-blk、AHCI、virtio-rng、virtio-net、e1000、网卡服务、HDA 驱动和音频混音器、xHCI、USB 输入服务、HID 解码、键盘布局、显示服务、virtio-gpu、VirGL、FAT 文件名、事务日志、FAT32 和 VFS，共 65 份。
+串口、PIT、日志、控制台、TSC、单调时钟、本地定时器、定时队列、内存锁、物理页分配器、x86-64 页表、slab、内核堆、输入队列、文本输入、启动归档索引、ELF 加载器和私有内存区域，以及多核启动、并行分发、线程调度、上下文初始化、异常和中断分发、GDT 与 TSS、APIC 控制、PCI 配置与枚举、设备资源管理、块服务、ATA、virtio PCI 传输层、virtio-blk、AHCI、virtio-rng、virtio-net、e1000、网卡服务、HDA 驱动和音频混音器、xHCI、USB 输入服务、HID 解码、键盘布局、显示服务、virtio-gpu、VirGL、FAT 文件名、事务日志、FAT32、VFS、进程、IPC、请求、系统调用和程序管理，共 70 份。
 按 `/share/sdk/kernel.rsp` 链接内核，用稀疏回调表和空目标核对 128 项边界。同一批目标用于内存、UTF-8、
 画面、ACPI、输入和计时测试。与 Clang 双向检查栈参数、结构按值传递和返回，检查原子操作后生成启动归档。
 串口保存在 `toolchain-second-boot.log`，盘保存在 `toolchain-second-boot.raw`。
-第三至三十六轮用 LLD 将第二轮机内生成的 65 个 C 目标、7 个汇编目标与内核测试代码链接。
+第三至四十轮用 LLD 将第二轮机内生成的 70 个 C 目标、7 个汇编目标与内核测试代码链接。
 查看 `toolchain-physical-boot.log`，核对保留区、对齐连续分配、碎片、耗尽和恢复。
 `toolchain-address-space-boot.log` 检查共享分支、页表回滚、跨页复制及跨地址空间抢占。
 从第二轮测试盘读取 `PTSPACE.O` 和 `PTPROG.O`，分别用于地址空间和程序测试。其余内核使用 `PAGING.O`。
@@ -385,7 +385,7 @@ Dev 使用无日志旧盘，Release 使用带日志新盘。只在首轮核验�
 分别核对 slab 回收、定时队列扩容和至少四核无 HPET 下的并发分配与抢占。
 `toolchain-process-boot.log` 检查抢占后 x87、MMX、XMM、FS 和 GS 隔离。在支持 WHPX 的 Windows 上，
 用 `python tools/scenectl.py smoke --toolchain --virtio-disk --accel whpx` 严格验证两轮 DIVSD 的 #XM 和
-LDMXCSR 的 #GP。Linux 可换用 `--accel kvm`。该选项只加速进程测试，其他启动仍用 TCG。
+LDMXCSR 的 #GP。Linux 可换用 `--accel kvm`。该选项只加速进程测试和八核 APIC 邮箱测试，其他启动仍用 TCG。
 默认 TCG 若两轮均出现已知的替代结果会告警，其他异常结果仍使验收失败。
 另查 `toolchain-programs-boot.log`、`toolchain-thread-wait-boot.log` 和
 `toolchain-text-input-boot.log`，核对归档容量和错误回滚、ELF 装载、TLS 保护页、匿名页隔离、输入队列唤醒与订阅、文本输入。
@@ -418,7 +418,11 @@ e1000 和 PIC 下的两种网卡应轮询。核对 virtio-rng 短读、DHCP、DN
 第二轮须恢复 4 个扇区、释放剩余 14 个簇并核对两份 FAT。第 36 轮查看
 `toolchain-shell-boot.log`，检查重定向、管道 EOF、共享偏移及回收。
 文件和管道读写、归档读取的掩码须覆盖所有上线 CPU，至少两个。
-第三十七至四十一轮用同一份 `bin/scene-kernel-native.elf` 和 `bin/initramfs-native.cpio`，
+第 37、38 轮查看 `toolchain-ipc-boot.log` 和 `toolchain-ipc-pic-boot.log`。八核收发掩码应为 255，
+PIC 且无 HPET 时为 1，时钟回退到 TSC。两轮均检查八个阻塞发送者的顺序与接收端退出。
+第 39、40 轮查看 `toolchain-packages-first-boot.log` 和 `toolchain-packages-boot.log`。
+第一次验证安装、升级拒绝和运行库绑定。第二次恢复版本切换时中断的两个扇区，核对历史、回滚和两份 FAT。
+第四十一至四十五轮用同一份 `bin/scene-kernel-native.elf` 和 `bin/initramfs-native.cpio`，
 检查 APIC、PCI ECAM、中断注册、单调时钟推进和上线 CPU 数。先移除 HPET 核对 TSC 回退，
 再恢复 HPET，两次都验收 COM1。随后依次验收 PS/2 桌面、USB 桌面与带 MSI-X 的二维 virtio-gpu。
 对应日志为 `toolchain-tsc-boot.log`、`toolchain-serial-boot.log`、`toolchain-ps2-boot.log`、`toolchain-usb-boot.log`，

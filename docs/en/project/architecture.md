@@ -269,6 +269,12 @@ The guest-built [VFS](../../../kernel/src/fs/vfs.c) uses the production
 and the [transaction journal](../../../kernel/src/fs/fat_transaction.c).
 Tests interrupt a multi-batch cluster release, reboot and verify journal recovery,
 both FAT copies and file and pipe I/O across two CPUs.
+The same compiler builds [processes](../../../kernel/src/core/process.c),
+[system calls](../../../kernel/src/core/syscall.c), [mailboxes](../../../kernel/src/core/ipc.c),
+[service requests](../../../kernel/src/core/request.c) and [program launch](../../../kernel/src/core/program.c).
+Launch copies arguments onto the kernel heap. Successful launches, bad pointers and
+overlong strings share a cleanup path. The process cache starts with 3160-byte
+objects aligned to eight bytes. PID and request token counters each start at one.
 The [kernel linker](../../../user/compiler/kernel.c) reads an
 ordered list of these objects, guest assembly and the remaining host objects.
 It groups input snapshots in shared allocations and uses the same bytes in both

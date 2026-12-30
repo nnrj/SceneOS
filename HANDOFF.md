@@ -1915,6 +1915,29 @@ python tools/scenectl.py smoke --mouse --timeout 10
 - 接续进程、IPC、请求、系统调用和程序管理。程序参数复制的两条失败路径均跳到统一回收点。
   保留网络、音频、Files 与 Shell 的对象回收检查及各自测试宏。
 
+## 2026-12-31 自举进程、程序、IPC、请求和系统调用
+
+- 机内直接编译原版 `process.c`、`program.c`、`ipc.c`、`request.c` 和 `syscall.c`。
+  普通内核 70/72 个 C 目标和 7/7 个汇编目标由机内构建。清单 78 项，宿主归档只剩
+  `main.c` 和 `limine_boot.c`。保留专项内核的测试代码、宏和配套用户程序。
+- 支持函数内标号和双向 `goto`，未定义标号定位到引用位置。实测 4096 条跳转成功，4097 条拒绝。
+  程序启动时过长字符串和无效地址共用清理路径。独立 C 编译可多次传 `-D SYMBOL`，
+  在网络、音频、文件和 Shell 测试中同时启用专用宏与对象回收检查。
+- `build/verify/vgl-20261230/core-probe2.log`、`core-negative2.log`、`core-seed1.log`、
+  `core-stress3.log`、`core-dev1.log`、`core-rel1.log`。两套的 70 份普通 C 目标和
+  17 个专项变体均与独立构建一致。用普通目标替换任一变体、篡改 43 处只读常量、
+  12 处可写地址或其目标均被拒绝。两套均检查 212 个编译错误、常规和 128 个输入的
+  LLD 对照，512 个文件及 256 个目录的启动归档重建，38 次 LLD 专项启动。
+- Dev virtio-blk 45 次，Release 双核 AHCI 含 VirGL 47 次。APIC 邮箱八核掩码 255，
+  PIC 去掉 HPET 后使用 TSC，掩码 1，两次均验证八个阻塞发送者和接收端退出。
+  软件包专用盘在版本切换时中断，重启恢复 2 个扇区，检查历史、回滚、私有运行库与两份 FAT。
+  键鼠、中文读回、二维显示、VirGL 复位及失效回退均通过。Dev TCG 仍有两项 SIMD 异常告警，
+  Release WHPX 两轮均收到 DIVSD #XM 和 LDMXCSR #GP。Windows ANGLE 两次各两条既有诊断。
+  Linux CI、KVM 和真机未运行。
+- 接续内核入口和 Limine 适配，继续保留普通启动及所有专项宏。`main-probe1.log` 定位到
+  块内可写静态对象和 limine.h 条件编译。`main-probe2.log` 用临时编译器试编入口，
+  尚需正式接入、对照和启动验收。
+
 ## 建议下一步
 
 交互目标已达到。M1 初版完成，保留 M2 及以后未完项，并发审计随新模块持续更新。

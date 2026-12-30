@@ -148,8 +148,8 @@ for this build. With all listed output paths free, run
 and leaves `/data/kernel.elf` on disk. Boot files stay untouched. A failed
 command stops the script and leaves earlier successful objects in place.
 
-The script assembles seven objects, compiles 65 original C sources and runs
-`cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 75 ordered
+The script assembles seven objects, compiles 70 original C sources and runs
+`cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 78 ordered
 input paths with `cat /share/sdk/kernel.rsp`. The linker accepts a mix of direct
 paths and lists under the [input limits](../api/runtime-linking.md).
 To try the C steps individually on an empty disk, use these commands.
@@ -221,6 +221,11 @@ cc -c /share/sdk/src/kernel/fs/fat_name.c /data/fatname.o -ffreestanding
 cc -c /share/sdk/src/kernel/fs/fat_transaction.c /data/fattx.o -ffreestanding
 cc -c /share/sdk/src/kernel/fs/fat32.c /data/fat32.o -ffreestanding
 cc -c /share/sdk/src/kernel/fs/vfs.c /data/vfs.o -ffreestanding
+cc -c /share/sdk/src/kernel/core/ipc.c /data/ipc.o -ffreestanding
+cc -c /share/sdk/src/kernel/core/request.c /data/request.o -ffreestanding
+cc -c /share/sdk/src/kernel/core/process.c /data/process.o -ffreestanding
+cc -c /share/sdk/src/kernel/core/syscall.c /data/syscall.o -ffreestanding
+cc -c /share/sdk/src/kernel/core/program.c /data/program.o -ffreestanding
 ```
 
 This mode skips implicit user headers. Angle brackets first search
@@ -230,8 +235,9 @@ original `scene/boot.h`, `scene/memory.h`, `scene/utf8.h`, `scene/framebuffer.h`
 `irqcore.o` contains the C registry and `irq.o` the interrupt entry assembly.
 Private headers such as `"acpi.h"`, `"apic.h"` and `"regions.h"` use quoted includes.
 The filesystem uses the same `casefold.h`, `scene/fat32.h`, `scene/vfs.h` and two private FAT headers.
-After `-ffreestanding`, an optional `-D SYMBOL` defines one identifier as 1.
-Normal page table and thread builds have no test macro. The host packs the remaining adjacent
+After `-ffreestanding`, each `-D SYMBOL` defines an identifier as 1. Up to five pairs
+fit in the 16 arguments. Duplicate definitions, explicit values and other options
+are rejected. Normal kernels omit test macros. The host packs the remaining adjacent
 Clang C objects into System V `ar` archives in CMake link order. The
 [native linker](../../../user/compiler/kernel.c) includes every member and
 records section layouts and global definitions in the first pass. It copies
@@ -359,6 +365,10 @@ and absent from a default boot.
   [Interrupt dispatch](../../../kernel/src/arch/x86_64/interrupts.c) uses `sti`, `cli` and RFLAGS templates.
   The compiler imports the read-only assembly entry tables as data and individual stubs as functions.
   Other templates and constraints fail compilation.
+- Function-local labels can share names with ordinary local variables and precede
+  a statement. Up to 4096 forward or backward `goto` statements are allowed per function.
+  Duplicate labels fail immediately. At function end, undefined labels report the
+  original reference location.
 - Braced `switch` statements support top-level labels in the body, fallthrough,
   nesting, `break` and `continue` into an enclosing loop. Case constants use
   the array bound expression subset and may have a leading minus sign.
@@ -459,8 +469,8 @@ single evaluation of the `+a` output address.
 Check union layout, evaluation of just the selected branch and the independence
 of the returned record. Check single-zero initializers for arrays of records and rows,
 all six fence orders and the neighbors of failed 8- and 16-bit compare operands.
-Verify 205 compiler diagnostics and eight list failures.
-Inspect symbols and relocations in all 65 C objects, firmware signatures, read-only
+Verify 212 compiler diagnostics and eight list failures.
+Inspect symbols and relocations in all 70 C objects, firmware signatures, read-only
 TLS address and alignment, and zero-filled data. Later boots check monotonic progress,
 PCI ECAM, MADT discovery, IRQ registration and all requested CPUs online.
 For a second link combine multiple lists and direct paths. Include the
@@ -488,7 +498,7 @@ entries, modifier keys, keypad navigation and composed letters.
 Compare all 700 bytes of the four VirGL shaders, padding and six triangle indices.
 Check 3377 bytes across 210 Unicode folding records, the replacement character
 and 13 long-name offsets in the FAT name decoder.
-For boots three through thirty-six, LLD links the guest C and assembly objects with
+For boots three through forty, LLD links the guest C and assembly objects with
 the original kernel tests. Keep test files with the same basenames as production
 sources. Check reservations, bitmap placement, aligned allocation, fragmentation,
 exhaustion and recovery. Boot four checks shared kernel branches, rollback,
@@ -502,7 +512,11 @@ Check slab reclamation, rotation and stack recovery for 96 workers, weighted
 and deferred preemption, timer growth and cancellation. Check concurrent
 allocation, remote TLB invalidation and migration with at least four CPUs.
 Exercise archive capacity and rollback, input wakeups and subscriptions, and PS/2 text. The program test
-adds `/bin/lifecycle` to the boot archive.
+adds `/bin/lifecycle` to the boot archive. Build `progtest.o` with the same program
+test macro as the paging object. Check all 16 arguments, overlong strings and
+unreadable addresses. Both error paths use `goto done` to release the copied arguments.
+Network, audio, file and shell tests compile `program.c` with their own test macro
+and `SCENEOS_CHECK_PROGRAM_SLABS` to retain the exit checks.
 The guest-built ELF loader and private region manager handle TLS guards,
 legacy binaries, allocation rollback, image collisions and anonymous page isolation.
 The process test checks the 512-byte starting image and the isolation of x87, MMX,
@@ -542,14 +556,20 @@ on reboot. Check long names, aliases, directory revisions and both FAT copies.
 Boot 36 uses `vshell.o` for shared offsets, concurrent pipes, shell redirection and
 cleanup. The two VFS variants define `SCENEOS_FILES_SELF_TEST` and
 `SCENEOS_SHELL_SELF_TEST` respectively. At least two CPUs must participate in I/O.
-Boots 37 through 41 reuse the guest's `bin/scene-kernel-native.elf` and
+Boot 37 uses `ipctest.o` to check all eight CPUs (mask 255), eight blocked senders,
+FIFO order, deadlines, revocation and receiver exit. Boot 38 forces PIC and removes
+HPET. Require TSC fallback and a single CPU (mask 1). Boots 39 and 40 use `progslab.o`
+with just `SCENEOS_CHECK_PROGRAM_SLABS` for package installation, private runtimes
+and rejected upgrades. Interrupt a version switch, reboot, replay two sectors and
+verify history and rollback.
+Boots 41 through 45 reuse the guest's `bin/scene-kernel-native.elf` and
 `bin/initramfs-native.cpio`. Remove the Q35 HPET and check the TSC frequency
 against the PIT measurement. Restore HPET and check for a stable clock.
 Both boots test COM1 IRQ4 input, pipes and shell respawn. Then exercise
 windows, Terminal, pinyin and Chinese FAT32 paths with PS/2 and USB input
-separately. Boot 41 adds USB and virtio-gpu, requiring MSI-X on initial display and
+separately. Boot 45 adds USB and virtio-gpu, requiring MSI-X on initial display and
 after reset. On a host with OpenGL, add `--toolchain-virgl` to `--toolchain` for two
 more boots with the same kernel and archive. Exercise eight previews during reset
 and verify firmware display fallback on renderer loss.
-The entry point, Limine adapter, IPC, process, program, request and syscall sources
-still need host compilation, as do some programs and the outer boot media.
+The ordinary kernel still uses host compilation for its entry point and Limine adapter.
+Some user programs and the outer boot media also depend on the host.

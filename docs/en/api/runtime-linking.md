@@ -126,7 +126,9 @@ hosted mode. Diagnostics report `path:line` in the original input.
 includes and private declarations.
 
 `cc -c SOURCE OUTPUT.o -ffreestanding` emits an AMD64 relocatable ELF object.
-An optional `-D SYMBOL` defines one identifier as 1. Freestanding sources can use
+Append up to five `-D SYMBOL` pairs to define identifiers as 1. Repeated names,
+explicit values and other options fail. The assembler `cc -a` still accepts at
+most one pair. Freestanding sources can use
 leading `../` components in quoted includes only inside `/share/sdk/src/`.
 It requires explicit includes and keeps unresolved functions as external symbols.
 Kernel linking uses no user runtime. A `_Bool` occupies one byte, stores 0 or 1 and

@@ -258,6 +258,8 @@ long type_start(void) {
 long name_token(void) {
     if (tok != 258 || type_start() || is_word("return") || is_word("if") ||
         is_word("else") || is_word("while") || is_word("for") || is_word("break") ||
+        is_word("goto") || is_word("do") || is_word("static") || is_word("extern") ||
+        is_word("_Thread_local") || is_word("_Static_assert") || is_word("_Noreturn") ||
         is_word("continue") || is_word("switch") || is_word("case") || is_word("default") ||
         is_word("typedef") || is_word("_Alignas") || is_word("_Alignof") || is_word("sizeof"))
         diagnostic("expected identifier");
