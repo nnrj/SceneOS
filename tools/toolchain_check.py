@@ -19,6 +19,7 @@ COMMANDS = ("cat", "echo", "ls", "pwd", "sh", "upper", "wc")
 KERNEL_ASM = {"memory": "MEMORY.O", "halt": "HALT.O", "descriptors": "DESC.O", "user": "USER.O",
               "context": "CONTEXT.O", "exceptions": "EXCEPT.O", "interrupts": "IRQ.O"}
 KERNEL_C = {
+    "limine_boot.c": ("kernel/boot/limine_boot.c", "LIMINE.O", "kernel/src/boot/limine_boot.c"),
     "main.c": ("kernel/main.c", "KMAIN.O", "kernel/src/main.c"),
     "ranges.c": ("kernel/ranges.c", "RANGES.O", "kernel/src/boot/ranges.c"),
     "memory.c": ("memory.c", "MEM.O", "common/memory.c"),
@@ -185,12 +186,14 @@ def rejected(binary_dir: Path) -> dict[str, bytes]:
 
 def object_parts(raw: bytes, *, pointers: int = 0, initialized: bytes = b"",
                  callbacks: dict[int, bytes] | None = None,
-                 addresses: dict[int, bytes] | None = None) -> tuple[bytes, bytes, int, list, list]:
+                 addresses: dict[int, bytes] | None = None,
+                 named: tuple[tuple[bytes, int, bytes], ...] = ()) -> tuple[bytes, bytes, int, list, list]:
     """Independently decode the compiler's ET_REL layout from the data disk."""
     h = struct.unpack_from("<16sHHIQQQIHHHHHH", raw)
     if addresses and not initialized:
         raise ValueError("missing initialized data for addresses")
-    count = 10 + bool(initialized) + bool(pointers or callbacks) + bool(addresses)
+    first_named = 10 + bool(initialized) + bool(pointers or callbacks) + bool(addresses)
+    count = first_named + len(named)
     if (h[0][:7] != b"\x7fELF\x02\x01\x01" or
             h[1:] != (1, 62, 1, 0, 0, 64, 0, 64, 0, 0, 64, count, 7)):
         raise ValueError("bad compiler object header")
@@ -204,6 +207,7 @@ def object_parts(raw: bytes, *, pointers: int = 0, initialized: bytes = b"",
         return chunk
 
     names = data(7)
+    named_names = b"".join(name + b"\0" for name, _, _ in named)
     if ([names[s[0]:].split(b"\0", 1)[0] for s in sh] != [
             b"", b".text", b".rodata", b".bss", b".rela.text", b".symtab",
             b".strtab", b".shstrtab", b".note.GNU-stack", b".tbss"] or
@@ -216,16 +220,33 @@ def object_parts(raw: bytes, *, pointers: int = 0, initialized: bytes = b"",
         extra = struct.unpack_from("<II4QIIQQ", raw, 64 + 10 * 64)
         sh.append(extra)
         suffix = b".data\0" + (b".rela.rodata\0" if callbacks else b"") + (b".rela.data\0" if addresses else b"")
-        if (pointers or names[extra[0]:] != suffix or extra[1:4] != (1, 3, 0) or extra[4] % 8 or
+        if (pointers or names[extra[0]:] != suffix + named_names or extra[1:4] != (1, 3, 0) or extra[4] % 8 or
                 extra[4] < sh[2][4] + sh[2][5] or extra[4] + extra[5] > sh[4][4] or
                 extra[6:] != (0, 0, 8, 0) or data(10) != initialized):
             raise ValueError("invalid writable data section")
+    if named:
+        if not names.endswith(named_names):
+            raise ValueError("unexpected named sections")
+        end = sh[10][4] + sh[10][5] if initialized else (sh[2][4] + sh[2][5] + 7) & -8
+        pos = len(names) - len(named_names)
+        for i, (name, alignment, contents) in enumerate(named, first_named):
+            extra = struct.unpack_from("<II4QIIQQ", raw, 64 + i * 64)
+            start = (end + alignment - 1) & -alignment
+            end = start + len(contents)
+            if (extra != (pos, 1, 3, 0, start, len(contents), 0, 0, alignment, 0) or
+                    end > sh[4][4] or raw[start:end] != contents):
+                raise ValueError(f"invalid data or alignment in {name!r}")
+            pos += len(name) + 1
+        if (end + 7) & -8 != sh[4][4]:
+            raise ValueError("unexpected named section extent")
     strings = data(6)
     symbols = []
     for i, (off, info, other, sec, val, size) in enumerate(struct.iter_unpack("<IBBHQQ", data(5))):
-        if (off >= len(strings) or other or (sec not in (0, 1, 2, 3, 9) and not (sec == 10 and initialized))
+        placed = first_named <= sec < count
+        if (off >= len(strings) or other or (not placed and sec not in (0, 1, 2, 3, 9) and not (sec == 10 and initialized))
                 or info >> 4 != int(i >= sh[5][7])
-                or val + size > sh[sec][5] or (sec and (sec == 9) != (info & 15 == 6))):
+                or (placed and (info != 1 or not size or val + size > len(named[sec - first_named][2])))
+                or (not placed and val + size > sh[sec][5]) or (sec and (sec == 9) != (info & 15 == 6))):
             raise ValueError("invalid symbol in guest object")
         symbols.append((strings[off:].split(b"\0", 1)[0], info, sec, val))
     rels = list(struct.iter_unpack("<QIIq", data(4)))
@@ -239,7 +260,7 @@ def object_parts(raw: bytes, *, pointers: int = 0, initialized: bytes = b"",
         extra = struct.unpack_from("<II4QIIQQ", raw, 64 + len(sh) * 64)
         entries = len(callbacks) if callbacks else pointers
         suffix = b".rela.rodata\0" + (b".rela.data\0" if addresses else b"")
-        if (names[extra[0]:] != suffix or extra[1:4] != (4, 0, 0) or
+        if (names[extra[0]:] != suffix + named_names or extra[1:4] != (4, 0, 0) or
                 extra[4] != cursor or extra[5:] != (24 * entries, 5, 2, 8, 24)):
             raise ValueError("invalid read-only relocation section")
         cursor += extra[5]
@@ -262,7 +283,8 @@ def object_parts(raw: bytes, *, pointers: int = 0, initialized: bytes = b"",
             last = off
     if addresses:
         extra = struct.unpack_from("<II4QIIQQ", raw, 64 + len(sh) * 64)
-        if (names[extra[0]:] != b".rela.data\0" or extra[1:] != (4, 0, 0, cursor, 24 * len(addresses), 5, 10, 8, 24)):
+        if (names[extra[0]:] != b".rela.data\0" + named_names or
+                extra[1:] != (4, 0, 0, cursor, 24 * len(addresses), 5, 10, 8, 24)):
             raise ValueError("invalid writable relocation section")
         cursor += extra[5]
         sh.append(extra)
@@ -290,12 +312,15 @@ def check_cleared_address(raw: bytes) -> None:
 def check_callbacks(raw: bytes) -> None:
     code, pool, bss, symbols, rels = object_parts(
         raw, initialized=struct.pack("<Q32x", 23), callbacks={24: b"scene_clock_monotonic_ns", 72: b"sample_now"},
-        addresses={16: b"sample_spare", 32: b"sample_base"})
-    if (not code or bss != 8 or pool != struct.pack("<16xQ24xQ8xQ8x", 17, 29, 42) or len(symbols) != 8 or
+        addresses={16: b"sample_spare", 32: b"sample_base"},
+        named=((b".data.sample", 16, struct.pack("<B15xQQ", 11, 37, 41)), (b".data.other", 1, b"cc\0\0")))
+    if (not code or bss != 8 or pool != struct.pack("<16xQ24xQ8xQ8x", 17, 29, 42) or len(symbols) != 11 or
             set(symbols[2:]) != {(b"sample_base", 17, 10, 0), (b"sample_now", 2, 1, 0),
                                 (b"sample_spare", 1, 3, 0), (b"sample_refs", 17, 10, 8),
+                                (b"sample_head", 1, 13, 0), (b"sample_tail", 1, 13, 16), (b"sample_tag", 1, 14, 0),
                                 (b"sample_table", 17, 2, 0), (b"scene_clock_monotonic_ns", 18, 0, 0)} or
-            [(kind, symbols[i][0], add) for _, kind, i, add in rels] != [(2, b"sample_base", -4)]):
+            [(kind, symbols[i][0], add) for _, kind, i, add in rels] !=
+            [(2, name, -4) for name in (b"sample_base", b"sample_head", b"sample_tail", b"sample_tag")]):
         raise ValueError("unexpected sparse callback table or writable data")
 
 
@@ -526,10 +551,11 @@ def kernel_inputs(build: Path, *, tests: bool = False) -> list[tuple[Path, str |
                                    "src/arch/x86_64/ipc_test.asm")):
             continue
         if source.suffix == ".c":
-            if unit is not None:
-                if unit in native:
-                    raise ValueError(f"duplicate kernel unit {relative}")
-                native.add(unit)
+            if unit is None:
+                raise ValueError(f"kernel source missing from the SDK: {relative}")
+            if unit in native:
+                raise ValueError(f"duplicate kernel unit {relative}")
+            native.add(unit)
             continue
         if source.suffix != ".asm" or source.stem not in KERNEL_ASM or source.stem in names:
             raise ValueError(f"unexpected kernel input {source}")
@@ -545,42 +571,28 @@ def archive_member(name: str, raw: bytes) -> bytes:
 
 
 def kernel_sdk(build: Path) -> dict[str, bytes]:
-    """Group consecutive unmodified C objects in deterministic System V ar files."""
+    """Generate a source-only kernel SDK in the exact CMake target order."""
     result = {}
     commands = []
     inputs = []
-    archive = bytearray()
-
-    def flush() -> None:
-        if archive:
-            result[inputs[-1][1:]] = bytes(archive)
-            archive.clear()
-
     macros = entry_defines(build)
     if macros - {LAPIC}:
         raise ValueError("kernel SDK requires a normal entry configuration")
-    for i, (path, unit) in enumerate(kernel_inputs(build)):
+    for path, unit in kernel_inputs(build):
         source = path.with_suffix("")
         if unit is not None:
-            flush()
             src, obj, original = KERNEL_C[unit]
             result[f"share/sdk/src/{src}"] = (ROOT.parent / original).read_bytes()
             inputs.append("/data/" + obj.lower())
             commands.append(compile_command(unit, obj, *(macros if unit == "main.c" else ())))
-        elif source.suffix == ".c":
-            if not archive:
-                inputs.append(f"/share/sdk/c{i}.a")
-                archive.extend(b"!<arch>\n")
-            archive.extend(archive_member(f"c{i}.o", path.read_bytes()))
         else:
-            flush()
             name = source.stem
             inputs.append("/data/" + KERNEL_ASM[name].lower())
             src = "memory" if name == "memory" else "kernel/" + name
             commands.append(f"cc -a /share/sdk/src/{src}.asm {inputs[-1]}")
-    flush()
-    if any(len(raw) > 2621440 for raw in result.values()):
-        raise ValueError("kernel inputs exceed guest archive limits")
+    if len(set(inputs)) != len(inputs) or len(inputs) != len(KERNEL_C) + len(KERNEL_ASM):
+        raise ValueError("duplicate or missing kernel outputs")
+    result["share/sdk/kernel/include/limine.h"] = (ROOT.parent / "third_party/limine/limine.h").read_bytes()
     result["share/sdk/kernel.rsp"] = ("\n".join(inputs) + "\n").encode("ascii")
     commands.append("cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp")
     result["share/sdk/kernel.sh"] = ("\n".join(commands) + "\n").encode("ascii")
@@ -726,15 +738,21 @@ def fill_archive(programs: dict[str, bytes]) -> None:
     programs[name] = newc.manifest(sorted(programs, reverse=True))
 
 
-def kernel_cases(units: dict[str, bytes], response: bytes, count: int) -> tuple[dict[str, bytes], str]:
+def kernel_cases(units: dict[str, bytes], response: bytes) -> tuple[dict[str, bytes], str]:
     """Exercise list boundaries and change one exception field per negative link."""
     raw = units["exceptions"]
     table = struct.unpack_from("<Q", raw, 64 + 10 * 64 + 24)[0]
     result = {"share/short.a": b"!<arch>\n" + b" " * 56}
     paths = response.decode("ascii").splitlines()
+    count = len(paths)
+    if count != len(KERNEL_C) + len(KERNEL_ASM) or any(not path.startswith("/data/") for path in paths):
+        raise ValueError("kernel response must contain only guest outputs")
     first, last = paths.index("/data/desc.o"), paths.index("/data/except.o")
-    if not 0 < first < last < len(paths) - 1:
+    if not 0 < first < last < len(paths) - 1 or paths[first:last] != ["/data/desc.o", "/data/context.o"]:
         raise ValueError("unexpected kernel assembly order")
+    # Keep the successful multiple-member ar link independent of the ordinary SDK.
+    result["share/gates.a"] = (b"!<arch>\n" + archive_member("desc.o", units["descriptors"]) +
+                               archive_member("context.o", units["context"]))
     result["share/start.rsp"] = "\n".join(paths[:first]).encode("ascii")
     result["share/end.rsp"] = ("\r\n".join(paths[last + 1:]) + "\r\n").encode("ascii")
     command = "cc -kernel /data/kernel.elf @/share/start.rsp " + " ".join(paths[first:last + 1]) + " @/share/end.rsp"
@@ -842,6 +860,14 @@ def variant_commands(lapic: bool) -> list[str]:
 
 def check_instructions(code: bytes, symbols: list, source: str, key: str) -> None:
     checks = {
+        "limine_boot.c": {
+            # Load goto_address at +16. Publish extra_argument at +24 before the new entry.
+            bytes.fromhex("48 8d 85 e8 ff ff ff 48 8b 00 48 05 10 00 00 00 48 8b 00 50 "
+                          "48 b8 00 00 00 00 00 00 00 00 48 89 c1 58 48 39 c8 0f 95 c0"): [b"scene_boot_start_cpu"],
+            bytes.fromhex("48 05 18 00 00 00 50 48 8d 85 f0 ff ff ff 48 8b 00 59 48 89 01 "
+                          "48 8d 85 e8 ff ff ff 48 8b 00 48 05 10 00 00 00 50 48 8d 05 00 00 00 00 "
+                          "59 48 89 01"): [b"scene_boot_start_cpu"],
+        },
         "main.c": {
             b"\xe8\0\0\0\0\xcc": [b"kmain"] if key == ENTRY_TESTS["exception"][0] else [],
         },
@@ -955,9 +981,31 @@ def check_instructions(code: bytes, symbols: list, source: str, key: str) -> Non
             raise ValueError(f"unexpected {opcode.hex()} instructions in {key}")
 
 
+# The bootloader walks all three aligned sections, including objects
+# that have no C references. Pin their exact ABI and compare payloads
+# with a separate Clang compile of the unmodified protocol adapter.
+REQUESTS = ((".limine_requests_start", 32), (".limine_requests", 432), (".limine_requests_end", 16))
+REQUEST_OBJECTS = {
+    b"requests_start": (10, 0, 32), b"base_revision": (11, 0, 24),
+    b"bootloader_request": (11, 24, 48), b"command_request": (11, 72, 48),
+    b"framebuffer_request": (11, 120, 48), b"memory_map_request": (11, 168, 48),
+    b"hhdm_request": (11, 216, 48), b"rsdp_request": (11, 264, 48),
+    b"module_request": (11, 312, 64), b"mp_request": (11, 376, 56), b"requests_end": (12, 0, 16),
+}
+
+
+def check_requests(raw: bytes, symbols: list) -> None:
+    symtab = struct.unpack_from("<Q", raw, 64 + 5 * 64 + 24)[0]
+    found = {name: (section, offset, struct.unpack_from("<Q", raw, symtab + 24 * i + 16)[0])
+             for i, (name, info, section, offset) in enumerate(symbols) if info == 1 and section >= 10}
+    if found != REQUEST_OBJECTS:
+        raise ValueError("unexpected Limine request objects")
+
+
 def reference_tables(build: Path, clang: str, *, lapic: bool = False) -> dict[str, bytes]:
-    """Reassemble each read-only pool from individually named Clang tables."""
+    """Collect protocol requests and reassemble read-only pools from Clang tables."""
     layouts = {
+        "limine_boot.c": REQUESTS,
         "fat_name.c": (("folding", 3360), ("offsets", 13)),
         "usb_hid.c": (("key.codes", 404), ("hid_keyboard_decode.modifiers", 32)),
         "keymap.c": (("us_symbols", 824), ("de_symbols", 824), ("de_altgr", 412),
@@ -973,7 +1021,7 @@ def reference_tables(build: Path, clang: str, *, lapic: bool = False) -> dict[st
             # Optimization may fold or eliminate local arrays. Clang's object
             # order and alignment also differ from the guest compiler's.
             subprocess.run([clang, "--target=x86_64-unknown-none-elf", "-ffreestanding", "-std=c17",
-                            "-Ikernel/include", "-Iinclude", "-Ithird_party/text", "-O0", "-fdata-sections",
+                            "-Ikernel/include", "-Iinclude", "-Ithird_party/text", "-Ithird_party/limine", "-O0", "-fdata-sections",
                             "-c", KERNEL_C[unit][2], "-o", str(target.resolve())],
                            cwd=ROOT.parent, check=True, timeout=30)
             raw = target.read_bytes()
@@ -982,12 +1030,19 @@ def reference_tables(build: Path, clang: str, *, lapic: bool = False) -> dict[st
             start, length = sections[header[13]][4:6]
             strings = raw[start:start + length]
             tables = {}
-            for off, kind, flags, _, pos, size, *_ in sections:
+            for off, kind, flags, _, pos, size, _, _, align, _ in sections:
                 name = strings[off:].split(b"\0", 1)[0]
-                if name.startswith(b".rodata.") and kind == 1 and flags == 2:
+                if unit == "limine_boot.c" and name.startswith(b".limine_requests"):
+                    if (kind, flags, align) != (1, 3, 16) or name in tables:
+                        raise ValueError("unexpected Clang Limine section")
+                    tables[name] = raw[pos:pos + size]
+                elif name.startswith(b".rodata.") and kind == 1 and flags == 2:
                     tables[name[8:]] = raw[pos:pos + size]
             if any(len(tables.get(name.encode(), b"")) != size for name, size in layout):
                 raise ValueError(f"missing or malformed Clang constants in {unit}")
+            if unit == "limine_boot.c":
+                result.update({name: tables[name.encode()] for name, _ in layout})
+                continue
             pool = bytearray()
             for name, _ in layout:
                 if name == "offsets":
@@ -1048,6 +1103,9 @@ def kernel_c_objects(files: dict[str, bytes], pools: dict[str, bytes], *,
                   b"scene_thread_wait_until", b"scene_wait_queue_wake_one", b"scene_wait_queue_wake_all",
                   b"scene_process_mailbox", b"scene_condition_lock", b"scene_condition_unlock"}
     expected = {
+        "limine_boot.c": ({b"scene_boot_protocol_supported", b"scene_boot_collect", b"scene_boot_start_cpu"},
+                          {b"scene_arch_secondary_entry", b"memcmp"},
+                          {b"secondary", b"requested", b"remember_range"}),
         "main.c": ({b"kmain"}, set(re.findall(rb"\b(scene_\w+)\s*\(", entry)),
                    {b"record_timer_callback", b"record_irq_probe", b"start_input"}),
         "ipc.c": (
@@ -1639,6 +1697,7 @@ def kernel_c_objects(files: dict[str, bytes], pools: dict[str, bytes], *,
             vfs_data.update({b"disk_readers": 128, b"disk_writers": 136})
             vfs_messages = b"FAT32 read CPU mask: \0FAT32 write CPU mask: \0"
     globals_by_unit = {
+        "limine_boot.c": {b"primary_framebuffer": 0},
         "main.c": {b"timer_callback_results": 0, b"timer_callback_count": 8, b"irq_probe_count": 16,
                    b".static.0001": 24},
         "ipc.c": ipc_data,
@@ -1727,12 +1786,14 @@ def kernel_c_objects(files: dict[str, bytes], pools: dict[str, bytes], *,
     }
     # Most final variables occupy one rounded scalar slot. These units
     # instead end with arrays or records whose full extent is required.
-    bss_sizes = {"main.c": 24 + 7424, "ipc.c": 32 if test == "ipc" else 16, "request.c": 64,
+    bss_sizes = {"limine_boot.c": 40, "main.c": 24 + 7424, "ipc.c": 32 if test == "ipc" else 16,
+                 "request.c": 64,
                  "console.c": 12400, "guard.c": 48, "slab.c": 16, "input.c": 3768, "paging.c": 24712,
                  "exceptions.c": 4096, "interrupts.c": 512, "descriptors.c": ap_stacks + 7 * 32768,
                  "virtio_block.c": 184, "ahci.c": 128, "usb.c": 3296,
                  "drivers/pci.c": 32, "block.c": 96 if test == "block" else 64}
     local_export_calls = {
+        "limine_boot.c": {b"scene_boot_protocol_supported"},
         "ipc.c": {b"scene_mailbox_forget"},
         "process.c": {b"scene_process_spawn_args", b"scene_process_spawn_streams", b"scene_process_current",
                       b"scene_process_try_wait", b"scene_process_files"},
@@ -1796,6 +1857,8 @@ def kernel_c_objects(files: dict[str, bytes], pools: dict[str, bytes], *,
         "parallel.c": ({}, b"Parallel worker still executing\0" + priorities, 4, {0, 32}),
     }
     constants = {
+        "limine_boot.c": (b"console\0pci=ports\0video=virtio\0video=virgl\0disk=virtio\0disk=ahci\0"
+                          b"input=usb\0audio=hda\0net=virtio\0net=e1000\0"),
         "main.c": b"".join(s + b"\0" for s in re.findall(rb'"([^"\n]*)"', entry) if s != b"int3"),
         "process.c": (b"System call outside a user process\0Wrong user process context\0"
                       b"Process address space teardown failed\0Process teardown failed\0Process exit outside BSP\0"
@@ -1920,8 +1983,12 @@ def kernel_c_objects(files: dict[str, bytes], pools: dict[str, bytes], *,
             exported_ro[name] = base
             callbacks = {base + i * 8: method for i, method in enumerate(methods)}
         addresses = {224: b"console_in"} if source == "vfs.c" else {}
+        requests = source == "limine_boot.c"
+        placed = tuple((name.encode(), 16, pools[name]) for name, _ in REQUESTS) if requests else ()
         code, literals, bss, symbols, rels = object_parts(raw, initialized=image, callbacks=callbacks,
-                                                        addresses=addresses)
+                                                        addresses=addresses, named=placed)
+        if requests:
+            check_requests(raw, symbols)
         check_instructions(code, symbols, source, key)
         if source == "main.c":
             # The boot info must have static lifetime and occupy the full record.
@@ -1956,11 +2023,13 @@ def kernel_c_objects(files: dict[str, bytes], pools: dict[str, bytes], *,
         required_bss_align = 16 if source in ("descriptors.c", "thread.c", "parallel.c") else 8
         expected_bss = bss_sizes.get(source, max(variables.values(), default=-8) + 8)
         data = {(2, n) for n in variables.keys() | public.keys() | writable.keys() | readonly.keys() | tables}
+        if requests:
+            data.update((2, name) for name, (section, _, _) in REQUEST_OBJECTS.items() if section == 11)
         if (not code or literals != expected_pool or alignment != required_align or
                 bss != expected_bss or bss_alignment != required_bss_align or tls_size or
                 symbols[:2] != [(b"", 0, 0, 0), (b"", 3, 2, 0)] or
-                len(symbols) != 2 + sum(map(len, (exports, imports, private, variables, public,
-                                                  writable, readonly, tables, exported_ro))) or
+                len(symbols) != 2 + (len(REQUEST_OBJECTS) if requests else 0) +
+                sum(map(len, (exports, imports, private, variables, public, writable, readonly, tables, exported_ro))) or
                 any(off >= len(code) for _, _, sec, off in symbols if sec == 1) or
                 {n for n, binding, sec, _ in symbols if (binding, sec) == (18, 1)} != exports or
                 {n for n, binding, sec, _ in symbols if (binding, sec) == (2, 1)} != private or
@@ -1970,7 +2039,7 @@ def kernel_c_objects(files: dict[str, bytes], pools: dict[str, bytes], *,
                 {n: off for n, binding, sec, off in symbols if (binding, sec) == (17, 2)} != exported_ro or
                 {n: off for n, binding, sec, off in symbols if (binding, sec) == (1, 3)} != variables or
                 {n: off for n, binding, sec, off in symbols if (binding, sec) == (17, 3)} != public or
-                {n: off for n, binding, sec, off in symbols if (binding, sec) == (1, 10)} != writable or
+                (not requests and {n: off for n, binding, sec, off in symbols if (binding, sec) == (1, 10)} != writable) or
                 {(kind, symbols[i][0]) for _, kind, i, _ in rels if i != 1} != calls | data or
                 {(kind, add + 4) for _, kind, i, add in rels if i == 1} != {(2, i) for i in offsets}):
             raise ValueError(f"unexpected freestanding symbols or dependencies in {key}")

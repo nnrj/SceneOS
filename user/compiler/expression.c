@@ -108,7 +108,9 @@ void atomic_width(long bytes) {
 long atomic_builtin(long operation) {
     long ptr = operand(expression(1));
     long t = ptr - 256;
-    if (t == 10) {
+    if (callback(t)) {
+        if (operation != 1 && operation != 2) diagnostic("invalid callback atomic operation");
+    } else if (t == 10) {
         if (operation != 1 && operation != 2 && operation != 5) diagnostic("invalid boolean atomic operation");
     } else if (t < 1 || t > 9 || t == 4) diagnostic("expected integer or boolean atomic pointer");
     need(',');
@@ -124,7 +126,12 @@ long atomic_builtin(long operation) {
         push_value();
         need(',');
     }
-    if (operand(expression(1)) >= 256) diagnostic("expected atomic integer");
+    if (callback(t)) {
+        if (tok == 256 && !number_value) {
+            constant(0);
+            advance();
+        } else if (operand(expression(1)) != t) diagnostic("incompatible callback");
+    } else if (operand(expression(1)) >= 256) diagnostic("expected atomic integer");
     narrow(t);
     need(',');
     long bytes = width(t);

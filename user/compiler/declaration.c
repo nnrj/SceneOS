@@ -1251,6 +1251,76 @@ uint64_t fold_integer(long priority) {
     return n;
 }
 
+/* Keep explicitly placed objects in the unused tail of writable_data.
+ * The writer gathers them by section, even for interleaved declarations.
+ * Slot zero denotes an ordinary object. */
+#define NAMED_LIMIT 16
+long named_count;
+long named_bytes;
+long named_name[NAMED_LIMIT + 1];
+long named_length[NAMED_LIMIT + 1];
+long named_align[NAMED_LIMIT + 1];
+char named_slot[4096];
+long named_source[4096];
+
+long section_attribute(void) {
+    if (!freestanding) diagnostic("section requires freestanding C");
+    need('(');
+    need('(');
+    long used = 0;
+    long name = 0;
+    while (1) {
+        if (!used && keyword("used")) used = 1;
+        else if (!name && keyword("section")) {
+            need('(');
+            if (tok != 257) diagnostic("expected section name");
+            char *s = literal + number_value;
+            long n = literal_size - number_value - 1;
+            if (n < 2 || n > 63 || *s != '.') diagnostic("invalid section name");
+            for (long i = 1; i < n; ++i) {
+                if (!letter(s[i]) && !digit(s[i]) && s[i] != '.') diagnostic("invalid section name");
+            }
+            if (n <= 6 || (memcmp(s, ".data.", 6) && strcmp(s, ".limine_requests_start") &&
+                    strcmp(s, ".limine_requests") && strcmp(s, ".limine_requests_end")))
+                diagnostic("unsupported writable section");
+            name = intern(s, n);
+            literal_size = number_value;
+            advance();
+            need(')');
+        } else diagnostic("unsupported or duplicate attribute");
+        if (!take(',')) break;
+    }
+    need(')');
+    need(')');
+    if (!name) diagnostic("expected section attribute");
+    for (long i = 1; i <= named_count; ++i) {
+        if (named_name[i] == name) return i;
+    }
+    if (named_count == NAMED_LIMIT) diagnostic("too many named sections");
+    named_name[++named_count] = name;
+    return named_count;
+}
+
+void named_initializer(long slot, long id, long t, long alignment) {
+    if (aggregate(t) && flexible[t]) diagnostic("initialized flexible struct");
+    long bytes = symbol_size[id];
+    /* AMD64 arrays of at least 16 bytes receive 16-byte alignment. */
+    if (array_value[id] && bytes >= 16) alignment = 16;
+    if (named_align[slot] < alignment) named_align[slot] = alignment;
+    long offset = aligned(named_length[slot], alignment);
+    named_length[slot] = offset + bytes;
+    named_bytes += aligned(bytes, 8);
+    if (named_bytes > 131072 - writable_size) diagnostic("initialized data too large");
+    long start = 131072 - named_bytes;
+    named_slot[id] = (char)slot;
+    named_source[id] = start;
+    address[id] = offset;
+    initialize_slot(t, array_value[id], start, writable_data);
+    for (long i = start; i < start + bytes; i += 8) {
+        if (data_target[i / 8]) diagnostic("named section address initializer");
+    }
+}
+
 /* Reserve the complete object before parsing any initializer. The
  * kernel linker resolves addresses in both file-backed sections. */
 void global_initializer(long id, long t, long readonly, long alignment) {
@@ -1274,7 +1344,7 @@ void global_initializer(long id, long t, long readonly, long alignment) {
     } else {
         if (writable_alignment < alignment) writable_alignment = alignment;
         long start = aligned(writable_size, alignment);
-        if (start > 131072 - bytes) diagnostic("initialized data too large");
+        if (start > 131072 - named_bytes - bytes) diagnostic("initialized data too large");
         writable_symbol[id] = 1;
         address[id] = start;
         writable_size = start + bytes;
@@ -1309,6 +1379,7 @@ void compile(void) {
             continue;
         }
         long sdk = system_source[token_start];
+        long placed = keyword("__attribute__") ? section_attribute() : 0;
         long requested = keyword("_Alignas") ? object_alignment() : -1;
         long no_return = keyword("_Noreturn");
         long private_name = keyword("static");
@@ -1317,13 +1388,21 @@ void compile(void) {
         if (requested < 0 && keyword("_Alignas")) requested = object_alignment();
         if (!no_return) no_return = keyword("_Noreturn");
         long per_thread = keyword("_Thread_local");
+        if (placed && (!private_name || external || per_thread)) diagnostic("expected static section object");
         if (requested >= 0 && (external || per_thread)) diagnostic("expected aligned object definition");
         long readonly = is_word("const");
+        if (placed) {
+            while (is_word("volatile") || is_word("const")) {
+                if (is_word("const")) readonly = 1;
+                advance();
+            }
+        }
         long is_enum = is_word("enum");
         file_enum = is_enum;
         long shared = base_type();
         file_enum = 0;
         if (!per_thread && (aggregate(shared) || (is_enum && shared == 6)) && take(';')) {
+            if (placed) diagnostic("expected static section object");
             if (requested >= 0) diagnostic("expected aligned object definition");
             continue;
         }
@@ -1338,6 +1417,7 @@ void compile(void) {
             if (inline_hint && tok != '(') diagnostic("expected inline function");
             if (no_return && tok != '(') diagnostic("expected _Noreturn function");
             if (take('(')) {
+                if (placed) diagnostic("expected static section object");
                 if (requested >= 0) diagnostic("aligned function");
                 if (per_thread) diagnostic("thread-local function");
                 function(id, t, sdk);
@@ -1366,7 +1446,10 @@ void compile(void) {
                     }
                     if (defined[id]) diagnostic("duplicate global");
                     defined[id] = 1;
-                    if (init) {
+                    if (placed) {
+                        if (!init || (readonly && t == shared)) diagnostic("expected writable section initializer");
+                        named_initializer(placed, id, t, alignment);
+                    } else if (init) {
                         if (per_thread) diagnostic("initialized TLS unsupported");
                         /* A leading const on a pointer declaration qualifies the pointee. */
                         long constant = readonly && t == shared && (private_name || freestanding);

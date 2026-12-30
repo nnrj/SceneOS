@@ -148,14 +148,16 @@ for this build. With all listed output paths free, run
 and leaves `/data/kernel.elf` on disk. Boot files stay untouched. A failed
 command stops the script and leaves earlier successful objects in place.
 
-The script assembles seven objects, compiles 71 original C sources and runs
+The script assembles seven objects, compiles 72 original C sources and runs
 `cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 79 ordered
-input paths with `cat /share/sdk/kernel.rsp`. The linker accepts a mix of direct
+input paths with `cat /share/sdk/kernel.rsp`. All refer to objects just created in `/data`.
+The linker accepts a mix of direct
 paths and lists under the [input limits](../api/runtime-linking.md).
 To try the C steps individually on an empty disk, use these commands.
 Free these output paths before running the full script again.
 
 ```text
+cc -c /share/sdk/src/kernel/boot/limine_boot.c /data/limine.o -ffreestanding
 cc -c /share/sdk/src/kernel/ranges.c /data/ranges.o -ffreestanding
 cc -c /share/sdk/src/memory.c /data/mem.o -ffreestanding
 cc -c /share/sdk/src/kernel/utf8.c /data/utf8.o -ffreestanding
@@ -239,15 +241,15 @@ The filesystem uses the same `casefold.h`, `scene/fat32.h`, `scene/vfs.h` and tw
 After `-ffreestanding`, each `-D SYMBOL` defines an identifier as 1. Up to five pairs
 fit in the 16 arguments. Duplicate definitions, explicit values and other options
 are rejected. Normal kernels omit test macros. With `--lapic-scheduler`, the script
-adds `-D SCENEOS_USE_LAPIC_SCHEDULER` when compiling `main.c`. The host supplies
-only the Limine adapter in the System V `ar` archive `c1.a`. The
+adds `-D SCENEOS_USE_LAPIC_SCHEDULER` when compiling `main.c`. The SDK includes the original
+[Limine adapter](../../../kernel/src/boot/limine_boot.c) and [protocol header](../../../third_party/limine/limine.h).
+The normal script uses no host-built objects or archives. For System V `ar` inputs the
 [native linker](../../../user/compiler/kernel.c) includes every member and
 records section layouts and global definitions in the first pass. It copies
 bytes and resolves relocations from the same input snapshots in the second.
 It follows the [kernel script's layout](../../../kernel/linker/x86_64.ld),
 preserves constant order and omits debug data and the section directory.
-See [linker limits](../api/runtime-linking.md). The C objects are optional
-and absent from a default boot.
+See [linker limits](../api/runtime-linking.md). The kernel source kit is optional and absent from a default boot.
 
 ## Language and linkage limits
 
@@ -277,6 +279,11 @@ and absent from a default boot.
   `#ifdef`, `#ifndef`, `#if defined(NAME)`, `#if !defined(NAME)`, `#elif defined(NAME)`, `#else` and `#endif` work. Fixed-width integers, `uintptr_t`
   and `size_t` are built in. C diagnostics use `cc path:line  reason`.
   `#if` and `#elif` combine `defined` and negated `defined` tests using `&&` and `||`, with `&&` binding first.
+  The compiler predefines `__x86_64__` as 1. It skips conditions inside inactive groups and later `#elif`
+  conditions after a match, while still tracking nesting.
+- With `-ffreestanding`, a file-scope static object can start with `__attribute__((used, section(".data.extra")))`.
+  The compiler keeps each named object even if `used` is omitted. See [runtime linking](../api/runtime-linking.md)
+  for section names, storage and relocation limits.
   User links report malformed objects by path and whole-program errors as `cc link`.
   Each file may occupy up to 128 KiB. Raw input, including headers and predefined
   macro values, must stay under 256 KiB. Expanded source may occupy up to 256 KiB.
@@ -356,7 +363,7 @@ and absent from a default boot.
   AL, AX or EAX. It also supports the kernel's
   [cpuid](../../../kernel/src/arch/x86_64/cpuid.h) and fenced
   [rdtsc](../../../kernel/src/arch/x86_64/tsc.c) templates, and
-  [integer and boolean atomics](../api/runtime-linking.md).
+  [integer, boolean and callback pointer atomics](../api/runtime-linking.md).
   [Descriptor setup](../../../kernel/src/arch/x86_64/descriptors.c) uses two-dimensional
   arrays for secondary CPU stacks and four ISTs per CPU. [APIC code](../../../kernel/src/arch/x86_64/apic.c)
   checks processor features with a read-write EAX operand to `cpuid` and accesses
@@ -475,8 +482,10 @@ single evaluation of the `+a` output address.
 Check union layout, evaluation of just the selected branch and the independence
 of the returned record. Check single-zero initializers for arrays of records and rows,
 all six fence orders and the neighbors of failed 8- and 16-bit compare operands.
-Verify 220 compiler diagnostics and eight list failures.
-Inspect symbols and relocations in all 71 C objects, firmware signatures, read-only
+Verify 243 compiler diagnostics and eight list failures. Separately compile 16 named sections
+and reject a seventeenth. Exercise callback publication with release and acquire, invoke the
+callback and clear it with a sequentially consistent store.
+Inspect symbols and relocations in all 72 C objects, firmware signatures, read-only
 TLS address and alignment, and zero-filled data. Later boots check monotonic progress,
 PCI ECAM, MADT discovery, IRQ registration and all requested CPUs online.
 For a second link combine multiple lists and direct paths. Include the
@@ -484,6 +493,9 @@ For a second link combine multiple lists and direct paths. Include the
 for 128 inputs. Check sparse writable pointers, a function imported only by the table, a local
 function and empty slots. Verify that replacing an address with zero removes its relocation.
 Account for alignment padding even for empty sections.
+Check that interleaved declarations in two named sections preserve section indices,
+alignment, padding and target addresses. Package guest-built `desc.o` and `context.o` into
+a test archive and require the relinked kernel to match the regular kernel byte for byte.
 For each complete input sequence use
 LLD `-O0` to disable constant merging. Remove only
 the reference section directory fields and the bytes after the last load.
@@ -508,7 +520,10 @@ Build the normal entry and 17 variants from the same [main.c](../../../kernel/sr
 Boot two runs `sh -e < /share/variants.sh` for 34 test objects in total. Preprocess
 each entry with Clang to compare calls and diagnostic strings. Check three timer
 markers, the breakpoint instruction in the exception build and the size and offset
-of `boot_info`. After linking 128 objects, replace the final empty object with an
+of `boot_info`. Compile the adapter independently with Clang. Check flags, alignment and
+all 480 bytes of the three Limine sections, offsets and lengths of 11 local objects, and
+the store of the extra argument before publishing the secondary CPU entry point.
+After linking 128 objects, replace the final empty object with an
 archive of two members to test the separate limit on expanded members.
 For boots three through forty, LLD links the guest C and assembly objects with
 the original kernel tests. Keep test files with the same basenames as production
@@ -583,5 +598,5 @@ separately. Boot 45 adds USB and virtio-gpu, requiring MSI-X on initial display 
 after reset. On a host with OpenGL, add `--toolchain-virgl` to `--toolchain` for two
 more boots with the same kernel and archive. Exercise eight previews during reset
 and verify firmware display fallback on renderer loss.
-The Limine adapter is the last ordinary kernel source compiled on the host.
-Some user programs and the outer boot media also depend on the host.
+The guest builds all ordinary kernel objects from source. The initial toolchain, some
+user programs, test harnesses and outer boot media still depend on the host.

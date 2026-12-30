@@ -278,8 +278,12 @@ objects aligned to eight bytes. PID and request token counters each start at one
 The [entry source](../../../kernel/src/main.c) is shared by ordinary boots and bootstrap
 tests. The guest-built `kmain` keeps boot information in static storage. Before
 linking, compare the scheduler and test selection with the entry macros from CMake.
-The [kernel linker](../../../user/compiler/kernel.c) reads an ordered list of
-these objects, guest assembly and the host-built Limine adapter.
+The guest compiles the [boot adapter](../../../kernel/src/boot/limine_boot.c) with the original
+[protocol header](../../../third_party/limine/limine.h). The base revision and eight requests lie between
+the start and end markers. To start a secondary CPU, the adapter stores its index before publishing
+the callback with release ordering. The normal kernel list contains 72 C and seven assembly objects,
+all built in the guest. SDK generation rejects unmapped sources.
+The [kernel linker](../../../user/compiler/kernel.c) reads the objects in list order.
 It groups input snapshots in shared allocations and uses the same bytes in both
 passes to produce a static higher-half kernel.
 Bootstrap tests compare it with LLD

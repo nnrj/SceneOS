@@ -325,7 +325,7 @@ void include_file(long p, long end) {
 }
 
 /* Parse a disjunction of conjunctions. Parse every operand for syntax
- * even if the truth value is known or the parent branch is inactive. */
+ * even if the truth value is known within a selected condition. */
 long defined_condition(long p, long end) {
     long result = 0;
     long term = 1;
@@ -384,6 +384,13 @@ void directive(long p, long end, long base) {
             if (conditional_depth == 32) diagnostic("conditional depth limit");
             conditional_stack[conditional_depth++] = enabled;
         }
+        /* Keep tracking directives inside skipped groups, but their tokens
+         * may use condition syntax specific to another target. */
+        long state = conditional_stack[conditional_depth - 1];
+        if (!(state & 1) || (state & 4)) {
+            enabled = 0;
+            return;
+        }
         long selected = 0;
         if (alternative || !strcmp(kind, "if")) selected = defined_condition(p, end);
         else {
@@ -392,8 +399,7 @@ void directive(long p, long end, long base) {
             long present = definition[intern(raw + p, q - p)] != 0;
             selected = present != !strcmp(kind, "ifndef");
         }
-        long state = conditional_stack[conditional_depth - 1];
-        enabled = (state & 1) && !(state & 4) && selected;
+        enabled = selected;
         if (enabled) conditional_stack[conditional_depth - 1] |= 4;
         return;
     }
@@ -503,6 +509,7 @@ void preprocess(char *path, long header) {
 void input(char *path, long revision) {
     revision_id = revision;
     enabled = 1;
+    target_macro("__x86_64__", "1");
     target_macro("__ATOMIC_RELAXED", "0");
     target_macro("__ATOMIC_CONSUME", "1");
     target_macro("__ATOMIC_ACQUIRE", "2");

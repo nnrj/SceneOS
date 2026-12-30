@@ -457,13 +457,15 @@ static compiler from the original tree, the shell, `mkinit` and seven assembly o
 PS/2 controller, protocols and input drivers, COM1, PIT, log, console, TSC,
 monotonic clock, local timer, timer queue, memory guard, physical page allocator, x86-64 page tables, slab allocator, kernel
 heap, input queue, text translation, archive index, ELF loader, private memory regions,
-SMP startup, parallel dispatch, thread scheduling, context initialization, exception and interrupt dispatch, GDT and TSS setup, APIC control, PCI configuration and enumeration, device resource management, the block service, ATA, the virtio PCI transport, virtio-blk, AHCI, virtio-rng, virtio-net, e1000, the NIC service, HDA driver and mixer, xHCI, USB input service, HID decoder, keyboard layouts, display service, virtio-gpu, VirGL, FAT names, journal, FAT32, VFS, processes, IPC, requests, system calls, program launch and kernel entry.
-These 71 C objects go into the kernel via
-`/share/sdk/kernel.rsp`. Tests cover memory, ranges, UTF-8, graphics, ACPI,
+SMP startup, parallel dispatch, thread scheduling, context initialization, exception and interrupt dispatch, GDT and TSS setup, APIC control, PCI configuration and enumeration, device resource management, the block service, ATA, the virtio PCI transport, virtio-blk, AHCI, virtio-rng, virtio-net, e1000, the NIC service, HDA driver and mixer, xHCI, USB input service, HID decoder, keyboard layouts, display service, virtio-gpu, VirGL, FAT names, journal, FAT32, VFS, processes, IPC, requests, system calls, program launch, kernel entry and the Limine adapter.
+All 72 C objects and seven assembly objects are guest outputs listed in
+`/share/sdk/kernel.rsp`. Verify the three request sections and CPU startup callback in
+`limine.o`. Compare the kernel with a relink using an archive for two assembly objects.
+Tests cover memory, ranges, UTF-8, graphics, ACPI,
 interrupts, input, timing, atomics, structure arguments and returns in both directions with
 Clang. A separate 128-object link with a sparse callback table and empty objects precedes boot filesystem packaging.
 Inspect `toolchain-second-boot.log` and `toolchain-second-boot.raw`.
-For boots three through forty, LLD combines the 71 guest C objects and seven
+For boots three through forty, LLD combines the 72 guest C objects and seven
 assembly objects from boot two with the kernel tests.
 Compare entry flags with `kernel/kernel-defines.txt`. Boot with the normal `kmain.o`
 or one of 17 specialized entries. SMP requires the local APIC scheduler. The local

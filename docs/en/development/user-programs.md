@@ -32,7 +32,7 @@ mkinit /data/boot.cpi
 
 [`mkinit`](../../../user/programs/mkinit.c) writes a newc archive to an unused path and leaves
 the current boot media untouched. The default manifest includes itself and
-omits optional kernel C objects and the build script. Use
+omits optional kernel sources, private headers and the build script. Use
 `mkinit OUTPUT LIST NAME SOURCE` with up to six replacement pairs.
 For example, after [building a static shell](native-compiler.md), run
 `mkinit /data/next.cpi /share/sdk/boot.list bin/sh /data/sh.elf`.

@@ -636,7 +636,7 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
         programs.update(sdk)
         if hasattr(arguments, "kernel_asm"):
             cases, arguments.kernel_command = toolchain_check.kernel_cases(
-                arguments.kernel_asm, sdk["share/sdk/kernel.rsp"], len(toolchain_check.kernel_inputs(build_directory)))
+                arguments.kernel_asm, sdk["share/sdk/kernel.rsp"])
             programs.update(cases)
             variants = toolchain_check.variant_commands(arguments.lapic_scheduler)
             programs["share/variants.sh"] = ("\n".join(variants) + "\n").encode("ascii")
@@ -2046,6 +2046,9 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         print(f"Guest rebuilt {newc.FILES} files and {newc.DIRECTORIES} implicit directories byte for byte")
         if not after.get("KERNEL.ELF"):
             raise SceneCtlError("missing guest-linked kernel")
+        if after.get("AR.ELF") != after["KERNEL.ELF"]:
+            raise SceneCtlError("multi-member archive changed the kernel")
+        print("Source-only kernel build matches the two-member assembly archive link")
         if not after.get("CHECK.ELF") or not after.get("EMPTY.O") or not after.get("TABLE.O"):
             raise SceneCtlError("missing boundary kernel link")
         if not after.get("ADDRESS.O"):
@@ -2223,7 +2226,7 @@ def parser() -> argparse.ArgumentParser:
             command.add_argument("--lapic-scheduler", action="store_true")
         if name == "image":
             command.add_argument("--kernel-sdk", action="store_true",
-                                 help="include kernel C objects and a native build script in /share/sdk")
+                                 help="include kernel sources, headers and a native build script in /share/sdk")
             command.add_argument("--audio", action="store_true", help="enable HDA output")
             command.add_argument("--source", type=Path, help="include C or assembly source as /share/input.c")
             command.add_argument("--package", type=Path, help="include an application or library as /share/input.spk")
@@ -2240,7 +2243,7 @@ def parser() -> argparse.ArgumentParser:
 
     run_command = subcommands.add_parser("run")
     run_command.add_argument("--kernel-sdk", action="store_true",
-                             help="include kernel C objects and a native build script in /share/sdk")
+                             help="include kernel sources, headers and a native build script in /share/sdk")
     run_command.add_argument("--source", type=Path, help="include C or assembly source as /share/input.c")
     run_command.add_argument("--package", type=Path, help="include an application or library as /share/input.spk")
     run_command.add_argument("--wav", type=Path, help="include WAV as /share/input.wav with --audio")

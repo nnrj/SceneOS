@@ -67,13 +67,20 @@ void write_object(void) {
             strings += (long)strlen(spelling[id]) + 1;
         }
     }
-    long section_count_out = 10 + (entries != 0) + (writable_size != 0) + (addresses != 0);
+    long standard_sections = 10 + (entries != 0) + (writable_size != 0) + (addresses != 0);
+    long section_count_out = standard_sections + named_count;
     long text_start = 64 + section_count_out * 64;
     long alignment = literal_alignment ? literal_alignment : 1;
     long rodata = aligned(text_start + pc, alignment);
     long data_alignment = writable_alignment > 8 ? writable_alignment : 8;
     long data = aligned(rodata + literal_size, data_alignment);
-    long reloc = aligned(data + writable_size, 8);
+    long named_start[NAMED_LIMIT + 1];
+    long end = data + writable_size;
+    for (long i = 1; i <= named_count; ++i) {
+        named_start[i] = aligned(end, named_align[i]);
+        end = named_start[i] + named_length[i];
+    }
+    long reloc = aligned(end, 8);
     long pointers = reloc + fixes * 24;
     long data_pointers = pointers + entries * 24;
     long symtab = data_pointers + addresses * 24;
@@ -86,6 +93,8 @@ void write_object(void) {
     if (entries) object_bytes += (long)sizeof(".rela.rodata");
     long address_name = object_bytes - sections;
     if (addresses) object_bytes += (long)sizeof(".rela.data");
+    long named_strings = object_bytes - sections;
+    for (long i = 1; i <= named_count; ++i) object_bytes += (long)strlen(spelling[named_name[i]]) + 1;
     object = scene_map((size_t)object_bytes);
     if (!object) diagnostic("cannot allocate object");
     object[0] = 127;
@@ -114,8 +123,17 @@ void write_object(void) {
         memcpy(object + sections + relocation_name, ".rela.rodata", sizeof(".rela.rodata"));
     }
     if (addresses) {
-        write_targets(section_count_out - 1, address_name, 10, data_pointers, addresses, data_target, writable_size);
+        write_targets(standard_sections - 1, address_name, 10, data_pointers, addresses, data_target, writable_size);
         memcpy(object + sections + address_name, ".rela.data", sizeof(".rela.data"));
+    }
+    for (long i = 1; i <= named_count; ++i) {
+        long index = standard_sections + i - 1;
+        char *name = spelling[named_name[i]];
+        long length = (long)strlen(name) + 1;
+        object_section(index, named_strings, 1, 3, named_start[i], named_length[i]);
+        little(object + 64 + index * 64 + 48, 8, named_align[i]);
+        memcpy(object + sections + named_strings, name, (size_t)length);
+        named_strings += length;
     }
     object_section(3, 15, 8, 3, reloc, zero_size);
     little(object + 256 + 48, 8, bss_alignment > 8 ? bss_alignment : 8);
@@ -142,6 +160,12 @@ void write_object(void) {
         p[4] = (char)((internal[id] ? 0 : 16) + (fun ? 2 : tls_value[id] ? 6 : 1));
         if (defined[id]) {
             long section = asm_ro[id] || readonly_symbol[id] ? 2 : tls_value[id] ? 9 : writable_symbol[id] ? 10 : 3;
+            long slot = named_slot[id];
+            if (slot) {
+                section = standard_sections + slot - 1;
+                memcpy(object + named_start[slot] + address[id], writable_data + named_source[id],
+                       (size_t)symbol_size[id]);
+            }
             little(p + 6, 2, fun ? 1 : section);
             little(p + 8, 8, address[id]);
             little(p + 16, 8, symbol_size[id]);

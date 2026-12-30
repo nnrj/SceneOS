@@ -1,6 +1,6 @@
 # SceneOS 会话交接
 
-> 更新时间：2026-12-30
+> 更新时间：2026-12-31
 > 新工作区：`E:\WORKSPACE\AgentWork\OSWork`  
 > SceneOS 仓库：`E:\WORKSPACE\AgentWork\OSWork\SceneOS`
 
@@ -1958,6 +1958,28 @@ python tools/scenectl.py smoke --mouse --timeout 10
   Linux CI、KVM 和真机未运行。
 - 下一项为移除最后的宿主 C 目标。临时镜像 `lm-probe3.log` 已编译原版 `limine_boot.c`，
   三个请求段同 Clang 一致，尚需接入普通 SDK、对照完整链接和实际启动。
+
+## 2026-12-31 普通内核全部目标机内重建
+
+- `kernel.sh` 直接使用原版 `limine_boot.c`、第三方 `limine.h` 和其余生产源码，
+  覆盖普通配置的 72/72 个 C 和 7/7 个汇编目标。按 CMake 的实际顺序链接，
+  不再装入宿主内核目标或归档。单独用机内生成的描述符、上下文切换目标构造双成员
+  归档，链接结果与直接输入相同。专项测试的附加代码仍由宿主构建。
+- 增加 x86-64 预定义宏、条件预处理跳过非活动组、函数指针的原子读写、已用命名可写段。
+  对照 Clang 核对 32、432、16 字节的三个 Limine 请求段与 11 个对象，检查发布 AP 入口
+  前写入参数、回调调用和清空，拒绝损坏的标记、偏移、权限及指令。
+- 证据见 `build/verify/vgl-20261230/lm-probe3.log`、`lm-dev1.log`、`lm-rel1.log`。
+  两套全部 72 个普通 C 目标与独立重编结果相同，34 个专项变体均拒绝以普通目标替代。
+  两套均通过 243 组编译诊断、16 个命名段上限与越界拒绝、128 输入链接、LLD 逐段对照、
+  满容量 512 文件和 256 目录归档、38 次专项启动。普通启动直接使用机内内核与启动归档。
+- Dev virtio-blk 45 次启动，42 次 PIT、1 次 LAPIC。Release 双核 AHCI 47 次启动，
+  10 次 PIT、35 次 LAPIC。各有两次在调度前检查异常。串口、PS/2、USB 热插拔、拼音和
+  中文文件、二维显示均通过，Release 另验 VirGL 复位和失效回退。Dev TCG 的两条 SIMD
+  告警仍在，Release WHPX 两轮均收到 DIVSD #XM 和 LDMXCSR #GP。Windows ANGLE
+  两次各两条已知诊断。Linux CI、KVM、真机未运行。
+- 下一步接入更多系统程序，再推进完整启动介质重建。临时镜像 `us-probe2.log` 和
+  `us-run2.log` 已试编 17 个程序并测试目录操作、管道与 Shell 重启。初代编译器、
+  部分用户程序、测试代码和启动介质仍由宿主提供，完整系统自举未完成。
 
 ## 建议下一步
 

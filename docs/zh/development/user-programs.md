@@ -28,7 +28,7 @@ mkinit /data/boot.cpi
 
 [`mkinit`](../../../user/programs/mkinit.c) 按清单生成独立的 newc 文件。
 输出必须是新文件，当前启动介质保持原样。清单包含自身，默认跳过可选的
-内核 C 目标和构建脚本。可用 `mkinit 输出 清单 归档名 源路径` 指定替换，
+内核源码、私有头和构建脚本。可用 `mkinit 输出 清单 归档名 源路径` 指定替换，
 最多 6 对。例如先完成[静态 Shell 构建](native-compiler.md)，再执行
 `mkinit /data/next.cpi /share/sdk/boot.list bin/sh /data/sh.elf`。
 

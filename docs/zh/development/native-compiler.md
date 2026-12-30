@@ -130,12 +130,14 @@ cc -static /data/sh.elf /data/start.o /data/shell.o /data/libc.o /data/strings.o
 成功时终端打印 `Linked SceneOS kernel ELF`。产物是 `/data/kernel.elf`，
 不会改写当前启动文件。任一命令失败都会停止，已成功写出的目标文件保留。
 
-脚本汇编 7 个目标，直接编译 71 份原始 C 源码，最后执行
+脚本汇编 7 个目标，直接编译 72 份原始 C 源码，最后执行
 `cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`。可用 `cat /share/sdk/kernel.rsp`
-查看 79 个有序输入路径。直接文件名和清单可以混用，详见[链接限制](../api/runtime-linking.md)。
+查看 79 个输入，均为机内本次生成的 `/data/*.o`。
+直接文件名和清单可以混用，详见[链接限制](../api/runtime-linking.md)。
 在空盘上单独试编 C 源码可用以下命令。再次运行完整脚本前需腾出这些输出路径。
 
 ```text
+cc -c /share/sdk/src/kernel/boot/limine_boot.c /data/limine.o -ffreestanding
 cc -c /share/sdk/src/kernel/ranges.c /data/ranges.o -ffreestanding
 cc -c /share/sdk/src/memory.c /data/mem.o -ffreestanding
 cc -c /share/sdk/src/kernel/utf8.c /data/utf8.o -ffreestanding
@@ -218,12 +220,14 @@ cc -c /share/sdk/src/kernel/main.c /data/kmain.o -ffreestanding
 在 `-ffreestanding` 后可重复指定 `-D SYMBOL`，每个宏定义为 1。16 个参数的上限允许五对。
 同名宏、带值的名字和其他选项会报错。普通内核不带测试宏。
 加 `--lapic-scheduler` 启动时，脚本编译 `main.c` 会带 `-D SCENEOS_USE_LAPIC_SCHEDULER`。
-其余选项相同。宿主生成的 System V `ar` 归档 `c1.a` 只包含 Limine 适配层。
+其余选项相同。使用原版 [Limine 适配层](../../../kernel/src/boot/limine_boot.c)和
+[协议头](../../../third_party/limine/limine.h)。普通脚本的输入不含宿主预编译的目标或归档。
+若手动指定 System V `ar` 归档，
 [机内链接器](../../../user/compiler/kernel.c)保留所有成员，第一轮记录节布局
 和全局定义，第二轮从同一批只读快照复制数据、解析重定位。它按
 [内核链接脚本](../../../kernel/linker/x86_64.ld)的布局生成静态 ELF，
 保留常量出现的顺序，省略节目录和调试信息。详见[限制](../api/runtime-linking.md)。
-普通启动默认不附带这些 C 目标。
+普通启动默认不附带内核源码包。
 
 ## 语言和链接边界
 
@@ -246,6 +250,9 @@ cc -c /share/sdk/src/kernel/main.c /data/kmain.o -ffreestanding
   `scene.h` 和 `string.h`，按需包含 `errno.h`。默认尖括号只搜索该目录。
   支持对象宏、`#undef`、`#ifdef`、`#ifndef`、`#if defined(NAME)`、`#if !defined(NAME)`、`#elif defined(NAME)`、`#else` 和 `#endif`。
   `#if` 与 `#elif` 可用 `&&` 和 `||` 组合 `defined` 及其否定，先算 `&&`。
+  预定义 `__x86_64__` 为 1。跳过非活动父分支和已有分支命中的后续 `#elif` 条件，仍检查指令嵌套。
+- `-ffreestanding` 可在文件级静态对象前写 `__attribute__((used, section(".data.extra")))`。
+  `used` 可省略，所有具名对象均保留。节名、存储及重定位限制见[运行时链接](../api/runtime-linking.md)。
   固定宽度整数、`uintptr_t` 与 `size_t` 由编译器提供。C 诊断使用 `cc 路径:行号  原因`。
   链接用户程序时，坏目标标明输入路径，检查整个程序的错误标明 `cc link`。
   每个文件最多 128 KiB，含头文件与预定义宏值的原始输入总计小于 256 KiB，展开后至多 256 KiB。
@@ -297,7 +304,7 @@ cc -c /share/sdk/src/kernel/main.c /data/kmain.o -ffreestanding
 - 独立编译模式接受 `__asm__ volatile` 中的无操作数 `int3`、`pause`、`inb/inw/inl` 和 `outb/outw/outl`。
   端口约束 `Nd` 使用 DX，数据使用 AL、AX 或 EAX。另支持内核使用的
   [cpuid](../../../kernel/src/arch/x86_64/cpuid.h) 和带前后屏障的
-  [rdtsc](../../../kernel/src/arch/x86_64/tsc.c) 模板及[整数与布尔原子操作](../api/runtime-linking.md)。
+  [rdtsc](../../../kernel/src/arch/x86_64/tsc.c) 模板及[整数、布尔值和回调指针的原子操作](../api/runtime-linking.md)。
   [描述符表](../../../kernel/src/arch/x86_64/descriptors.c)用二维数组分配辅助 CPU 栈和每核四个 IST。
   [APIC](../../../kernel/src/arch/x86_64/apic.c)用读写 EAX 的 `cpuid` 和固定约束的
   `rdmsr`、`wrmsr` 访问处理器特性和 APIC 基址寄存器。
@@ -379,11 +386,15 @@ Shell 的两个 C 库和[内存汇编例程](../../../common/arch/x86_64/memory.
 另验稀疏二维数组、回调参数、行地址、对齐和 `+a` 输出地址仅求值一次。
 验证联合布局、条件表达式仅执行选中分支、结构返回后的独立性。检查结构数组与二维数组的单零初始化、
 六种线程栅栏以及 8 位和 16 位比较失败回写时的相邻元素。
-检查 220 个编译错误和 8 组错误清单。宿主核对 71 个 C 目标的符号、重定位、
+检查 243 个编译错误和 8 组错误清单，另测 16 个命名节成功、第 17 个失败。
+用获取和释放序读写函数指针，实际调用后用顺序一致的写清空。
+宿主核对 72 个 C 目标的符号、重定位、
 固件签名、只读 TLS 地址常量及其对齐和零填充区。后续启动检查单调时钟推进、
 PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和多份清单，加入
 [稀疏回调表](../../../user/compiler/tests/callbacks.c)和空目标至 128 个。检查同一目标内的稀疏可写指针、
 仅由回调表引用的外部函数、局部函数及空槽。另检查以零覆盖地址后原槽不再有重定位。保留空节引入的对齐填充。两种输入顺序都按各自的完整清单验收。
+同一目标中交错声明的两个命名节要分别归并，核对节序号、对齐、填充和目标地址。
+把两个机内生成的汇编目标 `desc.o`、`context.o` 打入测试归档，改用该归档重链，要求与普通内核逐字节一致。
 对同一批输入另用 LLD `-O0` 链接，关闭常量合并。只去掉参照文件的
 节目录字段及最后一个装载段之后的内容，其他字节必须与机内产物完全一致。
 
@@ -401,6 +412,8 @@ PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和�
 从同一份 [main.c](../../../kernel/src/main.c) 生成启动入口及 17 个专项变体。第二次启动用
 `sh -e < /share/variants.sh` 构建共 34 个测试目标。用 Clang 独立预处理各入口，
 对照调用、诊断字符串、三个定时标记和异常入口的断点指令。核对 `boot_info` 的布局和大小。
+用 Clang 独立编译适配层，对照三个 Limine 请求节的标志、对齐和全部 480 字节，
+检查 11 个局部对象的偏移与长度。检查先写辅助参数、再发布次级 CPU 入口的指令顺序。
 先链接包含 128 个目标的清单，再用两个归档成员替换最后一个空目标，检查成员总数超限的诊断。
 第三至四十次启动由 LLD 用机内目标链接内核测试代码，保留同名的测试源文件。
 先检查物理页保留、位图选址、对齐连续分配、碎片、耗尽与回收。第四次检查私有页表创建、
@@ -452,4 +465,4 @@ Shell 重启。再分别用 PS/2 和 USB 键鼠验收窗口、终端、拼音和
 第 45 次使用 USB 和 virtio-gpu，要求初次显示和复位恢复均有 MSI-X 中断。
 在具备 OpenGL 的宿主，可给 `--toolchain` 追加 `--toolchain-virgl`。另两次用同一内核和归档
 启动 VirGL，分别检查八窗口预览中的复位重放和渲染器断开后的固件显示回退。
-普通内核的 Limine 适配、部分程序及外层启动介质仍依赖宿主。
+普通内核的全部目标已在机内从源码重建。初代工具链、部分用户程序、专项测试代码及外层启动介质仍依赖宿主。

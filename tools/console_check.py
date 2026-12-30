@@ -174,7 +174,31 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
         reject(flags + " -D TWO=2", "invalid command-line macro")
         reject(flags + " -D ONE", "target macro already defined")
         reject(flags + " -E TWO", "expected -D")
+        reject(flags + " -D __x86_64__", "target macro already defined")
         invalid = (
+            ('__attribute__((used)) static int x=3;', "expected section attribute"),
+            ('__attribute__((aligned(8))) static int x=3;', "unsupported or duplicate attribute"),
+            ('__attribute__((used,used,section(".data.x"))) static int x=3;', "unsupported or duplicate attribute"),
+            ('__attribute__((section(".data.x"),section(".data.y"))) static int x=0;', "unsupported or duplicate attribute"),
+            ('__attribute__((section(42))) static int x=0;', "expected section name"),
+            ('__attribute__((section(".data.x\\0bad"))) static int x=0;', "invalid section name"),
+            ('__attribute__((section(".data.x/y"))) static int x=0;', "invalid section name"),
+            ('__attribute__((section(".text"))) static int x=0;', "unsupported writable section"),
+            ('__attribute__((section(".data"))) static int x=0;', "unsupported writable section"),
+            ('__attribute__((section(".data.x"))) int x=0;', "expected static section object"),
+            ('__attribute__((section(".data.x"))) static void x(void){}', "expected static section object"),
+            ('__attribute__((section(".data.x"))) static _Thread_local int x;', "expected static section object"),
+            ('__attribute__((section(".data.x"))) static volatile const int x=0;', "expected writable section initializer"),
+            ('__attribute__((section(".data.x"))) static int x;', "expected writable section initializer"),
+            ('int a; __attribute__((section(".data.x"))) static int *x=&a;', "named section address initializer"),
+            ('__attribute__((section(".data.x"))) static char x=1; long a[16384]={1};', "initialized data too large"),
+            ('long a[16384]={1}; __attribute__((section(".data.x"))) static int x=1;', "initialized data too large"),
+            ('typedef int (*cb)(int); cb f; void g(void){__atomic_exchange_n(&f,0,0);}', "invalid callback atomic operation"),
+            ('typedef int (*cb)(int); cb f; void g(void){__atomic_store_n(&f,g,3);}', "incompatible callback"),
+            ('typedef int (*cb)(int); cb f; void g(void){__atomic_store_n(&f,1,3);}', "incompatible callback"),
+            ('typedef int (*cb)(int); cb f; void g(void){__atomic_store_n(&f,0,2);}', "invalid store order"),
+            ('typedef int (*cb)(int); cb f; void g(void){__atomic_load_n(&f,3);}', "invalid load order"),
+            ('#if defined(__x86_64__)\n#else\n#elif defined(A)\n#endif', "elif after else"),
             ("int f(void){goto missing;}", "undefined label"),
             ("void f(void){done:;{done:;}}", "duplicate label"),
             ("void f(void){done:;}void g(void){goto done;}", "undefined label"),
@@ -402,6 +426,14 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
             ('struct a{int x;};void f(void){struct a v={.x.a=2};}', "expected nested record"),
             ('struct a{int x;};void f(void){struct a v={.x 1};}', "unexpected token or missing delimiter"),
         )
+        check("echo '__attribute__((section(\".data.x\"))) static int x=1;' > /data/place.c\r", "")
+        reject("cc -c /data/place.c /data/bad.elf", "section requires freestanding C")
+        for i in range(17):
+            check(f"echo '__attribute__((section(\".data.x{i}\"))) static int x{i}={i};' "
+                  f"{'>>' if i else '>'} /data/place.c\r", "")
+            if i == 15:
+                check("cc -c /data/place.c /data/place.o -ffreestanding\r", "Compiled relocatable ELF")
+        reject("cc -c /data/place.c /data/bad.elf -ffreestanding", "too many named sections")
         for source, reason in invalid:
             for i, line in enumerate(source.splitlines()):
                 check(f"echo '{line}' {'>>' if i else '>'} /data/reject.c\r", "")
@@ -440,6 +472,8 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
               "Compiled relocatable ELF")
         check(kernel_command.replace("/data/kernel.elf", "/data/check.elf") + " @/share/extra.rsp\r",
               "Linked SceneOS kernel ELF")
+        archive = kernel_command.replace("/data/desc.o /data/context.o", "/share/gates.a")
+        check(archive.replace("/data/kernel.elf", "/data/ar.elf") + "\r", "Linked SceneOS kernel ELF")
         reject(bad + " @/share/member.rsp", "invalid kernel member")
         reject("cc -kernel /data/bad.elf @/share/many.rsp", "too many kernel inputs")
         reject("cc -kernel /data/bad.elf @/share/empty", "empty kernel list")

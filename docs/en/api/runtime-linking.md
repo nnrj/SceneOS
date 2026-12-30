@@ -190,6 +190,8 @@ arguments, separate copies of stack parameters and nested calls.
 objects in ordinary RAM and constant memory orders. `__atomic_load_n`,
 `__atomic_store_n` and `__atomic_exchange_n` accept byte-sized `_Bool` and 8/16/32/64-bit integers.
 AMD64 matches the object width and uses `xchg` for exchanges and sequentially consistent stores.
+Loads and stores also accept eight-byte function pointers. Stores require a callback with
+the same signature or the literal `0`. Other atomic operations reject callbacks.
 The following operations accept 8/16/32/64-bit integers only. `__atomic_fetch_add` and
 `__atomic_fetch_sub` use `lock xadd`, negating the operand for subtraction.
 `__atomic_fetch_or` merges completion bits in a `lock cmpxchg` loop. All three
@@ -236,6 +238,16 @@ two use `=r` and a 64-bit integer lvalue. The save sequence reads RFLAGS into RA
 before clearing IF. Restore uses the saved IF bit to enable or disable interrupts.
 The exception, IRQ and MSI entry tables use `R_X86_64_PC32` references to read-only
 data defined in assembly.
+
+With `-ffreestanding`, a writable file-scope `static` definition with an initializer may
+specify `section` and optionally `used`. Supported names are `.data.*` with a nonempty suffix,
+`.limine_requests_start`, `.limine_requests` and `.limine_requests_end`. Names contain only
+ASCII letters, digits, underscores and dots. The limits are 63 bytes per name and 16 distinct
+named sections. Objects in each section retain declaration order and alignment. Arrays of
+at least 16 bytes get 16-byte alignment. Each object rounds up to eight bytes against the
+128 KiB shared with ordinary initialized data. Address initializers requiring relocations
+are rejected. These sections target kernel links. The first read-only segment contains the
+three 16-byte aligned request sections in start, requests and end order.
 
 The separate [static kernel linker](../../../user/compiler/kernel.c) accepts
 up to 13 arguments after `cc -kernel OUTPUT`. Each is a file or an `@LIST`

@@ -189,6 +189,26 @@ static int check_bits(void) {
     return 0;
 }
 
+/* Exercise the AP startup publication pattern in user mode too. */
+typedef void (*entry_callback)(uint64_t *);
+
+static void enter(uint64_t *value) {
+    *value += 3;
+}
+
+static int check_callback(void) {
+    entry_callback target = 0;
+    uint64_t argument = 39;
+    if (__atomic_load_n(&target, __ATOMIC_ACQUIRE)) return 64;
+    __atomic_store_n(&target, enter, __ATOMIC_RELEASE);
+    entry_callback run = __atomic_load_n(&target, __ATOMIC_ACQUIRE);
+    if (run != enter) return 65;
+    run(&argument);
+    __atomic_store_n(&target, 0, __ATOMIC_SEQ_CST);
+    if (argument != 42 || __atomic_load_n(&target, __ATOMIC_RELAXED)) return 66;
+    return 0;
+}
+
 static int check_atomic(void) {
     uint32_t word = 0, expected = 42;
     uint64_t floor = 0, old = 3;
@@ -399,6 +419,7 @@ int main(void) {
     if (check_labels(2) != 11 || check_labels(6) != 25 || check_labels(0) != 28) return 62;
     if (!persistent(0) || !persistent(1)) return 63;
     int error = check_strings();
+    if (!error) error = check_callback();
     if (!error) error = check_atomic();
     if (!error) error = check_bits();
     if (!error) error = check_workers();

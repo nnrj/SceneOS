@@ -385,10 +385,10 @@ jobs:
       - name: Check aligned objects and sparse initializers against Clang
         run: clang -target x86_64-unknown-none-elf -ffreestanding -Iinclude -Iuser/include -fsyntax-only -Wall -Wextra -Werror -Wno-unevaluated-expression user/compiler/tests/layout.c
 
-      - name: Check guest-built PIT entry, processes, IPC, package recovery and device drivers with virtio-blk
+      - name: Check source-built guest kernel, Limine requests, PIT, IPC, packages and virtio-blk
         run: python3 tools/scenectl.py smoke --toolchain --virtio-disk --timeout 480
 
-      - name: Verify guest-built LAPIC entry, AHCI boots, IPC, filesystem, shell and VirGL recovery
+      - name: Verify guest-built kernel, Limine SMP, LAPIC, AHCI, filesystem, shell and VirGL recovery
         env:
           SCENEOS_VIRGL_DISPLAY: sdl
           SDL_VIDEODRIVER: x11
