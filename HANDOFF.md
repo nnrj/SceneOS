@@ -1701,6 +1701,24 @@ python tools/scenectl.py smoke --mouse --timeout 10
 - 接续原版 x86-64 页表管理。需保留私有目录层级，处理组合条件和 CR3、INVLPG，
   单独编译带测试条件的页表目标，避免在普通内核中引入测试接口。
 
+## 2026-12-30 x86-64 页表和私有根自举
+
+- 机内从原版 `kernel/src/arch/x86_64/paging.c` 生成普通 `PAGING.O`。清单 52 项，
+  普通内核含 32/72 个机内 C 目标、全部 7 个机内汇编目标及 40 个宿主 C 目标。
+  支持 CR3 读写和 INVLPG，组合 defined 条件，以及独立编译的单个 `-D SYMBOL`。
+  带前导 `../` 的私有头只在独立编译且解析不越出 `/share/sdk/src/` 时允许。
+- 第二次启动在普通内核链接完成后，由同一份机内编译器另编 `PTSPACE.O`、`PTPROG.O`，
+  仅分别用于 address-space 与 programs。检查机内三份目标的符号、节、重定位和指令所属函数。
+  普通目标无测试符号，检查器拒绝误用普通目标替换任一测试目标。
+- `build/verify/vgl-20261230/pt-seed1.log`、`pt-stress1.log`、`pt-dev1.log`、
+  `pt-rel1.log` 通过。初代和两套自举的 32 个 C 目标及两个页表测试目标逐字节一致。
+  Dev virtio-blk 与双核 Release LAPIC AHCI 各通过 99 组编译诊断和 14 次启动。
+  新增第四次启动 `toolchain-address-space-boot.log`，覆盖共享分支同步、私有映射回滚、
+  跨页复制与抢占。四核验证远程 TLB 失效与页帧复用。普通机内内核和归档通过双时钟、
+  COM1、PS/2 和 USB 桌面验收。Linux CI 未运行。
+- 接续 SMP 启动、远程失效和跨核任务，需补布尔原子读写与 SFENCE。保持普通启动及桌面，
+  后续继续扩充内核与系统工具的原版源码覆盖。
+
 ## 建议下一步
 
 交互目标已达到。M1 初版完成，保留 M2 及以后未完项，并发审计随新模块持续更新。

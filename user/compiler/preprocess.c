@@ -195,6 +195,13 @@ void include_file(long p, long end) {
     if (p >= end || (!local_header && raw[p] != '<')) diagnostic("expected SDK include");
     long closer = local_header ? '"' : '>';
     long a = p + 1;
+    long parents = 0;
+    if (local_header && freestanding) {
+        while (a + 2 < end && !memcmp(raw + a, "../", 3)) {
+            ++parents;
+            a += 3;
+        }
+    }
     p = a;
     while (p < end && raw[p] != closer) {
         char c = raw[p];
@@ -205,15 +212,32 @@ void include_file(long p, long end) {
                 raw[p + 1] == '/' || raw[p + 1] == closer))) diagnostic("invalid include path");
         p = p + 1;
     }
-    if (p == end || p == a || p - a > 96 || blanks(p + 1, end) != end) diagnostic("invalid include");
+    if (p == end || p == a || p - a + 3 * parents > 96 || blanks(p + 1, end) != end)
+        diagnostic("invalid include");
     if (raw[p - 1] == '/') diagnostic("invalid include path");
     if (local_header) {
-        /* Resolve below the immediate includer. A private header cannot
-         * grant imports, even for sources under /data. */
+        /* Only the read-only SDK source tree permits a leading parent
+         * chain. Resolve it here, never pass traversal components to VFS.
+         * Private headers cannot grant runtime imports. */
         char sibling[SCENE_PATH_CAP];
         char *current_file = spelling[source_file];
         long n = (long)strlen(current_file);
         while (n && current_file[n - 1] != '/') --n;
+        if (parents) {
+            long root = (long)sizeof("/share/sdk/src/") - 1;
+            if (n < root || memcmp(current_file, "/share/sdk/src/", (size_t)root))
+                diagnostic("invalid include path");
+            for (long i = root; i < n; ++i) {
+                if (current_file[i - 1] == '/' && (current_file[i] == '/' || current_file[i] == '.'))
+                    diagnostic("invalid include path");
+            }
+            while (parents) {
+                if (n <= root) diagnostic("invalid include path");
+                --n;
+                while (current_file[n - 1] != '/') --n;
+                --parents;
+            }
+        }
         if (n + p - a >= SCENE_PATH_CAP) diagnostic("long local header path");
         memcpy(sibling, current_file, (size_t)n);
         memcpy(sibling + n, raw + a, (size_t)(p - a));
@@ -263,6 +287,38 @@ void include_file(long p, long end) {
     preprocess(path, !freestanding);
 }
 
+/* Parse a disjunction of conjunctions. Parse every operand for syntax
+ * even if the truth value is known or the parent branch is inactive. */
+long defined_condition(long p, long end) {
+    long result = 0;
+    long term = 1;
+    while (1) {
+        long invert = p < end && raw[p] == '!';
+        if (invert) p = blanks(p + 1, end);
+        long q = word_end(p, end);
+        if (strcmp(spelling[intern(raw + p, q - p)], "defined")) diagnostic("expected defined");
+        p = blanks(q, end);
+        long grouped = p < end && raw[p] == '(';
+        if (grouped) p = blanks(p + 1, end);
+        q = word_end(p, end);
+        long present = definition[intern(raw + p, q - p)] != 0;
+        term = term && present != invert;
+        p = blanks(q, end);
+        if (grouped) {
+            if (p == end || raw[p] != ')') diagnostic("missing closing parenthesis");
+            p = blanks(p + 1, end);
+        }
+        if (p == end) return result || term;
+        if (p + 1 >= end || raw[p + 1] != raw[p] || (raw[p] != '&' && raw[p] != '|'))
+            diagnostic("extra conditional tokens");
+        if (raw[p] == '|') {
+            result = result || term;
+            term = 1;
+        }
+        p = blanks(p + 2, end);
+    }
+}
+
 void directive(long p, long end, long base) {
     long a = blanks(p, end);
     long q = word_end(a, end);
@@ -291,31 +347,16 @@ void directive(long p, long end, long base) {
             if (conditional_depth == 32) diagnostic("conditional depth limit");
             conditional_stack[conditional_depth++] = enabled;
         }
-        long invert = !strcmp(kind, "ifndef");
-        long grouped = 0;
-        if (alternative || !strcmp(kind, "if")) {
-            if (p < end && raw[p] == '!') {
-                invert = 1;
-                p = blanks(p + 1, end);
-            }
+        long selected = 0;
+        if (alternative || !strcmp(kind, "if")) selected = defined_condition(p, end);
+        else {
             q = word_end(p, end);
-            if (strcmp(spelling[intern(raw + p, q - p)], "defined")) diagnostic("expected defined");
-            p = blanks(q, end);
-            if (p < end && raw[p] == '(') {
-                grouped = 1;
-                p = blanks(p + 1, end);
-            }
+            if (blanks(q, end) != end) diagnostic("extra conditional tokens");
+            long present = definition[intern(raw + p, q - p)] != 0;
+            selected = present != !strcmp(kind, "ifndef");
         }
-        q = word_end(p, end);
-        long present = definition[intern(raw + p, q - p)] != 0;
-        p = blanks(q, end);
-        if (grouped) {
-            if (p == end || raw[p] != ')') diagnostic("missing closing parenthesis");
-            p = blanks(p + 1, end);
-        }
-        if (p != end) diagnostic("extra conditional tokens");
         long state = conditional_stack[conditional_depth - 1];
-        enabled = (state & 1) && !(state & 4) && present != invert;
+        enabled = (state & 1) && !(state & 4) && selected;
         if (enabled) conditional_stack[conditional_depth - 1] |= 4;
         return;
     }

@@ -2029,7 +2029,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         shutil.copy2(serial_log, build_directory / "toolchain-second-boot.log")
         # These instrumentation builds keep the normal guest objects but
         # require a fresh LLD link with the original CMake test harnesses.
-        for label in ("physical", "heap", "thread-idle", "smp", "programs", "thread-wait", "text-input"):
+        for label in ("physical", "address-space", "heap", "thread-idle", "smp", "programs", "thread-wait", "text-input"):
             stress = parser().parse_args(["smoke", "--preset", arguments.preset, "--" + label,
                                           "--cpus", str(max(4, arguments.cpus) if label == "smp" else arguments.cpus),
                                           "--timeout", str(arguments.timeout)])
@@ -2039,7 +2039,9 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             stress.rebuilt = programs
             stress.kernel_asm = units
             stress.relinker = linker
-            stress.kernel_c = native_c
+            # The ordinary page table object has no fault injection hooks.
+            stress.kernel_c = (toolchain_check.kernel_c_objects(after, paging_test=label)
+                               if label in toolchain_check.PAGING_TESTS else native_c)
             stress.native_tests = True
             # The program test adds /bin/lifecycle to the boot filesystem.
             if not stress.programs:

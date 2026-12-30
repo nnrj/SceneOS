@@ -130,9 +130,9 @@ cc -static /data/sh.elf /data/start.o /data/shell.o /data/libc.o /data/strings.o
 成功时终端打印 `Linked SceneOS kernel ELF`。产物是 `/data/kernel.elf`，
 不会改写当前启动文件。任一命令失败都会停止，已成功写出的目标文件保留。
 
-脚本汇编 7 个目标，直接编译 31 份原始 C 源码，最后执行
+脚本汇编 7 个目标，直接编译 32 份原始 C 源码，最后执行
 `cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`。可用 `cat /share/sdk/kernel.rsp`
-查看 51 个有序输入路径。直接文件名和清单可以混用，详见[链接限制](../api/runtime-linking.md)。
+查看 52 个有序输入路径。直接文件名和清单可以混用，详见[链接限制](../api/runtime-linking.md)。
 在空盘上单独试编 C 源码可用以下命令。再次运行完整脚本前需腾出这些输出路径。
 
 ```text
@@ -167,13 +167,15 @@ cc -c /share/sdk/src/kernel/text_input.c /data/textkey.o -ffreestanding
 cc -c /share/sdk/src/kernel/elf.c /data/loader.o -ffreestanding
 cc -c /share/sdk/src/kernel/regions.c /data/regions.o -ffreestanding
 cc -c /share/sdk/src/kernel/physical.c /data/physical.o -ffreestanding
+cc -c /share/sdk/src/kernel/arch/x86_64/paging.c /data/paging.o -ffreestanding
 ```
 
 该模式不预载用户态声明。尖括号先搜索 `/share/sdk/kernel/include/`，
 再搜索公共 SDK。脚本使用原版 `scene/boot.h`、`scene/memory.h`、
 `scene/utf8.h`、`scene/framebuffer.h`、`scene/physical.h`、`scene/paging.h`、
 `scene/irq.h`、`scene/arch.h`、`scene/clock.h` 和 `scene/process.h`。`irqcore.o` 对应 C 注册表，`irq.o` 对应中断入口汇编。
-双引号可读取私有头，例如 `"acpi.h"`、`"apic.h"` 和 `"regions.h"`。下文的相对路径规则适用于两种编译模式。
+双引号可读取私有头，例如 `"acpi.h"`、`"apic.h"` 和 `"regions.h"`。
+`-ffreestanding` 后可加 `-D SYMBOL`，将一个标识符定义为 1。普通页表目标不带测试宏。
 宿主只把剩余相邻的 Clang C 目标按 CMake 顺序收入 System V `ar` 归档。
 [机内链接器](../../../user/compiler/kernel.c)保留所有成员，第一轮记录节布局
 和全局定义，第二轮从同一批只读快照复制数据、解析重定位。它按
@@ -195,14 +197,17 @@ cc -c /share/sdk/src/kernel/physical.c /data/physical.o -ffreestanding
 - [预处理器](../../../user/compiler/preprocess.c)默认自动读取 `/share/sdk/include` 中实际的
   `scene.h` 和 `string.h`，按需包含 `errno.h`。默认尖括号只搜索该目录。
   支持对象宏、`#undef`、`#ifdef`、`#ifndef`、`#if defined(NAME)`、`#if !defined(NAME)`、`#elif defined(NAME)`、`#else` 和 `#endif`。
+  `#if` 与 `#elif` 可用 `&&` 和 `||` 组合 `defined` 及其否定，先算 `&&`。
   固定宽度整数、`uintptr_t` 与 `size_t` 由编译器提供。C 诊断使用 `cc 路径:行号  原因`。
   链接用户程序时，坏目标标明输入路径，检查整个程序的错误标明 `cc link`。
   每个文件最多 128 KiB，含头文件与预定义宏值的原始输入总计小于 256 KiB，展开后至多 256 KiB。
 - 单参数函数宏支持单行调用、嵌套括号和参数转发，例如 `SCENE_SLAB_CACHE(struct item)`。
   实参不能含注释。暂不支持通用多参数宏、字符串化和拼接。
 - `#include "sub/local.h"` 从写有该指令的文件所在目录开始查找。嵌套包含返回后恢复外层目录。
-  路径最多 96 字节，允许字母、数字、下划线、点和正斜杠。拒绝绝对路径、空分量、
-  单独的 `.` 和连续两个点。含入口文件的嵌套深度最多为 12。私有头中的声明不提供运行库导入。
+  路径最多 96 字节，允许字母、数字、下划线、点和正斜杠。禁止绝对路径、空分量和独立的 `.`。
+  连续两个点仅在独立编译模式下允许作为双引号路径开头的 `../`，且引用方和解析结果
+  必须位于只读的 `/share/sdk/src/` 下。例如页表源码可读取 `"../../memory/guard.h"`。
+  含入口文件的嵌套深度最多为 12。私有头中的声明不提供运行库导入。
 - 支持 `volatile` 限定符、`_Bool` 和 `<stdbool.h>` 的三个宏。
   `<stdint.h>` 提供 `UINT8_MAX`、`UINT16_MAX`、`UINT32_MAX`、`UINT64_MAX` 和 `UINTPTR_MAX`。
   `UINT32_C` 和 `UINT64_C` 接收单个无后缀十进制或十六进制整数。
@@ -230,7 +235,8 @@ cc -c /share/sdk/src/kernel/physical.c /data/physical.o -ffreestanding
   输入输出用 `a` 或 `=a` 约束，`Nd` 端口使用 DX。另支持内核使用的
   [cpuid](../../../kernel/src/arch/x86_64/cpuid.h) 和带前后屏障的
   [rdtsc](../../../kernel/src/arch/x86_64/tsc.c) 模板及[整数原子操作](../api/runtime-linking.md)。
-  其他模板和约束拒绝。
+  [页表管理](../../../kernel/src/arch/x86_64/paging.c)还使用读写 CR3 和 `invlpg` 的 64 位模板。
+  这些特权指令只在内核执行。其他模板和约束拒绝。
 - `switch` 需要花括号，标签放在该块的顶层，支持贯穿、嵌套、`break` 与外层循环的 `continue`。
   `case` 使用数组长度的常量表达式子集，也允许在前面写负号。
 - 支持文件级零初始化 `_Thread_local`，可前置 `static` 或 `extern`。
@@ -296,7 +302,7 @@ Shell 的两个 C 库和[内存汇编例程](../../../common/arch/x86_64/memory.
 将同一份 `tsc.o` 链入[计时测试](../../../user/compiler/tests/timing.c)，检查 CPUID、计数器、
 32/64 位原子操作、比较失败回写、原子加法回绕、64 个位位置的首尾零位计数、
 时间校正、换算饱和和本地定时器舍入。
-检查 90 个编译错误和 8 组错误清单。宿主核对 31 个 C 目标的符号、重定位、
+检查 99 个编译错误和 8 组错误清单。宿主核对 32 个 C 目标的符号、重定位、
 固件签名、只读 TLS 地址常量及其对齐和零填充区。后续启动检查单调时钟推进、
 PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和多份清单，加空目标至 128 个，
 保留空节引入的对齐填充。两种输入顺序都按各自的完整清单验收。
@@ -309,12 +315,16 @@ PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和�
 和 126 字节路径。`/data/full.cpi` 必须逐字节还原第二次启动的原始归档。
 另用默认运行清单生成 `/data/boot.cpi`，不携带可选的内核编译输入和测试数据。
 完整 newc 归档须与宿主独立生成的参照逐字节一致。
-第三至九次启动由 LLD 将相同的机内 C 和汇编目标与内核测试代码链接，保留同名的测试源文件。
-先检查物理页保留、位图选址、对齐连续分配、碎片、耗尽与回收。再验证 slab 分配与回收、定时队列扩容与取消、至少四核下的并发分配和抢占、
+第三至十次启动由 LLD 用机内目标链接内核测试代码，保留同名的测试源文件。
+先检查物理页保留、位图选址、对齐连续分配、碎片、耗尽与回收。第四次检查私有页表创建、
+共享分支同步、失败回滚、跨页复制和抢占。地址空间及程序测试各自用机内编译器重新编译
+`paging.c`，分别指定 `-D SCENEOS_SPACE_SELF_TEST` 和 `-D SCENEOS_PROGRAM_SELF_TEST`。
+仅这两份目标具有故障注入接口。其他测试使用普通页表目标。
+再验证 slab 分配与回收、定时队列扩容与取消、至少四核下的并发分配、远程 TLB 失效和抢占、
 启动归档容量与回滚、输入队列唤醒与订阅、PS/2 文本输入。程序测试另带 `/bin/lifecycle`。
 用机内编译的 ELF 加载器和私有区域代码检查 TLS 保护页、旧程序、分配回滚、映像冲突及匿名页隔离。
-第十至十三次启动直接使用机内
+第十一至十四次启动直接使用机内
 `bin/scene-kernel-native.elf` 和 `bin/initramfs-native.cpio`。先移除 Q35 的 HPET，
 核对 TSC 频率与 PIT 实测值一致，再恢复 HPET。两次均检查 COM1 IRQ4 输入、管道和
 Shell 重启。最后分别用 PS/2 和 USB 键鼠验收窗口、终端、拼音和 FAT32 中文路径。
-其余 41 个内核 C 目标、部分程序和外层介质仍需宿主。
+其余 40 个内核 C 目标、部分程序和外层介质仍需宿主。

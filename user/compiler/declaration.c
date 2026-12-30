@@ -487,10 +487,48 @@ void read_cycles(void) {
     asm_store32(0);
 }
 
+/* The compiler emits memory operations in source order. Use RAX for
+ * the 64-bit register operand and require the original memory clobber
+ * on writes to CR3 and TLB invalidations. */
+void read_page_root(void) {
+    need(':');
+    if (!asm_string("=r")) diagnostic("expected register output");
+    need('(');
+    long t = expression(1);
+    if (t != -7 && t != -3) diagnostic("expected 64-bit output");
+    need(')');
+    push_value();
+    pair(0x0f, 0x20);
+    emit(0xd8); /* mov rax, cr3 */
+    store_at(-t);
+}
+
+void page_control(long invalidate) {
+    need(':');
+    need(':');
+    if (!asm_string("r")) diagnostic("expected register input");
+    need('(');
+    long t = operand(expression(1));
+    if (t != 7 && t != 3 && !(invalidate && t >= 256)) diagnostic("expected 64-bit input");
+    need(')');
+    need(':');
+    if (!asm_string("memory")) diagnostic("expected memory clobber");
+    if (invalidate) {
+        pair(0x0f, 0x01);
+        emit(0x38); /* invlpg [rax] */
+    } else {
+        pair(0x0f, 0x22);
+        emit(0xd8); /* mov cr3, rax */
+    }
+}
+
 void inline_statement(void) {
     if (!freestanding || !keyword("volatile")) diagnostic("expected freestanding volatile asm");
     need('(');
-    if (asm_string("cpuid")) read_cpu_fields();
+    if (asm_string("mov %%cr3, %0")) read_page_root();
+    else if (asm_string("mov %0, %%cr3")) page_control(0);
+    else if (asm_string("invlpg (%0)")) page_control(1);
+    else if (asm_string("cpuid")) read_cpu_fields();
     else if (asm_string("lfence; rdtsc; lfence")) read_cycles();
     else if (asm_string("pause")) {
         if (take(':')) {

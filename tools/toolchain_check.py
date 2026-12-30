@@ -50,6 +50,7 @@ KERNEL_C = {
     "elf.c": ("kernel/elf.c", "LOADER.O", "kernel/src/core/elf.c"),
     "regions.c": ("kernel/regions.c", "REGIONS.O", "kernel/src/memory/regions.c"),
     "physical.c": ("kernel/physical.c", "PHYSICAL.O", "kernel/src/memory/physical.c"),
+    "paging.c": ("kernel/arch/x86_64/paging.c", "PAGING.O", "kernel/src/arch/x86_64/paging.c"),
 }
 
 
@@ -491,6 +492,9 @@ def kernel_sdk(build: Path) -> dict[str, bytes]:
                    "kernel/include/scene/image.h", "kernel/include/scene/text_input.h",
                    "include/scene/newc.h", "include/scene/keymap.h", "kernel/include/scene/process.h"):
         result[f"share/sdk/{header}"] = (ROOT.parent / header).read_bytes()
+    for header in ("memory/guard.h", "memory/space_internal.h", "arch/x86_64/cpuid.h",
+                   "arch/x86_64/smp.h", "tests/address_space.h"):
+        result[f"share/sdk/src/kernel/{header}"] = (ROOT.parent / "kernel/src" / header).read_bytes()
     for header in ("guard.h", "slab_internal.h", "regions.h"):
         result[f"share/sdk/src/kernel/{header}"] = (ROOT.parent / "kernel/src/memory" / header).read_bytes()
     for header in ("key_state.h", "ps2_keyboard_protocol.h", "ps2_mouse_protocol.h"):
@@ -553,6 +557,14 @@ def archive_lists() -> dict[str, bytes]:
     result["share/demo/second.h"] = b" " * 70000 + b"\n#define VALUE (FIRST_VALUE + 2)\n"
     result["share/demo/err.c"] = b'#include "sub/error.h"\nint main(void){return 0;}\n'
     result["share/demo/sub/error.h"] = b"\nint wrong(void){return absent;}\n"
+    result["share/sdk/src/kernel/escape.c"] = b'#include "../../include/scene.h"\n'
+    result["share/sdk/src/kernel/parent.c"] = (
+        b'#include "../flag.h"\n'
+        b'#if defined(NEVER) && defined(FROM_HEADER)\n#error\n'
+        b'#elif defined(ONE) || defined(NEVER) && !defined(FROM_HEADER)\n'
+        b'_Static_assert(ONE + FROM_HEADER == 42, "wrong macro value");\n'
+        b'#else\n#error\n#endif\n')
+    result["share/sdk/src/flag.h"] = b"#define FROM_HEADER 41\n"
     return result
 
 
@@ -601,8 +613,39 @@ def kernel_cases(units: dict[str, bytes], response: bytes, count: int) -> tuple[
     return result, command
 
 
-def kernel_c_objects(files: dict[str, bytes]) -> dict[str, bytes]:
+PAGING_TESTS = {"programs": "PTPROG.O", "address-space": "PTSPACE.O"}
+
+
+def check_paging_instructions(code: bytes, symbols: list, key: str) -> None:
+    functions = sorted((offset, name) for name, _, section, offset in symbols if section == 1)
+    for opcode, names in ((b"\x0f\x20\xd8", [b"scene_paging_init"]),
+                          (b"\x0f\x22\xd8", [b"scene_paging_take_ownership", b"scene_space_switch"]),
+                          (b"\x0f\x01\x38", [b"map_page"])):
+        owners = []
+        for index, (start, name) in enumerate(functions):
+            end = functions[index + 1][0] if index + 1 < len(functions) else len(code)
+            owners.extend([name] * code.count(opcode, start, end))
+        if sorted(owners) != sorted(names):
+            raise ValueError(f"unexpected {opcode.hex()} instructions in {key}")
+
+
+def kernel_c_objects(files: dict[str, bytes], *, paging_test: str = "") -> dict[str, bytes]:
     """Check actual exports and dependencies before using the new C units in the kernel."""
+    paging_exports = {
+        b"scene_paging_init", b"scene_paging_take_ownership", b"scene_paging_map", b"scene_paging_map_new",
+        b"scene_paging_unmap", b"scene_paging_translate", b"scene_paging_query_flags", b"scene_paging_root",
+        b"scene_paging_is_owned", b"scene_paging_owned_table_count", b"scene_space_create", b"scene_space_destroy",
+        b"scene_space_current", b"scene_space_map", b"scene_space_unmap", b"scene_space_seal", b"scene_space_query",
+        b"scene_space_read", b"scene_space_write", b"scene_space_pin", b"scene_space_unpin", b"scene_space_switch",
+    }
+    paging_data = {b"next_space_id": 0}
+    paging_image = struct.pack("<Q", 1)
+    if paging_test:
+        paging_exports.add(b"scene_test_space_allocation_limit")
+        paging_data[b"allocation_limit"] = 8
+        paging_image += b"\xff" * 8
+        if paging_test == "address-space":
+            paging_exports.add(b"scene_test_kernel_branch")
     expected = {
         "memory.c": ({b"memcmp", b"memmove"}, {b"memcpy"}, set()),
         "ranges.c": ({b"scene_boot_firmware_span", b"scene_boot_device_span"}, set(), set()),
@@ -756,6 +799,15 @@ def kernel_c_objects(files: dict[str, bytes]) -> dict[str, bytes]:
             {b"scene_memory_guard_enter", b"scene_memory_guard_leave"},
             {b"intersects", b"reserve_early", b"state_at", b"set_state", b"visit_reservation", b"bitmap_frames",
              b"place_bitmap", b"extent_state", b"find_run", b"allocate_run", b"free_run"}),
+        "paging.c": (
+            paging_exports,
+            {b"scene_arch_interrupts_save", b"scene_arch_interrupts_restore", b"scene_arch_interrupts_enabled",
+             b"scene_cpu_current", b"scene_heap_allocate", b"scene_heap_free", b"scene_panic", b"scene_physical_allocate",
+             b"scene_physical_free", b"scene_memory_guard_enter", b"scene_memory_guard_leave", b"scene_smp_invalidate"},
+            {b"read_cpuid", b"x86_physical_bits", b"active_root", b"is_canonical", b"physical_table", b"zero_table",
+             b"release_frame", b"allocate_zeroed", b"index_at", b"find_clone", b"clone_table", b"mirror_kernel_link",
+             b"map_page", b"map_new_page", b"empty_table", b"unmap_page", b"translate_page", b"find_space",
+             b"free_private_tables", b"copy_range"}),
     }
     globals_by_unit = {
         "hpet.c": {b"hpet_base": 0, b"hpet_frequency_hz": 8, b"hpet_ready": 16},
@@ -783,16 +835,20 @@ def kernel_c_objects(files: dict[str, bytes]) -> dict[str, bytes]:
                     b"last_activity": 3184, b"subscribers": 3192},
         "physical.c": {b"regions": 0, b"region_count": 2048, b"region_hint": 2056, b"free_pages": 2064,
                        b"metadata_pages": 2072, b"reserved_pages": 2080, b"hhdm_offset": 2088},
+        "paging.c": {b"direct_map_offset": 0, b"physical_limit": 8, b"root_physical_address": 16,
+                     b"root_control_flags": 24, b"paging_ready": 32, b"paging_owned": 40, b"clone_records": 48,
+                     b"clone_record_count": 24624, b"owned_tables": 24632, b"spaces": 24640, b"active": 24648},
     }
     initialized = {
         "heap.c": ({b"committed_end": 0}, struct.pack("<Q", 0xffffc00000000000)),
         "input.c": ({b"next_id": 0}, struct.pack("<Q", 1)),
         # The initial range excludes the low MiB. All 63 unused slots must be zero.
         "physical.c": ({b"early": 0, b"early_count": 1024}, struct.pack("<QQ1008xQ", 0, 256, 1)),
+        "paging.c": (paging_data, paging_image),
     }
     # Most final variables occupy one rounded scalar slot. These units
     # instead end with arrays or records whose full extent is required.
-    bss_sizes = {"console.c": 12400, "guard.c": 48, "slab.c": 16, "input.c": 3768}
+    bss_sizes = {"console.c": 12400, "guard.c": 48, "slab.c": 16, "input.c": 3768, "paging.c": 24712}
     local_export_calls = {
         "madt.c": {b"madt_locate"},
         "key_state.c": {b"key_modifiers"},
@@ -804,6 +860,7 @@ def kernel_c_objects(files: dict[str, bytes]) -> dict[str, bytes]:
         "input.c": {b"scene_input_reserve", b"scene_input_trim", b"scene_input_pop", b"scene_input_wait_until"},
         "initramfs.c": {b"scene_initramfs_lookup"},
         "physical.c": {b"scene_physical_allocate_contiguous", b"scene_physical_free_contiguous"},
+        "paging.c": {b"scene_space_current"},
     }
     constants = {
         "acpi.c": b"RSD PTR \0XSDT\0RSDT\0",
@@ -822,14 +879,20 @@ def kernel_c_objects(files: dict[str, bytes]) -> dict[str, bytes]:
         "initramfs.c": b"070701\0TRAILER!!!\0",
         "regions.c": b"Lost private region mapping\0Linker region changed during sealing\0",
         "elf.c": b"/bin/ld-scene\0",
+        "paging.c": (b"Page table ownership mismatch\0Cannot roll back address space\0Invalid private mapping\0"
+                     b"Address space release failed\0Address space reference underflow\0"),
         "clock.c": (b"CPU clock survey timeout\0HPET\0calibrated TSC\0unavailable\0invalid frequency\0"
                     b"unmeasured\0within tolerance\0mismatch\0unknown\0"),
     }
     result = {}
     for source, (_, key, _) in KERNEL_C.items():
+        if source == "paging.c" and paging_test:
+            key = PAGING_TESTS[paging_test]
         raw = files[key]
         writable, image = initialized.get(source, ({}, b""))
         code, literals, bss, symbols, rels = object_parts(raw, initialized=image)
+        if source == "paging.c":
+            check_paging_instructions(code, symbols, key)
         tls_size = struct.unpack_from("<Q", raw, 64 + 9 * 64 + 32)[0]
         exports, imports, private = expected[source]
         variables = globals_by_unit.get(source, {})
@@ -861,7 +924,7 @@ def kernel_c_objects(files: dict[str, bytes]) -> dict[str, bytes]:
                 {(kind, add + 4) for _, kind, i, add in rels if i == 1} != {(2, i) for i in offsets}):
             raise ValueError(f"unexpected freestanding symbols or dependencies in {key}")
         result[source] = raw
-    print(f"Verified {len(result)} freestanding kernel C objects from the guest")
+    print(f"Verified {len(result)} freestanding kernel C objects from the guest ({paging_test or 'normal'})")
     return result
 
 

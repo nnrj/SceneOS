@@ -382,10 +382,10 @@ jobs:
       - name: Check boot, MADT, IRQ, CPU context, aggregate calls and timing sources against Clang
         run: clang -target x86_64-unknown-none-elf -ffreestanding -Ikernel/include -Ikernel/src/arch/x86_64 -Ikernel/src/core -Ikernel/src/drivers/input -Iinclude -fsyntax-only -Wall -Wextra -Werror user/compiler/tests/spans.c user/compiler/tests/routes.c user/compiler/tests/timing.c user/compiler/tests/devices.c
 
-      - name: Check native page allocator, ELF loader, heap, archives, timers, SMP and input on virtio-blk
+      - name: Check native paging, private roots, ELF, archives, timers, SMP and input on virtio-blk
         run: python3 tools/scenectl.py smoke --toolchain --virtio-disk --timeout 480
 
-      - name: Check AMD64 struct calls and physical allocation with local preemption on AHCI
+      - name: Check native page table rollback and address space preemption on AHCI
         run: python3 tools/scenectl.py smoke --preset release --toolchain --cpus 2 --lapic-scheduler --ahci-disk --timeout 480
 
       - name: Verify the ABI, historical binaries, TLS, RELRO, dynamic dependencies and pipelines

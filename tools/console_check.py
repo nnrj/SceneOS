@@ -133,6 +133,9 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
         check("multi\r", "two files")
         check("multi | upper\r", "TWO FILES")
         check("sh -e < /share/sdk/kernel.sh\r", "Linked SceneOS kernel ELF")
+        for output, macro in (("ptprog", "SCENEOS_PROGRAM_SELF_TEST"), ("ptspace", "SCENEOS_SPACE_SELF_TEST")):
+            check(f"cc -c /share/sdk/src/kernel/arch/x86_64/paging.c /data/{output}.o -ffreestanding -D {macro}\r",
+                  "Compiled relocatable ELF")
         check("cc -c /share/sdk/src/kernel/spans.c /data/spans.o -ffreestanding\r", "Compiled relocatable ELF")
         check("cc -o /data/spans.spk spans 1 /data/spans.o /data/ranges.o "
               "/data/mem.o /data/memory.o /data/utf8.o /data/frame.o /data/acpi.o\r", "Compiled native package")
@@ -161,6 +164,14 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
                 raise ValueError(f"COM1 missing kernel diagnostic {reason!r}, tail {response[-140:]!r}")
 
         reject("cc -o /data/bad.spk devices 1 /data/devices.o /share/badpool.o", "invalid object constants")
+        reject("cc -c /share/sdk/src/kernel/escape.c /data/bad.elf -ffreestanding", "invalid include path")
+        reject("cc -c /share/sdk/src/kernel/parent.c /data/bad.elf", "invalid include path")
+        reject("cc -c /share/sdk/src/kernel/parent.c /data/bad.elf -ffreestanding -D 1BAD",
+               "invalid command-line macro")
+        reject("cc -c /share/sdk/src/kernel/parent.c /data/bad.elf -ffreestanding -D A=B",
+               "invalid command-line macro")
+        check("cc -c /share/sdk/src/kernel/parent.c /data/parent.o -ffreestanding -D ONE\r",
+              "Compiled relocatable ELF")
         invalid = (
             ("int f(void){ return puts(0); }", "undeclared function"),
             ("enum a { X, X };", "duplicate enumerator"),
@@ -214,6 +225,15 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
             ('void f(void){static const char s[2]="abc";}', "string initializer too long"),
             ('void f(int x){__asm__ volatile ("cpuid" : "=b"(x));}', "expected 32-bit output constraint"),
             ('void f(long x){__asm__ volatile ("lfence; rdtsc; lfence" : "=a"(x));}', "expected 32-bit output"),
+            ('void f(int x){__asm__ volatile ("mov %%cr3, %0":"=r"(x));}', "expected 64-bit output"),
+            ('void f(long x){__asm__ volatile ("mov %%cr3, %0":"=a"(x));}', "expected register output"),
+            ('void f(int x){__asm__ volatile ("mov %0, %%cr3"::"r"(x):"memory");}', "expected 64-bit input"),
+            ('void f(long x){__asm__ volatile ("invlpg (%0)"::"r"(x):"cc");}', "expected memory clobber"),
+            ('void f(long x){__asm__ volatile ("mov %0, %%cr3"::"a"(x):"memory");}', "expected register input"),
+            ('#if defined(A) | defined(B)', "extra conditional tokens"),
+            ('#if defined(A) && 1', "identifier expected in directive"),
+            ('#if !defined(A) || defined(B', "missing closing parenthesis"),
+            ('#include "../local.h"', "invalid include path"),
             ('void f(char *p){__atomic_load_n(p,0);}', "expected 32-bit or 64-bit atomic pointer"),
             ('void f(long *p){__atomic_load_n(p,3);}', "invalid load order"),
             ('void f(int *p){__atomic_store_n(p,1,2);}', "invalid store order"),

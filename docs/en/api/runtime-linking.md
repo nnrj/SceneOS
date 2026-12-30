@@ -114,6 +114,8 @@ hosted mode. Diagnostics report `path:line` in the original input.
 includes and private declarations.
 
 `cc -c SOURCE OUTPUT.o -ffreestanding` emits an AMD64 relocatable ELF object.
+An optional `-D SYMBOL` defines one identifier as 1. Freestanding sources can use
+leading `../` components in quoted includes only inside `/share/sdk/src/`.
 It requires explicit includes and keeps unresolved functions as external symbols.
 Kernel linking uses no user runtime. A `_Bool` occupies one byte, stores 0 or 1 and
 returns in AL. Nonnegative enums use unsigned four-byte storage.
@@ -155,6 +157,11 @@ value to the caller's expected operand. The failure order cannot exceed the
 success order or include release semantics. No external atomic runtime is needed.
 The `cpuid` template preserves RBX and writes four 32-bit results. The timer
 template executes `lfence` on either side of `rdtsc`.
+The [page table code](../../../kernel/src/arch/x86_64/paging.c) uses
+`mov %%cr3, %0` with `=r` and a 64-bit integer lvalue. Both `mov %0, %%cr3`
+and `invlpg (%0)` require a 64-bit `r` input and a `"memory"` clobber.
+The compiler uses RAX for the operand. The ordinary page table object exports
+neither the test allocation limit nor the shared branch check.
 
 The separate [static kernel linker](../../../user/compiler/kernel.c) accepts
 up to 13 arguments after `cc -kernel OUTPUT`. Each is a file or an `@LIST`

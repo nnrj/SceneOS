@@ -148,8 +148,8 @@ for this build. With all listed output paths free, run
 and leaves `/data/kernel.elf` on disk. Boot files stay untouched. A failed
 command stops the script and leaves earlier successful objects in place.
 
-The script assembles seven objects, compiles 31 original C sources and runs
-`cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 51 ordered
+The script assembles seven objects, compiles 32 original C sources and runs
+`cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 52 ordered
 input paths with `cat /share/sdk/kernel.rsp`. The linker accepts a mix of direct
 paths and lists under the [input limits](../api/runtime-linking.md).
 To try the C steps individually on an empty disk, use these commands.
@@ -187,6 +187,7 @@ cc -c /share/sdk/src/kernel/text_input.c /data/textkey.o -ffreestanding
 cc -c /share/sdk/src/kernel/elf.c /data/loader.o -ffreestanding
 cc -c /share/sdk/src/kernel/regions.c /data/regions.o -ffreestanding
 cc -c /share/sdk/src/kernel/physical.c /data/physical.o -ffreestanding
+cc -c /share/sdk/src/kernel/arch/x86_64/paging.c /data/paging.o -ffreestanding
 ```
 
 This mode skips implicit user headers. Angle brackets first search
@@ -194,8 +195,9 @@ This mode skips implicit user headers. Angle brackets first search
 original `scene/boot.h`, `scene/memory.h`, `scene/utf8.h`, `scene/framebuffer.h`,
 `scene/physical.h`, `scene/paging.h`, `scene/irq.h`, `scene/arch.h`, `scene/clock.h` and `scene/process.h`.
 `irqcore.o` contains the C registry and `irq.o` the interrupt entry assembly.
-Quoted private headers such as `"acpi.h"`, `"apic.h"` and `"regions.h"` follow the same
-relative path rules in both modes. The host packs the remaining adjacent
+Private headers such as `"acpi.h"`, `"apic.h"` and `"regions.h"` use quoted includes.
+After `-ffreestanding`, an optional `-D SYMBOL` defines one identifier as 1.
+The normal page table build has no test macro. The host packs the remaining adjacent
 Clang C objects into System V `ar` archives in CMake link order. The
 [native linker](../../../user/compiler/kernel.c) includes every member and
 records section layouts and global definitions in the first pass. It copies
@@ -225,6 +227,7 @@ and absent from a default boot.
   when needed. By default angle brackets search only this tree. Object macros, `#undef`,
   `#ifdef`, `#ifndef`, `#if defined(NAME)`, `#if !defined(NAME)`, `#elif defined(NAME)`, `#else` and `#endif` work. Fixed-width integers, `uintptr_t`
   and `size_t` are built in. C diagnostics use `cc path:line  reason`.
+  `#if` and `#elif` combine `defined` and negated `defined` tests using `&&` and `||`, with `&&` binding first.
   User links report malformed objects by path and whole-program errors as `cc link`.
   Each file may occupy up to 128 KiB. Raw input, including headers and predefined
   macro values, must stay under 256 KiB. Expanded source may occupy up to 256 KiB.
@@ -234,7 +237,10 @@ and absent from a default boot.
 - `#include "sub/local.h"` resolves relative to the file containing the directive.
   Returning from an include restores the outer directory. Paths permit letters,
   digits, underscores, dots and forward slashes in up to 96 bytes. Absolute
-  paths, empty components, a standalone dot or consecutive dots are rejected.
+  paths, empty components and a standalone dot are rejected. Consecutive dots
+  are allowed only in leading `../` components of freestanding quoted includes.
+  Both includer and result must stay inside the read-only `/share/sdk/src/` tree.
+  For example, the page table source includes `"../../memory/guard.h"`.
   The nesting limit is 12 including the entry file. Private declarations grant
   no runtime imports.
 - The compiler accepts `volatile`, `_Bool` and three macros from `<stdbool.h>`.
@@ -277,8 +283,10 @@ and absent from a default boot.
   port operand uses DX. It also supports the kernel's
   [cpuid](../../../kernel/src/arch/x86_64/cpuid.h) and fenced
   [rdtsc](../../../kernel/src/arch/x86_64/tsc.c) templates, and
-  [integer atomics](../api/runtime-linking.md). Other templates and
-  constraints fail compilation.
+  [integer atomics](../api/runtime-linking.md).
+  [Page table management](../../../kernel/src/arch/x86_64/paging.c) uses
+  64-bit CR3 reads, writes and `invlpg`. These instructions run only in kernel mode.
+  Other templates and constraints fail compilation.
 - Braced `switch` statements support top-level labels in the body, fallthrough,
   nesting, `break` and `continue` into an enclosing loop. Case constants use
   the array bound expression subset and may have a leading minus sign.
@@ -373,8 +381,8 @@ overflow rejection and horizontal scroll. Link the kernel's `tsc.o` into the
 [timing test](../../../user/compiler/tests/timing.c). Check CPUID, counter reads,
 32/64-bit atomics, compare failure writeback, clock corrections, saturation
 and local timer rounding. Exercise atomic fetch-add wraparound and bit scans at
-all 64 positions. Verify 90 compiler diagnostics and eight list failures.
-Inspect symbols and relocations in all 31 C objects, firmware signatures, read-only
+all 64 positions. Verify 99 compiler diagnostics and eight list failures.
+Inspect symbols and relocations in all 32 C objects, firmware signatures, read-only
 TLS address and alignment, and zero-filled data. Later boots check monotonic progress,
 PCI ECAM, MADT discovery, IRQ registration and all requested CPUs online.
 For a second link mix multiple lists and direct paths, adding empty objects up
@@ -392,19 +400,24 @@ directories and 126-byte paths. `/data/full.cpi` must match that boot's
 archive exactly. The default runtime list omits optional kernel build inputs
 and test data from `/data/boot.cpi`. This runtime archive
 must match the independently generated host reference byte for byte.
-For boots three through nine, LLD links the same guest C and assembly objects
-with the original kernel tests. Keep test files with the same basenames as
-production sources. Check reserved pages, bitmap placement, aligned contiguous allocation,
-fragmentation, exhaustion and recovery. Then check slab reclamation, timer growth and cancellation,
-concurrent allocation and preemption with at least four CPUs, archive capacity
+For boots three through ten, LLD links the guest C and assembly objects with
+the original kernel tests. Keep test files with the same basenames as production
+sources. Check reservations, bitmap placement, aligned allocation, fragmentation,
+exhaustion and recovery. Boot four checks shared kernel branches, rollback,
+cross-page copies and preemption across private roots. The guest compiler builds
+`paging.c` with `-D SCENEOS_SPACE_SELF_TEST` and `-D SCENEOS_PROGRAM_SELF_TEST`
+for the address space and program tests respectively. Only these objects have
+allocation failure injection. Other boots use the ordinary page table object.
+Check slab reclamation, timer growth and cancellation, allocation, remote TLB
+invalidation and preemption with at least four CPUs, archive capacity
 and rollback, input wakeups and subscriptions, and PS/2 text. The program test
 adds `/bin/lifecycle` to the boot archive.
 The guest-built ELF loader and private region manager handle TLS guards,
 legacy binaries, allocation rollback, image collisions and anonymous page isolation.
-Boots ten through thirteen reuse the guest's `bin/scene-kernel-native.elf` and
+Boots eleven through fourteen reuse the guest's `bin/scene-kernel-native.elf` and
 `bin/initramfs-native.cpio`. Remove the Q35 HPET and check the TSC frequency
 against the PIT measurement. Restore HPET and check for a stable clock.
 Both boots test COM1 IRQ4 input, pipes and shell respawn. Then exercise
 windows, Terminal, pinyin and Chinese FAT32 paths with PS/2 and USB input
-separately. The remaining 41 kernel C objects, some programs and the outer
+separately. The remaining 40 kernel C objects, some programs and the outer
 boot media still require host tools.
