@@ -570,7 +570,7 @@ long local_id[1024];
 long local_type[1024];
 long local_slot[1024];
 long local_array[1024];
-enum { LOCAL_STACK, LOCAL_LITERAL, LOCAL_ENUM };
+enum { LOCAL_STACK, LOCAL_LITERAL, LOCAL_ENUM, LOCAL_STATIC };
 char local_storage[1024];
 long return_address_slot;
 long locals;

@@ -568,6 +568,10 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
     if not kernel.is_file():
         raise SceneCtlError(f"kernel output is missing: {kernel}")
     if hasattr(arguments, "kernel_asm"):
+        if hasattr(arguments, "kernel_c"):
+            entry = toolchain_check.entry_object(getattr(arguments, "entry_test", ""), arguments.lapic_scheduler)
+            if toolchain_check.entry_defines(build_directory) != set(entry[1:]):
+                raise SceneCtlError(f"guest entry {entry[0]} does not match the configured kernel")
         kernel = toolchain_check.link_kernel(build_directory, arguments.kernel_asm, arguments.relinker,
                                              getattr(arguments, "guest_kernel", None),
                                              getattr(arguments, "kernel_c", None),
@@ -634,6 +638,8 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
             cases, arguments.kernel_command = toolchain_check.kernel_cases(
                 arguments.kernel_asm, sdk["share/sdk/kernel.rsp"], len(toolchain_check.kernel_inputs(build_directory)))
             programs.update(cases)
+            variants = toolchain_check.variant_commands(arguments.lapic_scheduler)
+            programs["share/variants.sh"] = ("\n".join(variants) + "\n").encode("ascii")
             programs.update(toolchain_check.archive_lists())
             programs.update(toolchain_check.devices_test(build_directory, find_tool("clang")))
             for test in ("spans.c", "routes.c", "timing.c", "callbacks.c"):
@@ -2045,15 +2051,16 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         if not after.get("ADDRESS.O"):
             raise SceneCtlError("missing null pointer initializer test")
         toolchain_check.check_cleared_address(after["ADDRESS.O"])
-        pools = toolchain_check.reference_tables(build_directory, find_tool("clang"))
-        native_c = toolchain_check.kernel_c_objects(after, pools)
+        lapic = arguments.lapic_scheduler
+        pools = toolchain_check.reference_tables(build_directory, find_tool("clang"), lapic=lapic)
+        native_c = toolchain_check.kernel_c_objects(after, pools, lapic=lapic)
         toolchain_check.link_kernel(build_directory, units, linker, after["CHECK.ELF"],
                                     native_c, extra=(after["TABLE.O"], after["EMPTY.O"]))
         shutil.copy2(serial_log, build_directory / "toolchain-second-boot.log")
         # These instrumentation builds keep the normal guest objects but
         # require a fresh LLD link with the original CMake test harnesses.
-        variants = {name: toolchain_check.kernel_c_objects(after, pools, test=name)
-                    for name in toolchain_check.TEST_OBJECTS}
+        variants = {name: toolchain_check.kernel_c_objects(after, pools, test=name, lapic=lapic)
+                    for name in toolchain_check.test_objects(lapic)}
         for label in ("physical", "address-space", "heap", "threads", "thread-preempt",
                       "thread-idle", "smp", "process", "programs", "thread-wait", "text-input",
                       "exception", "page-fault", "thread-guard", "pic", "lapic-timer",
@@ -2102,9 +2109,10 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             stress.kernel_asm = units
             stress.relinker = linker
             # Match the guest C configuration to the selected CMake test.
-            stress.kernel_c = variants.get(test, native_c)
-            if stress.pic and test != "pic":
-                # The device harness and PIC fallback select independent defines.
+            stress.entry_test = "thread-preempt" if test == "pic" else test
+            stress.kernel_c = variants.get(stress.entry_test, native_c)
+            if stress.pic:
+                # The harness and PIC fallback select independent defines.
                 stress.kernel_c = {**stress.kernel_c, "interrupts.c": variants["pic"]["interrupts.c"]}
             stress.native_tests = True
             # These tests add their own executables or fixtures to the boot filesystem.

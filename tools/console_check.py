@@ -8,9 +8,9 @@ import time
 from typing import BinaryIO
 
 if __package__:
-    from . import gpu_check, qemu_monitor, toolchain_check
+    from . import gpu_check, qemu_monitor
 else:
-    import gpu_check, qemu_monitor, toolchain_check
+    import gpu_check, qemu_monitor
 
 
 def verify(command: list[str], serial_log: Path, timeout: int, net: str | None = None,
@@ -133,8 +133,7 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
         check("multi\r", "two files")
         check("multi | upper\r", "TWO FILES")
         check("sh -e < /share/sdk/kernel.sh\r", "Linked SceneOS kernel ELF")
-        for command in toolchain_check.variant_commands():
-            check(command + "\r", "Compiled relocatable ELF")
+        check("sh -e < /share/variants.sh\r", "Compiled relocatable ELF")
         check("cc -c /share/sdk/src/kernel/spans.c /data/spans.o -ffreestanding\r", "Compiled relocatable ELF")
         check("cc -o /data/spans.spk spans 1 /data/spans.o /data/ranges.o "
               "/data/mem.o /data/memory.o /data/utf8.o /data/frame.o /data/acpi.o\r", "Compiled native package")
@@ -261,7 +260,15 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
             ('int f(void){int v[];return 0;}', "missing array initializer"),
             ('int f(void){int v[]={};return 0;}', "empty inferred array"),
             ('void f(void){int v[]={1,,2};}', "missing initializer"),
-            ('void f(void){static int v[3];}', "expected static const"),
+            ('void f(void){static int v[3];static int v;}', "duplicate or excessive local"),
+            ('void f(int n){static int v=n;}', "expected integer initializer"),
+            ('void f(void){static int v[]={};}', "empty inferred array"),
+            ('void f(void){static long a[1572865];}', "global storage too large"),
+            ('void f(void){static long a[16385]={1};}', "initialized data too large"),
+            ('struct a;void f(void){static struct a x;}', "incomplete type"),
+            ('int x;void f(void){int x;static int *p=&x;}', "expected static object address"),
+            ('int f(void){{static int x;}return x;}', "unknown variable"),
+            ('void f(void){__asm__ volatile ("int3" : : : "memory");}', "unexpected token or missing delimiter"),
             ('void f(void){static const uint8_t s[]={256};}', "expected byte constant"),
             ('struct a{int x;}; struct a f(void){return 0;}', "incompatible struct assignment"),
             ('int f(int a,int b,int c,int d,int e,int f,int g,int h,int i,int j,int k,int l,int m);',
@@ -433,7 +440,7 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
               "Compiled relocatable ELF")
         check(kernel_command.replace("/data/kernel.elf", "/data/check.elf") + " @/share/extra.rsp\r",
               "Linked SceneOS kernel ELF")
-        reject(bad + " @/share/extra.rsp /data/empty.o", "invalid kernel member")
+        reject(bad + " @/share/member.rsp", "invalid kernel member")
         reject("cc -kernel /data/bad.elf @/share/many.rsp", "too many kernel inputs")
         reject("cc -kernel /data/bad.elf @/share/empty", "empty kernel list")
         check("echo '@/share/sdk/kernel.rsp' > /data/list.rsp\r", "")

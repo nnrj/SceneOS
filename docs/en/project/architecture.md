@@ -275,8 +275,11 @@ The same compiler builds [processes](../../../kernel/src/core/process.c),
 Launch copies arguments onto the kernel heap. Successful launches, bad pointers and
 overlong strings share a cleanup path. The process cache starts with 3160-byte
 objects aligned to eight bytes. PID and request token counters each start at one.
-The [kernel linker](../../../user/compiler/kernel.c) reads an
-ordered list of these objects, guest assembly and the remaining host objects.
+The [entry source](../../../kernel/src/main.c) is shared by ordinary boots and bootstrap
+tests. The guest-built `kmain` keeps boot information in static storage. Before
+linking, compare the scheduler and test selection with the entry macros from CMake.
+The [kernel linker](../../../user/compiler/kernel.c) reads an ordered list of
+these objects, guest assembly and the host-built Limine adapter.
 It groups input snapshots in shared allocations and uses the same bytes in both
 passes to produce a static higher-half kernel.
 Bootstrap tests compare it with LLD

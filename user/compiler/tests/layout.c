@@ -91,7 +91,30 @@ long combine(int a, int b, long c, long d, long e, long f) {
     return a + 2*b + 3*c + 4*d + 5*e + 6*f;
 }
 
+/* Distinct declarations of the same name retain separate storage across
+ * calls. Changing the initialized row must also survive a recursive call. */
+static int saved(int level) {
+    static struct record state;
+    static int rows[][2] = {{7, 10}, {1}};
+    static char text[] = "ok";
+    static const int initial = 7;
+    if (level == 0) {
+        if (state.n || rows[0][0] != initial || text[0] != 'o' || text[2]) return 0;
+        state.n = 2;
+        rows[0][0] = 9;
+        text[0] = 'n';
+        return saved(1);
+    }
+    {
+        static int state = 3;
+        if (++state != 3 + level) return 0;
+    }
+    return state.n++ == 1 + level && rows[0][0]++ == 8 + level &&
+        rows[1][1] == 0 && text[0] == 'n' && sizeof(rows) == 16;
+}
+
 int main(void) {
+    if (!saved(0) || !saved(2)) return 19;
     int error = check_alignment();
     if (error) return error;
     if (((uintptr_t)&ranges & 15) || ranges.count != 2 || ranges.items[0].end != 256 ||

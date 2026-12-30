@@ -137,14 +137,16 @@ HPET clock, MADT routing, IRQ registry, keyboard state, PS/2 controller,
 keyboard and mouse drivers, COM1, PIT, log, console, TSC, monotonic clock, local timer,
 timer queue, memory guard, physical page allocator, x86-64 page tables, slab allocator, heap, input queue, text translation,
 archive index, ELF loader, private regions, SMP startup, parallel dispatch, thread scheduling,
-context initialization, exception and interrupt dispatch, GDT and TSS setup, APIC control, PCI configuration and enumeration, device resource management, the block service, ATA, the virtio PCI transport, virtio-blk, AHCI, virtio-rng, virtio-net, e1000, the NIC service, HDA driver and mixer, xHCI, USB input service, HID decoder, keyboard layouts, display service, virtio-gpu, VirGL, FAT names, journal, FAT32, VFS, processes, IPC, requests, system calls and program launch.
-It links these 70 C objects and the assembly with two host Clang objects in the order given by `/share/sdk/kernel.rsp`.
+context initialization, exception and interrupt dispatch, GDT and TSS setup, APIC control, PCI configuration and enumeration, device resource management, the block service, ATA, the virtio PCI transport, virtio-blk, AHCI, virtio-rng, virtio-net, e1000, the NIC service, HDA driver and mixer, xHCI, USB input service, HID decoder, keyboard layouts, display service, virtio-gpu, VirGL, FAT names, journal, FAT32, VFS, processes, IPC, requests, system calls, program launch and kernel entry.
+It links these 71 C objects and the assembly with the host-built Limine adapter in the order given by `/share/sdk/kernel.rsp`.
 The rebuilt `mkinit` creates the boot filesystem.
 Thirty-eight boots with LLD-linked test kernels check physical allocation, private roots, heap, timers,
 thread growth, preemption, register isolation, exception stacks, guard faults, PIC fallback, LAPIC recovery, PCI enumeration, MSI-X, disk queues with interrupt and polling recovery, isolated Ethernet, entropy, HDA mixing, xHCI polling and hotplug, 2D GPU reset, SMP, archives, ELF and input. Only address space and
 program tests use guest-built paging objects with fault injection. Only the SMP
 test uses a thread object instrumented for wakeups during a stack switch.
 The IST4 breakpoint, forced PIC, PCI, block and audio tests use separate guest-built variants.
+The guest builds 17 entry variants from the same source and checks the scheduler
+and test selection against CMake before linking.
 Two boots use a guest-built VFS variant to interrupt and recover a FAT32 transaction.
 A third uses a separate VFS variant to verify concurrent pipes and shell redirection.
 Two mailbox boots check all eight CPUs, then PIC without HPET. Two more verify

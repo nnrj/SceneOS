@@ -130,9 +130,9 @@ cc -static /data/sh.elf /data/start.o /data/shell.o /data/libc.o /data/strings.o
 成功时终端打印 `Linked SceneOS kernel ELF`。产物是 `/data/kernel.elf`，
 不会改写当前启动文件。任一命令失败都会停止，已成功写出的目标文件保留。
 
-脚本汇编 7 个目标，直接编译 70 份原始 C 源码，最后执行
+脚本汇编 7 个目标，直接编译 71 份原始 C 源码，最后执行
 `cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`。可用 `cat /share/sdk/kernel.rsp`
-查看 78 个有序输入路径。直接文件名和清单可以混用，详见[链接限制](../api/runtime-linking.md)。
+查看 79 个有序输入路径。直接文件名和清单可以混用，详见[链接限制](../api/runtime-linking.md)。
 在空盘上单独试编 C 源码可用以下命令。再次运行完整脚本前需腾出这些输出路径。
 
 ```text
@@ -206,6 +206,7 @@ cc -c /share/sdk/src/kernel/core/request.c /data/request.o -ffreestanding
 cc -c /share/sdk/src/kernel/core/process.c /data/process.o -ffreestanding
 cc -c /share/sdk/src/kernel/core/syscall.c /data/syscall.o -ffreestanding
 cc -c /share/sdk/src/kernel/core/program.c /data/program.o -ffreestanding
+cc -c /share/sdk/src/kernel/main.c /data/kmain.o -ffreestanding
 ```
 
 该模式不预载用户态声明。尖括号先搜索 `/share/sdk/kernel/include/`，
@@ -216,7 +217,8 @@ cc -c /share/sdk/src/kernel/core/program.c /data/program.o -ffreestanding
 文件系统使用同一份 `casefold.h`、`scene/fat32.h`、`scene/vfs.h` 和两个私有 FAT 头。
 在 `-ffreestanding` 后可重复指定 `-D SYMBOL`，每个宏定义为 1。16 个参数的上限允许五对。
 同名宏、带值的名字和其他选项会报错。普通内核不带测试宏。
-宿主只把剩余相邻的 Clang C 目标按 CMake 顺序收入 System V `ar` 归档。
+加 `--lapic-scheduler` 启动时，脚本编译 `main.c` 会带 `-D SCENEOS_USE_LAPIC_SCHEDULER`。
+其余选项相同。宿主生成的 System V `ar` 归档 `c1.a` 只包含 Limine 适配层。
 [机内链接器](../../../user/compiler/kernel.c)保留所有成员，第一轮记录节布局
 和全局定义，第二轮从同一批只读快照复制数据、解析重定位。它按
 [内核链接脚本](../../../kernel/linker/x86_64.ld)的布局生成静态 ELF，
@@ -284,13 +286,15 @@ cc -c /share/sdk/src/kernel/core/program.c /data/program.o -ffreestanding
   结构成员和文件级对象定义可用 `_Alignas` 将对齐提高至 16 字节。TLS 仍至多 8 字节对齐。
   内置 `offsetof` 读取完整结构的成员偏移，支持点分隔的嵌套路径。
   数组花括号列表可写 `[常量下标] = 值`。后续位置从该下标递增，长度由最大下标决定，空位清零。
+- 块内可写 `static` 对象在函数返回后保留数据。省略初值时从零开始，显式初值必须能在编译期确定。
+  同名声明可在不同作用域使用，每个声明单独分配。支持标量、结构、定长数组和初始化时推断长度的数组。
 - 局部和文件级数组支持从花括号推断长度。块内 `static const` 整数和枚举数组
   按元素对齐存入只读区，指定长度且省略初值时整块清零。字节数组还可用字符串初始化。支持匿名结构、匿名枚举、
   逗号分隔的声明、`static inline` 和 `static _Noreturn` 函数。`for` 的迭代部分可写多个逗号分隔的表达式。
 - 相邻字符串自动拼接。文件级、局部和结构内的字节数组可以用字符串初始化。长度未指定时
   包含结尾零，固定长度可以刚好省掉结尾零，空间有余则补零。保留字符串中的零字节。
   块内匿名枚举可用 `sizeof` 计算常量，局部变量可以遮蔽外层枚举项。支持块内静态断言。
-- 独立编译模式接受 `__asm__ volatile` 中的 `pause`、`inb/inw/inl` 和 `outb/outw/outl`。
+- 独立编译模式接受 `__asm__ volatile` 中的无操作数 `int3`、`pause`、`inb/inw/inl` 和 `outb/outw/outl`。
   端口约束 `Nd` 使用 DX，数据使用 AL、AX 或 EAX。另支持内核使用的
   [cpuid](../../../kernel/src/arch/x86_64/cpuid.h) 和带前后屏障的
   [rdtsc](../../../kernel/src/arch/x86_64/tsc.c) 模板及[整数与布尔原子操作](../api/runtime-linking.md)。
@@ -375,7 +379,7 @@ Shell 的两个 C 库和[内存汇编例程](../../../common/arch/x86_64/memory.
 另验稀疏二维数组、回调参数、行地址、对齐和 `+a` 输出地址仅求值一次。
 验证联合布局、条件表达式仅执行选中分支、结构返回后的独立性。检查结构数组与二维数组的单零初始化、
 六种线程栅栏以及 8 位和 16 位比较失败回写时的相邻元素。
-检查 212 个编译错误和 8 组错误清单。宿主核对 70 个 C 目标的符号、重定位、
+检查 220 个编译错误和 8 组错误清单。宿主核对 71 个 C 目标的符号、重定位、
 固件签名、只读 TLS 地址常量及其对齐和零填充区。后续启动检查单调时钟推进、
 PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和多份清单，加入
 [稀疏回调表](../../../user/compiler/tests/callbacks.c)和空目标至 128 个。检查同一目标内的稀疏可写指针、
@@ -394,6 +398,10 @@ PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和�
 比对全部 4620 字节，包括未指定键位的零值、修饰键、小键盘导航与组合字符。
 还比对 VirGL 的 4 段着色器、对齐填充和 6 个三角形索引，共 700 字节。
 核对 FAT 文件名处理的 210 条 Unicode 折叠记录、替换字符和 13 个长名偏移，共 3377 字节。
+从同一份 [main.c](../../../kernel/src/main.c) 生成启动入口及 17 个专项变体。第二次启动用
+`sh -e < /share/variants.sh` 构建共 34 个测试目标。用 Clang 独立预处理各入口，
+对照调用、诊断字符串、三个定时标记和异常入口的断点指令。核对 `boot_info` 的布局和大小。
+先链接包含 128 个目标的清单，再用两个归档成员替换最后一个空目标，检查成员总数超限的诊断。
 第三至四十次启动由 LLD 用机内目标链接内核测试代码，保留同名的测试源文件。
 先检查物理页保留、位图选址、对齐连续分配、碎片、耗尽与回收。第四次检查私有页表创建、
 共享分支同步、失败回滚、跨页复制和抢占。地址空间及程序测试各自用机内编译器重新编译
@@ -444,4 +452,4 @@ Shell 重启。再分别用 PS/2 和 USB 键鼠验收窗口、终端、拼音和
 第 45 次使用 USB 和 virtio-gpu，要求初次显示和复位恢复均有 MSI-X 中断。
 在具备 OpenGL 的宿主，可给 `--toolchain` 追加 `--toolchain-virgl`。另两次用同一内核和归档
 启动 VirGL，分别检查八窗口预览中的复位重放和渲染器断开后的固件显示回退。
-普通内核的入口和 Limine 适配、部分程序及外层启动介质仍依赖宿主。
+普通内核的 Limine 适配、部分程序及外层启动介质仍依赖宿主。

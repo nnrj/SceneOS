@@ -371,11 +371,14 @@ Dev 使用无日志旧盘，Release 使用带日志新盘。只在首轮核验�
 运行机内生成的 Shell 和编译器，从原始目录重建静态编译器、Shell、`mkinit` 及 7 个汇编目标。
 脚本还编译原版 `ranges.c`、`memory.c`、`utf8.c`、`framebuffer.c`、
 `acpi.c`、`hpet.c`、`madt.c`、`irq.c`、按键状态、PS/2 控制器与两种协议及驱动、
-串口、PIT、日志、控制台、TSC、单调时钟、本地定时器、定时队列、内存锁、物理页分配器、x86-64 页表、slab、内核堆、输入队列、文本输入、启动归档索引、ELF 加载器和私有内存区域，以及多核启动、并行分发、线程调度、上下文初始化、异常和中断分发、GDT 与 TSS、APIC 控制、PCI 配置与枚举、设备资源管理、块服务、ATA、virtio PCI 传输层、virtio-blk、AHCI、virtio-rng、virtio-net、e1000、网卡服务、HDA 驱动和音频混音器、xHCI、USB 输入服务、HID 解码、键盘布局、显示服务、virtio-gpu、VirGL、FAT 文件名、事务日志、FAT32、VFS、进程、IPC、请求、系统调用和程序管理，共 70 份。
+串口、PIT、日志、控制台、TSC、单调时钟、本地定时器、定时队列、内存锁、物理页分配器、x86-64 页表、slab、内核堆、输入队列、文本输入、启动归档索引、ELF 加载器和私有内存区域，以及多核启动、并行分发、线程调度、上下文初始化、异常和中断分发、GDT 与 TSS、APIC 控制、PCI 配置与枚举、设备资源管理、块服务、ATA、virtio PCI 传输层、virtio-blk、AHCI、virtio-rng、virtio-net、e1000、网卡服务、HDA 驱动和音频混音器、xHCI、USB 输入服务、HID 解码、键盘布局、显示服务、virtio-gpu、VirGL、FAT 文件名、事务日志、FAT32、VFS、进程、IPC、请求、系统调用、程序管理和内核入口，共 71 份。
 按 `/share/sdk/kernel.rsp` 链接内核，用稀疏回调表和空目标核对 128 项边界。同一批目标用于内存、UTF-8、
 画面、ACPI、输入和计时测试。与 Clang 双向检查栈参数、结构按值传递和返回，检查原子操作后生成启动归档。
 串口保存在 `toolchain-second-boot.log`，盘保存在 `toolchain-second-boot.raw`。
-第三至四十轮用 LLD 将第二轮机内生成的 70 个 C 目标、7 个汇编目标与内核测试代码链接。
+第三至四十轮用 LLD 将第二轮机内生成的 71 个 C 目标、7 个汇编目标与内核测试代码链接。
+核对 `kernel/kernel-defines.txt` 和入口编译宏。普通启动使用 `kmain.o`，另有 17 个入口变体。
+多核测试固定使用本地 APIC 调度，本地定时器专项从 PIT 调度开始，其他入口遵循 `--lapic-scheduler`。
+PIC 抢占测试复用线程抢占入口，另配 PIC 中断目标。
 查看 `toolchain-physical-boot.log`，核对保留区、对齐连续分配、碎片、耗尽和恢复。
 `toolchain-address-space-boot.log` 检查共享分支、页表回滚、跨页复制及跨地址空间抢占。
 从第二轮测试盘读取 `PTSPACE.O` 和 `PTPROG.O`，分别用于地址空间和程序测试。其余内核使用 `PAGING.O`。

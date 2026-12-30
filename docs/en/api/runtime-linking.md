@@ -131,6 +131,12 @@ explicit values and other options fail. The assembler `cc -a` still accepts at
 most one pair. Freestanding sources can use
 leading `../` components in quoted includes only inside `/share/sdk/src/`.
 It requires explicit includes and keeps unresolved functions as external symbols.
+Writable block-scope `static` objects get local ELF object symbols and separate
+storage per declaration. Code uses RIP-relative relocations to access `.bss`
+without an initializer or `.data` with an explicit initializer. In the
+[kernel entry](../../../kernel/src/main.c), `boot_info` occupies 7424 bytes
+at offset 24 in the object's `.bss`. Freestanding static address initializers
+can refer to visible static objects. Addresses of automatic objects are rejected.
 Kernel linking uses no user runtime. A `_Bool` occupies one byte, stores 0 or 1 and
 returns in AL. Nonnegative enums use unsigned four-byte storage.
 The [HID keyboard decoder](../../../kernel/src/drivers/input/usb_hid.c) uses 101 four-byte

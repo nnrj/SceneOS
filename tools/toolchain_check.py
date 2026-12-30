@@ -19,6 +19,7 @@ COMMANDS = ("cat", "echo", "ls", "pwd", "sh", "upper", "wc")
 KERNEL_ASM = {"memory": "MEMORY.O", "halt": "HALT.O", "descriptors": "DESC.O", "user": "USER.O",
               "context": "CONTEXT.O", "exceptions": "EXCEPT.O", "interrupts": "IRQ.O"}
 KERNEL_C = {
+    "main.c": ("kernel/main.c", "KMAIN.O", "kernel/src/main.c"),
     "ranges.c": ("kernel/ranges.c", "RANGES.O", "kernel/src/boot/ranges.c"),
     "memory.c": ("memory.c", "MEM.O", "common/memory.c"),
     "utf8.c": ("kernel/utf8.c", "UTF8.O", "common/text/utf8.c"),
@@ -538,6 +539,11 @@ def kernel_inputs(build: Path, *, tests: bool = False) -> list[tuple[Path, str |
     return result
 
 
+def archive_member(name: str, raw: bytes) -> bytes:
+    header = f"{name + '/':<16}{0:<12}{0:<6}{0:<6}{'100644':<8}{len(raw):<10}".encode("ascii")
+    return header + b"\x60\n" + raw + (b"\n" if len(raw) % 2 else b"")
+
+
 def kernel_sdk(build: Path) -> dict[str, bytes]:
     """Group consecutive unmodified C objects in deterministic System V ar files."""
     result = {}
@@ -550,6 +556,9 @@ def kernel_sdk(build: Path) -> dict[str, bytes]:
             result[inputs[-1][1:]] = bytes(archive)
             archive.clear()
 
+    macros = entry_defines(build)
+    if macros - {LAPIC}:
+        raise ValueError("kernel SDK requires a normal entry configuration")
     for i, (path, unit) in enumerate(kernel_inputs(build)):
         source = path.with_suffix("")
         if unit is not None:
@@ -557,17 +566,12 @@ def kernel_sdk(build: Path) -> dict[str, bytes]:
             src, obj, original = KERNEL_C[unit]
             result[f"share/sdk/src/{src}"] = (ROOT.parent / original).read_bytes()
             inputs.append("/data/" + obj.lower())
-            commands.append(f"cc -c /share/sdk/src/{src} {inputs[-1]} -ffreestanding")
+            commands.append(compile_command(unit, obj, *(macros if unit == "main.c" else ())))
         elif source.suffix == ".c":
             if not archive:
                 inputs.append(f"/share/sdk/c{i}.a")
                 archive.extend(b"!<arch>\n")
-            raw = path.read_bytes()
-            name = f"c{i}.o/"
-            archive.extend(f"{name:<16}{0:<12}{0:<6}{0:<6}{'100644':<8}{len(raw):<10}".encode("ascii"))
-            archive.extend(b"\x60\n" + raw)
-            if len(raw) % 2:
-                archive.extend(b"\n")
+            archive.extend(archive_member(f"c{i}.o", path.read_bytes()))
         else:
             flush()
             name = source.stem
@@ -605,7 +609,10 @@ def kernel_sdk(build: Path) -> dict[str, bytes]:
     for header in ("memory/guard.h", "memory/space_internal.h", "arch/x86_64/cpuid.h",
                    "core/request_internal.h", "memory/regions.h", "tests/program.h",
                    "arch/x86_64/smp.h", "arch/x86_64/apic.h", "arch/x86_64/acpi.h", "arch/x86_64/madt.h",
-                   "tests/address_space.h", "tests/smp.h", "drivers/pci_internal.h", "drivers/virtio_pci.h",
+                   "tests/address_space.h", "tests/smp.h", "tests/physical.h", "tests/heap.h", "tests/thread.h",
+                   "tests/thread_preempt.h", "tests/thread_idle.h", "tests/thread_wait.h", "tests/process.h",
+                   "tests/text_input.h", "tests/local_timer.h", "tests/pci.h", "tests/block.h", "tests/ipc.h",
+                   "drivers/pci_internal.h", "drivers/virtio_pci.h",
                    "drivers/ethernet.h", "core/ipc_internal.h", "drivers/hda.h",
                    "drivers/xhci.h", "drivers/input/usb_hid.h", "drivers/input/key_state.h",
                    "drivers/virgl.h", "fs/fat_name.h", "fs/fat_transaction.h",
@@ -731,7 +738,12 @@ def kernel_cases(units: dict[str, bytes], response: bytes, count: int) -> tuple[
     result["share/start.rsp"] = "\n".join(paths[:first]).encode("ascii")
     result["share/end.rsp"] = ("\r\n".join(paths[last + 1:]) + "\r\n").encode("ascii")
     command = "cc -kernel /data/kernel.elf @/share/start.rsp " + " ".join(paths[first:last + 1]) + " @/share/end.rsp"
-    result["share/extra.rsp"] = b"/data/table.o\n" + b"/data/empty.o\n" * (127 - count)
+    # At 128 paths, an extra archive member must fail the separate member
+    # limit before the duplicate definitions inside the archive are read.
+    prefix = b"/data/table.o\n" + b"/data/empty.o\n" * (126 - count)
+    result["share/extra.rsp"] = prefix + b"/data/empty.o\n"
+    result["share/member.rsp"] = prefix + b"/share/pair.a\n"
+    result["share/pair.a"] = b"!<arch>\n" + archive_member("first.o", raw) + archive_member("second.o", raw)
     result["share/many.rsp"] = b"/data/mem.o\n" * 129
     result["share/zero.rsp"] = b"/data/mem.o\0suffix"
     result["share/long.rsp"] = b"/" + b"x" * 1023
@@ -773,18 +785,66 @@ TEST_OBJECTS = {
 }
 
 
-def variant_commands() -> list[str]:
-    commands = []
-    for variants in TEST_OBJECTS.values():
-        for unit, (output, *macros) in variants.items():
-            path = KERNEL_C[unit][0]
-            flags = "".join(f" -D {name}" for name in macros)
-            commands.append(f"cc -c /share/sdk/src/{path} /data/{output.lower()} -ffreestanding{flags}")
-    return commands
+# Each boot that changes kmain needs the original entry compiled with the
+# matching scheduler and self-test.
+LAPIC = "SCENEOS_USE_LAPIC_SCHEDULER"
+ENTRY_TESTS = {
+    "physical": ("KPHYS.O", "SCENEOS_PHYSICAL_SELF_TEST"),
+    "address-space": ("KSPACE.O", "SCENEOS_SPACE_SELF_TEST"),
+    "heap": ("KHEAP.O", "SCENEOS_HEAP_SELF_TEST"),
+    "threads": ("KTHREAD.O", "SCENEOS_THREAD_SELF_TEST"),
+    "thread-preempt": ("KPREEMPT.O", "SCENEOS_THREAD_PREEMPT_SELF_TEST"),
+    "thread-idle": ("KIDLE.O", "SCENEOS_THREAD_IDLE_SELF_TEST"),
+    "smp": ("KSMP.O", "SCENEOS_SMP_SELF_TEST"),
+    "process": ("KPROCESS.O", "SCENEOS_PROCESS_SELF_TEST"),
+    "thread-wait": ("KWAIT.O", "SCENEOS_THREAD_WAIT_SELF_TEST"),
+    "text-input": ("KTEXT.O", "SCENEOS_TEXT_INPUT_SELF_TEST"),
+    "exception": ("KEXCEPT.O", "SCENEOS_EXCEPTION_SELF_TEST"),
+    "page-fault": ("KFAULT.O", "SCENEOS_PAGE_FAULT_SELF_TEST"),
+    "thread-guard": ("KGUARD.O", "SCENEOS_THREAD_GUARD_SELF_TEST"),
+    "lapic-timer": ("KTIMER.O", "SCENEOS_LOCAL_TIMER_SELF_TEST"),
+    "pci": ("KPCI.O", "SCENEOS_PCI_SELF_TEST"),
+    "block": ("KBLOCK.O", "SCENEOS_BLOCK_SELF_TEST"),
+    "ipc": ("KIPC.O", "SCENEOS_IPC_SELF_TEST"),
+}
+
+
+def entry_object(test: str, lapic: bool) -> tuple[str, ...]:
+    item = ENTRY_TESTS.get(test, (KERNEL_C["main.c"][1],))
+    if test == "smp" or (lapic and test != "lapic-timer"):
+        return (*item, LAPIC)
+    return item
+
+
+def entry_defines(build: Path) -> set[str]:
+    """Restrict the configured target definitions to those used by main.c."""
+    source = (ROOT.parent / KERNEL_C["main.c"][2]).read_text(encoding="utf-8")
+    names = set(re.findall(r"\bSCENEOS_[A-Z_]+\b", source))
+    configured = (build / "kernel/kernel-defines.txt").read_text(encoding="utf-8").splitlines()
+    return {name for name in names if name + "=1" in configured}
+
+
+def test_objects(lapic: bool) -> dict[str, dict[str, tuple[str, ...]]]:
+    variants = {label: units.copy() for label, units in TEST_OBJECTS.items()}
+    for label in ENTRY_TESTS:
+        variants.setdefault(label, {})["main.c"] = entry_object(label, lapic)
+    return variants
+
+
+def compile_command(unit: str, output: str, *macros: str) -> str:
+    flags = "".join(f" -D {name}" for name in macros)
+    return f"cc -c /share/sdk/src/{KERNEL_C[unit][0]} /data/{output.lower()} -ffreestanding{flags}"
+
+
+def variant_commands(lapic: bool) -> list[str]:
+    return [compile_command(unit, *args) for group in test_objects(lapic).values() for unit, args in group.items()]
 
 
 def check_instructions(code: bytes, symbols: list, source: str, key: str) -> None:
     checks = {
+        "main.c": {
+            b"\xe8\0\0\0\0\xcc": [b"kmain"] if key == ENTRY_TESTS["exception"][0] else [],
+        },
         "xhci.c": {
             b"\xf0\x48\x0f\xc1\x01": [b"interrupt"],
             b"\x0f\xae\xf0": [b"xhci_start", b"enqueue", b"take"],
@@ -895,7 +955,7 @@ def check_instructions(code: bytes, symbols: list, source: str, key: str) -> Non
             raise ValueError(f"unexpected {opcode.hex()} instructions in {key}")
 
 
-def reference_tables(build: Path, clang: str) -> dict[str, bytes]:
+def reference_tables(build: Path, clang: str, *, lapic: bool = False) -> dict[str, bytes]:
     """Reassemble each read-only pool from individually named Clang tables."""
     layouts = {
         "fat_name.c": (("folding", 3360), ("offsets", 13)),
@@ -938,10 +998,20 @@ def reference_tables(build: Path, clang: str) -> dict[str, bytes]:
                     pool.extend(bytes(-len(pool) % 4))
                 pool.extend(tables[name.encode()])
             result[unit] = bytes(pool)
+        # Compare the guest's strings in source order and its calls, including
+        # code after a _Noreturn call that Clang can remove even at -O0.
+        for test in ("", *ENTRY_TESTS):
+            key, *flags = entry_object(test, lapic)
+            output = subprocess.check_output(
+                [clang, "--target=x86_64-unknown-none-elf", "-ffreestanding", "-std=c17",
+                 "-Ikernel/include", "-Iinclude", *(f"-D{name}=1" for name in flags),
+                 "-E", "-P", KERNEL_C["main.c"][2]], cwd=ROOT.parent, timeout=30)
+            result[key] = output[output.index(b"static uint32_t timer_callback_results"):]
     return result
 
 
-def kernel_c_objects(files: dict[str, bytes], pools: dict[str, bytes], *, test: str = "") -> dict[str, bytes]:
+def kernel_c_objects(files: dict[str, bytes], pools: dict[str, bytes], *,
+                     test: str = "", lapic: bool = False) -> dict[str, bytes]:
     """Check actual exports and dependencies before using the new C units in the kernel."""
     methods = (b"start", b"stop", b"link", b"receive", b"transmit", b"interrupts")
     drivers = {"virtio_net.c": (b"virtio_net", 56), "e1000.c": (b"e1000", 24)}
@@ -954,7 +1024,9 @@ def kernel_c_objects(files: dict[str, bytes], pools: dict[str, bytes], *, test: 
     }
     paging_data = {b"next_space_id": 0}
     paging_image = struct.pack("<Q", 1)
-    variants = TEST_OBJECTS[test] if test else {}
+    variants = test_objects(lapic)[test] if test else {}
+    entry_key = variants.get("main.c", (KERNEL_C["main.c"][1],))[0]
+    entry = pools[entry_key]
     if "paging.c" in variants:
         paging_exports.add(b"scene_test_space_allocation_limit")
         paging_data[b"allocation_limit"] = 8
@@ -976,6 +1048,8 @@ def kernel_c_objects(files: dict[str, bytes], pools: dict[str, bytes], *, test: 
                   b"scene_thread_wait_until", b"scene_wait_queue_wake_one", b"scene_wait_queue_wake_all",
                   b"scene_process_mailbox", b"scene_condition_lock", b"scene_condition_unlock"}
     expected = {
+        "main.c": ({b"kmain"}, set(re.findall(rb"\b(scene_\w+)\s*\(", entry)),
+                   {b"record_timer_callback", b"record_irq_probe", b"start_input"}),
         "ipc.c": (
             {b"scene_mailbox_init", b"scene_mailbox_forget", b"scene_ipc_permitted", b"scene_ipc_notify_exit",
              b"scene_ipc_send", b"scene_ipc_receive", b"scene_ipc_allow"},
@@ -1565,6 +1639,8 @@ def kernel_c_objects(files: dict[str, bytes], pools: dict[str, bytes], *, test: 
             vfs_data.update({b"disk_readers": 128, b"disk_writers": 136})
             vfs_messages = b"FAT32 read CPU mask: \0FAT32 write CPU mask: \0"
     globals_by_unit = {
+        "main.c": {b"timer_callback_results": 0, b"timer_callback_count": 8, b"irq_probe_count": 16,
+                   b".static.0001": 24},
         "ipc.c": ipc_data,
         "process.c": {b"processes": 0, b"exits": 8, b"count": 24},
         "program.c": {b"root": 0, b"init": 24592, b"network": 24600, b"automation": 24608},
@@ -1651,7 +1727,7 @@ def kernel_c_objects(files: dict[str, bytes], pools: dict[str, bytes], *, test: 
     }
     # Most final variables occupy one rounded scalar slot. These units
     # instead end with arrays or records whose full extent is required.
-    bss_sizes = {"ipc.c": 32 if test == "ipc" else 16, "request.c": 64,
+    bss_sizes = {"main.c": 24 + 7424, "ipc.c": 32 if test == "ipc" else 16, "request.c": 64,
                  "console.c": 12400, "guard.c": 48, "slab.c": 16, "input.c": 3768, "paging.c": 24712,
                  "exceptions.c": 4096, "interrupts.c": 512, "descriptors.c": ap_stacks + 7 * 32768,
                  "virtio_block.c": 184, "ahci.c": 128, "usb.c": 3296,
@@ -1701,6 +1777,8 @@ def kernel_c_objects(files: dict[str, bytes], pools: dict[str, bytes], *, test: 
     # File-scope arrays have their own symbol. The local threshold table
     # in choose() instead shares a section symbol with the diagnostics.
     readonly_data = {
+        "main.c": ({b"timer_marker_first": 0, b"timer_marker_second": 4, b"timer_marker_cancelled": 8},
+                   struct.pack("<3I", 1, 2, 3), 4, set()),
         "fat_name.c": ({b"folding": 0, b"offsets": 3364}, pools["fat_name.c"], 4, {3360}),
         # Keep the exact literal offsets past the zero sector and embedded NULs.
         "fat_transaction.c": ({}, b"SCNJNL01\0" + bytes(512) + b"\xeb\x58\x90SCENEOS \0\x01\0\x06\0\0"
@@ -1718,6 +1796,7 @@ def kernel_c_objects(files: dict[str, bytes], pools: dict[str, bytes], *, test: 
         "parallel.c": ({}, b"Parallel worker still executing\0" + priorities, 4, {0, 32}),
     }
     constants = {
+        "main.c": b"".join(s + b"\0" for s in re.findall(rb'"([^"\n]*)"', entry) if s != b"int3"),
         "process.c": (b"System call outside a user process\0Wrong user process context\0"
                       b"Process address space teardown failed\0Process teardown failed\0Process exit outside BSP\0"
                       b"Invalid process exit\0Process worker still live\0"),
@@ -1844,6 +1923,12 @@ def kernel_c_objects(files: dict[str, bytes], pools: dict[str, bytes], *, test: 
         code, literals, bss, symbols, rels = object_parts(raw, initialized=image, callbacks=callbacks,
                                                         addresses=addresses)
         check_instructions(code, symbols, source, key)
+        if source == "main.c":
+            # The boot info must have static lifetime and occupy the full record.
+            index = symbols.index((b".static.0001", 1, 3, 24))
+            symtab = struct.unpack_from("<Q", raw, 64 + 5 * 64 + 24)[0]
+            if struct.unpack_from("<Q", raw, symtab + index * 24 + 16)[0] != 7424:
+                raise ValueError(f"invalid static boot info size in {key}")
         tls_size = struct.unpack_from("<Q", raw, 64 + 9 * 64 + 32)[0]
         exports, imports, private = expected[source]
         variables = globals_by_unit.get(source, {})
@@ -2017,8 +2102,10 @@ def verify(path: Path, linker: str) -> tuple[dict[str, bytes], dict[str, bytes]]
                 # The sparse state and the table both require 16-byte alignment.
                 writable = (struct.pack("<BxH4xQ", 1, 511, 0xfedcba9876543210) +
                             struct.pack("<2xBB2xBB8x", 9, 4, 31, 17) +
-                            struct.pack("<I4xQQQQ24x", 2, 0, 256, 512, 1 << 41))
-                if ph[3][6] != 8192 + 24:  # 17-byte zero_area rounded to a whole BSS slot
+                            struct.pack("<I4xQQQQ24x", 2, 0, 256, 512, 1 << 41) +
+                            struct.pack("<4i3sxi", 7, 10, 1, 0, b"ok\0", 3))
+                # zero_area rounds up to 24 bytes, followed by saved()'s static record.
+                if ph[3][6] != 8192 + 24 + 56:
                     raise ValueError("bad aligned BSS for layout")
             if (ph[3][5] != 8192 or ph[3][2] != ph[5][2] or
                     image[ph[3][2] + 4096:] != writable.ljust(4096, b"\0")):

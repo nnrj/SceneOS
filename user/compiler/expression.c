@@ -316,6 +316,9 @@ long primary(void) {
         if (local_storage[i] == LOCAL_LITERAL) {
             wide(0x8d, 5);
             reference(1, local_slot[i]);
+        } else if (local_storage[i] == LOCAL_STATIC) {
+            wide(0x8d, 5);
+            reference(5, local_slot[i]);
         } else local_address(local_slot[i]);
         if (local_array[i]) {
             array_bytes = width(local_type[i]) * local_array[i];

@@ -372,6 +372,20 @@ finish:
     return done;
 }
 
+/* This record is larger than a function frame. */
+struct persistent_state { uint64_t values[4097]; };
+
+static int persistent(int round) {
+    static struct persistent_state state;
+    static int values[2][3] = {{1}, {2, 3}};
+    static const unsigned bias = 3;
+    if (((uintptr_t)&state & 7) || state.values[4096] != (uint64_t)round ||
+        values[0][0] != round + 1 || values[1][1] != (int)bias || values[1][2]) return 0;
+    ++state.values[4096];
+    ++values[0][0];
+    return 1;
+}
+
 int puts(const char *text);
 
 int main(void) {
@@ -383,6 +397,7 @@ int main(void) {
     for (unsigned i = 0; i < sizeof(zero); ++i) if (zero[i]) return 60;
     if (empty[0][0] || empty[2][4] || ((uintptr_t)empty & 7)) return 61;
     if (check_labels(2) != 11 || check_labels(6) != 25 || check_labels(0) != 28) return 62;
+    if (!persistent(0) || !persistent(1)) return 63;
     int error = check_strings();
     if (!error) error = check_atomic();
     if (!error) error = check_bits();

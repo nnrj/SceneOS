@@ -132,6 +132,11 @@ void initialize_address(long t, long offset, char *image) {
         if (!freestanding || !take('&')) diagnostic("expected static object address");
         if (offset % 8) diagnostic("unaligned address initializer");
         id = name_token();
+        long local_index = lookup(id);
+        if (local_index) {
+            if (local_storage[local_index] != LOCAL_STATIC) diagnostic("expected static object address");
+            id = local_slot[local_index];
+        }
         if (global_type[id] <= 0 || array_value[id] || tls_value[id])
             diagnostic("expected non-TLS object");
         if (t != global_type[id] + 256) diagnostic("incompatible object address");
@@ -152,7 +157,7 @@ void initialize_callback(long t, long offset, char *image) {
     else {
         take('&');
         id = name_token();
-        if (global_type[id] >= 0) diagnostic("expected declared function");
+        if (lookup(id) || global_type[id] >= 0) diagnostic("expected declared function");
         if (callback_type(-global_type[id], arity[id], signature + PARAM_LIMIT * id) != t)
             diagnostic("incompatible callback");
     }
@@ -397,13 +402,45 @@ void static_assertion(void) {
     need(';');
 }
 
+/* A block static keeps its lexical name only in the local scope.
+ * Its private ELF symbol uses a spelling unavailable to C identifiers. */
+void global_initializer(long id, long t, long readonly, long alignment);
+
+void reserve_zero(long id, long alignment) {
+    if (alignment > bss_alignment) bss_alignment = alignment;
+    zero_size = aligned(zero_size, alignment);
+    address[id] = zero_size;
+    zero_size = aligned(zero_size + symbol_size[id], 8);
+    if (zero_size > 12582912) diagnostic("global storage too large");
+}
+
+long static_count;
+void block_object(long name, long t, long count, long init, long readonly) {
+    if (count && aggregate(t) && flexible[t]) diagnostic("array of flexible records");
+    char key[13] = ".static.0000";
+    long serial = ++static_count;
+    for (long i = 11; i >= 8; --i) {
+        key[i] = (char)('0' + serial % 10);
+        serial /= 10;
+    }
+    long id = intern(key, 12);
+    local_symbol(name, t, count, id, LOCAL_STATIC);
+    internal[id] = 1;
+    defined[id] = 1;
+    global_type[id] = t;
+    array_value[id] = count;
+    symbol_size[id] = width(t) * (count ? count : 1);
+    if (init) global_initializer(id, t, readonly, alignment_of(t));
+    else reserve_zero(id, alignment_of(t));
+}
+
 void declaration(void) {
     if (keyword("_Static_assert")) {
         static_assertion();
         return;
     }
-    long readonly = keyword("static");
-    if (readonly && !keyword("const")) diagnostic("expected static const");
+    long persistent = keyword("static");
+    long readonly = persistent && is_word("const");
     long is_enum = is_word("enum");
     block_enum = is_enum;
     long shared = base_type();
@@ -417,7 +454,7 @@ void declaration(void) {
         long count = array_length(1);
         t = trailing_dimension(t);
         long init = take('=');
-        if (readonly && count && init && byte_string(t)) {
+        if (readonly && t == shared && count && init && byte_string(t)) {
             if (count < 0) count = literal_size - number_value;
             local_symbol(id, t, count, constant_string(count, 1), LOCAL_LITERAL);
             advance();
@@ -428,12 +465,10 @@ void declaration(void) {
             if (!init) diagnostic("missing array initializer");
             count = byte_string(t) ? literal_size - number_value : inferred_count();
         }
-        if (readonly) {
-            if (!count) diagnostic("expected constant array");
+        if (readonly && count && (t == shared || (array_row(t) && row_base[t - 4096] == shared)) &&
+            !aggregate(shared) && shared < 256) {
             if (init && (t == 1 || t == 5)) constant_bytes(id, t, count);
             else {
-                long element = array_row(t) ? row_base[t - 4096] : t;
-                if (element >= 256 || aggregate(element)) diagnostic("expected constant integer array");
                 long start = aligned(literal_size, alignment_of(t));
                 if (count > (131072 - start) / width(t)) diagnostic("literal pool full");
                 if (literal_alignment < alignment_of(t)) literal_alignment = alignment_of(t);
@@ -443,6 +478,8 @@ void declaration(void) {
                 if (init) initialize_slot(t, count, start, literal);
                 else zero_initializer(start, count * width(t), literal);
             }
+        } else if (persistent) {
+            block_object(id, t, count, init, readonly && t == shared);
         } else {
             local(id, t, count);
             if (init) initialize_slot(t, count, -frame, 0);
@@ -866,6 +903,7 @@ void inline_statement(void) {
     else if (asm_string("lfence; rdtsc; lfence")) read_cycles();
     else if (asm_string("pushfq; popq %0")) read_flags(0);
     else if (asm_string("pushfq; popq %0; cli")) read_flags(1);
+    else if (asm_string("int3")) emit(0xcc);
     else if (asm_string("cli")) {
         asm_memory_only();
         emit(0xfa);
@@ -1339,11 +1377,7 @@ void compile(void) {
                         tls_size = aligned(tls_size + symbol_size[id], 8);
                         if (tls_size > 65536) diagnostic("thread-local storage too large");
                     } else {
-                        if (alignment > bss_alignment) bss_alignment = alignment;
-                        zero_size = aligned(zero_size, alignment);
-                        address[id] = zero_size;
-                        zero_size = aligned(zero_size + symbol_size[id], 8);
-                        if (zero_size > 12582912) diagnostic("global storage too large");
+                        reserve_zero(id, alignment);
                     }
                 }
                 if (!take(',')) {

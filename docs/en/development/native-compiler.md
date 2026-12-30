@@ -148,8 +148,8 @@ for this build. With all listed output paths free, run
 and leaves `/data/kernel.elf` on disk. Boot files stay untouched. A failed
 command stops the script and leaves earlier successful objects in place.
 
-The script assembles seven objects, compiles 70 original C sources and runs
-`cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 78 ordered
+The script assembles seven objects, compiles 71 original C sources and runs
+`cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 79 ordered
 input paths with `cat /share/sdk/kernel.rsp`. The linker accepts a mix of direct
 paths and lists under the [input limits](../api/runtime-linking.md).
 To try the C steps individually on an empty disk, use these commands.
@@ -226,6 +226,7 @@ cc -c /share/sdk/src/kernel/core/request.c /data/request.o -ffreestanding
 cc -c /share/sdk/src/kernel/core/process.c /data/process.o -ffreestanding
 cc -c /share/sdk/src/kernel/core/syscall.c /data/syscall.o -ffreestanding
 cc -c /share/sdk/src/kernel/core/program.c /data/program.o -ffreestanding
+cc -c /share/sdk/src/kernel/main.c /data/kmain.o -ffreestanding
 ```
 
 This mode skips implicit user headers. Angle brackets first search
@@ -237,8 +238,9 @@ Private headers such as `"acpi.h"`, `"apic.h"` and `"regions.h"` use quoted incl
 The filesystem uses the same `casefold.h`, `scene/fat32.h`, `scene/vfs.h` and two private FAT headers.
 After `-ffreestanding`, each `-D SYMBOL` defines an identifier as 1. Up to five pairs
 fit in the 16 arguments. Duplicate definitions, explicit values and other options
-are rejected. Normal kernels omit test macros. The host packs the remaining adjacent
-Clang C objects into System V `ar` archives in CMake link order. The
+are rejected. Normal kernels omit test macros. With `--lapic-scheduler`, the script
+adds `-D SCENEOS_USE_LAPIC_SCHEDULER` when compiling `main.c`. The host supplies
+only the Limine adapter in the System V `ar` archive `c1.a`. The
 [native linker](../../../user/compiler/kernel.c) includes every member and
 records section layouts and global definitions in the first pass. It copies
 bytes and resolves relocations from the same input snapshots in the second.
@@ -334,6 +336,10 @@ and absent from a default boot.
   structure and a member path with optional nested fields separated by dots.
   Braced array lists accept `[constant index] = value`. The next item follows that
   index. The highest index determines an inferred length. Gaps are zero-filled.
+- Writable block-scope `static` objects persist across calls. They start at zero
+  or use constant initializers. Distinct declarations in separate scopes retain
+  separate storage even with the same name. Supported types include scalars,
+  records, fixed arrays and arrays whose length follows from the initializer.
 - Local and file-scope arrays infer lengths from braced initializers. Local
   `static const` integer and enum arrays use aligned read-only storage.
   With a fixed length and no initializer, every element is zero.
@@ -345,7 +351,7 @@ and absent from a default boot.
   may omit just that terminator, and any remaining space is zero-filled. Anonymous
   block enums can use `sizeof`. Local objects can hide outer enumerators. Static
   assertions also work inside blocks.
-- Freestanding code accepts `__asm__ volatile` for `pause`, `inb/inw/inl` and
+- Freestanding code accepts `__asm__ volatile` for operand-free `int3`, `pause`, `inb/inw/inl` and
   `outb/outw/outl`. The `Nd` port operand uses DX and the data operand uses
   AL, AX or EAX. It also supports the kernel's
   [cpuid](../../../kernel/src/arch/x86_64/cpuid.h) and fenced
@@ -469,8 +475,8 @@ single evaluation of the `+a` output address.
 Check union layout, evaluation of just the selected branch and the independence
 of the returned record. Check single-zero initializers for arrays of records and rows,
 all six fence orders and the neighbors of failed 8- and 16-bit compare operands.
-Verify 212 compiler diagnostics and eight list failures.
-Inspect symbols and relocations in all 70 C objects, firmware signatures, read-only
+Verify 220 compiler diagnostics and eight list failures.
+Inspect symbols and relocations in all 71 C objects, firmware signatures, read-only
 TLS address and alignment, and zero-filled data. Later boots check monotonic progress,
 PCI ECAM, MADT discovery, IRQ registration and all requested CPUs online.
 For a second link combine multiple lists and direct paths. Include the
@@ -498,6 +504,12 @@ entries, modifier keys, keypad navigation and composed letters.
 Compare all 700 bytes of the four VirGL shaders, padding and six triangle indices.
 Check 3377 bytes across 210 Unicode folding records, the replacement character
 and 13 long-name offsets in the FAT name decoder.
+Build the normal entry and 17 variants from the same [main.c](../../../kernel/src/main.c).
+Boot two runs `sh -e < /share/variants.sh` for 34 test objects in total. Preprocess
+each entry with Clang to compare calls and diagnostic strings. Check three timer
+markers, the breakpoint instruction in the exception build and the size and offset
+of `boot_info`. After linking 128 objects, replace the final empty object with an
+archive of two members to test the separate limit on expanded members.
 For boots three through forty, LLD links the guest C and assembly objects with
 the original kernel tests. Keep test files with the same basenames as production
 sources. Check reservations, bitmap placement, aligned allocation, fragmentation,
@@ -571,5 +583,5 @@ separately. Boot 45 adds USB and virtio-gpu, requiring MSI-X on initial display 
 after reset. On a host with OpenGL, add `--toolchain-virgl` to `--toolchain` for two
 more boots with the same kernel and archive. Exercise eight previews during reset
 and verify firmware display fallback on renderer loss.
-The ordinary kernel still uses host compilation for its entry point and Limine adapter.
+The Limine adapter is the last ordinary kernel source compiled on the host.
 Some user programs and the outer boot media also depend on the host.
