@@ -203,6 +203,17 @@ void declaration(void) {
         else id = name_token();
         long count = array_length(1);
         long init = take('=');
+        if (readonly && count && tok == 257 && init && (t == 1 || t == 5)) {
+            long length = literal_size - number_value;
+            if (count < 0) count = length;
+            if (length > count + 1) diagnostic("string initializer too long");
+            if (count > 131072 - number_value) diagnostic("literal pool full");
+            local_symbol(id, t, count, number_value, 1);
+            while (literal_size < number_value + count) literal_byte(0);
+            advance();
+            if (!take(',')) break;
+            continue;
+        }
         if (count < 0) {
             if (!init) diagnostic("missing array initializer");
             count = inferred_count();
@@ -370,10 +381,82 @@ long asm_string(char *text) {
     return 1;
 }
 
+/* Save lvalue addresses below the input arguments. Consume them in
+ * reverse order after the instruction without changing any result register. */
+void asm_output32(char *constraint) {
+    if (!asm_string(constraint)) diagnostic("expected 32-bit output constraint");
+    need('(');
+    long t = expression(1);
+    if (t != -6 && t != -2) diagnostic("expected 32-bit output");
+    need(')');
+    push_value();
+}
+
+void asm_store32(long reg) {
+    pair(0x41, 0x58); /* pop r8 */
+    --stacked;
+    pair(0x41, 0x89);
+    emit(reg * 8); /* mov [r8], reg32 */
+}
+
+void asm_input32(char *constraint) {
+    if (!asm_string(constraint)) diagnostic("expected 32-bit input constraint");
+    need('(');
+    long t = operand(expression(1));
+    if (t >= 256 || width(t) > 4) diagnostic("expected 32-bit input");
+    need(')');
+    push_value();
+}
+
+void read_cpu_fields(void) {
+    emit(0x53); /* preserve RBX, including across operand evaluation */
+    ++stacked;
+    need(':');
+    asm_output32("=a");
+    need(',');
+    asm_output32("=b");
+    need(',');
+    asm_output32("=c");
+    need(',');
+    asm_output32("=d");
+    need(':');
+    asm_input32("a");
+    need(',');
+    asm_input32("c");
+    pair(0x59, 0x58); /* pop rcx, pop rax */
+    stacked -= 2;
+    pair(0x0f, 0xa2);
+    asm_store32(2);
+    asm_store32(1);
+    asm_store32(3);
+    asm_store32(0);
+    emit(0x5b);
+    --stacked;
+}
+
+void read_cycles(void) {
+    need(':');
+    asm_output32("=a");
+    need(',');
+    asm_output32("=d");
+    need(':');
+    need(':');
+    if (!asm_string("memory")) diagnostic("expected memory clobber");
+    pair(0x0f, 0xae);
+    emit(0xe8); /* lfence */
+    pair(0x0f, 0x31);
+    pair(0x0f, 0xae);
+    emit(0xe8);
+    asm_store32(2);
+    asm_store32(0);
+}
+
 void inline_statement(void) {
     if (!freestanding || !keyword("volatile")) diagnostic("expected freestanding volatile asm");
     need('(');
-    if (asm_string("pause")) {
+    if (asm_string("cpuid")) read_cpu_fields();
+    else if (asm_string("lfence; rdtsc; lfence")) read_cycles();
+    else if (asm_string("pause")) {
         if (take(':')) {
             need(':');
             need(':');
@@ -612,46 +695,53 @@ void compile(void) {
         long per_thread = keyword("_Thread_local");
         long is_enum = is_word("enum");
         file_enum = is_enum;
-        long t = parse_type();
+        long shared = base_type();
         file_enum = 0;
-        if (!per_thread && (aggregate(t) || (is_enum && t == 6)) && take(';')) continue;
-        long id = 0;
-        if (tok == '(') t = callback_declarator(t, &id);
-        else id = name_token();
-        if (enumerator[id]) diagnostic("conflicting enumerator");
-        if (private_name && (external || (global_type[id] && !internal[id]))) diagnostic("conflicting linkage");
-        if (private_name) internal[id] = 1;
-        if (inline_hint && tok != '(') diagnostic("expected inline function");
-        if (take('(')) {
-            if (per_thread) diagnostic("thread-local function");
-            function(id, t, sdk);
-        } else {
-            long count = array_bound();
-            if (global_type[id] && (global_type[id] != t || array_value[id] != count || tls_value[id] != per_thread))
-                diagnostic("conflicting global type");
-            if (count && aggregate(t) && flexible[t]) diagnostic("array of flexible records");
-            tls_value[id] = per_thread;
-            global_type[id] = t;
-            array_value[id] = count;
-            if (!count) count = 1;
-            symbol_size[id] = width(t) * count;
-            if (!external) {
-                if (defined[id]) diagnostic("duplicate global");
-                defined[id] = 1;
-                if (per_thread) {
-                    if (alignment_of(t) > 8) diagnostic("unsupported TLS layout");
-                    address[id] = tls_size;
-                    tls_size = aligned(tls_size + symbol_size[id], 8);
-                    if (tls_size > 65536) diagnostic("thread-local storage too large");
-                } else {
-                    if (alignment_of(t) > bss_alignment) bss_alignment = alignment_of(t);
-                    zero_size = aligned(zero_size, alignment_of(t));
-                    address[id] = zero_size;
-                    zero_size = aligned(zero_size + symbol_size[id], 8);
-                    if (zero_size > 12582912) diagnostic("global storage too large");
+        if (!per_thread && (aggregate(shared) || (is_enum && shared == 6)) && take(';')) continue;
+        while (1) {
+            long t = pointer_declarator(shared);
+            long id = 0;
+            if (tok == '(') t = callback_declarator(t, &id);
+            else id = name_token();
+            if (enumerator[id]) diagnostic("conflicting enumerator");
+            if (private_name && (external || (global_type[id] && !internal[id]))) diagnostic("conflicting linkage");
+            if (private_name) internal[id] = 1;
+            if (inline_hint && tok != '(') diagnostic("expected inline function");
+            if (take('(')) {
+                if (per_thread) diagnostic("thread-local function");
+                function(id, t, sdk);
+                break;
+            } else {
+                long count = array_bound();
+                if (global_type[id] && (global_type[id] != t || array_value[id] != count || tls_value[id] != per_thread))
+                    diagnostic("conflicting global type");
+                if (count && aggregate(t) && flexible[t]) diagnostic("array of flexible records");
+                tls_value[id] = per_thread;
+                global_type[id] = t;
+                array_value[id] = count;
+                if (!count) count = 1;
+                symbol_size[id] = width(t) * count;
+                if (!external) {
+                    if (defined[id]) diagnostic("duplicate global");
+                    defined[id] = 1;
+                    if (per_thread) {
+                        if (alignment_of(t) > 8) diagnostic("unsupported TLS layout");
+                        address[id] = tls_size;
+                        tls_size = aligned(tls_size + symbol_size[id], 8);
+                        if (tls_size > 65536) diagnostic("thread-local storage too large");
+                    } else {
+                        if (alignment_of(t) > bss_alignment) bss_alignment = alignment_of(t);
+                        zero_size = aligned(zero_size, alignment_of(t));
+                        address[id] = zero_size;
+                        zero_size = aligned(zero_size + symbol_size[id], 8);
+                        if (zero_size > 12582912) diagnostic("global storage too large");
+                    }
+                }
+                if (!take(',')) {
+                    need(';');
+                    break;
                 }
             }
-            need(';');
         }
     }
     long entry = intern("main", 4);

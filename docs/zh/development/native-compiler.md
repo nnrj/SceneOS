@@ -130,9 +130,9 @@ cc -static /data/sh.elf /data/start.o /data/shell.o /data/libc.o /data/strings.o
 成功时终端打印 `Linked SceneOS kernel ELF`。产物是 `/data/kernel.elf`，
 不会改写当前启动文件。任一命令失败都会停止，已成功写出的目标文件保留。
 
-脚本汇编 7 个目标，直接编译 16 份原始 C 源码，最后执行
+脚本汇编 7 个目标，直接编译 21 份原始 C 源码，最后执行
 `cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`。可用 `cat /share/sdk/kernel.rsp`
-查看 35 个有序输入路径。直接文件名和清单可以混用，详见[链接限制](../api/runtime-linking.md)。
+查看 40 个有序输入路径。直接文件名和清单可以混用，详见[链接限制](../api/runtime-linking.md)。
 在空盘上单独试编 C 源码可用以下命令。再次运行完整脚本前需腾出这些输出路径。
 
 ```text
@@ -152,12 +152,17 @@ cc -c /share/sdk/src/kernel/ps2_mouse.c /data/ps2mse.o -ffreestanding
 cc -c /share/sdk/src/kernel/ps2_mouse_protocol.c /data/ps2ptr.o -ffreestanding
 cc -c /share/sdk/src/kernel/timer.c /data/pit.o -ffreestanding
 cc -c /share/sdk/src/kernel/serial.c /data/serial.o -ffreestanding
+cc -c /share/sdk/src/kernel/log.c /data/log.o -ffreestanding
+cc -c /share/sdk/src/kernel/console.c /data/console.o -ffreestanding
+cc -c /share/sdk/src/kernel/tsc.c /data/tsc.o -ffreestanding
+cc -c /share/sdk/src/kernel/clock.c /data/clock.o -ffreestanding
+cc -c /share/sdk/src/kernel/local_timer.c /data/lapic.o -ffreestanding
 ```
 
 该模式不预载用户态声明。尖括号先搜索 `/share/sdk/kernel/include/`，
 再搜索公共 SDK。脚本使用原版 `scene/boot.h`、`scene/memory.h`、
 `scene/utf8.h`、`scene/framebuffer.h`、`scene/physical.h`、`scene/paging.h`、
-`scene/irq.h` 和 `scene/arch.h`。`irqcore.o` 对应 C 注册表，`irq.o` 对应中断入口汇编。
+`scene/irq.h`、`scene/arch.h` 和 `scene/clock.h`。`irqcore.o` 对应 C 注册表，`irq.o` 对应中断入口汇编。
 双引号可读取私有头，例如 `"acpi.h"` 和 `"apic.h"`。下文的相对路径规则适用于两种编译模式。
 宿主只把剩余相邻的 Clang C 目标按 CMake 顺序收入 System V `ar` 归档。
 [机内链接器](../../../user/compiler/kernel.c)保留所有成员，第一轮记录节布局
@@ -200,10 +205,13 @@ cc -c /share/sdk/src/kernel/serial.c /data/serial.o -ffreestanding
 - 局部结构支持位置或单层成员名指定的初始化、嵌套花括号、同类型赋值和块内复合字面量。
   未指定部分清零。柔性数组只能放在有其他成员的结构末尾，不计入结构大小。
   成员 `_Alignas` 支持到 16 字节，TLS 仍至多 8 字节对齐。
-- 支持从花括号推断局部数组长度，块内 `static const` 字节数组在只读区保留一份。
-  支持匿名枚举和 `static inline` 函数。内联提示不保证展开。
-- 独立编译模式接受 `__asm__ volatile` 中的 `pause`、`inb %1, %0`、`outb %0, %1`。
-  输入输出用 `a` 或 `=a` 约束，`Nd` 端口使用 DX，支持 `memory`。其他模板和约束拒绝。
+- 支持从花括号推断局部数组长度。块内 `static const` 字节数组可用花括号或字符串初始化，
+  在只读区保留一份。支持匿名结构、匿名枚举、逗号分隔的声明和 `static inline` 函数。
+- 独立编译模式接受 `__asm__ volatile` 中的 `pause`、`inb %1, %0` 和 `outb %0, %1`。
+  输入输出用 `a` 或 `=a` 约束，`Nd` 端口使用 DX。另支持内核使用的
+  [cpuid](../../../kernel/src/arch/x86_64/cpuid.h) 和带前后屏障的
+  [rdtsc](../../../kernel/src/arch/x86_64/tsc.c) 模板及[整数原子操作](../api/runtime-linking.md)。
+  其他模板和约束拒绝。
 - `switch` 需要花括号，标签放在该块的顶层，支持贯穿、嵌套、`break` 与外层循环的 `continue`。
   `case` 使用数组长度的常量表达式子集，也允许在前面写负号。
 - 支持文件级零初始化 `_Thread_local`，可前置 `static` 或 `extern`。
@@ -262,8 +270,10 @@ Shell 的两个 C 库和[内存汇编例程](../../../common/arch/x86_64/memory.
 用可控的中断屏蔽状态验证注册失败回滚、间接回调、注销和状态恢复。
 另将机内生成的键盘状态和两份协议目标与 Clang 生成的[测试代码](../../../user/compiler/tests/devices.c)
 链接，双向验收结构返回、Pause 序列、重复按键、LED 重试、鼠标协商、溢出丢弃和横向滚动。
-检查 48 个编译错误和 8 组错误清单。宿主核对 16 个 C 目标的符号、重定位、
-固件签名、Pause 常量和各驱动的零填充区。后续启动检查 HPET 时钟、
+将同一份 `tsc.o` 链入[计时测试](../../../user/compiler/tests/timing.c)，检查 CPUID、计数器、
+32/64 位原子操作、比较失败回写、时间校正、换算饱和和本地定时器舍入。
+检查 58 个编译错误和 8 组错误清单。宿主核对 21 个 C 目标的符号、重定位、
+固件签名、只读常量和零填充区。后续启动检查单调时钟推进、
 PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和多份清单，加空目标至 128 个，
 保留空节引入的对齐填充。两种输入顺序都按各自的完整清单验收。
 对同一批输入另用 LLD `-O0` 链接，关闭常量合并。只去掉参照文件的
@@ -274,7 +284,8 @@ PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和�
 第二次启动还从反序清单重打包满容量 SDK，覆盖 512 个普通文件、256 个隐式目录
 和 126 字节路径。`/data/full.cpi` 必须逐字节还原第二次启动的原始归档。
 另用默认运行清单生成 `/data/boot.cpi`，不携带可选的内核编译输入和测试数据。
-完整 newc 归档须与宿主独立生成的参照逐字节一致。第三至五次启动直接使用机内
-`bin/scene-kernel-native.elf` 和 `bin/initramfs-native.cpio`。先检查 COM1 IRQ4 输入、
-管道及 Shell 重启，再分别用 PS/2 和 USB 键鼠验收窗口、终端、拼音和 FAT32 中文路径。
-其余 56 个内核 C 目标、部分程序和外层介质仍需宿主。
+完整 newc 归档须与宿主独立生成的参照逐字节一致。第三至六次启动直接使用机内
+`bin/scene-kernel-native.elf` 和 `bin/initramfs-native.cpio`。先移除 Q35 的 HPET，
+核对 TSC 频率与 PIT 实测值一致，再恢复 HPET。两次均检查 COM1 IRQ4 输入、管道和
+Shell 重启。最后分别用 PS/2 和 USB 键鼠验收窗口、终端、拼音和 FAT32 中文路径。
+其余 51 个内核 C 目标、部分程序和外层介质仍需宿主。

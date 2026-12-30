@@ -1,0 +1,88 @@
+/* Run with the same TSC object and inline helpers as the native kernel.
+ * Only the user-accessible CPUID and RDTSC instructions are executed here. */
+#include <scene/arch.h>
+
+#include "clock_math.h"
+#include "cpuid.h"
+#include "local_timer_math.h"
+#include "tsc.h"
+
+static int check_atomic(void) {
+    uint32_t word = 0, expected = 42;
+    uint64_t floor = 0, old = 3;
+    uint64_t high = UINT64_C(0xf123456789abcdef);
+    int weak = 0;
+    __atomic_store_n(&word, UINT32_MAX, __ATOMIC_RELEASE);
+    if (__atomic_load_n(&word, __ATOMIC_ACQUIRE) != UINT32_MAX) return 1;
+    if (__atomic_compare_exchange_n(&word, &expected, 3, weak++,
+            __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return 2;
+    if (weak != 1 || expected != UINT32_MAX || word != UINT32_MAX) return 3;
+    if (!__atomic_compare_exchange_n(&word, &expected, 3, false,
+            __ATOMIC_RELEASE, __ATOMIC_RELAXED) || word != 3 || expected != UINT32_MAX) return 4;
+    __atomic_store_n(&word, 0, __ATOMIC_SEQ_CST);
+    if (__atomic_load_n(&word, __ATOMIC_RELAXED)) return 5;
+
+    __atomic_store_n(&floor, high, __ATOMIC_SEQ_CST);
+    if (__atomic_load_n(&floor, __ATOMIC_SEQ_CST) != high) return 6;
+    if (__atomic_compare_exchange_n(&floor, &old, 2, false,
+            __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST) || old != high || floor != high) return 7;
+    if (scene_clock_publish(&floor, 1) != high || scene_clock_publish(&floor, high + 1) != high + 1 ||
+            floor != high + 1) return 8;
+    return 0;
+}
+
+static int check_math(void) {
+    struct scene_clock_cpu_sync best = {.round_trip_ticks = UINT64_MAX};
+    if (!scene_clock_sample(&best, 100, 120, 110) || best.correction_ticks != -15 ||
+            scene_clock_sample(&best, 100, 108, 110) || scene_clock_sample(&best, 99, 1, 98)) return 9;
+    if (scene_clock_elapsed(10, best.correction_ticks, 1) != 0 ||
+            scene_clock_elapsed(UINT64_MAX, 2, 1) != UINT64_MAX - 1 ||
+            !scene_clock_sample(&best, 100, 102, 104) || best.correction_ticks != 0) return 10;
+    if (scene_clock_to_ns(5, 2) != UINT64_C(2500000000) ||
+            scene_clock_to_ns(UINT64_MAX, 1) != UINT64_MAX) return 11;
+    struct scene_clock_diagnostics d = {.tsc_reported_hz = 100000000, .tsc_measured_hz = 105000000};
+    scene_clock_evaluate_tsc(&d);
+    if (d.tsc_check != SCENE_CLOCK_TSC_MATCH || d.tsc_deviation_ppm != 50000) return 12;
+    ++d.tsc_measured_hz;
+    scene_clock_evaluate_tsc(&d);
+    if (d.tsc_check != SCENE_CLOCK_TSC_MISMATCH || d.tsc_deviation_ppm != 50000) return 13;
+
+    uint64_t hz = 0;
+    uint32_t count = 0;
+    if (!scene_local_timer_measure_frequency(110, 10, 2, 1000000, &hz) || hz != 50000000 ||
+            scene_local_timer_measure_frequency(110, 10, 2, UINT64_MAX, &hz)) return 14;
+    if (!scene_local_timer_one_shot_count(hz, 21, &count) || count != 2 ||
+            scene_local_timer_one_shot_count(hz, UINT64_MAX, &count) ||
+            !scene_local_timer_periodic_count(105, 10, &count) || count != 11) return 15;
+    return 0;
+}
+
+static int check_hardware(void) {
+    const uint64_t before = scene_arch_timestamp_counter();
+    struct cpuid_result cpu = read_cpuid(0);
+    if (!before || !cpu.eax || !cpu.ebx || !cpu.ecx || !cpu.edx ||
+            scene_arch_timestamp_counter() <= before) return 16;
+    uint64_t hz = 0;
+    if (cpu.eax >= 0x15U) {
+        struct cpuid_result leaf = read_cpuid(0x15U);
+        hz = scene_x86_tsc_frequency_from_cpuid(cpu.eax, leaf.eax, leaf.ebx, leaf.ecx);
+    }
+    if (scene_arch_timestamp_counter_frequency_hz() != hz ||
+            scene_x86_tsc_frequency_from_cpuid(0x15, 2, 500, 24000000) != UINT64_C(6000000000) ||
+            scene_x86_tsc_frequency_from_cpuid(0x15, 0, 500, 24000000)) return 17;
+    return 0;
+}
+
+int puts(const char *text);
+
+int main(void) {
+    static const char literal[] = "ab\b", padded[6] = "ab", exact[3] = "xy";
+    if (sizeof(literal) != 4 || literal[2] != 8 || literal[3] ||
+            padded[5] || sizeof(exact) != 3 || exact[1] != 'y') return 18;
+    int error = check_atomic();
+    if (!error) error = check_math();
+    if (!error) error = check_hardware();
+    if (error) return error;
+    puts("CPUID, TSC, clock arithmetic and 32/64-bit atomics verified");
+    return 0;
+}

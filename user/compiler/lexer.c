@@ -95,6 +95,7 @@ long escaped(void) {
     if (c == 'n') return '\n';
     if (c == 'r') return '\r';
     if (c == 't') return '\t';
+    if (c == 'b') return '\b';
     if (c == '0') return 0;
     if (c == '\\' || c == '"' || c == '\'') return c;
     if (c == 'x') {

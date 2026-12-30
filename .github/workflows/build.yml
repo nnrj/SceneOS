@@ -379,13 +379,13 @@ jobs:
       - name: Verify Release package transactions and bindings on virtio-blk
         run: python3 tools/scenectl.py smoke --preset release --packages --virtio-disk --timeout 75
 
-      - name: Check boot, MADT, IRQ and CPU context layouts against Clang
-        run: clang -target x86_64-unknown-none-elf -ffreestanding -Ikernel/include -Ikernel/src/arch/x86_64 -Iinclude -fsyntax-only -Wall -Wextra -Werror user/compiler/tests/spans.c user/compiler/tests/routes.c
+      - name: Check boot, MADT, IRQ, CPU context and timing sources against Clang
+        run: clang -target x86_64-unknown-none-elf -ffreestanding -Ikernel/include -Ikernel/src/arch/x86_64 -Ikernel/src/core -Iinclude -fsyntax-only -Wall -Wextra -Werror user/compiler/tests/spans.c user/compiler/tests/routes.c user/compiler/tests/timing.c
 
-      - name: Rebuild the compiler and boot native COM1, PS/2 and USB paths on virtio-blk
+      - name: Rebuild the compiler and boot native TSC, HPET, COM1, PS/2 and USB on virtio-blk
         run: python3 tools/scenectl.py smoke --toolchain --virtio-disk --timeout 420
 
-      - name: Check Clang return ABI and native COM1, PS/2 and USB with local preemption on AHCI
+      - name: Check Clang return ABI, atomic clocks and native input with local preemption on AHCI
         run: python3 tools/scenectl.py smoke --preset release --toolchain --cpus 2 --lapic-scheduler --ahci-disk --timeout 420
 
       - name: Verify the ABI, historical binaries, TLS, RELRO, dynamic dependencies and pipelines

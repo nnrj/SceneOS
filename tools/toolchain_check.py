@@ -35,6 +35,11 @@ KERNEL_C = {
     "ps2_mouse_protocol.c": ("kernel/ps2_mouse_protocol.c", "PS2PTR.O", "kernel/src/drivers/input/ps2_mouse_protocol.c"),
     "timer.c": ("kernel/timer.c", "PIT.O", "kernel/src/arch/x86_64/timer.c"),
     "serial.c": ("kernel/serial.c", "SERIAL.O", "kernel/src/arch/x86_64/serial.c"),
+    "log.c": ("kernel/log.c", "LOG.O", "kernel/src/core/log.c"),
+    "console.c": ("kernel/console.c", "CONSOLE.O", "kernel/src/core/console.c"),
+    "tsc.c": ("kernel/tsc.c", "TSC.O", "kernel/src/arch/x86_64/tsc.c"),
+    "clock.c": ("kernel/clock.c", "CLOCK.O", "kernel/src/core/clock.c"),
+    "local_timer.c": ("kernel/local_timer.c", "LAPIC.O", "kernel/src/core/local_timer.c"),
 }
 
 
@@ -441,11 +446,16 @@ def kernel_sdk(build: Path) -> dict[str, bytes]:
                    "kernel/include/scene/irq.h", "kernel/include/scene/arch.h", "include/scene/keys.h",
                    "kernel/include/scene/input.h", "kernel/include/scene/wait.h", "kernel/include/scene/timer.h",
                    "kernel/include/scene/ps2_controller.h", "kernel/include/scene/ps2_keyboard.h",
-                   "kernel/include/scene/ps2_mouse.h", "kernel/include/scene/serial.h"):
+                   "kernel/include/scene/ps2_mouse.h", "kernel/include/scene/serial.h",
+                   "kernel/include/scene/thread.h", "kernel/include/scene/log.h", "kernel/include/scene/console.h",
+                   "kernel/include/scene/clock.h", "kernel/include/scene/local_timer.h", "kernel/include/scene/cpu.h",
+                   "kernel/include/scene/address_space.h"):
         result[f"share/sdk/{header}"] = (ROOT.parent / header).read_bytes()
     for header in ("key_state.h", "ps2_keyboard_protocol.h", "ps2_mouse_protocol.h"):
         result[f"share/sdk/src/kernel/{header}"] = (ROOT.parent / "kernel/src/drivers/input" / header).read_bytes()
-    for header in ("acpi.h", "apic.h", "madt.h"):
+    for header in ("clock_math.h", "clock_internal.h", "local_timer_math.h", "local_timer_internal.h"):
+        result[f"share/sdk/src/kernel/{header}"] = (ROOT.parent / "kernel/src/core" / header).read_bytes()
+    for header in ("acpi.h", "apic.h", "madt.h", "cpuid.h", "tsc.h"):
         result[f"share/sdk/src/kernel/{header}"] = (ROOT.parent / "kernel/src/arch/x86_64" / header).read_bytes()
     return result
 
@@ -589,6 +599,50 @@ def kernel_c_objects(files: dict[str, bytes]) -> dict[str, bytes]:
         "serial.c": ({b"scene_serial_init", b"scene_serial_receive", b"scene_serial_write_char", b"scene_serial_write"},
                      {b"scene_arch_interrupts_save", b"scene_arch_interrupts_restore", b"scene_irq_attach"},
                      {b"out8", b"in8", b"line_status", b"serial_irq"}),
+        "log.c": (
+            {b"scene_log_init", b"scene_log_write", b"scene_log_line", b"scene_log_hex", b"scene_log_u64",
+             b"scene_panic"},
+            {b"scene_arch_interrupts_save", b"scene_arch_interrupts_enabled", b"scene_arch_halt_forever",
+             b"scene_serial_init", b"scene_serial_write_char", b"scene_serial_write", b"scene_thread_preempt_disable",
+             b"scene_thread_preempt_enable", b"scene_thread_current"}, {b"begin_record", b"end_record", b"write_digits"}),
+        "console.c": (
+            {b"scene_console_start", b"scene_console_read"},
+            {b"scene_arch_interrupts_save", b"scene_arch_interrupts_restore", b"scene_serial_receive",
+             b"scene_serial_write_char", b"scene_serial_write", b"scene_space_current", b"scene_space_write",
+             b"scene_thread_wait", b"scene_wait_queue_wake_one", b"scene_utf8_feed"},
+            {b"receive", b"claim", b"take_byte", b"erase", b"edit"}),
+        "tsc.c": (
+            {b"scene_arch_local_timer_always_running", b"scene_arch_timestamp_counter",
+             b"scene_arch_timestamp_counter_invariant", b"scene_arch_timestamp_counter_frequency_hz"},
+            set(), {b"read_cpuid", b"x86_physical_bits", b"scene_x86_tsc_frequency_from_cpuid"}),
+        "clock.c": (
+            {b"scene_clock_get_cpu_sync", b"scene_clock_init", b"scene_clock_ready", b"scene_clock_source_name",
+             b"scene_clock_source_stable", b"scene_clock_source_frequency_hz", b"scene_clock_monotonic_ns",
+             b"scene_clock_get_diagnostics", b"scene_clock_tsc_check_name", b"scene_clock_join_cpus"},
+            {b"scene_arch_cpu_relax", b"scene_arch_interrupts_save", b"scene_arch_interrupts_restore",
+             b"scene_arch_hpet_init", b"scene_arch_hpet_counter", b"scene_arch_hpet_frequency_hz",
+             b"scene_arch_timestamp_counter", b"scene_arch_timestamp_counter_invariant",
+             b"scene_arch_timestamp_counter_frequency_hz", b"scene_cpu_count", b"scene_cpu_current",
+             b"scene_cpu_run_all", b"scene_panic", b"scene_timer_frequency", b"scene_timer_ticks",
+             b"scene_timer_wait_ticks"},
+            {b"scene_clock_to_ns", b"scene_clock_sample", b"scene_clock_elapsed", b"scene_clock_publish",
+             b"scene_clock_evaluate_tsc", b"sample_counters", b"calibrate_tsc"}),
+        "local_timer.c": (
+            {b"scene_local_timer_init", b"scene_local_timer_ready", b"scene_local_timer_start_one_shot",
+             b"scene_local_timer_start_periodic", b"scene_local_timer_stop", b"scene_local_timer_get_info",
+             b"scene_local_timer_on_interrupt", b"scene_local_timer_after_eoi", b"scene_local_timer_accept_pit",
+             b"scene_local_timer_claim", b"scene_local_timer_owned", b"scene_local_timer_begin_idle",
+             b"scene_local_timer_end_idle"},
+            {b"scene_arch_interrupts_save", b"scene_arch_interrupts_restore", b"scene_arch_interrupts_enabled",
+             b"scene_arch_local_timer_available", b"scene_arch_local_timer_always_running",
+             b"scene_arch_local_timer_pending", b"scene_arch_local_timer_configure",
+             b"scene_arch_local_timer_current_count", b"scene_arch_local_timer_stop", b"scene_arch_hpet_ready",
+             b"scene_arch_hpet_counter", b"scene_arch_hpet_frequency_hz", b"scene_clock_ready",
+             b"scene_clock_monotonic_ns", b"scene_cpu_current", b"scene_timer_frequency", b"scene_timer_ticks",
+             b"scene_timer_wait_ticks"},
+            {b"scene_local_timer_measure_frequency", b"scene_local_timer_one_shot_count",
+             b"scene_local_timer_periodic_count", b"reference_counter", b"arm_timer", b"release_timer",
+             b"start_periodic", b"resume_periodic"}),
     }
     globals_by_unit = {
         "hpet.c": {b"hpet_base": 0, b"hpet_frequency_hz": 8, b"hpet_ready": 16},
@@ -597,18 +651,32 @@ def kernel_c_objects(files: dict[str, bytes]) -> dict[str, bytes]:
         "ps2_mouse.c": {b"decoder": 0, b"initialized": 32, b"received_packets": 40},
         "timer.c": {b"elapsed_ticks": 0, b"configured_frequency": 8},
         "serial.c": {b"serial_available": 0, b"receiver": 8},
+        "console.c": {b"ring": 0, b"head": 8192, b"count": 8200, b"active": 8208, b"lost": 8216, b"busy": 8224,
+                      b"readable": 8232, b"readers": 8248, b"line": 8264},
+        "clock.c": {b"counter_origin": 0, b"counter_frequency_hz": 8, b"using_hpet": 16, b"clock_ready": 24,
+                    b"clock_diagnostics": 32, b"published_ns": 64, b"cpu_sync": 72, b"synchronized_count": 200},
+        "local_timer.c": {b"counter_frequency": 0, b"last_reload": 8, b"delivered_interrupts": 16, b"timer_mode": 24,
+                          b"ready": 32, b"calibrated_with_hpet": 40, b"always_running": 48, b"scheduler_owned": 56,
+                          b"idle_armed": 64, b"restart_pending": 72, b"periodic_count": 80, b"last_progress": 88,
+                          b"scheduler_ticks": 96, b"idle_wakeups": 104, b"fallbacks": 112},
     }
     local_export_calls = {
         "madt.c": {b"madt_locate"},
         "key_state.c": {b"key_modifiers"},
         "ps2_controller.c": {b"scene_ps2_device_read", b"scene_ps2_status", b"scene_ps2_read_data"},
         "serial.c": {b"scene_serial_write_char"},
+        "clock.c": {b"scene_clock_monotonic_ns"},
+        "local_timer.c": {b"scene_local_timer_stop"},
     }
     constants = {
         "acpi.c": b"RSD PTR \0XSDT\0RSDT\0",
         "hpet.c": b"HPET\0",
         "madt.c": b"APIC\0",
         "ps2_keyboard_protocol.c": bytes.fromhex("e1 1d 45 e1 9d c5"),
+        "log.c": b"0123456789abcdef\0\n\0" b"0x\0\n\0\n\0\n[PANIC] \0\n\0",
+        "console.c": b"\b \b\0^C\0\n\0",
+        "clock.c": (b"CPU clock survey timeout\0HPET\0calibrated TSC\0unavailable\0invalid frequency\0"
+                    b"unmeasured\0within tolerance\0mismatch\0unknown\0"),
     }
     result = {}
     for source, (_, key, _) in KERNEL_C.items():
@@ -618,10 +686,16 @@ def kernel_c_objects(files: dict[str, bytes]) -> dict[str, bytes]:
         exports, imports, private = expected[source]
         variables = globals_by_unit.get(source, {})
         strings = constants.get(source, b"")
-        offsets = {0, 9, 14} if source == "acpi.c" else {0} if strings else set()
-        calls = {(4, n) for n in imports | private | local_export_calls.get(source, set())}
+        offsets = {0} if strings else set()
+        offsets.update(i + 1 for i, byte in enumerate(strings[:-1]) if not byte)
+        callees = imports | private | local_export_calls.get(source, set())
+        if source == "tsc.c":
+            # cpuid.h also defines this unused static inline function.
+            callees.remove(b"x86_physical_bits")
+        calls = {(4, n) for n in callees}
+        expected_bss = 12400 if source == "console.c" else max(variables.values(), default=-8) + 8
         data = {(2, n) for n in variables}
-        if (not code or literals != strings or bss != (max(variables.values(), default=-8) + 8) or tls_size or
+        if (not code or literals != strings or bss != expected_bss or tls_size or
                 symbols[:2] != [(b"", 0, 0, 0), (b"", 3, 2, 0)] or
                 len(symbols) != 2 + len(exports) + len(imports) + len(private) + len(variables) or
                 any(off >= len(code) for _, _, sec, off in symbols if sec == 1) or

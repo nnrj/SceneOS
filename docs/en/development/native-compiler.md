@@ -148,8 +148,8 @@ for this build. With all listed output paths free, run
 and leaves `/data/kernel.elf` on disk. Boot files stay untouched. A failed
 command stops the script and leaves earlier successful objects in place.
 
-The script assembles seven objects, compiles 16 original C sources and runs
-`cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 35 ordered
+The script assembles seven objects, compiles 21 original C sources and runs
+`cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 40 ordered
 input paths with `cat /share/sdk/kernel.rsp`. The linker accepts a mix of direct
 paths and lists under the [input limits](../api/runtime-linking.md).
 To try the C steps individually on an empty disk, use these commands.
@@ -172,12 +172,17 @@ cc -c /share/sdk/src/kernel/ps2_mouse.c /data/ps2mse.o -ffreestanding
 cc -c /share/sdk/src/kernel/ps2_mouse_protocol.c /data/ps2ptr.o -ffreestanding
 cc -c /share/sdk/src/kernel/timer.c /data/pit.o -ffreestanding
 cc -c /share/sdk/src/kernel/serial.c /data/serial.o -ffreestanding
+cc -c /share/sdk/src/kernel/log.c /data/log.o -ffreestanding
+cc -c /share/sdk/src/kernel/console.c /data/console.o -ffreestanding
+cc -c /share/sdk/src/kernel/tsc.c /data/tsc.o -ffreestanding
+cc -c /share/sdk/src/kernel/clock.c /data/clock.o -ffreestanding
+cc -c /share/sdk/src/kernel/local_timer.c /data/lapic.o -ffreestanding
 ```
 
 This mode skips implicit user headers. Angle brackets first search
 `/share/sdk/kernel/include/` and then the public SDK. The script uses the
 original `scene/boot.h`, `scene/memory.h`, `scene/utf8.h`, `scene/framebuffer.h`,
-`scene/physical.h`, `scene/paging.h`, `scene/irq.h` and `scene/arch.h`.
+`scene/physical.h`, `scene/paging.h`, `scene/irq.h`, `scene/arch.h` and `scene/clock.h`.
 `irqcore.o` contains the C registry and `irq.o` the interrupt entry assembly.
 Quoted private headers such as `"acpi.h"` and `"apic.h"` follow the same
 relative path rules in both modes. The host packs the remaining adjacent
@@ -239,13 +244,17 @@ and absent from a default boot.
   members start at zero. A flexible array must follow other fields at the
   end of a record. Its elements do not contribute to the record size.
   Member `_Alignas` accepts up to 16 bytes. TLS alignment remains limited to eight.
-- Local arrays can infer their length from a braced initializer. Block-scope
-  `static const` byte arrays occupy read-only storage. Anonymous enums and
-  `static inline` functions are supported. Inlining is optional.
+- Local arrays infer lengths from braced initializers. Block-scope
+  `static const` byte arrays accept lists or strings and occupy read-only storage.
+  The compiler accepts anonymous structures and enums, comma-separated
+  declarations and `static inline` functions.
 - Freestanding code accepts `__asm__ volatile` for `pause`, `inb %1, %0` and
   `outb %0, %1`. The accumulator constraints are `a` and `=a`. The `Nd`
-  port operand uses DX. A `memory` clobber is supported. Other templates
-  and constraints fail compilation.
+  port operand uses DX. It also supports the kernel's
+  [cpuid](../../../kernel/src/arch/x86_64/cpuid.h) and fenced
+  [rdtsc](../../../kernel/src/arch/x86_64/tsc.c) templates, and
+  [integer atomics](../api/runtime-linking.md). Other templates and
+  constraints fail compilation.
 - Braced `switch` statements support top-level labels in the body, fallthrough,
   nesting, `break` and `continue` into an enclosing loop. Case constants use
   the array bound expression subset and may have a leading minus sign.
@@ -330,10 +339,13 @@ registration rollback, indirect dispatch, detach and state restoration.
 Link keyboard state and both protocol objects with a Clang-built
 [peer](../../../user/compiler/tests/devices.c). Check structure returns in
 both directions, Pause, repeated keys, LED retry, mouse negotiation,
-overflow rejection and horizontal scroll. Verify 48 compiler diagnostics
-and eight list failures. Inspect symbols and relocations in all 16 C objects,
-firmware signatures, Pause bytes and private zero-filled data. Subsequent boots require a stable HPET
-clock, PCI ECAM, MADT discovery, IRQ registration and all requested CPUs online.
+overflow rejection and horizontal scroll. Link the kernel's `tsc.o` into the
+[timing test](../../../user/compiler/tests/timing.c). Check CPUID, counter reads,
+32/64-bit atomics, compare failure writeback, clock corrections, saturation
+and local timer rounding. Verify 58 compiler diagnostics and eight list failures.
+Inspect symbols and relocations in all 21 C objects, firmware signatures, read-only
+constants and zero-filled data. Later boots check monotonic progress,
+PCI ECAM, MADT discovery, IRQ registration and all requested CPUs online.
 For a second link mix multiple lists and direct paths, adding empty objects up
 to 128 inputs. Account for alignment padding even for empty sections.
 For each complete input sequence use
@@ -349,8 +361,10 @@ directories and 126-byte paths. `/data/full.cpi` must match that boot's
 archive exactly. The default runtime list omits optional kernel build inputs
 and test data from `/data/boot.cpi`. This runtime archive
 must match the independently generated host reference byte for byte.
-Boots three through five reuse the guest's `bin/scene-kernel-native.elf` and
-`bin/initramfs-native.cpio`. Test COM1 IRQ4 input, pipes and shell respawn.
-Then exercise windows, Terminal, pinyin and Chinese FAT32 paths with PS/2
-and USB keyboards and pointers separately. The remaining 56 kernel C
-objects, some programs and the outer boot media still require host tools.
+Boots three through six reuse the guest's `bin/scene-kernel-native.elf` and
+`bin/initramfs-native.cpio`. Remove the Q35 HPET and check the TSC frequency
+against the PIT measurement. Restore HPET and check for a stable clock.
+Both boots test COM1 IRQ4 input, pipes and shell respawn. Then exercise
+windows, Terminal, pinyin and Chinese FAT32 paths with PS/2 and USB input
+separately. The remaining 51 kernel C objects, some programs and the outer
+boot media still require host tools.

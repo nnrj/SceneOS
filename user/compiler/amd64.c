@@ -218,14 +218,14 @@ long base_type(void) {
             need(')');
             need(')');
         }
-        long id = name_token();
-        if (tag_type[id] && !aggregate(tag_type[id])) diagnostic("conflicting tag");
-        if (!tag_type[id]) {
-            if (record_count >= 240) diagnostic("too many struct types");
-            tag_type[id] = 16 + record_count;
-            record_count = record_count + 1;
-        }
+        long id = tok == '{' ? 0 : name_token();
         t = tag_type[id];
+        if (t && !aggregate(t)) diagnostic("conflicting tag");
+        if (!t) {
+            if (record_count >= 240) diagnostic("too many struct types");
+            t = 16 + record_count++;
+            if (id) tag_type[id] = t;
+        }
         if (tok == '{') layout_struct(t, packed);
         else if (packed) diagnostic("packed attribute requires definition");
     } else diagnostic("type expected");

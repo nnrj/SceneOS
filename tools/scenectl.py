@@ -635,7 +635,7 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
             programs.update(cases)
             programs.update(toolchain_check.archive_lists())
             programs.update(toolchain_check.devices_test(build_directory, find_tool("clang")))
-            for test in ("spans.c", "routes.c"):
+            for test in ("spans.c", "routes.c", "timing.c"):
                 programs[f"share/sdk/src/kernel/{test}"] = (ROOT / "user/compiler/tests" / test).read_bytes()
             toolchain_check.fill_archive(programs)
     archive = initramfs_bytes(programs)
@@ -994,9 +994,12 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     serial_log = build_directory / "serial.log"
     capture = build_directory / "audio-test.wav"
     serial_log.unlink(missing_ok=True)
+    machine = "q35,i8042=off" if arguments.headless or arguments.usb else "q35"
+    if getattr(arguments, "no_hpet", False):
+        machine += ",hpet=off"
     command = [
         emulator,
-        "-machine", "q35,i8042=off" if arguments.headless or arguments.usb else "q35",
+        "-machine", machine,
         *gpu_options(arguments.virtio_gpu and (not arguments.headless or arguments.gpu_fallback == "memory"),
                      arguments.gpu_fallback, arguments.virgl),
         *usb_options(arguments.usb),
@@ -1215,15 +1218,22 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         raise SceneCtlError("QEMU did not create a serial log")
     output = serial_log.read_text(encoding="utf-8", errors="replace")
     clock_source = (
-        "calibrated TSC" if arguments.tsc_clock else "HPET"
+        "calibrated TSC" if arguments.tsc_clock or getattr(arguments, "no_hpet", False) else "HPET"
     )
     if hasattr(arguments, "guest_kernel"):
-        if ("Clock source: HPET\n" not in output or "Clock source stable: yes\n" not in output or
+        if (f"Clock source: {clock_source}\n" not in output or
+                (clock_source == "HPET" and "Clock source stable: yes\n" not in output) or
+                not re.search(r"Monotonic clock advance ns: [1-9]\d*\n", output) or
                 "PCI ECAM windows: 1\n" not in output or "Interrupt controller: Local APIC + IOAPIC\n" not in output or
                 "MADT IOAPICs: 1\n" not in output or "IRQ registration lifecycle: verified\n" not in output or
                 f"Online CPUs: {arguments.cpus}\n" not in output):
-            raise SceneCtlError("guest-built ACPI, MADT, IRQ and HPET failed to initialize the QEMU platform")
-        print("Guest-compiled ACPI, MADT, IRQ and HPET served PCI ECAM, APIC and the system clock")
+            raise SceneCtlError(f"guest-built platform failed to initialize APIC, PCI ECAM or {clock_source}")
+        if clock_source == "calibrated TSC":
+            measured = re.search(r"TSC measured frequency Hz: (\d+)\n", output)
+            if (not measured or not 1_000_000 <= int(measured[1]) <= 10_000_000_000 or
+                    f"Clock source frequency Hz: {measured[1]}\n" not in output):
+                raise SceneCtlError("guest clock did not use the calibrated TSC frequency without HPET")
+        print(f"Guest-compiled ACPI, MADT, IRQ and timing served PCI ECAM, APIC and {clock_source}")
     interrupt_controller = "8259A PIC" if arguments.pic else "Local APIC + IOAPIC"
     if arguments.exception:
         expected = (
@@ -2006,11 +2016,15 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         shutil.copy2(serial_log, build_directory / "toolchain-second-boot.log")
         # Reuse the exact same guest outputs with fresh disks. The USB boot
         # disables i8042, so it cannot cover the PS/2 or COM1 receive paths.
-        for label, flags in (("serial", ["--console"]), ("ps2", ["--desktop"]), ("usb", ["--desktop", "--usb"])):
+        # Remove the HPET device on the first boot to test runtime fallback
+        # without recompiling the guest kernel with a different configuration.
+        for label, flags in (("tsc", ["--console"]), ("serial", ["--console"]),
+                             ("ps2", ["--desktop"]), ("usb", ["--desktop", "--usb"])):
             native = parser().parse_args(["smoke", "--preset", arguments.preset, *flags,
                                           "--cpus", str(arguments.cpus), "--timeout", str(arguments.timeout)])
             native.disk = arguments.disk
             native.lapic_scheduler = arguments.lapic_scheduler
+            native.no_hpet = label == "tsc"
             native.rebuilt = programs
             native.kernel_asm = units
             native.relinker = linker
@@ -2019,7 +2033,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             native.guest_archive = after["BOOT.CPI"]
             command_smoke(native)
             shutil.copy2(serial_log, build_directory / f"toolchain-{label}-boot.log")
-        print("Guest-linked kernel and guest newc archive passed COM1, PS/2 and USB interaction")
+        print("Guest-linked kernel and guest newc archive passed TSC/HPET, COM1, PS/2 and USB interaction")
         return
     if arguments.packages or arguments.files or arguments.settings:
         if arguments.packages:

@@ -371,12 +371,14 @@ Dev 使用无日志旧盘，Release 使用带日志新盘。只在首轮核验�
 运行机内生成的 Shell 和编译器，从原始目录重建静态编译器、Shell、`mkinit` 及 7 个汇编目标。
 脚本还编译原版 `ranges.c`、`memory.c`、`utf8.c`、`framebuffer.c`、
 `acpi.c`、`hpet.c`、`madt.c`、`irq.c`、按键状态、PS/2 控制器与两种协议及驱动、
-串口和 PIT，共 16 份。按 `/share/sdk/kernel.rsp` 链接内核，核对 128 项边界。
-同一批目标用于内存、UTF-8、画面、ACPI 和输入测试。与 Clang 双向检查结构返回，再生成启动归档。
+串口、PIT、日志、控制台、TSC、单调时钟和本地定时器，共 21 份。
+按 `/share/sdk/kernel.rsp` 链接内核，核对 128 项边界。同一批目标用于内存、UTF-8、
+画面、ACPI、输入和计时测试。与 Clang 双向检查结构返回，检查原子操作后生成启动归档。
 串口保存在 `toolchain-second-boot.log`，盘保存在 `toolchain-second-boot.raw`。
-第三至五轮用同一份 `bin/scene-kernel-native.elf` 和 `bin/initramfs-native.cpio`，
-检查 HPET、APIC、PCI ECAM、中断注册和上线 CPU 数，依次验收 COM1、PS/2 桌面和 USB 桌面。
-对应日志为 `toolchain-serial-boot.log`、`toolchain-ps2-boot.log`、`toolchain-usb-boot.log`，
+第三至六轮用同一份 `bin/scene-kernel-native.elf` 和 `bin/initramfs-native.cpio`，
+检查 APIC、PCI ECAM、中断注册、单调时钟推进和上线 CPU 数。先移除 HPET 核对 TSC 回退，
+再恢复 HPET，两次都验收 COM1，最后依次验收 PS/2 桌面和 USB 桌面。
+对应日志为 `toolchain-tsc-boot.log`、`toolchain-serial-boot.log`、`toolchain-ps2-boot.log`、`toolchain-usb-boot.log`，
 `serial.log` 是最后一次启动的串口。手动体验可用
 `python tools/scenectl.py run --kernel-sdk`，再在终端执行 `sh -e < /share/sdk/kernel.sh`
 和 [`mkinit /data/boot.cpi`](user-programs.md)，预先确保输出路径空闲。

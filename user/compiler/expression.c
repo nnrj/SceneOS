@@ -61,6 +61,77 @@ void assign_value(long to, long from) {
 
 void initialize_record(long t, long offset);
 
+/* Aligned 32/64-bit integers in ordinary cacheable RAM. Code is emitted
+ * in evaluation order. On AMD64 an ordinary load acquires and an ordinary
+ * store releases. Sequentially consistent stores use locked exchange. */
+long atomic_order(void) {
+    if (tok != 256 || number_value < 0 || number_value > 5) diagnostic("invalid memory order");
+    long order = number_value;
+    advance();
+    return order;
+}
+
+long atomic_builtin(long operation) {
+    long ptr = operand(expression(1));
+    long t = ptr - 256;
+    if (t != 2 && t != 3 && t != 6 && t != 7) diagnostic("expected 32-bit or 64-bit atomic pointer");
+    need(',');
+    if (operation == 1) {
+        long order = atomic_order();
+        if (order == 3 || order == 4) diagnostic("invalid load order");
+        need(')');
+        return value(-t);
+    }
+    push_value();
+    if (operation == 3) {
+        if (operand(expression(1)) != ptr) diagnostic("atomic expected type mismatch");
+        push_value();
+        need(',');
+    }
+    if (operand(expression(1)) >= 256) diagnostic("expected atomic integer");
+    narrow(t);
+    need(',');
+    long bytes = width(t);
+    if (operation == 2) {
+        long order = atomic_order();
+        if (order != 0 && order != 3 && order != 5) diagnostic("invalid store order");
+        need(')');
+        if (order == 5) {
+            emit(0x59); /* pop rcx */
+            --stacked;
+            if (bytes == 8) emit(0x48);
+            pair(0x87, 1); /* xchg [rcx], eax/rax */
+        } else store_at(t);
+        return 4;
+    }
+
+    /* A strong operation is valid for both forms. Evaluate weak for
+     * side effects and preserve the desired value across that expression. */
+    push_value();
+    operand(expression(1));
+    need(',');
+    long success = atomic_order();
+    need(',');
+    long failure = atomic_order();
+    if (failure == 3 || failure == 4 || failure > success || (success == 3 && failure))
+        diagnostic("invalid compare failure order");
+    need(')');
+    pair(0x5a, 0x59); /* pop rdx, pop rcx */
+    emit(0x5f);       /* pop rdi */
+    stacked -= 3;
+    if (bytes == 8) emit(0x48);
+    pair(0x8b, 1); /* mov eax/rax, [rcx] */
+    emit(0xf0);
+    if (bytes == 8) emit(0x48);
+    pair(0x0f, 0xb1);
+    emit(0x17); /* lock cmpxchg [rdi], edx/rdx */
+    pair(0x74, bytes == 8 ? 3 : 2);
+    if (bytes == 8) emit(0x48);
+    pair(0x89, 1); /* failure writes the observed value back to expected */
+    compare_result(0x94); /* mov did not change ZF */
+    return 10;
+}
+
 long primary(void) {
     array_bytes = 0;
     if (tok == 256) {
@@ -106,6 +177,15 @@ long primary(void) {
     long id = name_token();
     long i = lookup(id);
     if (!i && global_type[id] <= 0 && take('(')) {
+        long operation = 0;
+        if (!strcmp(spelling[id], "__atomic_load_n")) operation = 1;
+        if (!strcmp(spelling[id], "__atomic_store_n")) operation = 2;
+        if (!strcmp(spelling[id], "__atomic_compare_exchange_n")) operation = 3;
+        if (operation) {
+            long atomic_type = atomic_builtin(operation);
+            array_bytes = 0;
+            return atomic_type;
+        }
         if (!strcmp(spelling[id], "__builtin_trap")) {
             need(')');
             pair(0x0f, 0x0b);

@@ -148,6 +148,10 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
               "/data/ps2key.o /data/ps2ptr.o\r", "Compiled native package")
         check("pkg install /data/devices.spk\r", "devices 1")
         check("pkg run devices\r", "Clang return ABI, key state, PS/2 keyboard and pointer verified")
+        check("cc -c /share/sdk/src/kernel/timing.c /data/timing.o -ffreestanding\r", "Compiled relocatable ELF")
+        check("cc -o /data/timing.spk timing 1 /data/timing.o /data/tsc.o\r", "Compiled native package")
+        check("pkg install /data/timing.spk\r", "timing 1")
+        check("pkg run timing\r", "CPUID, TSC, clock arithmetic and 32/64-bit atomics verified")
 
         def reject(line: str, reason: str, location: str = "") -> None:
             send((line + "\r").encode())
@@ -204,12 +208,22 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
             ('void f(void){__asm__ volatile ("pause" : : : "cc");}', "unsupported asm clobber"),
             ('void f(int x){__asm__ volatile ("inb %1, %0" : "=a"(x) : "Nd"(12));}', "expected byte output"),
             ('void f(void){__asm__ volatile ("outb %0, %1" : : "a"(1), "r"(2));}', "expected port constraint"),
+            ('void f(void){static const char s[2]="abc";}', "string initializer too long"),
+            ('void f(int x){__asm__ volatile ("cpuid" : "=b"(x));}', "expected 32-bit output constraint"),
+            ('void f(long x){__asm__ volatile ("lfence; rdtsc; lfence" : "=a"(x));}', "expected 32-bit output"),
+            ('void f(char *p){__atomic_load_n(p,0);}', "expected 32-bit or 64-bit atomic pointer"),
+            ('void f(long *p){__atomic_load_n(p,3);}', "invalid load order"),
+            ('void f(int *p){__atomic_store_n(p,1,2);}', "invalid store order"),
+            ('void f(int *p){__atomic_load_n(p,6);}', "invalid memory order"),
+            ('void f(int *p,long *q){__atomic_compare_exchange_n(p,q,1,0,0,0);}', "atomic expected type mismatch"),
+            ('void f(int *p){__atomic_compare_exchange_n(p,p,1,0,0,2);}', "invalid compare failure order"),
+            ('void f(int *p){__atomic_compare_exchange_n(p,p,1,0,3,1);}', "invalid compare failure order"),
             ('#elif defined(A)', "unmatched conditional"),
         )
         for source, reason in invalid:
             check(f"echo '{source}' > /data/reject.c\r", "")
             reject("cc -c /data/reject.c /data/bad.elf -ffreestanding", reason)
-        print(f"Checked boot, ACPI, interrupts, input and {len(invalid)} freestanding diagnostics")
+        print(f"Checked boot, ACPI, interrupts, input, timing and {len(invalid)} freestanding diagnostics")
         check("cc /share/demo/entry.c /data/demo.spk demo 1\r", "Compiled native package")
         check("pkg install /data/demo.spk\r", "demo 1")
         check("pkg run demo\r", "nested source verified")

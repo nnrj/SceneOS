@@ -1620,6 +1620,21 @@ python tools/scenectl.py smoke --mouse --timeout 10
 - 后续接续日志、串口编辑、时间戳和本地定时器等内核单元。保持 Clang 双向校验，
   不将用户进程协议测试代替实际设备启动。内核仍有宿主依赖，完整自举未完成。
 
+## 2026-12-30 日志、串口控制台与时钟自举
+
+- 机内从原始目录编译 log、console、tsc、clock 和 local_timer。普通内核已有
+  21/72 个 C 目标和全部 7 个汇编目标由机内生成，清单 40 项，余下 51 个 C 目标由宿主提供。
+- 支持匿名结构、局部静态常量字符串数组、逗号分隔声明、CPUID、带前后 LFENCE 的 RDTSC
+  和 32/64 位原子读写与比较交换。timing.c 在用户进程链接同一份 tsc.o，覆盖比较失败回写、
+  时间校正、频率容差和本地定时器舍入。58 组错误输入均被拒绝。
+- `build/verify/vgl-20261230/clock-seed1.log`、`clock-dev1.log`、`clock-rel1.log`
+  通过。初代与两套自举的 21 个 C 目标逐字节一致。Dev virtio-blk 和双核 Release LAPIC AHCI
+  各运行 6 次。后 4 次使用同一份机内内核及归档。第三次直接关闭 Q35 HPET，核对 TSC
+  实测频率、单调时钟和 COM1，保留 toolchain-tsc-boot.log。再恢复 HPET，验收 COM1、PS/2
+  和 USB。QEMU 报 TSC 非 invariant，未验证真机变频。
+- `build/verify/memory-20261229/nativetime/` 的 8 项独立回归通过，包括四核 TSC 和本地调度。
+  Linux CI 未运行。下一批接续内存锁、slab 和定时队列，保留宿主依赖项的准确计数。
+
 ## 建议下一步
 
 交互目标已达到。M1 初版完成，保留 M2 及以后未完项，并发审计随新模块持续更新。

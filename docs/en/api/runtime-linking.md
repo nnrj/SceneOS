@@ -127,6 +127,16 @@ in RDI, shifting the explicit arguments. RAX returns the same address.
 two-register results, an unaligned record and a 24-byte result. Structure
 parameters still require an explicit pointer.
 
+[Atomic operations](../../../user/compiler/expression.c) take pointers to naturally
+aligned 32-bit or 64-bit integers. `__atomic_load_n`, `__atomic_store_n` and
+`__atomic_compare_exchange_n` require constant memory orders. AMD64 uses
+width-matched loads and stores, `xchg` for sequentially consistent stores and
+`lock cmpxchg` for both weak and strong requests. Failure writes the observed
+value to the caller's expected operand. The failure order cannot exceed the
+success order or include release semantics. No external atomic runtime is needed.
+The `cpuid` template preserves RBX and writes four 32-bit results. The timer
+template executes `lfence` on either side of `rdtsc`.
+
 The separate [static kernel linker](../../../user/compiler/kernel.c) accepts
 up to 13 arguments after `cc -kernel OUTPUT`. Each is a file or an `@LIST`
 expanded in place. The total limit is 128 objects including System V `ar` members.

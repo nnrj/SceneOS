@@ -194,6 +194,7 @@ void include_file(long p, long end) {
             target_macro("UINT32_MAX", "4294967295U");
             target_macro("UINT16_MAX", "65535");
             target_macro("UINT8_MAX", "255");
+            target_macro("INT64_MAX", "9223372036854775807L");
             stdint_seen = 1;
         }
         return;
@@ -339,6 +340,12 @@ void preprocess(char *path, long header) {
 void input(char *path, long revision) {
     revision_id = revision;
     enabled = 1;
+    target_macro("__ATOMIC_RELAXED", "0");
+    target_macro("__ATOMIC_CONSUME", "1");
+    target_macro("__ATOMIC_ACQUIRE", "2");
+    target_macro("__ATOMIC_RELEASE", "3");
+    target_macro("__ATOMIC_ACQ_REL", "4");
+    target_macro("__ATOMIC_SEQ_CST", "5");
     if (!freestanding) {
         preprocess("/share/sdk/include/scene.h", 1);
         preprocess("/share/sdk/include/string.h", 1);

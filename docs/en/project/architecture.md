@@ -199,6 +199,10 @@ builds the memory operations, UTF-8 codec,
 boot graphics, ACPI lookup, HPET access, MADT routing and the IRQ registry.
 Guest-built PIT, COM1 and PS/2 controller and input drivers use the same IRQ
 registry. The PS/2 driver and the Clang-built USB driver share guest-built key state.
+Guest-built logging and console code handle output. The clock prefers HPET and
+falls back to PIT-calibrated TSC. It exchanges per-CPU samples with atomic
+loads and stores, then enforces a global monotonic floor with compare-and-swap.
+The local timer uses the same clock interface.
 The [kernel linker](../../../user/compiler/kernel.c) reads an
 ordered list of these objects, guest assembly and the remaining host objects.
 It groups input snapshots in shared allocations and uses the same bytes in both
