@@ -151,7 +151,7 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
         check("cc -c /share/sdk/src/kernel/timing.c /data/timing.o -ffreestanding\r", "Compiled relocatable ELF")
         check("cc -o /data/timing.spk timing 1 /data/timing.o /data/tsc.o\r", "Compiled native package")
         check("pkg install /data/timing.spk\r", "timing 1")
-        check("pkg run timing\r", "CPUID, TSC, clock arithmetic and 32/64-bit atomics verified")
+        check("pkg run timing\r", "CPUID, TSC, clock arithmetic, bit scans and 32/64-bit atomics verified")
 
         def reject(line: str, reason: str, location: str = "") -> None:
             send((line + "\r").encode())
@@ -218,10 +218,19 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
             ('void f(int *p,long *q){__atomic_compare_exchange_n(p,q,1,0,0,0);}', "atomic expected type mismatch"),
             ('void f(int *p){__atomic_compare_exchange_n(p,p,1,0,0,2);}', "invalid compare failure order"),
             ('void f(int *p){__atomic_compare_exchange_n(p,p,1,0,3,1);}', "invalid compare failure order"),
+            ('void f(int *p){__atomic_fetch_add(p,1,8);}', "invalid memory order"),
+            ('void f(int *p){__builtin_ctzll(p);}', "expected integer for bit scan"),
+            ('_Static_assert(4 > 2 && 1 == 2,"no");', "static assertion failed"),
+            ('_Static_assert(_Alignof(struct incomplete) == 8,"no");', "incomplete type"),
+            ('#define BAD(x,y) x', "expected one macro parameter"),
+            ('#include <scene/slab.h>\nint x=SCENE_SLAB_CACHE();', "missing macro argument"),
+            ('#include <scene/slab.h>\nint x=SCENE_SLAB_CACHE(int,int);', "extra macro argument"),
+            ('#include <scene/slab.h>\nint x=SCENE_SLAB_CACHE(int;', "unterminated macro argument"),
             ('#elif defined(A)', "unmatched conditional"),
         )
         for source, reason in invalid:
-            check(f"echo '{source}' > /data/reject.c\r", "")
+            for i, line in enumerate(source.splitlines()):
+                check(f"echo '{line}' {'>>' if i else '>'} /data/reject.c\r", "")
             reject("cc -c /data/reject.c /data/bad.elf -ffreestanding", reason)
         print(f"Checked boot, ACPI, interrupts, input, timing and {len(invalid)} freestanding diagnostics")
         check("cc /share/demo/entry.c /data/demo.spk demo 1\r", "Compiled native package")

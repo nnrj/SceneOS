@@ -192,7 +192,12 @@ long base_type(void) {
         advance();
     } else if (keyword("char") || keyword("int8_t")) t = 1;
     else if (keyword("int") || keyword("int32_t")) t = 2;
-    else if (keyword("long") || keyword("int64_t")) t = 3;
+    else if (keyword("int64_t")) t = 3;
+    else if (keyword("long")) {
+        keyword("long");
+        keyword("int");
+        t = 3;
+    }
     else if (keyword("void")) t = 4;
     else if (keyword("uint8_t")) t = 5;
     else if (keyword("uint32_t")) t = 6;
@@ -204,7 +209,11 @@ long base_type(void) {
     else if (keyword("unsigned")) {
         if (keyword("char")) t = 5;
         else if (keyword("short")) t = 9;
-        else if (keyword("long")) t = 7;
+        else if (keyword("long")) {
+            keyword("long");
+            keyword("int");
+            t = 7;
+        }
         else {
             keyword("int");
             t = 6;

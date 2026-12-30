@@ -148,8 +148,8 @@ for this build. With all listed output paths free, run
 and leaves `/data/kernel.elf` on disk. Boot files stay untouched. A failed
 command stops the script and leaves earlier successful objects in place.
 
-The script assembles seven objects, compiles 21 original C sources and runs
-`cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 40 ordered
+The script assembles seven objects, compiles 24 original C sources and runs
+`cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 45 ordered
 input paths with `cat /share/sdk/kernel.rsp`. The linker accepts a mix of direct
 paths and lists under the [input limits](../api/runtime-linking.md).
 To try the C steps individually on an empty disk, use these commands.
@@ -177,6 +177,9 @@ cc -c /share/sdk/src/kernel/console.c /data/console.o -ffreestanding
 cc -c /share/sdk/src/kernel/tsc.c /data/tsc.o -ffreestanding
 cc -c /share/sdk/src/kernel/clock.c /data/clock.o -ffreestanding
 cc -c /share/sdk/src/kernel/local_timer.c /data/lapic.o -ffreestanding
+cc -c /share/sdk/src/kernel/timer_queue.c /data/timers.o -ffreestanding
+cc -c /share/sdk/src/kernel/guard.c /data/guard.o -ffreestanding
+cc -c /share/sdk/src/kernel/slab.c /data/slab.o -ffreestanding
 ```
 
 This mode skips implicit user headers. Angle brackets first search
@@ -211,8 +214,11 @@ and absent from a default boot.
   `#ifdef`, `#ifndef`, `#if defined(NAME)`, `#if !defined(NAME)`, `#elif defined(NAME)`, `#else` and `#endif` work. Fixed-width integers, `uintptr_t`
   and `size_t` are built in. C diagnostics use `cc path:line  reason`.
   User links report malformed objects by path and whole-program errors as `cc link`.
-  Each file may occupy up to 128 KiB. Combined raw input including headers
-  must be under 256 KiB and expanded source may occupy at most 256 KiB.
+  Each file may occupy up to 128 KiB. Raw input, including headers and predefined
+  macro values, must stay under 256 KiB. Expanded source may occupy up to 256 KiB.
+- Single-parameter macros support single-line calls, nested parentheses and argument
+  forwarding, including `SCENE_SLAB_CACHE(struct item)`. Arguments must be free of
+  comments. Multiple parameters, stringification and token pasting are unsupported.
 - `#include "sub/local.h"` resolves relative to the file containing the directive.
   Returning from an include restores the outer directory. Paths permit letters,
   digits, underscores, dots and forward slashes in up to 96 bytes. Absolute
@@ -232,8 +238,10 @@ and absent from a default boot.
   prefix and postfix updates, compound assignments including `<<=` and `>>=`, short-circuit and conditional
   expressions are supported. Control flow includes `if/else`, `while`, `do/while`,
   `for`, `break`, `continue` and `return`. Named structures, nested members,
-  anonymous unions and the SDK assertion form
-  `_Static_assert(sizeof(type) == constant, "message")` are available.
+  anonymous unions, `long long`, `_Alignof(type)` and
+  `_Static_assert(constant expression, "message")` are available. Assertions
+  use the array bound evaluator with comparisons and logical operations.
+  Both operands of a logical operator must be within range.
 - File-scope `typedef` and function pointers support indirect calls through
   parameters, variables and record fields. Declare prototypes before use.
   Direct and indirect calls take up to six scalar arguments. A
@@ -342,8 +350,9 @@ both directions, Pause, repeated keys, LED retry, mouse negotiation,
 overflow rejection and horizontal scroll. Link the kernel's `tsc.o` into the
 [timing test](../../../user/compiler/tests/timing.c). Check CPUID, counter reads,
 32/64-bit atomics, compare failure writeback, clock corrections, saturation
-and local timer rounding. Verify 58 compiler diagnostics and eight list failures.
-Inspect symbols and relocations in all 21 C objects, firmware signatures, read-only
+and local timer rounding. Exercise atomic fetch-add wraparound and bit scans at
+all 64 positions. Verify 66 compiler diagnostics and eight list failures.
+Inspect symbols and relocations in all 24 C objects, firmware signatures, read-only
 constants and zero-filled data. Later boots check monotonic progress,
 PCI ECAM, MADT discovery, IRQ registration and all requested CPUs online.
 For a second link mix multiple lists and direct paths, adding empty objects up
@@ -361,10 +370,14 @@ directories and 126-byte paths. `/data/full.cpi` must match that boot's
 archive exactly. The default runtime list omits optional kernel build inputs
 and test data from `/data/boot.cpi`. This runtime archive
 must match the independently generated host reference byte for byte.
-Boots three through six reuse the guest's `bin/scene-kernel-native.elf` and
+For boots three through five, LLD links the same guest C and assembly objects
+with the original kernel tests. Keep test files with the same basenames as
+production sources. Check slab reclamation, timer growth and cancellation,
+then concurrent allocation and preemption with at least four CPUs.
+Boots six through nine reuse the guest's `bin/scene-kernel-native.elf` and
 `bin/initramfs-native.cpio`. Remove the Q35 HPET and check the TSC frequency
 against the PIT measurement. Restore HPET and check for a stable clock.
 Both boots test COM1 IRQ4 input, pipes and shell respawn. Then exercise
 windows, Terminal, pinyin and Chinese FAT32 paths with PS/2 and USB input
-separately. The remaining 51 kernel C objects, some programs and the outer
+separately. The remaining 48 kernel C objects, some programs and the outer
 boot media still require host tools.

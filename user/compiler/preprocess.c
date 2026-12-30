@@ -8,6 +8,7 @@ long revision_id;
 long definition[4096];
 long replacement_end[4096];
 long expanding[4096];
+long parameter_name[4096];
 long from_header;
 long conditional_stack[32];
 long conditional_depth;
@@ -61,8 +62,39 @@ long integer_macro(long p, long end, long bits) {
     return p + 1;
 }
 
+/* A single-argument macro may pass its parameter to another macro.
+ * Keep the original argument span and the binding at the call site.
+ * Only occurrences in the replacement list bind to the parameter. */
+long binding_macro[25];
+long binding_start[25];
+long binding_end[25];
+long binding_parent[25];
+
+long argument_end(long p, long end) {
+    long level = 0;
+    long quote = 0;
+    if (p == end || raw[p] == ')') diagnostic("missing macro argument");
+    while (p < end) {
+        long c = raw[p];
+        if (quote) {
+            if (c == '\\') ++p;
+            else if (c == quote) quote = 0;
+        } else if (c == '\'' || c == '"') quote = c;
+        else if (c == '(') ++level;
+        else if (c == ')') {
+            if (!level) return p;
+            --level;
+        } else if (c == ',' && !level) diagnostic("extra macro argument");
+        else if (c == '/' && p + 1 < end && (raw[p + 1] == '*' || raw[p + 1] == '/'))
+            diagnostic("comment in macro argument");
+        ++p;
+    }
+    diagnostic("unterminated macro argument");
+    return end;
+}
+
 long comment;
-void expand(long p, long end, long depth_) {
+void expand(long p, long end, long depth_, long binding) {
     if (depth_ > 24) diagnostic("macro expansion limit");
     while (p < end) {
         char c = raw[p];
@@ -97,12 +129,30 @@ void expand(long p, long end, long depth_) {
             while (p < end && (letter(raw[p]) || digit(raw[p]))) p = p + 1;
             long id = 0;
             if (letter(c)) id = intern(raw + a, p - a);
-            if (definition[id] < 0) p = integer_macro(p, end, -definition[id]);
-            else if (definition[id]) {
+            long call = blanks(p, end);
+            if (binding && id == parameter_name[binding_macro[binding]]) {
+                long outer = binding_macro[binding];
+                expanding[outer] = 0;
+                append_source(' ');
+                expand(binding_start[binding], binding_end[binding], depth_ + 1, binding_parent[binding]);
+                append_source(' ');
+                expanding[outer] = 1;
+            } else if (definition[id] < 0) p = integer_macro(p, end, -definition[id]);
+            else if (definition[id] && (!parameter_name[id] || (call < end && raw[call] == '('))) {
                 if (expanding[id]) diagnostic("recursive macro");
+                long nested = 0;
+                if (parameter_name[id]) {
+                    if (depth_ >= 24) diagnostic("macro expansion limit");
+                    nested = depth_ + 1;
+                    binding_macro[nested] = id;
+                    binding_parent[nested] = binding;
+                    binding_start[nested] = blanks(call + 1, end);
+                    binding_end[nested] = argument_end(binding_start[nested], end);
+                    p = binding_end[nested] + 1;
+                }
                 expanding[id] = 1;
                 append_source(' ');
-                expand(definition[id] - 1, replacement_end[id], depth_ + 1);
+                expand(definition[id] - 1, replacement_end[id], depth_ + 1, nested);
                 append_source(' ');
                 expanding[id] = 0;
             } else {
@@ -191,6 +241,7 @@ void include_file(long p, long end) {
             target_macro("UINT64_C", 0);
             target_macro("UINT64_MAX", "18446744073709551615UL");
             target_macro("UINTPTR_MAX", "18446744073709551615UL");
+            target_macro("SIZE_MAX", "18446744073709551615UL");
             target_macro("UINT32_MAX", "4294967295U");
             target_macro("UINT16_MAX", "65535");
             target_macro("UINT8_MAX", "255");
@@ -276,10 +327,19 @@ void directive(long p, long end, long base) {
     if (!strcmp(kind, "define") || !strcmp(kind, "undef")) {
         q = word_end(p, end);
         long id = intern(raw + p, q - p);
-        if (!strcmp(kind, "undef")) definition[id] = 0;
-        else {
-            if (q < end && raw[q] == '(') diagnostic("function macro unsupported");
+        if (!strcmp(kind, "undef")) {
+            definition[id] = 0;
+            parameter_name[id] = 0;
+        } else {
             if (definition[id]) diagnostic("macro already defined");
+            if (q < end && raw[q] == '(') {
+                long start = blanks(q + 1, end);
+                q = word_end(start, end);
+                parameter_name[id] = intern(raw + start, q - start);
+                q = blanks(q, end);
+                if (q == end || raw[q] != ')') diagnostic("expected one macro parameter");
+                ++q;
+            }
             definition[id] = blanks(q, end) + 1;
             replacement_end[id] = end;
         }
@@ -324,7 +384,7 @@ void preprocess(char *path, long header) {
         }
         long start = blanks(p, q);
         if (!comment && start < q && raw[start] == '#') directive(start + 1, q, base);
-        else if (enabled) expand(p, q, 0);
+        else if (enabled) expand(p, q, 0, 0);
         append_source('\n');
         p = q + 1;
         line_no = line_no + 1;

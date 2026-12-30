@@ -203,6 +203,9 @@ Guest-built logging and console code handle output. The clock prefers HPET and
 falls back to PIT-calibrated TSC. It exchanges per-CPU samples with atomic
 loads and stores, then enforces a global monotonic floor with compare-and-swap.
 The local timer uses the same clock interface.
+The guest-built memory guard uses atomic fetch-add for tickets. Bit scans
+locate free slab slots and timer segments. Instrumented kernels reuse the same
+objects to check reclamation, growth and contention across CPUs.
 The [kernel linker](../../../user/compiler/kernel.c) reads an
 ordered list of these objects, guest assembly and the remaining host objects.
 It groups input snapshots in shared allocations and uses the same bytes in both

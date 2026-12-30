@@ -95,8 +95,10 @@ C 输入中的双引号包含以当前源文件为基准，私有声明不授予
 紧凑结构和 24 字节结果。结构参数仍需显式传指针。
 
 [原子操作](../../../user/compiler/expression.c)接受指向自然对齐的 32 或 64 位整数的指针。
-`__atomic_load_n`、`__atomic_store_n` 和 `__atomic_compare_exchange_n` 要求常量内存序。
-AMD64 按原宽度读写，顺序一致的写使用 `xchg`，比较交换使用 `lock cmpxchg`。
+`__atomic_load_n`、`__atomic_store_n`、`__atomic_fetch_add` 和 `__atomic_compare_exchange_n`
+要求常量内存序。AMD64 按原宽度读写，顺序一致的写使用 `xchg`，比较交换使用 `lock cmpxchg`。
+取值加法使用 `lock xadd` 并返回原值，供内存锁领取和交还票号。
+`__builtin_ctzll` 和 `__builtin_clzll` 要求输入非零，使用 64 位 BSF 或 BSR。
 强弱两种请求都执行强比较，失败时把观察值回写到调用者的期望变量。
 失败内存序不得强于成功序，也不得包含释放语义。无需链接原子操作运行库。
 `cpuid` 模板保存 RBX 并写回四个 32 位输出，`rdtsc` 前后各执行一次 `lfence`。

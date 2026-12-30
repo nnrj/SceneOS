@@ -128,9 +128,11 @@ two-register results, an unaligned record and a 24-byte result. Structure
 parameters still require an explicit pointer.
 
 [Atomic operations](../../../user/compiler/expression.c) take pointers to naturally
-aligned 32-bit or 64-bit integers. `__atomic_load_n`, `__atomic_store_n` and
-`__atomic_compare_exchange_n` require constant memory orders. AMD64 uses
-width-matched loads and stores, `xchg` for sequentially consistent stores and
+aligned 32-bit or 64-bit integers. `__atomic_load_n`, `__atomic_store_n`,
+`__atomic_fetch_add` and `__atomic_compare_exchange_n` require constant memory orders.
+The memory guard uses `lock xadd` to return the old ticket value on increment.
+`__builtin_ctzll` and `__builtin_clzll` require nonzero inputs and use 64-bit BSF
+or BSR. AMD64 uses width-matched loads and stores, `xchg` for sequentially consistent stores and
 `lock cmpxchg` for both weak and strong requests. Failure writes the observed
 value to the caller's expected operand. The failure order cannot exceed the
 success order or include release semantics. No external atomic runtime is needed.

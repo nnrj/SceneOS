@@ -570,7 +570,8 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
     if hasattr(arguments, "kernel_asm"):
         kernel = toolchain_check.link_kernel(build_directory, arguments.kernel_asm, arguments.relinker,
                                              getattr(arguments, "guest_kernel", None),
-                                             getattr(arguments, "kernel_c", None))
+                                             getattr(arguments, "kernel_c", None),
+                                             tests=getattr(arguments, "native_tests", False))
 
     image_root = build_directory / "media-root"
     if image_root.exists():
@@ -1186,9 +1187,11 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             process.wait()
             if process.stdin is not None:
                 process.stdin.close()
-    elif arguments.toolchain or arguments.packages or arguments.files or arguments.shell:
-        # These guests exit init after flushing all changes and checking
-        # reclamation. Preserve the idle-loop check even on very fast hosts.
+    elif (arguments.toolchain or arguments.packages or arguments.files or arguments.shell or
+          getattr(arguments, "native_tests", False)):
+        # Instrumented kernels continue to the desktop. Other tests exit
+        # init after flushing changes. Require the idle wakeup in both cases.
+        finished = b"Desktop ready" if getattr(arguments, "native_tests", False) else b"Init process reaped"
         with subprocess.Popen(command, cwd=ROOT) as process:
             try:
                 deadline = time.monotonic() + arguments.timeout
@@ -1196,7 +1199,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                     if serial_log.is_file():
                         log = serial_log.read_bytes()
                         if (b"[PANIC]" in log or b"[EXCEPTION]" in log or
-                                (b"Init process reaped" in log and
+                                (finished in log and
                                  b"BSP idle interrupt wakeup: verified" in log)):
                             break
                     time.sleep(0.1)
@@ -1571,7 +1574,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                      "thread-local function", "conflicting global type", "thread-local storage too large",
                      "insufficient TLS for runtime", "missing closing parenthesis",
                      "Guest header guards, unsigned math and nested ABI layout verified",
-                     "invalid include path", "recursive macro", "size assertion failed",
+                     "invalid include path", "recursive macro", "static assertion failed",
                      "duplicate or excessive member", "unterminated conditional", "unknown member",
                      "conflicting function type", "Six system commands built from original sources and executed",
                      "cat: no such file /data/missing", "usage: wc [-c] < file",
@@ -2014,9 +2017,26 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         toolchain_check.link_kernel(build_directory, units, linker, after["CHECK.ELF"],
                                     native_c, extra=after["EMPTY.O"])
         shutil.copy2(serial_log, build_directory / "toolchain-second-boot.log")
+        # These instrumentation builds keep the normal guest objects but
+        # require a fresh LLD link with the original CMake test harnesses.
+        for label in ("heap", "thread-idle", "smp"):
+            stress = parser().parse_args(["smoke", "--preset", arguments.preset, "--" + label,
+                                          "--cpus", str(max(4, arguments.cpus) if label == "smp" else arguments.cpus),
+                                          "--timeout", str(arguments.timeout)])
+            stress.disk = arguments.disk
+            stress.lapic_scheduler = label == "smp" or arguments.lapic_scheduler
+            stress.no_hpet = label == "smp"
+            stress.rebuilt = programs
+            stress.kernel_asm = units
+            stress.relinker = linker
+            stress.kernel_c = native_c
+            stress.native_tests = True
+            stress.guest_archive = after["BOOT.CPI"]
+            command_smoke(stress)
+            shutil.copy2(serial_log, build_directory / f"toolchain-{label}-boot.log")
         # Reuse the exact same guest outputs with fresh disks. The USB boot
         # disables i8042, so it cannot cover the PS/2 or COM1 receive paths.
-        # Remove the HPET device on the first boot to test runtime fallback
+        # Remove the HPET device on the first COM1 boot to test runtime fallback
         # without recompiling the guest kernel with a different configuration.
         for label, flags in (("tsc", ["--console"]), ("serial", ["--console"]),
                              ("ps2", ["--desktop"]), ("usb", ["--desktop", "--usb"])):

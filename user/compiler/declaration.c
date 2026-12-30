@@ -8,6 +8,7 @@ long extent_expression(long priority) {
         n = extent_expression(1);
         need(')');
     } else if (keyword("sizeof")) n = object_size();
+    else if (keyword("_Alignof")) n = type_alignment();
     else if (tok == 258 && enumerator[identifier] && !lookup(identifier)) {
         n = enum_value[identifier];
         advance();
@@ -16,11 +17,18 @@ long extent_expression(long priority) {
         n = number_value;
         advance();
     }
-    while (precedence(tok) >= priority && (precedence(tok) >= 9 ||
-            tok == '&' || tok == '|' || tok == '^')) {
+    while (precedence(tok) >= priority && precedence(tok) > 1) {
         long op = tok;
         advance();
         long rhs = extent_expression(precedence(op) + 1);
+        if (op == '=' * 257) n = n == rhs;
+        if (op == '!' + '=' * 256) n = n != rhs;
+        if (op == '>') n = n > rhs;
+        if (op == '<') n = n < rhs;
+        if (op == '>' + '=' * 256) n = n >= rhs;
+        if (op == '<' + '=' * 256) n = n <= rhs;
+        if (op == '&' * 257) n = n && rhs;
+        if (op == '|' * 257) n = n || rhs;
         if (op == '+') n += rhs;
         if (op == '-') n -= rhs;
         if (op == '*') n *= rhs;
@@ -661,13 +669,7 @@ void compile(void) {
         locals = 0;
         if (keyword("_Static_assert")) {
             need('(');
-            if (!keyword("sizeof")) diagnostic("expected sizeof assertion");
-            need('(');
-            long actual = width(parse_type());
-            need(')');
-            need('=' * 257);
-            if (tok != 256 || number_value != actual) diagnostic("size assertion failed");
-            advance();
+            if (!extent_expression(1)) diagnostic("static assertion failed");
             /* A successful assertion has no run-time string object. */
             long saved_literals = literal_size;
             need(',');

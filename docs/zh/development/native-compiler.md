@@ -130,9 +130,9 @@ cc -static /data/sh.elf /data/start.o /data/shell.o /data/libc.o /data/strings.o
 成功时终端打印 `Linked SceneOS kernel ELF`。产物是 `/data/kernel.elf`，
 不会改写当前启动文件。任一命令失败都会停止，已成功写出的目标文件保留。
 
-脚本汇编 7 个目标，直接编译 21 份原始 C 源码，最后执行
+脚本汇编 7 个目标，直接编译 24 份原始 C 源码，最后执行
 `cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`。可用 `cat /share/sdk/kernel.rsp`
-查看 40 个有序输入路径。直接文件名和清单可以混用，详见[链接限制](../api/runtime-linking.md)。
+查看 45 个有序输入路径。直接文件名和清单可以混用，详见[链接限制](../api/runtime-linking.md)。
 在空盘上单独试编 C 源码可用以下命令。再次运行完整脚本前需腾出这些输出路径。
 
 ```text
@@ -157,6 +157,9 @@ cc -c /share/sdk/src/kernel/console.c /data/console.o -ffreestanding
 cc -c /share/sdk/src/kernel/tsc.c /data/tsc.o -ffreestanding
 cc -c /share/sdk/src/kernel/clock.c /data/clock.o -ffreestanding
 cc -c /share/sdk/src/kernel/local_timer.c /data/lapic.o -ffreestanding
+cc -c /share/sdk/src/kernel/timer_queue.c /data/timers.o -ffreestanding
+cc -c /share/sdk/src/kernel/guard.c /data/guard.o -ffreestanding
+cc -c /share/sdk/src/kernel/slab.c /data/slab.o -ffreestanding
 ```
 
 该模式不预载用户态声明。尖括号先搜索 `/share/sdk/kernel/include/`，
@@ -184,7 +187,9 @@ cc -c /share/sdk/src/kernel/local_timer.c /data/lapic.o -ffreestanding
   支持对象宏、`#undef`、`#ifdef`、`#ifndef`、`#if defined(NAME)`、`#if !defined(NAME)`、`#elif defined(NAME)`、`#else` 和 `#endif`。
   固定宽度整数、`uintptr_t` 与 `size_t` 由编译器提供。C 诊断使用 `cc 路径:行号  原因`。
   链接用户程序时，坏目标标明输入路径，检查整个程序的错误标明 `cc link`。
-  每个文件最多 128 KiB，含头文件的原始输入总计小于 256 KiB，展开后至多 256 KiB。
+  每个文件最多 128 KiB，含头文件与预定义宏值的原始输入总计小于 256 KiB，展开后至多 256 KiB。
+- 单参数函数宏支持单行调用、嵌套括号和参数转发，例如 `SCENE_SLAB_CACHE(struct item)`。
+  实参不能含注释。暂不支持通用多参数宏、字符串化和拼接。
 - `#include "sub/local.h"` 从写有该指令的文件所在目录开始查找。嵌套包含返回后恢复外层目录。
   路径最多 96 字节，允许字母、数字、下划线、点和正斜杠。拒绝绝对路径、空分量、
   单独的 `.` 和连续两个点。含入口文件的嵌套深度最多为 12。私有头中的声明不提供运行库导入。
@@ -197,8 +202,9 @@ cc -c /share/sdk/src/kernel/local_timer.c /data/lapic.o -ffreestanding
 - 整数有 8、16、32 和 64 位，支持有符号和无符号运算、十进制与十六进制、
   字符与字符串、同类型指针相减、类型转换、`sizeof(类型或表达式)`、前后缀增减、复合赋值（含 `<<=`、`>>=`）、
   短路和条件表达式。支持 `if/else`、`while`、`do/while`、`for`、`break`、
-  `continue` 和 `return`。支持具名结构、嵌套成员、匿名联合和 SDK 所用的
-  `_Static_assert(sizeof(类型) == 常量, "说明")`。
+  `continue` 和 `return`。支持具名结构、嵌套成员、匿名联合、`long long`、
+  `_Alignof(类型)` 和 `_Static_assert(常量表达式, "说明")`。断言沿用数组长度的范围，
+  支持比较与逻辑运算，逻辑两侧都须在范围内。
 - 支持文件级 `typedef`、函数指针声明和间接调用，覆盖以参数、变量和结构成员保存的回调。
   直接和间接调用最多六个标量参数。支持[按值返回结构](../api/runtime-linking.md)，
   返回值走内存时最多五个显式参数。先声明原型。
@@ -271,8 +277,9 @@ Shell 的两个 C 库和[内存汇编例程](../../../common/arch/x86_64/memory.
 另将机内生成的键盘状态和两份协议目标与 Clang 生成的[测试代码](../../../user/compiler/tests/devices.c)
 链接，双向验收结构返回、Pause 序列、重复按键、LED 重试、鼠标协商、溢出丢弃和横向滚动。
 将同一份 `tsc.o` 链入[计时测试](../../../user/compiler/tests/timing.c)，检查 CPUID、计数器、
-32/64 位原子操作、比较失败回写、时间校正、换算饱和和本地定时器舍入。
-检查 58 个编译错误和 8 组错误清单。宿主核对 21 个 C 目标的符号、重定位、
+32/64 位原子操作、比较失败回写、原子加法回绕、64 个位位置的首尾零位计数、
+时间校正、换算饱和和本地定时器舍入。
+检查 66 个编译错误和 8 组错误清单。宿主核对 24 个 C 目标的符号、重定位、
 固件签名、只读常量和零填充区。后续启动检查单调时钟推进、
 PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和多份清单，加空目标至 128 个，
 保留空节引入的对齐填充。两种输入顺序都按各自的完整清单验收。
@@ -284,8 +291,11 @@ PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和�
 第二次启动还从反序清单重打包满容量 SDK，覆盖 512 个普通文件、256 个隐式目录
 和 126 字节路径。`/data/full.cpi` 必须逐字节还原第二次启动的原始归档。
 另用默认运行清单生成 `/data/boot.cpi`，不携带可选的内核编译输入和测试数据。
-完整 newc 归档须与宿主独立生成的参照逐字节一致。第三至六次启动直接使用机内
+完整 newc 归档须与宿主独立生成的参照逐字节一致。
+第三至五次启动由 LLD 将相同的机内 C 和汇编目标与内核测试代码链接，保留同名的测试源文件。
+依次验证 slab 分配与回收、定时队列扩容与取消、至少四核下的并发分配和抢占。
+第六至九次启动直接使用机内
 `bin/scene-kernel-native.elf` 和 `bin/initramfs-native.cpio`。先移除 Q35 的 HPET，
 核对 TSC 频率与 PIT 实测值一致，再恢复 HPET。两次均检查 COM1 IRQ4 输入、管道和
 Shell 重启。最后分别用 PS/2 和 USB 键鼠验收窗口、终端、拼音和 FAT32 中文路径。
-其余 51 个内核 C 目标、部分程序和外层介质仍需宿主。
+其余 48 个内核 C 目标、部分程序和外层介质仍需宿主。

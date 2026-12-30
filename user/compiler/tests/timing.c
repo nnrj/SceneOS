@@ -1,11 +1,37 @@
 /* Run with the same TSC object and inline helpers as the native kernel.
  * Only the user-accessible CPUID and RDTSC instructions are executed here. */
 #include <scene/arch.h>
+#include <scene/slab.h>
 
 #include "clock_math.h"
 #include "cpuid.h"
 #include "local_timer_math.h"
 #include "tsc.h"
+
+#define PLUS_ONE(n) ((n) + 1U)
+#define DOUBLE(n) ((n) + (n))
+#define ADVANCE(value) PLUS_ONE(DOUBLE(value))
+_Static_assert(ADVANCE(PLUS_ONE(2)) == 7 && PLUS_ONE(PLUS_ONE(3)) == 5, "macro forwarding");
+_Static_assert(sizeof(unsigned long long) == 8 && _Alignof(long long int) == 8, "AMD64 integers");
+_Static_assert(1U << 5 >= 32 && 5 != 7 && (8 & 3) == 0, "constant precedence");
+
+static int check_bits(void) {
+    struct scene_slab_cache cache = SCENE_SLAB_CACHE(struct scene_slab_stats);
+    if (cache.size != 16 || cache.alignment != 8 || cache.partial || cache.full) return 19;
+    for (int i = 0; i < 64; ++i) {
+        unsigned long long word = UINT64_C(1) << i;
+        if (__builtin_ctzll(word) != i || __builtin_clzll(word) != 63 - i ||
+                __builtin_clzll(word | 1U) != 63 - i) return 20;
+    }
+    uint32_t ticket = UINT32_MAX;
+    if (__atomic_fetch_add(&ticket, 1, __ATOMIC_RELAXED) != UINT32_MAX || ticket != 0) return 21;
+    int signed_word = -5;
+    if (__atomic_fetch_add(&signed_word, 9, __ATOMIC_RELEASE) != -5 || signed_word != 4) return 22;
+    uint64_t wide = UINT64_MAX;
+    if (__atomic_fetch_add(&wide, UINT64_C(0x100000001), __ATOMIC_SEQ_CST) != UINT64_MAX ||
+            wide != UINT64_C(0x100000000)) return 23;
+    return 0;
+}
 
 static int check_atomic(void) {
     uint32_t word = 0, expected = 42;
@@ -80,9 +106,10 @@ int main(void) {
     if (sizeof(literal) != 4 || literal[2] != 8 || literal[3] ||
             padded[5] || sizeof(exact) != 3 || exact[1] != 'y') return 18;
     int error = check_atomic();
+    if (!error) error = check_bits();
     if (!error) error = check_math();
     if (!error) error = check_hardware();
     if (error) return error;
-    puts("CPUID, TSC, clock arithmetic and 32/64-bit atomics verified");
+    puts("CPUID, TSC, clock arithmetic, bit scans and 32/64-bit atomics verified");
     return 0;
 }

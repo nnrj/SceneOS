@@ -1635,6 +1635,22 @@ python tools/scenectl.py smoke --mouse --timeout 10
 - `build/verify/memory-20261229/nativetime/` 的 8 项独立回归通过，包括四核 TSC 和本地调度。
   Linux CI 未运行。下一批接续内存锁、slab 和定时队列，保留宿主依赖项的准确计数。
 
+## 2026-12-30 内存锁、slab 和定时队列自举
+
+- 新增 `guard.c`、`slab.c`、`timer_queue.c`。普通内核现有 24/72 个机内 C 目标、
+  7 个机内汇编目标和 48 个宿主 C 目标。普通清单共 45 项，按源文件路径核对归属。
+- 机内 cc 支持单参数宏和嵌套实参、long long、类型对齐、带比较与逻辑运算的有界静态断言、
+  原子取值加法及 64 位位扫描。timing.c 覆盖 64 个位位置、32/64 位回绕、宏转发和
+  原始 slab 缓存宏。66 个错误输入被拒绝。
+- `build/verify/vgl-20261230/alloc-seed2.log`、`alloc-stress1.log`、`alloc-dev1.log`、
+  `alloc-rel1.log` 通过。初代与两套自举生成的 24 个 C 目标相同。
+  Dev virtio-blk 和双核 Release LAPIC AHCI 各 9 次启动。第三至五次由 LLD 链接机内目标
+  与原有测试代码，覆盖 slab 回收、定时队列扩容与取消、四核 TSC 下的并发分配、抢占与迁移。
+  日志为 toolchain-heap-boot.log、toolchain-thread-idle-boot.log 和 toolchain-smp-boot.log。
+  最后四次仍用机内链接的内核及归档验收双时钟、COM1、PS/2、USB。Linux CI 未运行。
+- 后续接续普通可写初始化数据、内核堆和输入队列。保持原始内核源码、重定位检查和
+  自举重启验收，保留尚未消除的宿主依赖。
+
 ## 建议下一步
 
 交互目标已达到。M1 初版完成，保留 M2 及以后未完项，并发审计随新模块持续更新。

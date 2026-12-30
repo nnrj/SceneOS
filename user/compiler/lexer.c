@@ -245,7 +245,8 @@ long name_token(void) {
     if (tok != 258 || type_start() || is_word("return") || is_word("if") ||
         is_word("else") || is_word("while") || is_word("for") || is_word("break") ||
         is_word("continue") || is_word("switch") || is_word("case") || is_word("default") ||
-        is_word("typedef") || is_word("_Alignas") || is_word("sizeof")) diagnostic("expected identifier");
+        is_word("typedef") || is_word("_Alignas") || is_word("_Alignof") || is_word("sizeof"))
+        diagnostic("expected identifier");
     long id = identifier;
     advance();
     return id;

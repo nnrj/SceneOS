@@ -24,6 +24,14 @@ long object_size(void) {
     return size;
 }
 
+long type_alignment(void) {
+    need('(');
+    long t = parse_type();
+    need(')');
+    if (aggregate(t) && !record_align[t]) diagnostic("incomplete type");
+    return alignment_of(t);
+}
+
 long update_value(long type, long op, long postfix) {
     if (type >= 0) diagnostic("update requires lvalue");
     push_value();
@@ -92,6 +100,18 @@ long atomic_builtin(long operation) {
     narrow(t);
     need(',');
     long bytes = width(t);
+    if (operation == 4) {
+        atomic_order();
+        need(')');
+        emit(0x59); /* pop rcx */
+        --stacked;
+        emit(0xf0);
+        if (bytes == 8) emit(0x48);
+        pair(0x0f, 0xc1);
+        emit(1); /* lock xadd [rcx], eax/rax returns the old value */
+        narrow(t);
+        return t;
+    }
     if (operation == 2) {
         long order = atomic_order();
         if (order != 0 && order != 3 && order != 5) diagnostic("invalid store order");
@@ -169,6 +189,10 @@ long primary(void) {
         need(')');
         return grouped;
     }
+    if (keyword("_Alignof")) {
+        constant(type_alignment());
+        return 7;
+    }
     if (keyword("sizeof")) {
         constant(object_size());
         array_bytes = 0;
@@ -177,10 +201,26 @@ long primary(void) {
     long id = name_token();
     long i = lookup(id);
     if (!i && global_type[id] <= 0 && take('(')) {
+        long leading = !strcmp(spelling[id], "__builtin_clzll");
+        if (leading || !strcmp(spelling[id], "__builtin_ctzll")) {
+            if (operand(expression(1)) >= 256) diagnostic("expected integer for bit scan");
+            need(')');
+            /* The C builtins require nonzero input. Baseline AMD64 has
+             * BSF/BSR, so these do not depend on BMI1 or LZCNT. */
+            wide(0x0f, leading ? 0xbd : 0xbc);
+            emit(0xc0);
+            if (leading) {
+                pair(0x83, 0xf0); /* xor eax, 63 */
+                emit(63);
+            }
+            array_bytes = 0;
+            return 2;
+        }
         long operation = 0;
         if (!strcmp(spelling[id], "__atomic_load_n")) operation = 1;
         if (!strcmp(spelling[id], "__atomic_store_n")) operation = 2;
         if (!strcmp(spelling[id], "__atomic_compare_exchange_n")) operation = 3;
+        if (!strcmp(spelling[id], "__atomic_fetch_add")) operation = 4;
         if (operation) {
             long atomic_type = atomic_builtin(operation);
             array_bytes = 0;

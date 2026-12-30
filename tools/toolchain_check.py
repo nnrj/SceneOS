@@ -40,6 +40,9 @@ KERNEL_C = {
     "tsc.c": ("kernel/tsc.c", "TSC.O", "kernel/src/arch/x86_64/tsc.c"),
     "clock.c": ("kernel/clock.c", "CLOCK.O", "kernel/src/core/clock.c"),
     "local_timer.c": ("kernel/local_timer.c", "LAPIC.O", "kernel/src/core/local_timer.c"),
+    "timer_queue.c": ("kernel/timer_queue.c", "TIMERS.O", "kernel/src/core/timer_queue.c"),
+    "guard.c": ("kernel/guard.c", "GUARD.O", "kernel/src/memory/guard.c"),
+    "slab.c": ("kernel/slab.c", "SLAB.O", "kernel/src/memory/slab.c"),
 }
 
 
@@ -374,7 +377,7 @@ def kernel_segments(raw: bytes) -> tuple[int, list]:
     return header[4], segments
 
 
-def kernel_inputs(build: Path) -> list[Path]:
+def kernel_inputs(build: Path, *, tests: bool = False) -> list[Path]:
     """Use only the active CMake target, in its actual link order."""
     directory = (build / "kernel" / "CMakeFiles" / "scene-kernel.dir").resolve()
     manifest = build / "kernel" / "kernel-inputs.txt"
@@ -385,9 +388,15 @@ def kernel_inputs(build: Path) -> list[Path]:
         if not path.is_relative_to(directory) or path.suffix not in (".obj", ".o"):
             raise ValueError(f"unexpected object path {path}")
         source = path.with_suffix("")
+        relative = source.relative_to(directory).as_posix()
+        if tests and (relative.startswith("src/tests/") and source.suffix == ".c" or
+                      relative in ("src/arch/x86_64/thread_test.asm", "src/arch/x86_64/parallel_test.asm")):
+            continue
         if source.suffix == ".c":
             if source.name in KERNEL_C:
-                if source.name in native:
+                original = KERNEL_C[source.name][2]
+                expected = original[7:] if original.startswith("kernel/") else "__/" + original
+                if source.name in native or relative != expected:
                     raise ValueError(f"ambiguous kernel unit {source.name}")
                 native.add(source.name)
             continue
@@ -449,8 +458,11 @@ def kernel_sdk(build: Path) -> dict[str, bytes]:
                    "kernel/include/scene/ps2_mouse.h", "kernel/include/scene/serial.h",
                    "kernel/include/scene/thread.h", "kernel/include/scene/log.h", "kernel/include/scene/console.h",
                    "kernel/include/scene/clock.h", "kernel/include/scene/local_timer.h", "kernel/include/scene/cpu.h",
-                   "kernel/include/scene/address_space.h"):
+                   "kernel/include/scene/address_space.h", "kernel/include/scene/timer_queue.h",
+                   "kernel/include/scene/slab.h", "kernel/include/scene/heap.h"):
         result[f"share/sdk/{header}"] = (ROOT.parent / header).read_bytes()
+    for header in ("guard.h", "slab_internal.h"):
+        result[f"share/sdk/src/kernel/{header}"] = (ROOT.parent / "kernel/src/memory" / header).read_bytes()
     for header in ("key_state.h", "ps2_keyboard_protocol.h", "ps2_mouse_protocol.h"):
         result[f"share/sdk/src/kernel/{header}"] = (ROOT.parent / "kernel/src/drivers/input" / header).read_bytes()
     for header in ("clock_math.h", "clock_internal.h", "local_timer_math.h", "local_timer_internal.h"):
@@ -643,6 +655,26 @@ def kernel_c_objects(files: dict[str, bytes]) -> dict[str, bytes]:
             {b"scene_local_timer_measure_frequency", b"scene_local_timer_one_shot_count",
              b"scene_local_timer_periodic_count", b"reference_counter", b"arm_timer", b"release_timer",
              b"start_periodic", b"resume_periodic"}),
+        "timer_queue.c": (
+            {b"scene_timer_queue_init", b"scene_timer_schedule_at", b"scene_timer_schedule_after",
+             b"scene_timer_cancel", b"scene_timer_due", b"scene_timer_next_deadline",
+             b"scene_timer_run_due_limit", b"scene_timer_run_due", b"scene_timer_pending", b"scene_timer_capacity"},
+            {b"scene_arch_interrupts_save", b"scene_arch_interrupts_restore", b"scene_arch_interrupts_enabled",
+             b"scene_clock_ready", b"scene_clock_monotonic_ns", b"scene_heap_allocate", b"scene_heap_free",
+             b"scene_panic"},
+            {b"segment_for", b"order_at", b"take_slot", b"release_block", b"trim_segments", b"earlier",
+             b"place", b"swap_positions", b"sift_up", b"sift_down", b"remove_slot", b"root_due"}),
+        "guard.c": (
+            {b"scene_memory_guard_enter", b"scene_memory_guard_leave"},
+            {b"scene_arch_cpu_relax", b"scene_arch_poll_invalidation", b"scene_arch_interrupts_enabled",
+             b"scene_cpu_count", b"scene_cpu_current", b"scene_panic", b"scene_thread_preempt_disable",
+             b"scene_thread_preempt_enable", b"scene_thread_preempt_depth", b"scene_thread_current"},
+            set()),
+        "slab.c": (
+            {b"scene_slab_stats", b"scene_slab_allocate", b"scene_slab_free"},
+            {b"scene_panic", b"scene_memory_guard_enter", b"scene_memory_guard_leave",
+             b"scene_slab_page_acquire", b"scene_slab_page_release"},
+            {b"layout_for", b"move_page", b"allocate", b"find_page", b"release"}),
     }
     globals_by_unit = {
         "hpet.c": {b"hpet_base": 0, b"hpet_frequency_hz": 8, b"hpet_ready": 16},
@@ -659,7 +691,14 @@ def kernel_c_objects(files: dict[str, bytes]) -> dict[str, bytes]:
                           b"ready": 32, b"calibrated_with_hpet": 40, b"always_running": 48, b"scheduler_owned": 56,
                           b"idle_armed": 64, b"restart_pending": 72, b"periodic_count": 80, b"last_progress": 88,
                           b"scheduler_ticks": 96, b"idle_wakeups": 104, b"fallbacks": 112},
+        "timer_queue.c": {b"initial_slots": 0, b"segments": 1536, b"segment_count": 2544,
+                          b"capacity": 2552, b"timer_count": 2560, b"next_serial": 2568},
+        "guard.c": {b"next_ticket": 0, b"serving": 8, b"depth": 16},
+        "slab.c": {b"usage": 0},
     }
+    # Most final variables occupy one rounded scalar slot. These units
+    # instead end with arrays or records whose full extent is required.
+    bss_sizes = {"console.c": 12400, "guard.c": 48, "slab.c": 16}
     local_export_calls = {
         "madt.c": {b"madt_locate"},
         "key_state.c": {b"key_modifiers"},
@@ -667,6 +706,7 @@ def kernel_c_objects(files: dict[str, bytes]) -> dict[str, bytes]:
         "serial.c": {b"scene_serial_write_char"},
         "clock.c": {b"scene_clock_monotonic_ns"},
         "local_timer.c": {b"scene_local_timer_stop"},
+        "timer_queue.c": {b"scene_timer_schedule_at", b"scene_timer_run_due_limit"},
     }
     constants = {
         "acpi.c": b"RSD PTR \0XSDT\0RSDT\0",
@@ -675,6 +715,10 @@ def kernel_c_objects(files: dict[str, bytes]) -> dict[str, bytes]:
         "ps2_keyboard_protocol.c": bytes.fromhex("e1 1d 45 e1 9d c5"),
         "log.c": b"0123456789abcdef\0\n\0" b"0x\0\n\0\n\0\n[PANIC] \0\n\0",
         "console.c": b"\b \b\0^C\0\n\0",
+        "timer_queue.c": b"Timer segment accounting mismatch\0Timer segment ownership lost\0",
+        "guard.c": (b"Memory scheduling exclusion failed\0Unbalanced memory lock\0"
+                    b"Unbalanced memory scheduling exclusion\0"),
+        "slab.c": b"Full slab on partial list\0Slab bitmap out of range\0Slab frame ownership lost\0",
         "clock.c": (b"CPU clock survey timeout\0HPET\0calibrated TSC\0unavailable\0invalid frequency\0"
                     b"unmeasured\0within tolerance\0mismatch\0unknown\0"),
     }
@@ -693,7 +737,7 @@ def kernel_c_objects(files: dict[str, bytes]) -> dict[str, bytes]:
             # cpuid.h also defines this unused static inline function.
             callees.remove(b"x86_physical_bits")
         calls = {(4, n) for n in callees}
-        expected_bss = 12400 if source == "console.c" else max(variables.values(), default=-8) + 8
+        expected_bss = bss_sizes.get(source, max(variables.values(), default=-8) + 8)
         data = {(2, n) for n in variables}
         if (not code or literals != strings or bss != expected_bss or tls_size or
                 symbols[:2] != [(b"", 0, 0, 0), (b"", 3, 2, 0)] or
@@ -712,18 +756,27 @@ def kernel_c_objects(files: dict[str, bytes]) -> dict[str, bytes]:
 
 
 def link_kernel(build: Path, units: dict[str, bytes], linker: str, guest: bytes | None = None,
-                native_c: dict[str, bytes] | None = None, *, extra: bytes | None = None) -> Path | None:
-    """Recheck guest assembly against the normal kernel, or guest linking against LLD."""
+                native_c: dict[str, bytes] | None = None, *, extra: bytes | None = None,
+                tests: bool = False) -> Path | None:
+    """Compare normal builds or relink kernel self-tests with the checked guest objects."""
     if units.keys() != KERNEL_ASM.keys():
         raise ValueError("incomplete guest assembly")
-    if (guest is None) != (native_c is None) or (native_c is not None and native_c.keys() != KERNEL_C.keys()):
+    if tests and (guest is not None or extra is not None):
+        raise ValueError("test kernels require an independent link")
+    if ((guest is not None or tests) != (native_c is not None) or
+            (native_c is not None and native_c.keys() != KERNEL_C.keys())):
         raise ValueError("inconsistent guest kernel C input set")
     output = build / "bin" / "scene-kernel-rebuilt.elf"
     with tempfile.TemporaryDirectory(dir=build) as temp:
         work = Path(temp)
         objects = []
-        for path in kernel_inputs(build):
+        for path in kernel_inputs(build, tests=tests):
             source = path.with_suffix("")
+            # Test sources such as tests/slab.c and tests/timer_queue.c
+            # intentionally share basenames with the code under test.
+            if tests and (source.parent.name == "tests" or source.name.endswith("_test.asm")):
+                objects.append(path)
+                continue
             if native_c is not None and source.name in native_c:
                 target = work / (source.name + ".o")
                 target.write_bytes(native_c[source.name])
@@ -750,6 +803,12 @@ def link_kernel(build: Path, units: dict[str, bytes], linker: str, guest: bytes 
                         "-T", str(ROOT.parent / "kernel/linker/x86_64.ld"),
                         *map(str, objects), "-o", str(comparison)], check=True, timeout=30)
         rebuilt = comparison.read_bytes()
+    if tests:
+        kernel_segments(rebuilt)
+        output = build / "bin" / "scene-kernel-native-test.elf"
+        output.write_bytes(rebuilt)
+        print(f"LLD test kernel includes {len(KERNEL_C)} guest C and {len(units)} guest assembly objects")
+        return output
     if guest is None:
         reference = (build / "bin" / "scene-kernel.elf").read_bytes()
         if kernel_segments(rebuilt) != kernel_segments(reference):
