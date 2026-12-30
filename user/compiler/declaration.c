@@ -310,7 +310,7 @@ void declaration(void) {
     while (1) {
         long t = pointer_declarator(shared);
         long id = 0;
-        if (tok == '(') t = callback_declarator(t, &id);
+        if (tok == '(') t = grouped_declarator(t, &id);
         else id = name_token();
         long count = array_length(1);
         t = trailing_dimension(t);
@@ -901,7 +901,7 @@ void function(long id, long ret, long sdk) {
             if (t == 4 && !i && take(')')) break;
             if (i == PARAM_LIMIT) diagnostic("at most twelve parameters");
             long parameter = 0;
-            if (tok == '(') t = callback_declarator(t, &parameter);
+            if (tok == '(') t = grouped_declarator(t, &parameter);
             else parameter = name_token();
             if (tok == '[') {
                 array_length(1);
@@ -1125,7 +1125,7 @@ void compile(void) {
         if (keyword("typedef")) {
             long base = parse_type();
             long name = 0;
-            if (tok == '(') base = callback_declarator(base, &name);
+            if (tok == '(') base = grouped_declarator(base, &name);
             else name = name_token();
             if (global_type[name] || enumerator[name]) diagnostic("conflicting typedef");
             alias_type[name] = base;
@@ -1154,7 +1154,7 @@ void compile(void) {
         while (1) {
             long t = pointer_declarator(shared);
             long id = 0;
-            if (tok == '(') t = callback_declarator(t, &id);
+            if (tok == '(') t = grouped_declarator(t, &id);
             else id = name_token();
             if (enumerator[id]) diagnostic("conflicting enumerator");
             if (private_name && (external || (global_type[id] && !internal[id]))) diagnostic("conflicting linkage");

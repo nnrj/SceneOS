@@ -71,6 +71,8 @@ KERNEL_C = {
     "virtio_net.c": ("kernel/drivers/virtio_net.c", "VNET.O", "kernel/src/drivers/virtio_net.c"),
     "e1000.c": ("kernel/drivers/e1000.c", "E1000.O", "kernel/src/drivers/e1000.c"),
     "nic.c": ("kernel/core/nic.c", "NIC.O", "kernel/src/core/nic.c"),
+    "hda.c": ("kernel/drivers/hda.c", "HDA.O", "kernel/src/drivers/hda.c"),
+    "audio.c": ("kernel/core/audio.c", "AUDIO.O", "kernel/src/core/audio.c"),
 }
 
 
@@ -545,13 +547,14 @@ def kernel_sdk(build: Path) -> dict[str, bytes]:
                    "kernel/include/scene/block.h", "kernel/include/scene/ata.h",
                    "kernel/include/scene/ahci.h", "kernel/include/scene/virtio_block.h",
                    "kernel/include/scene/entropy.h", "kernel/include/scene/nic.h",
+                   "kernel/include/scene/audio.h",
                    "kernel/include/scene/pci.h", "kernel/include/scene/pci_driver.h",
                    "include/scene/newc.h", "include/scene/keymap.h", "kernel/include/scene/process.h"):
         result[f"share/sdk/{header}"] = (ROOT.parent / header).read_bytes()
     for header in ("memory/guard.h", "memory/space_internal.h", "arch/x86_64/cpuid.h",
                    "arch/x86_64/smp.h", "arch/x86_64/apic.h", "arch/x86_64/acpi.h", "arch/x86_64/madt.h",
                    "tests/address_space.h", "tests/smp.h", "drivers/pci_internal.h", "drivers/virtio_pci.h",
-                   "drivers/ethernet.h", "core/ipc_internal.h",
+                   "drivers/ethernet.h", "core/ipc_internal.h", "drivers/hda.h",
                    "arch/x86_64/user.h", "core/process_internal.h", "core/clock_internal.h",
                    "core/thread_internal.h", "core/thread_private.h",
                    "core/local_timer_math.h", "core/local_timer_internal.h"):
@@ -633,11 +636,24 @@ def fill_archive(programs: dict[str, bytes]) -> None:
     """Fill both boot index limits on the SDK test boot only."""
     name = "share/full.lst"
     programs[name] = b""
-    missing = newc.DIRECTORIES - len(newc.directories(programs)) - 1
-    for i in range(newc.FILES - len(programs)):
-        prefix = "share/capacity/" + (f"d{i:03}/" if i < missing else "")
+    slots = newc.FILES - len(programs)
+    directories = newc.directories(programs)
+    missing = newc.DIRECTORIES - len(directories)
+    if slots < 0 or missing < 0 or (missing and not slots):
+        raise ValueError("insufficient space for SDK capacity fixture")
+    # The growing SDK can leave fewer free file slots than implicit
+    # directories. Distribute the missing levels over distinct subtrees.
+    root = "share/capacity/" if missing else "share/"
+    levels, deeper = divmod(max(0, missing - 1), slots or 1)
+    for i in range(slots):
+        depth = levels + int(i < deeper)
+        prefix = root + (f"d{i:03}/" + "d/" * (depth - 1) if depth else "")
+        if len(prefix) + 4 >= newc.NAME_LIMIT:
+            raise ValueError("SDK capacity fixture would exceed the path limit")
         leaf = f"x{i:03}"
         path = prefix + leaf.ljust(newc.NAME_LIMIT - 1 - len(prefix), "a")
+        if path in programs:
+            raise ValueError("SDK capacity fixture would replace an existing file")
         programs[path] = i.to_bytes(4, "little")
     if len(programs) != newc.FILES or len(newc.directories(programs)) != newc.DIRECTORIES:
         raise ValueError("SDK capacity fixture did not fill both archive limits")
@@ -682,11 +698,23 @@ TEST_OBJECTS = {
     "pic": ("interrupts.c", "INTSPIC.O"),
     "pci": ("arch/pci.c", "PCITEST.O"),
     "block": ("block.c", "BLKTEST.O"),
+    "audio": ("audio.c", "AUDTEST.O"),
 }
 
 
 def check_instructions(code: bytes, symbols: list, source: str, key: str) -> None:
     checks = {
+        "hda.c": {
+            b"\xf0\x0f\xb1\x39": [b"interrupt"],
+            b"\xf0\x48\x0f\xc1\x01": [b"interrupt"],
+            b"\x59\x89\x01\x0f\xae\xf0": [b"hda_start"],  # INTCTL, MFENCE
+            b"\x59\x66\x89\x01": ([b"verb"] * 4 + [b"discover"] * 2 + [b"hda_stop"] +
+                                    [b"hda_start"] * 5 + [b"hda_open"]),
+        },
+        "audio.c": {
+            b"\x0f\xae\xf8": [b"mix"],
+            b"\x59\x66\x89\x01": [b"mix", b"mix"],
+        },
         "virtio_net.c": {
             bytes.fromhex("48 05 58 00 00 00 48 8b 00"): [b"interrupts"],
         },
@@ -802,6 +830,24 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
         if test == "address-space":
             paging_exports.add(b"scene_test_kernel_branch")
     expected = {
+        "hda.c": (
+            {b"hda_open", b"hda_close", b"hda_start", b"hda_stop", b"hda_position"},
+            {b"scene_arch_cpu_relax", b"scene_pci_find", b"scene_pci_claim", b"scene_pci_region",
+             b"scene_pci_release", b"scene_pci_msi_attach", b"scene_pci_msi_detach", b"scene_pci_dma_allocate",
+             b"scene_pci_master", b"scene_pci_dma_free", b"scene_wait_queue_wake_one", b"scene_clock_monotonic_ns",
+             b"scene_log_hex", b"scene_log_u64"},
+            {b"interrupt", b"wait_bits", b"delay", b"reset", b"verb", b"param", b"children", b"unmute",
+             b"route", b"discover"}),
+        "audio.c": (
+            {b"scene_audio_start", b"scene_audio_collect", b"scene_audio_release", b"scene_audio_call"},
+            {b"scene_space_current", b"scene_space_read", b"scene_process_current", b"scene_arch_interrupts_save",
+             b"scene_arch_interrupts_restore", b"scene_clock_monotonic_ns", b"scene_cpu_current",
+             b"scene_heap_allocate", b"scene_heap_free", b"scene_log_line", b"scene_panic", b"memcpy", b"memset",
+             b"scene_thread_create_with_priority", b"scene_thread_preempt_disable", b"scene_thread_preempt_enable",
+             b"scene_thread_reap", b"scene_thread_wait", b"scene_thread_wait_until", b"scene_wait_queue_wake_one",
+             b"scene_wait_queue_wake_all", b"scene_thread_can_wait", b"scene_thread_bootstrap",
+             b"hda_open", b"hda_close", b"hda_start", b"hda_stop", b"hda_position"},
+            {b"changed", b"find", b"queued", b"clamp", b"mix", b"pump", b"serve", b"ready", b"submit"}),
         "memory.c": ({b"memcmp", b"memmove"}, {b"memcpy"}, set()),
         "ranges.c": ({b"scene_boot_firmware_span", b"scene_boot_device_span"}, set(), set()),
         "utf8.c": ({b"scene_text_input_encode_utf8", b"scene_utf8_feed", b"scene_utf8_finish"}, set(), set()),
@@ -1195,6 +1241,10 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
     if test == "block":
         expected["block.c"][0].update({b"scene_test_block_pending", b"scene_test_block_balanced"})
         expected["block.c"][1].add(b"scene_cpu_current")
+    if test == "audio":
+        expected["audio.c"][0].add(b"scene_test_audio_results")
+        expected["audio.c"][1].update({b"scene_heap_allocated_bytes", b"scene_log_u64", b"scene_pci_release",
+                                      b"scene_pci_msix_detach", b"scene_pci_msi_detach"})
     # Distinguish imported objects from functions and public BSS from private storage.
     exported_data = {"drivers/pci.c": {b"pci_boot": 24}}
     external_data = {
@@ -1206,6 +1256,8 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
     # Eight CPU descriptor blocks, each with a 32 KiB ring 0 stack and four 16 KiB ISTs.
     ap_stacks = 8 * (160 + 32768 + 4 * 16384)
     globals_by_unit = {
+        "audio.c": {b"output": 0, b"voices": 112, b"worker": 688, b"online": 696, b"retiring": 704,
+                    b"played": 712, b"notifications": 720, b"mixed_periods": 728},
         "virtio_rng.c": {b"device": 0, b"queue": 120, b"cursor": 144, b"available": 152, b"failed": 160},
         "virtio_net.c": {b"pci": 0, b"rx": 120, b"tx": 144, b"busy": 168},
         "e1000.c": {b"owner": 0, b"dma": 8, b"registers": 40, b"receive_head": 48, b"transmit_head": 56,
@@ -1277,6 +1329,8 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
                  "virtio_block.c": 184, "ahci.c": 128,
                  "drivers/pci.c": 32, "block.c": 96 if test == "block" else 64}
     local_export_calls = {
+        "hda.c": {b"hda_stop"},
+        "audio.c": {b"scene_audio_release"},
         "virtio_rng.c": {b"scene_entropy_stop"},
         "nic.c": {b"scene_nic_stop"},
         "virtio_pci.c": {b"virtio_healthy"},
@@ -1315,6 +1369,15 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
         "parallel.c": ({}, b"Parallel worker still executing\0" + priorities, 4, {0, 32}),
     }
     constants = {
+        "hda.c": b"HDA codec: \0HDA output converter: \0HDA output pin: \0",
+        "audio.c": (b"HDA mixer missed DMA guard\0HDA playback stopped after device error\0"
+                    b"HDA retained DMA after failed reset\0" +
+                    (b"HDA ownership rollback failed\0HDA reset, DMA and interrupt release verified\0"
+                     if test == "audio" else b"") +
+                    b"HDA startup cleanup incomplete\0HDA output: MSI ready\0HDA output: polling ready\0"
+                    b"Lost audio queue\0Cannot protect audio submission\0" +
+                    (b"Leaked audio stream\0Audio periods with concurrent producers: \0"
+                     b"HDA completion interrupts: \0All audio queues reclaimed\0" if test == "audio" else b"")),
         "virtio_rng.c": b"virtio-rng: MSI-X ready\0virtio-rng: polling ready\0virtio-rng unavailable\0",
         "virtio_net.c": b"virtio-net: MSI-X ready\0virtio-net: polling ready\0",
         "e1000.c": b"e1000: polling ready\0",

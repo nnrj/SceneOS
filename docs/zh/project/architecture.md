@@ -190,6 +190,8 @@ MADT 拓扑和 IRQ 注册表。机内编译的 PIT、COM1、PS/2 控制器、键
 [virtio-net](../../../kernel/src/drivers/virtio_net.c) 和 [e1000](../../../kernel/src/drivers/e1000.c)。
 两个驱动各有六个文件内函数，由内核静态链接时填写地址。
 [随机源](../../../kernel/src/drivers/virtio_rng.c)和 virtio-net 共用 virtio 传输代码。
+机内编译的[混音器](../../../kernel/src/core/audio.c)先按双声道 32 位整数累加，限幅到 16 位
+再写入 DMA 环。[HDA 驱动](../../../kernel/src/drivers/hda.c)通过双参数宏访问相应宽度的寄存器。
 [内核链接器](../../../user/compiler/kernel.c)按清单读取这些目标和其余宿主 C 目标，
 合并分配输入快照的存储空间，再从同一份快照完成两轮链接，
 按现有布局生成高地址静态内核。自举回归核对宿主 LLD 结果后才把机内产物交给 Limine。

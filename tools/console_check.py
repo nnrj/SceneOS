@@ -140,6 +140,8 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
               "Compiled relocatable ELF")
         check("cc -c /share/sdk/src/kernel/core/block.c /data/blktest.o -ffreestanding -D SCENEOS_BLOCK_SELF_TEST\r",
               "Compiled relocatable ELF")
+        check("cc -c /share/sdk/src/kernel/core/audio.c /data/audtest.o -ffreestanding -D SCENEOS_AUDIO_SELF_TEST\r",
+              "Compiled relocatable ELF")
         for source, output, macro in (("exceptions", "idtist", "SCENEOS_EXCEPTION_SELF_TEST"),
                                       ("interrupts", "intspic", "SCENEOS_FORCE_PIC"),
                                       ("pci", "pcitest", "SCENEOS_PCI_SELF_TEST")):
@@ -229,6 +231,11 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
             ('long a[2][2000000];', "array row too large"),
             ('void f(void){int a[2][3]={{1,2,3,4}};}', "too many array initializers"),
             ('int f(int a[][2]);int f(int a[][3]);', "parameter mismatch"),
+            ('int f(int a[][2]);int f(int (*p)[3]);', "parameter mismatch"),
+            ('int (*p)[0];', "invalid array bound"),
+            ('int (*p)[2][3];', "at most two array dimensions"),
+            ('void f(void){int a[2][2];int (*p)[3]=a;}', "incompatible array row"),
+            ('void f(int (*a)[2]);void g(int *a){f(a);}', "incompatible array row"),
             ('void f(int a[][2]);void g(void){int a[2][3];f(a);}', "incompatible array row"),
             ('void f(int a[][2],int b[][3]){a=b;}', "incompatible array row"),
             ('int a[]={[8388608]=1};', "array index out of range"),
@@ -335,7 +342,14 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
             ('long x=(-9223372036854775807L-1)/-1;', "constant overflow"),
             ('int x=1<<31;', "constant overflow"),
             ('_Static_assert(_Alignof(struct incomplete) == 8,"no");', "incomplete type"),
-            ('#define BAD(x,y) x', "expected one macro parameter"),
+            ('#define BAD(x,x) x', "duplicate macro parameter"),
+            ('#define BAD(x y) x', "expected macro delimiter"),
+            ('#define BAD(x,y,) x', "identifier expected in directive"),
+            ('#define BAD(a,b,c,d,e,f,g,h,i,j,k,l,m) a', "too many macro parameters"),
+            ('#define SUB(x,y) ((x)-(y))\nint n=SUB(1);', "missing macro argument"),
+            ('#define SUB(x,y) ((x)-(y))\nint n=SUB(,2);', "missing macro argument"),
+            ('#define SUB(x,y) ((x)-(y))\nint n=SUB(1, );', "missing macro argument"),
+            ('#define SUB(x,y) ((x)-(y))\nint n=SUB(1,2,3);', "extra macro argument"),
             ('#include <scene/slab.h>\nint x=SCENE_SLAB_CACHE();', "missing macro argument"),
             ('#include <scene/slab.h>\nint x=SCENE_SLAB_CACHE(int,int);', "extra macro argument"),
             ('#include <scene/slab.h>\nint x=SCENE_SLAB_CACHE(int;', "unterminated macro argument"),

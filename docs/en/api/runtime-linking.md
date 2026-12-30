@@ -129,6 +129,8 @@ record alignment to 16 bytes. Stack slots and `.bss` preserve this alignment.
 A flexible array contributes padding for its starting offset but no elements.
 Two-dimensional arrays store consecutive rows with the natural alignment of
 their elements. Parameters retain the inner bound and pass a single row pointer.
+Both `int32_t (*p)[2]` and the parameter `int32_t p[][2]` use an eight-byte stride.
+The [mixer](../../../kernel/src/core/audio.c) passes two 32-bit accumulators per frame this way.
 Direct calls, indirect calls and assignments check row types. One subscript selects
 the row and the next selects the element.
 Union members start at offset zero. The union size rounds up to the strictest

@@ -130,9 +130,9 @@ cc -static /data/sh.elf /data/start.o /data/shell.o /data/libc.o /data/strings.o
 成功时终端打印 `Linked SceneOS kernel ELF`。产物是 `/data/kernel.elf`，
 不会改写当前启动文件。任一命令失败都会停止，已成功写出的目标文件保留。
 
-脚本汇编 7 个目标，直接编译 52 份原始 C 源码，最后执行
+脚本汇编 7 个目标，直接编译 54 份原始 C 源码，最后执行
 `cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`。可用 `cat /share/sdk/kernel.rsp`
-查看 67 个有序输入路径。直接文件名和清单可以混用，详见[链接限制](../api/runtime-linking.md)。
+查看 70 个有序输入路径。直接文件名和清单可以混用，详见[链接限制](../api/runtime-linking.md)。
 在空盘上单独试编 C 源码可用以下命令。再次运行完整脚本前需腾出这些输出路径。
 
 ```text
@@ -188,6 +188,8 @@ cc -c /share/sdk/src/kernel/drivers/virtio_rng.c /data/vrng.o -ffreestanding
 cc -c /share/sdk/src/kernel/drivers/virtio_net.c /data/vnet.o -ffreestanding
 cc -c /share/sdk/src/kernel/drivers/e1000.c /data/e1000.o -ffreestanding
 cc -c /share/sdk/src/kernel/core/nic.c /data/nic.o -ffreestanding
+cc -c /share/sdk/src/kernel/drivers/hda.c /data/hda.o -ffreestanding
+cc -c /share/sdk/src/kernel/core/audio.c /data/audio.o -ffreestanding
 ```
 
 该模式不预载用户态声明。尖括号先搜索 `/share/sdk/kernel/include/`，
@@ -208,7 +210,7 @@ cc -c /share/sdk/src/kernel/core/nic.c /data/nic.o -ffreestanding
 - 每个源文件独立编译，程序入口 `int main(void)` 或 `int main(int argc, char **argv)`。
   支持带名字的函数声明和定义、递归、最多十二个整数、指针或结构参数、局部作用域、
   零初始化全局对象、一维和二维定长数组、标量局部初始化。数组允许嵌套列表和尾部补零。
-  二维数组可省略最外层长度，由初始化列表推断。参数 `int a[][3]` 每次前进 12 字节，
+  二维数组可省略最外层长度，由初始化列表推断。形参 `int a[][3]` 与 `int (*a)[3]` 等价，每次前进 12 字节，
   `sizeof(a[0])` 和 `sizeof(*a)` 都是 12。内层长度必须固定，每个源文件最多 256 种行类型。
   文件级整数初值使用整数常量表达式，按对象宽度截断，布尔值规范为 0 或 1。
   定长数组和固定布局结构可嵌套花括号，支持成员名指定初值。未指定部分及填充字节清零。
@@ -224,8 +226,8 @@ cc -c /share/sdk/src/kernel/core/nic.c /data/nic.o -ffreestanding
   固定宽度整数、`uintptr_t` 与 `size_t` 由编译器提供。C 诊断使用 `cc 路径:行号  原因`。
   链接用户程序时，坏目标标明输入路径，检查整个程序的错误标明 `cc link`。
   每个文件最多 128 KiB，含头文件与预定义宏值的原始输入总计小于 256 KiB，展开后至多 256 KiB。
-- 单参数函数宏支持单行调用、嵌套括号和参数转发，例如 `SCENE_SLAB_CACHE(struct item)`。
-  实参不能含注释。暂不支持通用多参数宏、字符串化和拼接。
+- 函数宏接受 1 至 12 个具名参数。调用限单行，支持嵌套括号、按位置转发和参数重排。
+  字符和字符串内的逗号不分隔实参。实参不能为空或包含注释。暂不支持变参、字符串化和标记拼接。
 - `#include "sub/local.h"` 从写有该指令的文件所在目录开始查找。嵌套包含返回后恢复外层目录。
   路径最多 96 字节，允许字母、数字、下划线、点和正斜杠。禁止绝对路径、空分量和独立的 `.`。
   连续两个点仅在独立编译模式下允许作为双引号路径开头的 `../`，且引用方和解析结果
@@ -233,6 +235,7 @@ cc -c /share/sdk/src/kernel/core/nic.c /data/nic.o -ffreestanding
   含入口文件的嵌套深度最多为 12。私有头中的声明不提供运行库导入。
 - 支持 `volatile` 限定符、`_Bool` 和 `<stdbool.h>` 的三个宏。
   `<stdint.h>` 提供 `UINT8_MAX`、`UINT16_MAX`、`UINT32_MAX`、`UINT64_MAX` 和 `UINTPTR_MAX`。
+  混音器使用同一头文件的 `INT16_MIN` 和 `INT16_MAX`，两者均按 `int` 求值。
   `UINT8_C`、`UINT16_C`、`UINT32_C` 和 `UINT64_C` 接收单个无后缀十进制或十六进制整数。
   前两种在目标平台按整数提升规则产生 `int`。
   支持 `U`、`L`、`UL` 和 `LU` 后缀及其小写形式，可表示完整 64 位无符号范围。
@@ -343,7 +346,7 @@ Shell 的两个 C 库和[内存汇编例程](../../../common/arch/x86_64/memory.
 另验稀疏二维数组、回调参数、行地址、对齐和 `+a` 输出地址仅求值一次。
 验证联合布局、条件表达式仅执行选中分支、结构返回后的独立性。检查结构数组与二维数组的单零初始化、
 六种线程栅栏以及 8 位和 16 位比较失败回写时的相邻元素。
-检查 168 个编译错误和 8 组错误清单。宿主核对 52 个 C 目标的符号、重定位、
+检查 180 个编译错误和 8 组错误清单。宿主核对 54 个 C 目标的符号、重定位、
 固件签名、只读 TLS 地址常量及其对齐和零填充区。后续启动检查单调时钟推进、
 PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和多份清单，加入
 [稀疏回调表](../../../user/compiler/tests/callbacks.c)和空目标至 128 个。检查同一目标内的可写数据、
@@ -354,10 +357,11 @@ PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和�
 机内构建的 [`mkinit`](user-programs.md) 从清单读取启动文件，替换为刚生成的
 编译器、Shell 与打包工具。核对 20 组无效输入、乱序清单、空文件和替换后的实际内容。
 第二次启动还从反序清单重打包满容量 SDK，覆盖 512 个普通文件、256 个隐式目录
-和 126 字节路径。`/data/full.cpi` 必须逐字节还原第二次启动的原始归档。
+和 126 字节路径。文件余量小于待补目录数时，让部分测试文件分布在多级子目录下，
+同时测满两项上限。`/data/full.cpi` 必须逐字节还原第二次启动的原始归档。
 另用默认运行清单生成 `/data/boot.cpi`，不携带可选的内核编译输入和测试数据。
 完整 newc 归档须与宿主独立生成的参照逐字节一致。
-第三至二十九次启动由 LLD 用机内目标链接内核测试代码，保留同名的测试源文件。
+第三至三十一次启动由 LLD 用机内目标链接内核测试代码，保留同名的测试源文件。
 先检查物理页保留、位图选址、对齐连续分配、碎片、耗尽与回收。第四次检查私有页表创建、
 共享分支同步、失败回滚、跨页复制和抢占。地址空间及程序测试各自用机内编译器重新编译
 `paging.c`，分别指定 `-D SCENEOS_SPACE_SELF_TEST` 和 `-D SCENEOS_PROGRAM_SELF_TEST`。
@@ -383,8 +387,11 @@ AHCI 的排队、慢写、取消、刷盘和回读，核对整个磁盘内容。
 另用隔离以太网对端检查 virtio-net 与 e1000。分别通过 ECAM 和强制 PIC 的 CF8/CFC 启动，
 检查设备中断与轮询、随机源短读、DHCP 续租与重新获取、DNS、UDP、TCP 重传和半关闭、
 Shell 管道、FAT32 请求与响应及 DMA 回收。
-第三十至三十三次启动直接使用机内
+用 `-D SCENEOS_AUDIO_SELF_TEST` 单独编译 `audtest.o`。对 MSI 和 PIC 轮询各启动一次，
+采集 48 kHz 双声道输出，核对并发混音限幅、音量、单声道与立体声重采样、部分排空、
+设备空闲后重启和队列回收。普通版使用不带测试代码的 `audio.o`。
+第三十二至三十五次启动直接使用机内
 `bin/scene-kernel-native.elf` 和 `bin/initramfs-native.cpio`。先移除 Q35 的 HPET，
 核对 TSC 频率与 PIT 实测值一致，再恢复 HPET。两次均检查 COM1 IRQ4 输入、管道和
 Shell 重启。最后分别用 PS/2 和 USB 键鼠验收窗口、终端、拼音和 FAT32 中文路径。
-其余 20 个内核 C 目标、部分程序和外层介质仍需宿主。
+其余 18 个内核 C 目标、部分程序和外层介质仍需宿主。

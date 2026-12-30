@@ -8,7 +8,9 @@ long revision_id;
 long definition[4096];
 long replacement_end[4096];
 long expanding[4096];
-long parameter_name[4096];
+#define MACRO_LIMIT 12
+int parameter_name[4096 * MACRO_LIMIT];
+long parameter_count[4096];
 long from_header;
 long conditional_stack[32];
 long conditional_depth;
@@ -63,18 +65,25 @@ long integer_macro(long p, long end, long bits) {
     return p + 1;
 }
 
-/* A single-argument macro may pass its parameter to another macro.
- * Keep the original argument span and the binding at the call site.
+/* A macro may pass any of its parameters to another macro.
+ * Keep each original argument span and the binding at the call site.
  * Only occurrences in the replacement list bind to the parameter. */
 long binding_macro[25];
-long binding_start[25];
-long binding_end[25];
+long binding_start[25 * MACRO_LIMIT];
+long binding_end[25 * MACRO_LIMIT];
 long binding_parent[25];
+
+long parameter_index(long macro, long id) {
+    for (long i = 0; i < parameter_count[macro]; ++i) {
+        if (parameter_name[macro * MACRO_LIMIT + i] == id) return i;
+    }
+    return -1;
+}
 
 long argument_end(long p, long end) {
     long level = 0;
     long quote = 0;
-    if (p == end || raw[p] == ')') diagnostic("missing macro argument");
+    if (p == end || raw[p] == ')' || raw[p] == ',') diagnostic("missing macro argument");
     while (p < end) {
         long c = raw[p];
         if (quote) {
@@ -85,7 +94,7 @@ long argument_end(long p, long end) {
         else if (c == ')') {
             if (!level) return p;
             --level;
-        } else if (c == ',' && !level) diagnostic("extra macro argument");
+        } else if (c == ',' && !level) return p;
         else if (c == '/' && p + 1 < end && (raw[p + 1] == '*' || raw[p + 1] == '/'))
             diagnostic("comment in macro argument");
         ++p;
@@ -131,25 +140,35 @@ void expand(long p, long end, long depth_, long binding) {
             long id = 0;
             if (letter(c)) id = intern(raw + a, p - a);
             long call = blanks(p, end);
-            if (binding && id == parameter_name[binding_macro[binding]]) {
+            long index = binding ? parameter_index(binding_macro[binding], id) : -1;
+            if (index >= 0) {
                 long outer = binding_macro[binding];
+                long slot = binding * MACRO_LIMIT + index;
                 expanding[outer] = 0;
                 append_source(' ');
-                expand(binding_start[binding], binding_end[binding], depth_ + 1, binding_parent[binding]);
+                expand(binding_start[slot], binding_end[slot], depth_ + 1, binding_parent[binding]);
                 append_source(' ');
                 expanding[outer] = 1;
             } else if (definition[id] < 0) p = integer_macro(p, end, -definition[id]);
-            else if (definition[id] && (!parameter_name[id] || (call < end && raw[call] == '('))) {
+            else if (definition[id] && (!parameter_count[id] || (call < end && raw[call] == '('))) {
                 if (expanding[id]) diagnostic("recursive macro");
                 long nested = 0;
-                if (parameter_name[id]) {
+                if (parameter_count[id]) {
                     if (depth_ >= 24) diagnostic("macro expansion limit");
                     nested = depth_ + 1;
                     binding_macro[nested] = id;
                     binding_parent[nested] = binding;
-                    binding_start[nested] = blanks(call + 1, end);
-                    binding_end[nested] = argument_end(binding_start[nested], end);
-                    p = binding_end[nested] + 1;
+                    p = call + 1;
+                    for (long i = 0; i < parameter_count[id]; ++i) {
+                        long slot = nested * MACRO_LIMIT + i;
+                        binding_start[slot] = blanks(p, end);
+                        p = argument_end(binding_start[slot], end);
+                        binding_end[slot] = p;
+                        if (i + 1 == parameter_count[id]) {
+                            if (raw[p] != ')') diagnostic("extra macro argument");
+                        } else if (raw[p] != ',') diagnostic("missing macro argument");
+                        ++p;
+                    }
                 }
                 expanding[id] = 1;
                 append_source(' ');
@@ -274,6 +293,8 @@ void include_file(long p, long end) {
             target_macro("UINT32_MAX", "4294967295U");
             target_macro("UINT16_MAX", "65535");
             target_macro("UINT8_MAX", "255");
+            target_macro("INT16_MIN", "(-32767-1)");
+            target_macro("INT16_MAX", "32767");
             target_macro("INT64_MAX", "9223372036854775807L");
             stdint_seen = 1;
         }
@@ -375,15 +396,20 @@ void directive(long p, long end, long base) {
         long id = intern(raw + p, q - p);
         if (!strcmp(kind, "undef")) {
             definition[id] = 0;
-            parameter_name[id] = 0;
+            parameter_count[id] = 0;
         } else {
             if (definition[id]) diagnostic("macro already defined");
             if (q < end && raw[q] == '(') {
-                long start = blanks(q + 1, end);
-                q = word_end(start, end);
-                parameter_name[id] = intern(raw + start, q - start);
-                q = blanks(q, end);
-                if (q == end || raw[q] != ')') diagnostic("expected one macro parameter");
+                do {
+                    long start = blanks(q + 1, end);
+                    q = word_end(start, end);
+                    long name = intern(raw + start, q - start);
+                    if (parameter_count[id] == MACRO_LIMIT) diagnostic("too many macro parameters");
+                    if (parameter_index(id, name) >= 0) diagnostic("duplicate macro parameter");
+                    parameter_name[id * MACRO_LIMIT + parameter_count[id]++] = (int)name;
+                    q = blanks(q, end);
+                    if (q == end || (raw[q] != ',' && raw[q] != ')')) diagnostic("expected macro delimiter");
+                } while (raw[q] == ',');
                 ++q;
             }
             definition[id] = blanks(q, end) + 1;

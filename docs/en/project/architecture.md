@@ -253,6 +253,9 @@ The guest-built [NIC service](../../../kernel/src/core/nic.c) invokes
 through read-only tables. The static kernel link fills in six local function addresses
 per driver. The [entropy device](../../../kernel/src/drivers/virtio_rng.c) and virtio-net
 share the virtio transport code.
+The guest-built [mixer](../../../kernel/src/core/audio.c) sums two 32-bit channels and
+clips them to 16 bits before writing the DMA ring. The [HDA driver](../../../kernel/src/drivers/hda.c)
+uses two-parameter macros to access registers at the correct width.
 The [kernel linker](../../../user/compiler/kernel.c) reads an
 ordered list of these objects, guest assembly and the remaining host objects.
 It groups input snapshots in shared allocations and uses the same bytes in both

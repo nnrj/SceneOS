@@ -1577,7 +1577,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     if arguments.audio:
         if "HDA playback stopped" in output or "HDA retained" in output:
             raise SceneCtlError("HDA stopped unexpectedly")
-        expected += ("HDA reset, DMA and interrupt release verified",
+        expected += ("PCI config: CF8/CFC" if arguments.pci_ports else "PCI ECAM windows: 1",
+                     "HDA reset, DMA and interrupt release verified",
                      "HDA output: polling ready" if arguments.pic else "HDA output: MSI ready",
                      "Audio ownership, capacity and fault cleanup verified",
                      "Audio blocking producers and partial drain verified",
@@ -2046,11 +2047,11 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                       "exception", "page-fault", "thread-guard", "pic", "lapic-timer",
                       "pci", "pci-ports", "block-ata", "block-virtio", "block-ahci",
                       "block-virtio-pic", "block-ahci-pic", "network-virtio", "network-e1000",
-                      "network-virtio-pic", "network-e1000-pic"):
+                      "network-virtio-pic", "network-e1000-pic", "audio", "audio-pic"):
             # Several boots share one instrumented object. Keep all other
             # production units, including the PCI bus driver, unchanged.
             family, _, device = label.partition("-")
-            test = family if family in ("block", "network", "pci") else label
+            test = family if family in ("block", "network", "pci", "audio") else label
             flags = ["--pic", "--thread-preempt"] if test == "pic" else ["--" + test]
             if test == "network":
                 flags.extend(("--net", device.removesuffix("-pic")))
@@ -2058,8 +2059,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                 flags.append("--pci-ports")
             if label.endswith("-pic"):
                 flags.extend(("--pic", "--pci-ports"))
-            minimum = 2 if test in ("pci", "block", "network") else 1
-            if label in ("smp", "block-ata", "network-virtio"):
+            minimum = 2 if test in ("pci", "block", "network", "audio") else 1
+            if label in ("smp", "block-ata", "network-virtio", "audio"):
                 minimum = 4
             stress = parser().parse_args(["smoke", "--preset", arguments.preset, *flags,
                                           "--cpus", str(max(arguments.cpus, minimum)), "--timeout", str(arguments.timeout)])
@@ -2081,11 +2082,13 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                 # The device harness and PIC fallback select independent defines.
                 stress.kernel_c = {**stress.kernel_c, "interrupts.c": variants["pic"]["interrupts.c"]}
             stress.native_tests = True
-            # These tests add /bin/lifecycle or /bin/net_test to the boot filesystem.
-            if not (stress.programs or stress.network):
+            # These tests add their own executables or fixtures to the boot filesystem.
+            if not (stress.programs or stress.network or stress.audio):
                 stress.guest_archive = after["BOOT.CPI"]
             command_smoke(stress)
             shutil.copy2(serial_log, build_directory / f"toolchain-{label}-boot.log")
+            if stress.audio:
+                shutil.copy2(build_directory / "audio-test.wav", build_directory / f"toolchain-{label}.wav")
             if label == "pci-ports":
                 pci_check.compare_access_paths(build_directory / "toolchain-pci-boot.log", serial_log)
         # Reuse the exact same guest outputs with fresh disks. The USB boot

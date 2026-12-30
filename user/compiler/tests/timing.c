@@ -12,6 +12,14 @@
 #define PLUS_ONE(n) ((n) + 1U)
 #define DOUBLE(n) ((n) + (n))
 #define ADVANCE(value) PLUS_ONE(DOUBLE(value))
+#define SUB(x,y) ((x) - (y))
+#define REVERSE(x,y) SUB(y, x)
+#define ENDS(a,b,c,d,e,f,g,h,i,j,k,l) SUB(l, a)
+_Static_assert(REVERSE(SUB(9, 3), DOUBLE(5)) == 4 &&
+    ENDS(1,2,3,4,5,6,7,8,9,10,11,12) == 11 && SUB(45, ',') == 1, "macro argument spans");
+#undef REVERSE
+#define REVERSE(x) SUB(0, x)
+_Static_assert(REVERSE(PLUS_ONE(1)) == -2, "new macro arity");
 _Static_assert(ADVANCE(PLUS_ONE(2)) == 7 && PLUS_ONE(PLUS_ONE(3)) == 5, "macro forwarding");
 _Static_assert(sizeof(unsigned long long) == 8 && _Alignof(long long int) == 8, "AMD64 integers");
 _Static_assert(1U << 5 >= 32 && 5 != 7 && (8 & 3) == 0, "constant precedence");
@@ -70,7 +78,9 @@ _Static_assert(offsetof(struct stack_set, ist) == 16 && offsetof(struct stack_se
 static _Alignas(16) uint8_t stacks[3][32];
 static const int matrix[][3] = { [2] = { [1] = 42 }, [0] = { 11, 12, 13 } };
 
-static int check_rows(int rows[][3]) {
+static int check_rows(int rows[][3]);
+
+static int check_rows(int (*rows)[3]) {
     if (sizeof(rows[0]) != 12 || sizeof(*rows) != 12 || &rows[2] - rows != 2 ||
             (uintptr_t)(rows + 1) - (uintptr_t)rows != 12) return 33;
     for (int i = 0; i < 3; ++i, ++rows) {
@@ -81,7 +91,32 @@ static int check_rows(int rows[][3]) {
     return 0;
 }
 
+typedef int32_t (*stereo_pair)[2];
+struct buffer { int32_t (*samples)[2]; };
+_Static_assert(INT16_MIN == -32768 && INT16_MAX == 32767 &&
+    INT16_MAX + 1 == -INT16_MIN && sizeof(INT16_MIN) == 4, "signed sample limits");
+
+static int fill_pairs(int32_t (*pairs)[2]) {
+    struct buffer sink = {pairs};
+    stereo_pair p = sink.samples;
+    if (SUB((++p - pairs), 1) != 0) return 53;
+    --p;
+    if (sizeof(p) != 8 || sizeof(*p) != 8 || (uintptr_t)(p + 1) - (uintptr_t)p != 8) return 50;
+    (*p)[0] = INT16_MAX;
+    p[0][1] = INT16_MIN;
+    ++p;
+    p[0][0] += pairs[0][1];
+    p[0][1] += pairs[0][0];
+    return p - sink.samples == 1 ? 0 : 51;
+}
+
 static int check_stacks(void) {
+    int32_t samples[4][2] = {{7, 9}, {0, 0}, {5, -5}, {11, 13}};
+    int32_t (*pair)[2] = &samples[1];
+    if (fill_pairs(pair) || samples[0][0] != 7 || samples[0][1] != 9 ||
+        samples[1][0] != 32767 || samples[1][1] != -32768 ||
+        samples[2][0] != -32763 || samples[2][1] != 32762 ||
+        samples[3][0] != 11 || samples[3][1] != 13) return 52;
     int local[][3] = { [2] = { [1] = 42 }, [0] = { 11, 12, 13 } };
     int (*inspect)(int [][3]) = check_rows;
     if (sizeof(local) != 36 || sizeof(matrix) != 36 || matrix[1][2] || matrix[2][1] != 42 ||

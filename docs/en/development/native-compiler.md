@@ -148,8 +148,8 @@ for this build. With all listed output paths free, run
 and leaves `/data/kernel.elf` on disk. Boot files stay untouched. A failed
 command stops the script and leaves earlier successful objects in place.
 
-The script assembles seven objects, compiles 52 original C sources and runs
-`cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 67 ordered
+The script assembles seven objects, compiles 54 original C sources and runs
+`cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 70 ordered
 input paths with `cat /share/sdk/kernel.rsp`. The linker accepts a mix of direct
 paths and lists under the [input limits](../api/runtime-linking.md).
 To try the C steps individually on an empty disk, use these commands.
@@ -208,6 +208,8 @@ cc -c /share/sdk/src/kernel/drivers/virtio_rng.c /data/vrng.o -ffreestanding
 cc -c /share/sdk/src/kernel/drivers/virtio_net.c /data/vnet.o -ffreestanding
 cc -c /share/sdk/src/kernel/drivers/e1000.c /data/e1000.o -ffreestanding
 cc -c /share/sdk/src/kernel/core/nic.c /data/nic.o -ffreestanding
+cc -c /share/sdk/src/kernel/drivers/hda.c /data/hda.o -ffreestanding
+cc -c /share/sdk/src/kernel/core/audio.c /data/audio.o -ffreestanding
 ```
 
 This mode skips implicit user headers. Angle brackets first search
@@ -256,9 +258,10 @@ and absent from a default boot.
   User links report malformed objects by path and whole-program errors as `cc link`.
   Each file may occupy up to 128 KiB. Raw input, including headers and predefined
   macro values, must stay under 256 KiB. Expanded source may occupy up to 256 KiB.
-- Single-parameter macros support single-line calls, nested parentheses and argument
-  forwarding, including `SCENE_SLAB_CACHE(struct item)`. Arguments must be free of
-  comments. Multiple parameters, stringification and token pasting are unsupported.
+- Function-like macros accept one to twelve named parameters. Single-line arguments
+  support nested parentheses, forwarding and reordering. Commas in character and string
+  literals do not split arguments. Empty arguments, comments in arguments, variadic
+  parameters, stringification and token pasting are unsupported.
 - `#include "sub/local.h"` resolves relative to the file containing the directive.
   Returning from an include restores the outer directory. Paths permit letters,
   digits, underscores, dots and forward slashes in up to 96 bytes. Absolute
@@ -270,6 +273,7 @@ and absent from a default boot.
   no runtime imports.
 - The compiler accepts `volatile`, `_Bool` and three macros from `<stdbool.h>`.
   `<stdint.h>` supplies `UINT8_MAX`, `UINT16_MAX`, `UINT32_MAX`, `UINT64_MAX` and `UINTPTR_MAX`.
+  The mixer uses `INT16_MIN` and `INT16_MAX` from the same header. Both have type `int`.
   `UINT8_C`, `UINT16_C`, `UINT32_C` and `UINT64_C` accept one unsuffixed decimal or hexadecimal
   integer token. The first two yield a promoted `int` on this target.
   The lexer supports `U`, `L`, `UL` and `LU` in either case
@@ -432,8 +436,8 @@ single evaluation of the `+a` output address.
 Check union layout, evaluation of just the selected branch and the independence
 of the returned record. Check single-zero initializers for arrays of records and rows,
 all six fence orders and the neighbors of failed 8- and 16-bit compare operands.
-Verify 168 compiler diagnostics and eight list failures.
-Inspect symbols and relocations in all 52 C objects, firmware signatures, read-only
+Verify 180 compiler diagnostics and eight list failures.
+Inspect symbols and relocations in all 54 C objects, firmware signatures, read-only
 TLS address and alignment, and zero-filled data. Later boots check monotonic progress,
 PCI ECAM, MADT discovery, IRQ registration and all requested CPUs online.
 For a second link combine multiple lists and direct paths. Include the
@@ -449,11 +453,12 @@ The guest-built [`mkinit`](user-programs.md) reads the boot list, substituting
 the freshly built compiler, shell and archive utility. Check 20 rejection cases plus
 an unsorted list, an empty file and replaced contents. The second boot also
 repacks the full SDK from a reverse-ordered list with 512 files, 256 implicit
-directories and 126-byte paths. `/data/full.cpi` must match that boot's
+directories and 126-byte paths. When fewer file slots than directories remain,
+nested test paths fill both limits. `/data/full.cpi` must match that boot's
 archive exactly. The default runtime list omits optional kernel build inputs
 and test data from `/data/boot.cpi`. This runtime archive
 must match the independently generated host reference byte for byte.
-For boots three through twenty-nine, LLD links the guest C and assembly objects with
+For boots three through thirty-one, LLD links the guest C and assembly objects with
 the original kernel tests. Keep test files with the same basenames as production
 sources. Check reservations, bitmap placement, aligned allocation, fragmentation,
 exhaustion and recovery. Boot four checks shared kernel branches, rollback,
@@ -492,10 +497,14 @@ Exercise virtio-net and e1000 with an isolated Ethernet peer over ECAM and again
 the PIC and CF8/CFC. Check interrupts and polling, short entropy reads, DHCP renewal
 and reacquisition, DNS, UDP, TCP retransmission and half-close, shell pipelines,
 the FAT32 request and response and DMA release.
-Boots thirty through thirty-three reuse the guest's `bin/scene-kernel-native.elf` and
+Compile `audtest.o` with `-D SCENEOS_AUDIO_SELF_TEST`. Capture 48 kHz stereo output
+with MSI and again with PIC polling. Check saturation of concurrent streams, gain,
+mono and stereo resampling, partial drain, idle restart and queue reclamation.
+Ordinary boots use `audio.o` without the test instrumentation.
+Boots thirty-two through thirty-five reuse the guest's `bin/scene-kernel-native.elf` and
 `bin/initramfs-native.cpio`. Remove the Q35 HPET and check the TSC frequency
 against the PIT measurement. Restore HPET and check for a stable clock.
 Both boots test COM1 IRQ4 input, pipes and shell respawn. Then exercise
 windows, Terminal, pinyin and Chinese FAT32 paths with PS/2 and USB input
-separately. The remaining 20 kernel C objects, some programs and the outer
+separately. The remaining 18 kernel C objects, some programs and the outer
 boot media still require host tools.

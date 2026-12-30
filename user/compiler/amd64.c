@@ -298,13 +298,18 @@ long parse_type(void) {
     return pointer_declarator(base_type());
 }
 
-/* Parse a named pointer-to-function declarator such as (*irq)(int).
- * An inner prototype may omit parameter names. */
-long callback_declarator(long ret, long *name) {
+/* Parentheses bind the pointer before either a fixed row or a function.
+ * int (*samples)[2] has the same type as a parameter int samples[][2]. */
+long grouped_declarator(long ret, long *name) {
     need('(');
     need('*');
     *name = name_token();
     need(')');
+    if (tok == '[') {
+        long row = row_type(ret, array_length(0));
+        if (tok == '[') diagnostic("at most two array dimensions");
+        return row + 256;
+    }
     need('(');
     long types[PARAM_LIMIT];
     long count = 0;
@@ -388,7 +393,7 @@ void layout_struct(long t, long packed) {
         while (1) {
             long base = pointer_declarator(shared);
             long id = 0;
-            if (tok == '(') base = callback_declarator(base, &id);
+            if (tok == '(') base = grouped_declarator(base, &id);
             else id = name_token();
             if (field_count >= 4095 || member(t, id)) diagnostic("duplicate or excessive member");
             long i = field_count + 1;
