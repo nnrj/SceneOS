@@ -39,7 +39,7 @@ def sources() -> dict[str, bytes]:
         if name == "memory":
             continue
         result[f"share/sdk/src/kernel/{name}.asm"] = (ROOT.parent / f"kernel/src/arch/x86_64/{name}.asm").read_bytes()
-    for name in COMMANDS:
+    for name in (*COMMANDS, "mkinit"):
         result[f"share/sdk/src/{name}.c"] = (ROOT / f"programs/{name}.c").read_bytes()
     return result
 
@@ -206,7 +206,7 @@ def verify_assembly(files: dict[str, bytes], expected: dict[str, bytes], binary_
 
 
 def verify_objects(files: dict[str, bytes], expected: dict[str, bytes]) -> None:
-    for name in ("CC", "SH", "STR", "MEM", "FIRST", "SECOND", "LIBC"):
+    for name in ("CC", "SH", "MKINIT", "STR", "MEM", "FIRST", "SECOND", "LIBC"):
         key = name + ".O"
         blob = files[key]
         text, literals, bss, symbols, rels = object_parts(blob)
@@ -239,6 +239,7 @@ def verify_objects(files: dict[str, bytes], expected: dict[str, bytes]) -> None:
 STATIC_INPUTS = {
     "cc": ["CC.O"],
     "sh": ["SH.O"],
+    "mkinit": ["MKINIT.O"],
     "multi": ["FIRST.O", "SECOND.O"],
 }
 LIBC = ["LIBC.O", "STR.O", "MEM.O", "MEMORY.O"]
@@ -301,7 +302,7 @@ def verify_lld(files: dict[str, bytes], binary_dir: Path, linker: str) -> None:
     with tempfile.TemporaryDirectory(dir=binary_dir.parent) as temp:
         work = Path(temp)
         for key, data in files.items():
-            if key in ("CC.O", "SH.O", "FIRST.O", "SECOND.O", "SHARED.O", "RUNTIME.O", *LIBC):
+            if key in ("CC.O", "SH.O", "MKINIT.O", "FIRST.O", "SECOND.O", "SHARED.O", "RUNTIME.O", *LIBC):
                 (work / key).write_bytes(data)
         for name, inputs in (("compiler", ["CC.O"]), ("multi", ["FIRST.O", "SECOND.O", "SHARED.O"]),
                              ("shell", ["SH.O", "STR.O", "MEM.O", "MEMORY.O"])):
@@ -317,7 +318,7 @@ def verify_lld(files: dict[str, bytes], binary_dir: Path, linker: str) -> None:
             subprocess.run([linker, "-static", "--no-undefined", "--fatal-warnings",
                             "-T", str(ROOT / "x86_64.ld"), "-o", name + ".elf",
                             "RUNTIME.O", *units, *LIBC], cwd=work, check=True, timeout=30)
-        print("LLD linked guest compiler, shell and cross-file objects as PIE and static ELF")
+        print("LLD linked guest compiler, shell and cross-file objects as PIE and static ELF, plus static mkinit")
 
 
 def kernel_segments(raw: bytes) -> tuple[int, list]:
@@ -399,6 +400,25 @@ def kernel_sdk(build: Path) -> dict[str, bytes]:
         raise ValueError("kernel inputs exceed guest command or archive limits")
     commands.append("cc -kernel /data/kernel.elf " + " ".join(inputs))
     result["share/sdk/kernel.sh"] = ("\n".join(commands) + "\n").encode("ascii")
+    return result
+
+
+def archive_lists() -> dict[str, bytes]:
+    """Exercise manifest parsing independently of the host's sorted boot list."""
+    init = b"bin/init\n"
+    invalid = [
+        b"bin/sh\n", init + init, init + b"share/file\nshare/file/child\n",
+        init + b"share/file/child\nshare/file\n", init + b"share/../x\n",
+        init + b"/bin/sh\n", init + b"data/file\n", init + b"share//x\n",
+        init + b"share/bad\0name\n", init + b"share/dir\\name\n",
+        init + b"share/" + b"x" * 121 + b"\n",
+        init + b"".join(f"share/a{i}\n".encode("ascii") for i in range(128)),
+        init + b"".join(f"share/a{i}/b/v\n".encode("ascii") for i in range(64)),
+        init + b"\n", init + b"x" * 16384,
+    ]
+    result = {f"share/reject{i}.lst": data for i, data in enumerate(invalid)}
+    result["share/tiny.lst"] = b"share/new\r\nbin/init\nshare/empty"
+    result["share/empty"] = b""
     return result
 
 

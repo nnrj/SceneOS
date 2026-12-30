@@ -108,7 +108,7 @@ void literal_byte(long value) {
 }
 
 /* Token 256 is an integer, 257 a string, 258 an identifier. Operators
- * use their low ASCII byte, plus the second character in the high byte. */
+ * pack up to three ASCII characters, least significant byte first. */
 void advance(void) {
     long c = 0;
     while (1) {
@@ -184,6 +184,10 @@ void advance(void) {
                (d == c && (c == '&' || c == '|' || c == '<' || c == '>' || c == '+' || c == '-'))) {
         tok = c + d * 256;
         cursor = cursor + 1;
+        if (c == d && (c == '<' || c == '>') && source[cursor] == '=') {
+            tok += '=' * 65536;
+            ++cursor;
+        }
     } else if (c < 32 || c >= 127) diagnostic("invalid source byte");
 }
 

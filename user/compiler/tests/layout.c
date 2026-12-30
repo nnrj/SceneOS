@@ -55,5 +55,12 @@ int main(void) {
         sum += i;
     } while (i < 5);
     if (sum != 13 || 1 + combine(1, 2, 3, 4, 5, 6) != 92 || MIX != 42) return 3;
+    unsigned hi = 0x80000000U;
+    long negative = -64;
+    i = 0;
+    values[i++] <<= 2 + 1;
+    if (i != 1 || values[0] != 8 || (hi >>= 31) != 1 || hi != 1 ||
+        (negative >>= 3) != -8 || (p->values[1] >>= 60) != 15 ||
+        (p->values[1] <<= 36) != 1030792151040) return 7;
     return puts("Guest header guards, unsigned math and nested ABI layout verified");
 }

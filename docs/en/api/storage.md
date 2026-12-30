@@ -294,6 +294,12 @@ commit makes subsequent writes and named publication return -11. Revision
 exhaustion returns -5. `publish(fd, 0)` can still discard the original file by
 handle. Do not retry using an unguarded path after a conflict.
 
+[`mkinit`](../development/user-programs.md) uses one volume revision for stable
+reads of the list, boot inputs and replacement files. It builds the archive
+in an anonymous mapping, then uses the initial revision to exclusively create
+a tracked private file. It publishes only after writing all bytes. On conflict,
+it discards staging by handle and leaves existing destinations intact.
+
 Files and `cp` open the STABLE source and tracked staging file at the same
 initial revision per copy. Each WRITE commits separately. The working directory
 stays fixed through publication at EOF. Multiple sources are independent.

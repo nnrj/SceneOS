@@ -166,6 +166,23 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
         check("cc -c /share/sdk/src/memory.c /data/mem.o\r", "Compiled relocatable ELF")
         check("cc -static /data/sh.elf /data/runtime.o /data/sh.o /data/libc.o /data/string.o "
               "/data/mem.o /data/memory.o\r", "Linked static ELF")
+        check("cc -c /share/sdk/src/mkinit.c /data/mkinit.o\r", "Compiled relocatable ELF")
+        check("cc -static /data/mkinit.elf /data/runtime.o /data/mkinit.o /data/libc.o /data/string.o "
+              "/data/mem.o /data/memory.o\r", "Linked static ELF")
+        invalid_list = "mkinit invalid file list or replacement"
+        for i in range(15):
+            check(f"mkinit /data/bad.cpi /share/reject{i}.lst\r", invalid_list)
+        tiny = "mkinit /data/bad.cpi /share/tiny.lst"
+        check(tiny + " share/unknown /data/hold.elf\r", invalid_list)
+        check(tiny + " share/new /data/hold.elf share/new /bin/init\r", invalid_list)
+        check(tiny + " bin/init /data/hold.elf\r", "mkinit invalid input or archive too large")
+        check(tiny + "\r", "mkinit invalid input or archive too large")
+        check("mkinit /data/hold.elf\r", "mkinit output unavailable")
+        check("mkinit /data/tiny.cpi /share/tiny.lst share/new /data/hold.elf\r",
+              "Created newc boot archive")
+        print("Rejected 20 bad newc lists, input files or conflicting outputs")
+        check("mkinit /data/boot.cpi /share/sdk/boot.list bin/sh /data/sh.elf bin/mkinit /data/mkinit.elf\r",
+              "Created newc boot archive")
     check("cc -c /share/sdk/src/echo.c /data/echo.o\r", "Compiled relocatable ELF")
     check("cc -o /data/greet.spk greet 1 /data/string.o /data/echo.o\r", "Compiled native package")
     check("pkg install /data/greet.spk\r", "greet 1")

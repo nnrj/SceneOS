@@ -452,12 +452,13 @@ Use `python tools/scenectl.py smoke --toolchain --timeout 420` for
 Host LLD relinks `bin/scene-kernel-rebuilt.elf` with all seven guest assembly objects.
 After verifying its entry and four load segments, the second boot runs this kernel
 with a guest-built shell and compiler from a temporary archive. It rebuilds the
-shell and seven objects and links the kernel in SceneOS. Inspect
-`toolchain-second-boot.log` and `toolchain-second-boot.raw`. The third boot
-uses the checked `bin/scene-kernel-native.elf`, exercises the USB keyboard,
-pointer and desktop and saves `serial.log`. To link manually, use
-`python tools/scenectl.py run --kernel-sdk` and then run
-`sh -e < /share/sdk/kernel.sh` in Terminal with unused output paths.
+shell, `mkinit` and seven objects, links the kernel and builds the boot filesystem
+in SceneOS. Inspect `toolchain-second-boot.log` and `toolchain-second-boot.raw`.
+The third boot uses the verified `bin/scene-kernel-native.elf` and
+`bin/initramfs-native.cpio`, exercises the USB keyboard, pointer and desktop and
+saves `serial.log`. To try it manually, use `python tools/scenectl.py run --kernel-sdk`
+and then run `sh -e < /share/sdk/kernel.sh` and [`mkinit /data/boot.cpi`](user-programs.md)
+in Terminal with unused output paths.
 
 In Terminal run `abi` to inspect the host ABI. `abi 51` prints `implemented`
 (exit 0), `abi 127` prints `absent` (exit 1), invalid numbers exit 2.

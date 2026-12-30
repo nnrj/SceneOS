@@ -179,6 +179,7 @@ long unary(void) {
 }
 
 long precedence(long op) {
+    if (op / 65536 == '=') return 1;
     if (op == '=' || (op / 256 == '=' && op % 256 != '=' && op % 256 != '!' &&
         op % 256 != '<' && op % 256 != '>')) return 1;
     if (op == '|' * 257) return 2;
@@ -293,7 +294,7 @@ long expression(long priority) {
                 long lhs = operand(t);
                 push_value();
                 long right = operand(expression(level));
-                binary(op % 256, lhs, right);
+                binary(op % (op > 65535 ? 65536 : 256), lhs, right);
             }
             t = -t;
             store_at(t);

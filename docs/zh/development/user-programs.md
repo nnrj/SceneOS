@@ -14,8 +14,29 @@ Get-Content build/dev/serial.log -Tail 10
 通过 `module_path` 装入该模块。归档不含主机时间戳。内核只借用模块字节，
 索引最多 128 个普通文件和 128 个隐式目录，拒绝截断、无尾标、重复名、
 文件与目录冲突、点路径、链接和越界项。访问 `/share/sdk/include/scene/abi.h`
-可读取实际公共头，`/share/sdk/src` 提供 Shell、六个命令、启动汇编、系统调用封装、字符串与内存库的原始源码。
+可读取实际公共头，`/share/sdk/src` 提供 Shell、六个命令、`mkinit`、启动汇编、系统调用封装、字符串与内存库的原始源码。
 `--programs` 检查乱序和冲突归档，`--files` 检查相对路径、目录枚举与保护。
+
+### 在终端重建启动归档
+
+```text
+cat /share/sdk/boot.list
+mkinit /data/boot.cpi
+```
+
+[`mkinit`](../../../user/programs/mkinit.c) 按清单生成独立的 newc 文件。
+输出必须是新文件，当前启动介质保持原样。清单包含自身，默认跳过可选的
+内核 C 目标和构建脚本。可用 `mkinit 输出 清单 归档名 源路径` 指定替换，
+最多 6 对。例如先完成[静态 Shell 构建](native-compiler.md)，再执行
+`mkinit /data/next.cpi /share/sdk/boot.list bin/sh /data/sh.elf`。
+
+自定义清单每行一个相对路径，接受 LF、CRLF 和无末尾换行的最后一行。
+未替换的文件从同名绝对路径读取。路径必须在 `bin/` 或 `share/` 下，
+使用可打印 ASCII，最长 126 字节。清单必须含 `bin/init`，不能有空行、
+反斜杠、空组件、点路径、重复项或文件与目录冲突。清单最多 16 KiB，
+归档最多 16 MiB。程序须有 AMD64 ELF64 可执行或 PIE 文件头，实际装载时
+仍由系统验证段布局和依赖。记录按名字节序排列，程序权限为 0755，
+其他文件为 0444。输入和输出遵守[卷版本及独占发布规则](../api/storage.md)。
 
 启动线程开启两个 PIT tick 的时间片，从只读根加载 `/bin/init` 和[自动化服务](automation.md) `/bin/aid`。
 用户运行库在私有栈读取参数，调用 C 的 `main` 并将返回码传给 `_Exit`。

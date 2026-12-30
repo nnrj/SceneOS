@@ -717,7 +717,8 @@ int main(int argc, char **argv) {
         listdir("..", 1, name) != 1 || strcmp(name, "scene.h") ||
         listdir("..", 2, name) != 1 || strcmp(name, "scene") ||
         dir_index("memory.h", revision) != 1 || dir_index("../scene", revision) != 2 ||
-        dir_index("../../src", revision) != 1 || dir_index("/share/sdk", revision) != 7 ||
+        dir_index("../../boot.list", revision) != 0 || dir_index("../../include", revision) != 1 ||
+        dir_index("../../src", revision) != 2 || dir_index("/share/sdk", revision) != 7 ||
         dir_index("../../src/cat.c", revision) != 0 || listdir_ex(".", 0, name, 5) != -SCENE_ENAMETOOLONG ||
         stat("../scene.h", &header) || header.type != SCENE_FILE_REGULAR ||
         header.flags != SCENE_FILE_READ_ONLY || open("abi.h", SCENE_O_STABLE) != 3 ||

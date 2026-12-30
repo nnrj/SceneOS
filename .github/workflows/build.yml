@@ -379,10 +379,10 @@ jobs:
       - name: Verify Release package transactions and bindings on virtio-blk
         run: python3 tools/scenectl.py smoke --preset release --packages --virtio-disk --timeout 75
 
-      - name: Verify 80 vector targets, native linking and a USB desktop boot on virtio-blk
+      - name: Verify native kernel linking and newc output, then boot the USB desktop on virtio-blk
         run: python3 tools/scenectl.py smoke --toolchain --virtio-disk --timeout 420
 
-      - name: Bootstrap the kernel linker and boot its checked ELF under local preemption on AHCI
+      - name: Boot the guest-linked kernel and guest-built archive under local preemption on AHCI
         run: python3 tools/scenectl.py smoke --preset release --toolchain --cpus 2 --lapic-scheduler --ahci-disk --timeout 420
 
       - name: Verify the ABI, historical binaries, TLS, RELRO, dynamic dependencies and pipelines

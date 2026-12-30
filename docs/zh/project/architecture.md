@@ -153,7 +153,9 @@ FIFO 单个/批量唤醒与醒后重检。输入 IRQ 可把阻塞消费者标记
 加载器按[目录修订号](../api/storage.md)验证实际读取的包目录，其他目录的输出重定向可并行。内核通过 [ABI 查询](../api/process.md)公布调用号。公共库按 SONAME 版本化，
 [兼容基线](compatibility-policy.md)同时检查目标平台的声明、动态导出和运行行为。
 
-Limine 以独立模块装入[启动文件系统](../development/user-programs.md)。内核索引
+普通启动由宿主生成 newc 归档，机内的 `mkinit` 可独立生成同一格式。
+自举回归逐字节核验后，Limine 将机内[启动文件系统](../development/user-programs.md)
+作为独立模块和机内链接的内核一起装入。内核索引
 只读文件与隐式目录，按静态 ELF64 段映射并构造参数栈。用户运行库从 `_start` 调用 `main`。
 只读 `/bin/pkg` 嵌入同一链接器，解析[应用包](../development/packages.md)、
 私有库和用户共享运行库。包在 FAT32 上按版本独立发布。系统程序仅依赖只读归档。

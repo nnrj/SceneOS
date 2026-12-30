@@ -15,9 +15,34 @@ loads it via `module_path`. The archive omits host timestamps. The kernel
 borrows module bytes and indexes up to 128 regular files and 128 implicit directories.
 It rejects truncation, missing trailers, duplicates, file/directory collisions,
 dot components, links and out-of-range records. Read the actual public header at
-`/share/sdk/include/scene/abi.h` and sources for the shell, six commands, startup assembly, system call wrappers, string and memory libraries in `/share/sdk/src`.
+`/share/sdk/include/scene/abi.h` and sources for the shell, six commands, `mkinit`,
+startup assembly, system call wrappers, string and memory libraries in `/share/sdk/src`.
 `--programs` checks unordered and conflicting entries. `--files` checks relative
 paths, enumeration and read-only enforcement.
+
+### Rebuild the boot archive in Terminal
+
+```text
+cat /share/sdk/boot.list
+mkinit /data/boot.cpi
+```
+
+[`mkinit`](../../../user/programs/mkinit.c) writes a newc archive to an unused path and leaves
+the current boot media untouched. The default manifest includes itself and
+omits optional kernel C objects and the build script. Use
+`mkinit OUTPUT LIST NAME SOURCE` with up to six replacement pairs.
+For example, after [building a static shell](native-compiler.md), run
+`mkinit /data/next.cpi /share/sdk/boot.list bin/sh /data/sh.elf`.
+
+A custom list contains one relative path per line, with LF, CRLF or a final
+line without a newline. Unchanged inputs come from the same absolute paths.
+Use printable ASCII paths of up to 126 bytes under `bin/` or `share/`.
+Include `bin/init`. Blank lines, backslashes, empty or dot components,
+duplicates and file/directory collisions are invalid. Limits are 16 KiB
+for the list and 16 MiB for the archive. Programs need AMD64 ELF64 executable
+or PIE headers. The system validates segment layout and dependencies at load
+time. Entries use bytewise name order, mode 0755 for programs and 0444 for
+other files. See [volume revisions and exclusive publication](../api/storage.md).
 
 Bootstrap enables two-tick PIT slices and loads `/bin/init` and the
 [automation service](automation.md) `/bin/aid` from the read-only root. The runtime reads arguments on the private stack, calls C `main` and

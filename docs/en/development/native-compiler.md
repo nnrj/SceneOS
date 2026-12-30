@@ -178,7 +178,7 @@ and absent from a default boot.
 - Signed and unsigned 8, 16, 32 and 64-bit integers, decimal and hex numbers,
   character and string literals, pointers, same-type pointer differences,
   casts, `sizeof(type or expression)`,
-  prefix and postfix updates, compound assignments, short-circuit and conditional
+  prefix and postfix updates, compound assignments including `<<=` and `>>=`, short-circuit and conditional
   expressions are supported. Control flow includes `if/else`, `while`, `do/while`,
   `for`, `break`, `continue` and `return`. Named structures, nested members,
   anonymous unions and the SDK assertion form
@@ -238,9 +238,9 @@ The host replaces all seven assembly objects in CMake's ordered
 C objects and the original linker script to produce `bin/scene-kernel-rebuilt.elf`.
 The entry point, four load headers and all loaded bytes must match the normal
 kernel, including Limine requests, permissions and zero-fill ranges. Boot that
-kernel with a fresh disk and a temporary archive containing the three checked
+kernel with a fresh disk and a temporary archive containing the four checked
 guest-linked static programs. Over COM1, run the cross-file TLS program and
-pipelines, then rebuild the shell and seven assembly objects with the rebuilt
+pipelines, then rebuild the shell, `mkinit` and seven assembly objects with the rebuilt
 compiler. Both generations must match byte for byte. Run the kernel script
 and check 12 rejected links covering truncated archives, missing entry,
 duplicate and missing symbols, section permissions, relocation types, symbol
@@ -249,7 +249,13 @@ contents survive and no failed output or temporary file remains.
 
 For the same inputs use LLD `-O0` to disable constant merging. Remove only
 the reference section directory fields and the bytes after the last load.
-Every remaining byte must match the guest output. A third boot uses the
-guest-linked `bin/scene-kernel-native.elf` for USB keyboard, pointer, window,
-Terminal, pinyin and Chinese FAT32 path checks. Kernel C compilation and media
-packaging still use host tools.
+Every remaining byte must match the guest output.
+
+The guest-built [`mkinit`](user-programs.md) reads the boot list, substituting
+the freshly built shell and archive utility. Check 20 rejection cases plus
+an unsorted list, an empty file and replaced contents. The full newc archive
+must match the independently generated host reference byte for byte.
+The third boot uses the guest's `bin/scene-kernel-native.elf` and
+`bin/initramfs-native.cpio` directly for USB keyboard, pointer, window,
+Terminal, pinyin and Chinese FAT32 path checks. Kernel C compilation, other
+programs and the outer boot media still require host tools.

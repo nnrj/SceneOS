@@ -1494,6 +1494,22 @@ python tools/scenectl.py smoke --mouse --timeout 10
   内核文件，54 处头部及装载段变异均被拒绝。Linux CI 待跑。接续机内启动归档、
   内核 C 编译及完整介质重建。
 
+## 2026-12-30 机内生成并启动 newc 归档
+
+- `677dde9` 后新增 `mkinit`。普通终端可执行 `mkinit /data/boot.cpi`，按
+  `/share/sdk/boot.list` 生成归档。自定义清单与替换语法见
+  [用户程序](docs/zh/development/user-programs.md)。同一卷版本下读取源文件，
+  跟踪版本的私有文件独占发布。输出已存在时拒绝覆盖。现阶段上限 16 MiB。
+- C 编译器新增 `<<=` 和 `>>=`。机内从原始源码构建并静态链接 `mkinit`，第二轮再建
+  逐字节相同。归档测试覆盖 20 组错误及冲突输入、乱序清单、无末尾换行、空文件和实际替换。
+  第三轮由 Limine 直接加载机内内核及 `bin/initramfs-native.cpio`，验证 USB 桌面和读写。
+- `build/verify/vgl-20261230/` 中 `mki-dev3.log` 与 `mki-release1.log` 均通过。
+  Dev virtio-blk 和 Release 双核 AHCI 的 74 个归档文件与宿主参照逐字节一致，
+  各为 6848452 和 5960156 字节。普通 Release 串口直接运行 `mkinit` 输出 5872236
+  字节，再运行拒绝覆盖，核对原归档及 FAT 双份副本通过（`normal-archive.log`）。
+  `build/verify/memory-20261229/mkifiles/` 下 Dev 双核文件系统、Shell 及普通启动通过。
+  Linux CI 未跑。仍需在机内编译内核 C 和其他系统程序，并独立构建完整启动介质。
+
 ## 建议下一步
 
 交互目标已达到。M1 初版完成，保留 M2 及以后未完项，并发审计随新模块持续更新。

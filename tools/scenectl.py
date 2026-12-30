@@ -583,15 +583,9 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
         for name in ("init", "echo", "sh", "cat", "ls", "lspci", "cpu", "pwd", "upper", "wc",
                      "desktop", "terminal", "counter", "sleep", "calc", "mkdir", "rmdir", "rm",
                      "cp", "mv", "calculator", "browse", "settings", "play", "netd", "net",
-                     "aid", "ai", "intent", "ld-scene", "pkg", "abi", "cc")
+                     "aid", "ai", "intent", "ld-scene", "pkg", "abi", "cc", "mkinit")
     }
     programs.update(toolchain_check.sources())
-    if getattr(arguments, "kernel_sdk", False):
-        sdk = toolchain_check.kernel_sdk(build_directory)
-        programs.update(sdk)
-        if hasattr(arguments, "kernel_asm"):
-            programs.update(toolchain_check.kernel_rejections(arguments.kernel_asm))
-            arguments.kernel_command = sdk["share/sdk/kernel.sh"].decode("ascii").splitlines()[-1]
     if getattr(arguments, "rebuilt", None):
         programs.update(arguments.rebuilt)
     if getattr(arguments, "toolchain", False):
@@ -627,7 +621,25 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
         programs["share/input.spk"] = imported
     programs.update(scene_package.examples(build_directory / "bin"))
     programs.update(text_assets.resources(test=getattr(arguments, "programs", False)))
-    (image_root / "boot" / "initramfs.cpio").write_bytes(initramfs_bytes(programs))
+    # The manifest includes itself but omits the optional kernel build
+    # inputs. Repacking the boot tree produces a self-contained runtime.
+    listing = "share/sdk/boot.list"
+    programs[listing] = ("\n".join(sorted([*programs, listing])) + "\n").encode("ascii")
+    if getattr(arguments, "kernel_sdk", False):
+        sdk = toolchain_check.kernel_sdk(build_directory)
+        programs.update(sdk)
+        if hasattr(arguments, "kernel_asm"):
+            programs.update(toolchain_check.kernel_rejections(arguments.kernel_asm))
+            programs.update(toolchain_check.archive_lists())
+            arguments.kernel_command = sdk["share/sdk/kernel.sh"].decode("ascii").splitlines()[-1]
+    archive = initramfs_bytes(programs)
+    if hasattr(arguments, "guest_archive"):
+        if arguments.guest_archive != archive:
+            raise SceneCtlError("guest newc archive differs from the complete boot tree")
+        archive = arguments.guest_archive
+        (build_directory / "bin" / "initramfs-native.cpio").write_bytes(archive)
+        print(f"Guest-built newc archive matched {len(programs)} files, {len(archive)} bytes")
+    (image_root / "boot" / "initramfs.cpio").write_bytes(archive)
     config = (ROOT / "boot" / "limine.conf").read_bytes()
     options = [word for flag, word in (("console", "console"), ("pci_ports", "pci=ports"),
                                        ("usb", "input=usb"), ("audio", "audio=hda"),
@@ -1952,11 +1964,18 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             raise SceneCtlError("post-boot kernel assembly differs")
         if after.get("SH.ELF") != programs["bin/sh"]:
             raise SceneCtlError("post-boot shell rebuild differs")
+        if after.get("MKINIT.ELF") != programs["bin/mkinit"]:
+            raise SceneCtlError("post-boot mkinit rebuild differs")
         print("Rebuilt all seven kernel assembly objects byte for byte after reboot")
         print("Guest-built static compiler, shell and libc booted and ran over COM1")
-        print("Static shell rebuilt byte for byte after reboot")
-        if after.get("HOLD.ELF") != b"keep\n" or "BAD.ELF" in after or any(k.endswith(".CCT") for k in after):
-            raise SceneCtlError("failed kernel link changed the disk or left staging files")
+        print("Static shell and mkinit rebuilt byte for byte after reboot")
+        if (after.get("HOLD.ELF") != b"keep\n" or "BAD.ELF" in after or "BAD.CPI" in after or
+                any(k.endswith((".CCT", ".MKT")) for k in after)):
+            raise SceneCtlError("failed kernel or archive build changed the disk or left staging files")
+        tiny = initramfs_bytes({"bin/init": (build_directory / "bin" / "init.elf").read_bytes(),
+                                "share/new": b"keep\n", "share/empty": b""})
+        if after.get("TINY.CPI") != tiny or not after.get("BOOT.CPI"):
+            raise SceneCtlError("custom newc archive mismatch or missing boot archive")
         if not after.get("KERNEL.ELF"):
             raise SceneCtlError("missing guest-linked kernel")
         shutil.copy2(serial_log, build_directory / "toolchain-second-boot.log")
@@ -1968,8 +1987,9 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         third.kernel_asm = units
         third.relinker = linker
         third.guest_kernel = after["KERNEL.ELF"]
+        third.guest_archive = after["BOOT.CPI"]
         command_smoke(third)
-        print("Guest-linked kernel booted and passed USB desktop interaction")
+        print("Guest-linked kernel and guest newc archive booted and passed USB desktop interaction")
         return
     if arguments.packages or arguments.files or arguments.settings:
         if arguments.packages:
