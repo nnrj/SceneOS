@@ -163,7 +163,7 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
         check("cc -c /share/sdk/src/kernel/timing.c /data/timing.o -ffreestanding\r", "Compiled relocatable ELF")
         check("cc -o /data/timing.spk timing 1 /data/timing.o /data/tsc.o\r", "Compiled native package")
         check("pkg install /data/timing.spk\r", "timing 1")
-        check("pkg run timing\r", "CPUID, TSC, stack rows, clock arithmetic, bit scans and 8/32/64-bit atomics verified")
+        check("pkg run timing\r", "CPUID, TSC, stack rows, clock arithmetic, bit scans and 8/16/32/64-bit atomics verified")
 
         def reject(line: str, reason: str, location: str = "") -> None:
             send((line + "\r").encode())
@@ -292,7 +292,14 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
             ('#if defined(A) && 1', "identifier expected in directive"),
             ('#if !defined(A) || defined(B', "missing closing parenthesis"),
             ('#include "../local.h"', "invalid include path"),
-            ('void f(char *p){__atomic_load_n(p,0);}', "expected integer or boolean atomic pointer"),
+            ('void f(void *p){__atomic_load_n(p,0);}', "expected integer or boolean atomic pointer"),
+            ('void f(void){__atomic_thread_fence(6);}', "invalid memory order"),
+            ('void f(int n){__atomic_thread_fence(n);}', "invalid memory order"),
+            ('void f(short *p){__atomic_load_n(p,4);}', "invalid load order"),
+            ('void f(uint8_t *p){__atomic_store_n(p,1,1);}', "invalid store order"),
+            ('void f(short *p,char *q){__atomic_compare_exchange_n(p,q,0,0,0,0);}', "atomic expected type mismatch"),
+            ('struct x{int y;}; struct x a[2]={0,1};', "expected struct initializer list"),
+            ('void f(void){int a[2][2]={0,1};}', "unexpected token or missing delimiter"),
             ('void f(_Bool *p){__atomic_fetch_or(p,1,0);}', "invalid boolean atomic operation"),
             ('void f(_Bool *p){__atomic_compare_exchange_n(p,p,1,0,0,0);}', "invalid boolean atomic operation"),
             ('void f(_Bool *p){__atomic_exchange_n(p,1,6);}', "invalid memory order"),

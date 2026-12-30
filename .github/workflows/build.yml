@@ -385,10 +385,10 @@ jobs:
       - name: Check aligned objects and sparse initializers against Clang
         run: clang -target x86_64-unknown-none-elf -ffreestanding -Iinclude -Iuser/include -fsyntax-only -Wall -Wextra -Werror -Wno-unevaluated-expression user/compiler/tests/layout.c
 
-      - name: Check guest PCI ECAM and ports, DMA, AP stacks and three disk queues with virtio-blk boots
+      - name: Check guest PCI, DMA, ATA, virtio-blk and AHCI interrupt and polling queues with virtio-blk boots
         run: python3 tools/scenectl.py smoke --toolchain --virtio-disk --timeout 480
 
-      - name: Check guest ATA, block recovery, MSI-X, APIC, process and SIMD switching with AHCI boots
+      - name: Check guest disk recovery with and without MSI, APIC, process and SIMD switching with AHCI boots
         run: python3 tools/scenectl.py smoke --preset release --toolchain --cpus 2 --lapic-scheduler --ahci-disk --timeout 480
 
       - name: Verify the ABI, historical binaries, TLS, RELRO, dynamic dependencies and pipelines

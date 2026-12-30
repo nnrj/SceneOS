@@ -156,14 +156,17 @@ arguments, separate copies of stack parameters and nested calls.
 
 [Atomic operations](../../../user/compiler/expression.c) require naturally aligned
 objects in ordinary RAM and constant memory orders. `__atomic_load_n`,
-`__atomic_store_n` and `__atomic_exchange_n` accept byte-sized `_Bool` and 32/64-bit integers.
+`__atomic_store_n` and `__atomic_exchange_n` accept byte-sized `_Bool` and 8/16/32/64-bit integers.
 AMD64 matches the object width and uses `xchg` for exchanges and sequentially consistent stores.
-The following operations accept 32/64-bit integers only. `__atomic_fetch_add` and
+The following operations accept 8/16/32/64-bit integers only. `__atomic_fetch_add` and
 `__atomic_fetch_sub` use `lock xadd`, negating the operand for subtraction.
 `__atomic_fetch_or` merges completion bits in a `lock cmpxchg` loop. All three
 return the original value. `__atomic_compare_exchange_n` uses a strong comparison
 for both variants. Failure updates the expected operand with the observed value.
 The failure order cannot exceed the success order or include release semantics.
+`__atomic_thread_fence` accepts order constants 0 through 5. Relaxed emits no instruction.
+Consume and acquire emit `lfence`, release emits `sfence`, and acquire-release and
+sequential consistency emit `mfence`.
 The freestanding `sfence` template requires a `"memory"` clobber. `__builtin_ctz`
 and `__builtin_clz` scan nonzero 32-bit inputs or 64 bits with the `ll` suffix.
 BSF and BSR need no runtime support.

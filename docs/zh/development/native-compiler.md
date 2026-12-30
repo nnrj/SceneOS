@@ -130,9 +130,9 @@ cc -static /data/sh.elf /data/start.o /data/shell.o /data/libc.o /data/strings.o
 成功时终端打印 `Linked SceneOS kernel ELF`。产物是 `/data/kernel.elf`，
 不会改写当前启动文件。任一命令失败都会停止，已成功写出的目标文件保留。
 
-脚本汇编 7 个目标，直接编译 45 份原始 C 源码，最后执行
+脚本汇编 7 个目标，直接编译 48 份原始 C 源码，最后执行
 `cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`。可用 `cat /share/sdk/kernel.rsp`
-查看 60 个有序输入路径。直接文件名和清单可以混用，详见[链接限制](../api/runtime-linking.md)。
+查看 64 个有序输入路径。直接文件名和清单可以混用，详见[链接限制](../api/runtime-linking.md)。
 在空盘上单独试编 C 源码可用以下命令。再次运行完整脚本前需腾出这些输出路径。
 
 ```text
@@ -181,6 +181,9 @@ cc -c /share/sdk/src/kernel/drivers/pci.c /data/pci.o -ffreestanding
 cc -c /share/sdk/src/kernel/drivers/pci_driver.c /data/pcidrv.o -ffreestanding
 cc -c /share/sdk/src/kernel/arch/x86_64/ata.c /data/ata.o -ffreestanding
 cc -c /share/sdk/src/kernel/core/block.c /data/block.o -ffreestanding
+cc -c /share/sdk/src/kernel/drivers/virtio_pci.c /data/vpci.o -ffreestanding
+cc -c /share/sdk/src/kernel/drivers/virtio_block.c /data/vblk.o -ffreestanding
+cc -c /share/sdk/src/kernel/drivers/ahci.c /data/ahci.o -ffreestanding
 ```
 
 该模式不预载用户态声明。尖括号先搜索 `/share/sdk/kernel/include/`，
@@ -330,11 +333,12 @@ Shell 的两个 C 库和[内存汇编例程](../../../common/arch/x86_64/memory.
 还核对双寄存器不足时整份结构入栈，后续整数继续使用空闲寄存器。拒绝长度错误的 Clang 只读常量节。
 还检查 Pause 序列、重复按键、LED 重试、鼠标协商、溢出丢弃和横向滚动。
 将同一份 `tsc.o` 链入[计时测试](../../../user/compiler/tests/timing.c)，检查 CPUID、计数器、
-单字节布尔交换与相邻字节、32/64 位整数原子操作、比较失败回写、加减回绕、原子按位或、
+单字节布尔交换与相邻字节、8/16/32/64 位整数原子操作、比较失败回写、加减回绕、原子按位或、
 两种位宽的首尾零位计数、调度优先级表、时间校正、换算饱和和本地定时器舍入。
 另验稀疏二维数组、回调参数、行地址、对齐和 `+a` 输出地址仅求值一次。
-验证联合布局、条件表达式仅执行选中分支、结构返回后的独立性。
-检查 155 个编译错误和 8 组错误清单。宿主核对 45 个 C 目标的符号、重定位、
+验证联合布局、条件表达式仅执行选中分支、结构返回后的独立性。检查结构数组与二维数组的单零初始化、
+六种线程栅栏以及 8 位和 16 位比较失败回写时的相邻元素。
+检查 162 个编译错误和 8 组错误清单。宿主核对 48 个 C 目标的符号、重定位、
 固件签名、只读 TLS 地址常量及其对齐和零填充区。后续启动检查单调时钟推进、
 PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和多份清单，加空目标至 128 个，
 保留空节引入的对齐填充。两种输入顺序都按各自的完整清单验收。
@@ -347,7 +351,7 @@ PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和�
 和 126 字节路径。`/data/full.cpi` 必须逐字节还原第二次启动的原始归档。
 另用默认运行清单生成 `/data/boot.cpi`，不携带可选的内核编译输入和测试数据。
 完整 newc 归档须与宿主独立生成的参照逐字节一致。
-第三至二十三次启动由 LLD 用机内目标链接内核测试代码，保留同名的测试源文件。
+第三至二十五次启动由 LLD 用机内目标链接内核测试代码，保留同名的测试源文件。
 先检查物理页保留、位图选址、对齐连续分配、碎片、耗尽与回收。第四次检查私有页表创建、
 共享分支同步、失败回滚、跨页复制和抢占。地址空间及程序测试各自用机内编译器重新编译
 `paging.c`，分别指定 `-D SCENEOS_SPACE_SELF_TEST` 和 `-D SCENEOS_PROGRAM_SELF_TEST`。
@@ -367,10 +371,11 @@ PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和�
 核对 QMP 报告的功能与已分配 BAR，另逐行比对两条路径下的全部功能和 BAR 记录。
 检查 MSI-X 的占用和恢复、DMA 回滚、xHCI 移除和重启。
 用 `-D SCENEOS_BLOCK_SELF_TEST` 构建 `blktest.o`，在独立临时盘上检查 ATA、virtio-blk、
-AHCI 的排队、慢写、取消、刷盘和回读，核对整个磁盘内容。后三轮共用机内块服务代码，
-其中 ATA 驱动由机内编译，virtio-blk 和 AHCI 驱动仍由宿主编译。
-第二十四至二十七次启动直接使用机内
+AHCI 的排队、慢写、取消、刷盘和回读，核对整个磁盘内容。块服务和三种驱动均由机内编译。
+先检查 virtio-blk 的 MSI-X 和 AHCI 的 MSI，再分别配合 `intspic.o` 经 CF8/CFC 重测。
+要求轮询时完成中断数为零、仅启动核处理队列，注入错误后仍可恢复。
+第二十六至二十九次启动直接使用机内
 `bin/scene-kernel-native.elf` 和 `bin/initramfs-native.cpio`。先移除 Q35 的 HPET，
 核对 TSC 频率与 PIT 实测值一致，再恢复 HPET。两次均检查 COM1 IRQ4 输入、管道和
 Shell 重启。最后分别用 PS/2 和 USB 键鼠验收窗口、终端、拼音和 FAT32 中文路径。
-其余 27 个内核 C 目标、部分程序和外层介质仍需宿主。
+其余 24 个内核 C 目标、部分程序和外层介质仍需宿主。

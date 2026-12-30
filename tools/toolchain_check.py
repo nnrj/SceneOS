@@ -64,6 +64,9 @@ KERNEL_C = {
     "pci_driver.c": ("kernel/drivers/pci_driver.c", "PCIDRV.O", "kernel/src/drivers/pci_driver.c"),
     "ata.c": ("kernel/arch/x86_64/ata.c", "ATA.O", "kernel/src/arch/x86_64/ata.c"),
     "block.c": ("kernel/core/block.c", "BLOCK.O", "kernel/src/core/block.c"),
+    "virtio_pci.c": ("kernel/drivers/virtio_pci.c", "VPCI.O", "kernel/src/drivers/virtio_pci.c"),
+    "virtio_block.c": ("kernel/drivers/virtio_block.c", "VBLK.O", "kernel/src/drivers/virtio_block.c"),
+    "ahci.c": ("kernel/drivers/ahci.c", "AHCI.O", "kernel/src/drivers/ahci.c"),
 }
 
 
@@ -511,12 +514,13 @@ def kernel_sdk(build: Path) -> dict[str, bytes]:
                    "kernel/include/scene/image.h", "kernel/include/scene/text_input.h",
                    "kernel/include/scene/exceptions.h", "kernel/include/scene/interrupts.h",
                    "kernel/include/scene/block.h", "kernel/include/scene/ata.h",
+                   "kernel/include/scene/ahci.h", "kernel/include/scene/virtio_block.h",
                    "kernel/include/scene/pci.h", "kernel/include/scene/pci_driver.h",
                    "include/scene/newc.h", "include/scene/keymap.h", "kernel/include/scene/process.h"):
         result[f"share/sdk/{header}"] = (ROOT.parent / header).read_bytes()
     for header in ("memory/guard.h", "memory/space_internal.h", "arch/x86_64/cpuid.h",
                    "arch/x86_64/smp.h", "arch/x86_64/apic.h", "arch/x86_64/acpi.h", "arch/x86_64/madt.h",
-                   "tests/address_space.h", "tests/smp.h", "drivers/pci_internal.h",
+                   "tests/address_space.h", "tests/smp.h", "drivers/pci_internal.h", "drivers/virtio_pci.h",
                    "arch/x86_64/user.h", "core/process_internal.h", "core/clock_internal.h",
                    "core/thread_internal.h", "core/thread_private.h",
                    "core/local_timer_math.h", "core/local_timer_internal.h"):
@@ -652,6 +656,20 @@ TEST_OBJECTS = {
 
 def check_instructions(code: bytes, symbols: list, source: str, key: str) -> None:
     checks = {
+        "virtio_pci.c": {
+            b"\xf0\x48\x0f\xc1\x01": [b"interrupt"],
+            b"\x59\x66\x89\x01\x0f\xae\xf8": [b"virtio_queue_init"],  # flags, SFENCE
+            b"\x59\x66\x89\x01\x0f\xae\xf0": [b"virtio_submit"],  # available.index, MFENCE
+            # used.index is a 16-bit load at ring offset 584 + 2.
+            bytes.fromhex("48 05 48 02 00 00 48 05 02 00 00 00 48 0f b7 00"):
+                [b"virtio_ready", b"virtio_take"],
+        },
+        "ahci.c": {
+            b"\x0f\xae\xf0": [b"launch", b"issue"],
+            b"\x0f\xae\xe8": [b"issue"],
+            b"\xf0\x0f\xb1\x39": [b"interrupt"],
+            b"\xf0\x48\x0f\xc1\x01": [b"interrupt"],
+        },
         "arch/pci.c": {
             b"\x48\x89\xc2\xed\x89\xc0\x59\x89\x01": [b"in32"],
             b"\x48\x89\xc2\x58\xef": [b"out32"],
@@ -924,6 +942,38 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
              b"scene_arch_kernel_stack_top", b"scene_panic", b"scene_arch_idt_set_gate", b"scene_irq_dispatch",
              b"scene_apic_spurious_stub", b"scene_local_timer_stub", b"scene_tlb_stub", b"scene_work_stub"},
             {b"write_port8", b"io_wait", b"write_masks", b"remap_pic", b"end_of_interrupt"}),
+        "virtio_pci.c": (
+            {b"virtio_begin", b"virtio_restart", b"virtio_queue_init", b"virtio_start", b"virtio_submit",
+             b"virtio_take", b"virtio_ready", b"virtio_healthy", b"virtio_generation", b"virtio_stop"},
+            {b"scene_arch_cpu_relax", b"scene_pci_read32", b"scene_pci_claim", b"scene_pci_bar_size",
+             b"scene_pci_region", b"scene_pci_release", b"scene_pci_msix_attach", b"scene_pci_msix_detach",
+             b"scene_pci_dma_allocate", b"scene_pci_master", b"scene_pci_dma_free", b"scene_wait_queue_wake_all",
+             b"scene_clock_ready", b"scene_clock_monotonic_ns"},
+            {b"discover", b"reset", b"interrupt", b"negotiate", b"configuration_vector", b"write_address"}),
+        "virtio_block.c": (
+            {b"scene_virtio_block_probe", b"scene_virtio_block_close", b"scene_virtio_block_interrupts"},
+            {b"scene_arch_cpu_relax", b"scene_arch_interrupts_save", b"scene_arch_interrupts_restore",
+             b"scene_arch_interrupts_enabled", b"scene_arch_enable_and_wait", b"scene_pci_count", b"scene_pci_at",
+             b"scene_cpu_current", b"scene_thread_preempt_disable", b"scene_thread_preempt_enable",
+             b"scene_thread_sleep_until", b"scene_thread_wait_until", b"virtio_begin", b"virtio_queue_init",
+             b"virtio_start", b"virtio_submit", b"virtio_take", b"virtio_ready", b"virtio_healthy",
+             b"virtio_generation", b"virtio_stop", b"scene_thread_can_wait", b"scene_thread_bootstrap",
+             b"scene_clock_monotonic_ns", b"scene_log_line", b"scene_log_u64", b"memcmp", b"memcpy",
+             b"memset", b"scene_block_active"},
+            {b"command", b"flush", b"capacity", b"fault", b"ready", b"read_one", b"write_one", b"bind", b"probe"}),
+        "ahci.c": (
+            {b"scene_ahci_probe", b"scene_ahci_close", b"scene_ahci_interrupts"},
+            {b"scene_block_active", b"scene_clock_ready", b"scene_clock_monotonic_ns", b"scene_cpu_current",
+             b"scene_log_line", b"scene_log_u64", b"memcpy", b"memset", b"scene_arch_cpu_relax",
+             b"scene_arch_interrupts_save", b"scene_arch_interrupts_restore", b"scene_arch_interrupts_enabled",
+             b"scene_pci_find", b"scene_pci_claim", b"scene_pci_bar_size", b"scene_pci_region", b"scene_pci_release",
+             b"scene_pci_msi_attach", b"scene_pci_msi_detach", b"scene_pci_dma_allocate", b"scene_pci_master",
+             b"scene_pci_dma_free", b"scene_thread_preempt_disable", b"scene_thread_preempt_enable",
+             b"scene_thread_sleep_until", b"scene_thread_wait_until", b"scene_wait_queue_wake_one",
+             b"scene_thread_can_wait", b"scene_thread_bootstrap"},
+            {b"flush", b"command", b"wait_bits", b"adapter", b"eligible", b"stop_engines", b"reset", b"acknowledge",
+             b"interrupt", b"launch", b"complete", b"issue", b"identify", b"read_one", b"write_one", b"release",
+             b"bind"}),
         "arch/pci.c": (
             {b"scene_pci_ecam", b"pci_windows_init", b"pci_window_count", b"pci_window_at", b"pci_open",
              b"pci_edit", b"pci_set16", b"pci_set_bar", b"pci_mmio_span", b"pci_close", b"pci_get"},
@@ -1085,6 +1135,8 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
     # Eight CPU descriptor blocks, each with a 32 KiB ring 0 stack and four 16 KiB ISTs.
     ap_stacks = 8 * (160 + 32768 + 4 * 16384)
     globals_by_unit = {
+        "virtio_block.c": {b"disk": 0},
+        "ahci.c": {b"disk": 0},
         "arch/pci.c": {b"ecam": 0, b"ecam_count": 512, b"ports": 520, b"windows": 536,
                        b"window_count": 544, b"use_ports": 552},
         "drivers/pci.c": {b"devices": 0},
@@ -1146,8 +1198,10 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
     # instead end with arrays or records whose full extent is required.
     bss_sizes = {"console.c": 12400, "guard.c": 48, "slab.c": 16, "input.c": 3768, "paging.c": 24712,
                  "exceptions.c": 4096, "interrupts.c": 512, "descriptors.c": ap_stacks + 7 * 32768,
+                 "virtio_block.c": 184, "ahci.c": 128,
                  "drivers/pci.c": 32, "block.c": 96 if test == "block" else 64}
     local_export_calls = {
+        "virtio_pci.c": {b"virtio_healthy"},
         "arch/pci.c": {b"pci_open", b"pci_close"} if test == "pci" else set(),
         "drivers/pci.c": {b"pci_known", b"pci_decode_bars", b"pci_capabilities"},
         "block.c": {b"scene_block_active"},
@@ -1195,6 +1249,10 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
         "arch/pci.c": (b"MCFG\0PCI ECAM windows: \0PCI config: CF8/CFC\0Invalid PCI control write\0"
                        b"Invalid PCI BAR write\0Lost PCI configuration mapping\0" + (b"MCFG\0" if test == "pci" else b"")),
         "drivers/pci.c": b"Failed to release PCI inventory\0",
+        "virtio_block.c": (b"Virtio block reset failed, resources remain pinned\0Virtio block: MSI-X queue ready\0"
+                           b"Virtio block: polling queue ready\0Virtio block sectors: \0"),
+        "ahci.c": (b"AHCI reset and disk re-identification complete\0AHCI offline, retaining DMA until safe shutdown\0"
+                   b"AHCI resources retained after failed shutdown\0AHCI: MSI ready\0AHCI: polling ready\0AHCI sectors: \0"),
         "pci_driver.c": (b"Invalid PCI resource ownership\0PCI BAR restoration failed\0PCI command restoration failed\0"
                          b"Lost PCI MMIO mapping\0Cannot disable invalid MSI-X route\0Cannot disable MSI\0"
                          b"Cannot restore MSI registers\0Lost PCI DMA pages\0"),

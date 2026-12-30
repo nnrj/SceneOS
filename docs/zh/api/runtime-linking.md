@@ -114,12 +114,15 @@ C 输入中的双引号包含以当前源文件为基准，私有声明不授予
 紧凑结构、24 字节结果、栈上独立副本、混合宽度参数和嵌套调用。
 
 [原子操作](../../../user/compiler/expression.c)要求普通内存中自然对齐的对象和常量内存序。
-`__atomic_load_n`、`__atomic_store_n`、`__atomic_exchange_n` 支持单字节 `_Bool` 和 32/64 位整数。
-按原宽度读写，交换与顺序一致的写使用 `xchg`。以下操作只接受 32/64 位整数。
+`__atomic_load_n`、`__atomic_store_n`、`__atomic_exchange_n` 支持单字节 `_Bool` 和 8/16/32/64 位整数。
+按原宽度读写，交换与顺序一致的写使用 `xchg`。以下操作只接受 8/16/32/64 位整数。
 `__atomic_fetch_add` 和 `__atomic_fetch_sub` 使用 `lock xadd`，减法先对操作数取负。
 `__atomic_fetch_or` 用 `lock cmpxchg` 循环合并完成位图。三者都返回更新前的值。
 `__atomic_compare_exchange_n` 对强弱两种请求都执行强比较，失败时将观察值回写到期望变量。
-失败序不得强于成功序，也不得包含释放语义。独立编译模式下 `sfence` 模板要求 `"memory"`。
+失败序不得强于成功序，也不得包含释放语义。
+`__atomic_thread_fence` 接受 0 至 5 的内存序常量。宽松序不发出指令，消费与获取序使用
+`lfence`，释放序使用 `sfence`，获取释放序和顺序一致序使用 `mfence`。
+独立编译模式下的内联汇编 `sfence` 模板要求 `"memory"`。
 `__builtin_ctz` 和 `__builtin_clz` 扫描 32 位，带 `ll` 后缀时扫描 64 位，均要求输入非零。
 这些操作使用 BSF 或 BSR，无需额外运行库。
 `cpuid` 模板保存 RBX 并写回四个 32 位输出，`rdtsc` 前后各执行一次 `lfence`。

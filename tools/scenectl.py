@@ -1706,6 +1706,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                 raise SceneCtlError("unexpected virtio completion interrupt count")
     if arguments.block:
         driver = {"virtio": "Virtio block", "ata": "ATA PIO", "ahci": "AHCI"}[arguments.disk]
+        expected += ("PCI config: CF8/CFC" if arguments.pci_ports else "PCI ECAM windows: 1",)
         if arguments.slow_disk:
             expected += (f"{driver} delayed writes: observed",
                          "Disk wait yielded CPU and retained cancelled buffer: verified")
@@ -2035,19 +2036,25 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         shutil.copy2(serial_log, build_directory / "toolchain-second-boot.log")
         # These instrumentation builds keep the normal guest objects but
         # require a fresh LLD link with the original CMake test harnesses.
+        variants = {name: toolchain_check.kernel_c_objects(after, test=name)
+                    for name in toolchain_check.TEST_OBJECTS}
         for label in ("physical", "address-space", "heap", "threads", "thread-preempt",
                       "thread-idle", "smp", "process", "programs", "thread-wait", "text-input",
                       "exception", "page-fault", "thread-guard", "pic", "lapic-timer",
-                      "pci", "pci-ports", "block-ata", "block-virtio", "block-ahci"):
+                      "pci", "pci-ports", "block-ata", "block-virtio", "block-ahci",
+                      "block-virtio-pic", "block-ahci-pic"):
             # Several boots share one instrumented object. Keep all other
             # production units, including the PCI bus driver, unchanged.
             test = label.partition("-")[0] if label.startswith(("block-", "pci-")) else label
             flags = ["--pic", "--thread-preempt"] if test == "pic" else ["--" + test]
+            if label.endswith("-pic"):
+                flags.extend(("--pic", "--pci-ports"))
             minimum = 4 if label in ("smp", "block-ata") else 2 if test in ("pci", "block") else 1
             stress = parser().parse_args(["smoke", "--preset", arguments.preset, *flags,
                                           "--cpus", str(max(arguments.cpus, minimum)), "--timeout", str(arguments.timeout)])
-            stress.pci_ports = label == "pci-ports"
-            stress.disk = label.removeprefix("block-") if stress.block else arguments.disk
+            if label == "pci-ports":
+                stress.pci_ports = True
+            stress.disk = label.split("-")[1] if stress.block else arguments.disk
             stress.slow_disk = stress.block
             stress.lapic_scheduler = label == "smp" or (arguments.lapic_scheduler and not stress.lapic_timer)
             if stress.lapic_timer:
@@ -2060,8 +2067,10 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             stress.kernel_asm = units
             stress.relinker = linker
             # Match the guest C configuration to the selected CMake test.
-            stress.kernel_c = (toolchain_check.kernel_c_objects(after, test=test)
-                               if test in toolchain_check.TEST_OBJECTS else native_c)
+            stress.kernel_c = variants.get(test, native_c)
+            if stress.block and stress.pic:
+                # The block harness and PIC fallback select independent defines.
+                stress.kernel_c = {**stress.kernel_c, "interrupts.c": variants["pic"]["interrupts.c"]}
             stress.native_tests = True
             # The program test adds /bin/lifecycle to the boot filesystem.
             if not stress.programs:

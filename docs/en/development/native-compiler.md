@@ -148,8 +148,8 @@ for this build. With all listed output paths free, run
 and leaves `/data/kernel.elf` on disk. Boot files stay untouched. A failed
 command stops the script and leaves earlier successful objects in place.
 
-The script assembles seven objects, compiles 45 original C sources and runs
-`cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 60 ordered
+The script assembles seven objects, compiles 48 original C sources and runs
+`cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 64 ordered
 input paths with `cat /share/sdk/kernel.rsp`. The linker accepts a mix of direct
 paths and lists under the [input limits](../api/runtime-linking.md).
 To try the C steps individually on an empty disk, use these commands.
@@ -201,6 +201,9 @@ cc -c /share/sdk/src/kernel/drivers/pci.c /data/pci.o -ffreestanding
 cc -c /share/sdk/src/kernel/drivers/pci_driver.c /data/pcidrv.o -ffreestanding
 cc -c /share/sdk/src/kernel/arch/x86_64/ata.c /data/ata.o -ffreestanding
 cc -c /share/sdk/src/kernel/core/block.c /data/block.o -ffreestanding
+cc -c /share/sdk/src/kernel/drivers/virtio_pci.c /data/vpci.o -ffreestanding
+cc -c /share/sdk/src/kernel/drivers/virtio_block.c /data/vblk.o -ffreestanding
+cc -c /share/sdk/src/kernel/drivers/ahci.c /data/ahci.o -ffreestanding
 ```
 
 This mode skips implicit user headers. Angle brackets first search
@@ -415,15 +418,16 @@ next scalar still uses the free register. Reject a truncated Clang constant
 pool. Check Pause, repeated keys, LED retry, mouse negotiation,
 overflow rejection and horizontal scroll. Link the kernel's `tsc.o` into the
 [timing test](../../../user/compiler/tests/timing.c). Check CPUID, counter reads,
-byte-sized boolean exchanges with adjacent sentinels, 32/64-bit integer atomics,
+byte-sized boolean exchanges with adjacent sentinels, 8/16/32/64-bit integer atomics,
 compare failure writeback, add and subtract wraparound, atomic OR and bit scans
 at both widths. Check priority tables, clock corrections, saturation and timer rounding.
 Check sparse matrices, row pointers passed through callbacks, alignment and
 single evaluation of the `+a` output address.
 Check union layout, evaluation of just the selected branch and the independence
-of the returned record.
-Verify 155 compiler diagnostics and eight list failures.
-Inspect symbols and relocations in all 45 C objects, firmware signatures, read-only
+of the returned record. Check single-zero initializers for arrays of records and rows,
+all six fence orders and the neighbors of failed 8- and 16-bit compare operands.
+Verify 162 compiler diagnostics and eight list failures.
+Inspect symbols and relocations in all 48 C objects, firmware signatures, read-only
 TLS address and alignment, and zero-filled data. Later boots check monotonic progress,
 PCI ECAM, MADT discovery, IRQ registration and all requested CPUs online.
 For a second link mix multiple lists and direct paths, adding empty objects up
@@ -441,7 +445,7 @@ directories and 126-byte paths. `/data/full.cpi` must match that boot's
 archive exactly. The default runtime list omits optional kernel build inputs
 and test data from `/data/boot.cpi`. This runtime archive
 must match the independently generated host reference byte for byte.
-For boots three through twenty-three, LLD links the guest C and assembly objects with
+For boots three through twenty-five, LLD links the guest C and assembly objects with
 the original kernel tests. Keep test files with the same basenames as production
 sources. Check reservations, bitmap placement, aligned allocation, fragmentation,
 exhaustion and recovery. Boot four checks shared kernel branches, rollback,
@@ -472,12 +476,14 @@ the complete inventories from both access paths line by line. Check MSI-X owners
 restoration, DMA rollback, xHCI removal and restart. Build `blktest.o` with
 `-D SCENEOS_BLOCK_SELF_TEST` for the ATA, virtio-blk and AHCI boots. Test queues,
 slow writes, cancellation, flushing and readback on disposable media and compare
-the entire disk. All three use guest-compiled block service code. The guest
-builds the ATA driver. The host still compiles virtio-blk and AHCI.
-Boots twenty-four through twenty-seven reuse the guest's `bin/scene-kernel-native.elf` and
+the entire disk. The guest compiles all three drivers and the block service.
+After checking MSI-X for virtio-blk and MSI for AHCI, repeat both tests with
+`intspic.o` and CF8/CFC. Require polling with zero completion interrupts, only
+the boot CPU servicing queues and recovery after injected errors.
+Boots twenty-six through twenty-nine reuse the guest's `bin/scene-kernel-native.elf` and
 `bin/initramfs-native.cpio`. Remove the Q35 HPET and check the TSC frequency
 against the PIT measurement. Restore HPET and check for a stable clock.
 Both boots test COM1 IRQ4 input, pipes and shell respawn. Then exercise
 windows, Terminal, pinyin and Chinese FAT32 paths with PS/2 and USB input
-separately. The remaining 27 kernel C objects, some programs and the outer
+separately. The remaining 24 kernel C objects, some programs and the outer
 boot media still require host tools.

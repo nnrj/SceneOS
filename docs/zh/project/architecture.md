@@ -182,8 +182,10 @@ MADT 拓扑和 IRQ 注册表。机内编译的 PIT、COM1、PS/2 控制器、键
 [设备枚举](../../../kernel/src/drivers/pci.c)和[测试](../../../kernel/src/tests/pci.c)。
 前两者与[设备资源管理](../../../kernel/src/drivers/pci_driver.c)均由机内编译器生成。
 枚举代码导出 `pci_boot`，供驱动层校验 MMIO 与 DMA 范围。
-[块服务](../../../kernel/src/core/block.c)通过设备回调驱动机内编译的
-[ATA](../../../kernel/src/arch/x86_64/ata.c) 和宿主编译的 virtio-blk、AHCI。
+机内编译的[块服务](../../../kernel/src/core/block.c)通过设备回调驱动同样在机内编译的
+[ATA](../../../kernel/src/arch/x86_64/ata.c)、[virtio-blk](../../../kernel/src/drivers/virtio_block.c) 和
+[AHCI](../../../kernel/src/drivers/ahci.c)。[virtio PCI 传输层](../../../kernel/src/drivers/virtio_pci.c)
+按 16 位宽度访问队列索引，发布可用描述符后先执行内存栅栏，再通知设备。
 [内核链接器](../../../user/compiler/kernel.c)按清单读取这些目标和其余宿主 C 目标，
 合并分配输入快照的存储空间，再从同一份快照完成两轮链接，
 按现有布局生成高地址静态内核。自举回归核对宿主 LLD 结果后才把机内产物交给 Limine。

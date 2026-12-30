@@ -176,6 +176,52 @@ static int check_atomic(void) {
     return 0;
 }
 
+static int check_queues(void) {
+    uint8_t bytes[3] = {17, 0, 29};
+    uint8_t old[3] = {47, 2, 59};
+    uint16_t words[3] = {0xa13e, 0, 0x417b};
+    uint16_t seen[3] = {0xa533, 2, 0xff41};
+    int8_t s8 = -123;
+    int16_t s16 = -30000;
+    struct window slots[4] = {0};
+    uint16_t rows[2][2] = {0,};
+    int calls = 0;
+    struct window first = {0 + ++calls, 3, 4, 5};
+    if (slots[0].base || slots[3].last || rows[0][0] || rows[1][1] ||
+        calls != 1 || first.base != 1 || first.segment != 3) return 44;
+
+    __atomic_thread_fence(__ATOMIC_RELAXED);
+    __atomic_store_n(&bytes[1], 251, __ATOMIC_RELEASE);
+    __atomic_thread_fence(__ATOMIC_CONSUME);
+    if (__atomic_load_n(&bytes[1], __ATOMIC_ACQUIRE) != 251 ||
+        __atomic_fetch_add(&bytes[1], 5, __ATOMIC_RELAXED) != 251 ||
+        __atomic_fetch_sub(&bytes[1], 1, __ATOMIC_ACQUIRE) != 0 ||
+        __atomic_exchange_n(&bytes[1], 1, __ATOMIC_RELEASE) != 255 ||
+        __atomic_fetch_or(&bytes[1], 128, __ATOMIC_ACQ_REL) != 1) return 45;
+    if (__atomic_compare_exchange_n(&bytes[1], &old[1], 11, 0, 5, 2) || old[1] != 129 ||
+        !__atomic_compare_exchange_n(&bytes[1], &old[1], 11, 0, 5, 2) || old[1] != 129 ||
+        bytes[1] != 11 || bytes[0] != 17 || bytes[2] != 29 || old[0] != 47 || old[2] != 59) return 46;
+
+    __atomic_thread_fence(__ATOMIC_ACQUIRE);
+    __atomic_store_n(&words[1], 65530, __ATOMIC_SEQ_CST);
+    __atomic_thread_fence(__ATOMIC_RELEASE);
+    if (__atomic_load_n(&words[1], __ATOMIC_ACQUIRE) != 65530 ||
+        __atomic_fetch_add(&words[1], 6, __ATOMIC_RELAXED) != 65530 ||
+        __atomic_fetch_sub(&words[1], 1, __ATOMIC_ACQUIRE) != 0 ||
+        __atomic_exchange_n(&words[1], 1, __ATOMIC_RELEASE) != 65535 ||
+        __atomic_fetch_or(&words[1], 0x8020, __ATOMIC_ACQ_REL) != 1) return 47;
+    if (__atomic_compare_exchange_n(&words[1], &seen[1], 71, 0, 5, 2) || seen[1] != 0x8021 ||
+        !__atomic_compare_exchange_n(&words[1], &seen[1], 71, 0, 5, 2) || seen[1] != 0x8021 ||
+        words[1] != 71 || words[0] != 0xa13e || words[2] != 0x417b ||
+        seen[0] != 0xa533 || seen[2] != 0xff41) return 48;
+    __atomic_thread_fence(__ATOMIC_ACQ_REL);
+    if (__atomic_fetch_or(&s8, 2, 0) != -123 || __atomic_fetch_add(&s8, 3, 0) != -121 ||
+        __atomic_exchange_n(&s16, -575, 0) != -30000 || __atomic_fetch_sub(&s16, 25, 0) != -575 ||
+        __atomic_load_n(&s8, 0) != -118 || __atomic_load_n(&s16, 0) != -600) return 49;
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    return 0;
+}
+
 static int check_math(void) {
     struct scene_clock_cpu_sync best = {.round_trip_ticks = UINT64_MAX};
     if (!scene_clock_sample(&best, 100, 120, 110) || best.correction_ticks != -15 ||
@@ -236,9 +282,10 @@ int main(void) {
     if (!error) error = check_workers();
     if (!error) error = check_stacks();
     if (!error) error = check_windows();
+    if (!error) error = check_queues();
     if (!error) error = check_math();
     if (!error) error = check_hardware();
     if (error) return error;
-    puts("CPUID, TSC, stack rows, clock arithmetic, bit scans and 8/32/64-bit atomics verified");
+    puts("CPUID, TSC, stack rows, clock arithmetic, bit scans and 8/16/32/64-bit atomics verified");
     return 0;
 }

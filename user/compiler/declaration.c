@@ -104,24 +104,28 @@ void zero_initializer(long offset, long bytes, char *image) {
     else clear_slot(-offset, bytes);
 }
 
+/* A single zero also initializes a nested first member. Keep expressions
+ * such as {0 + n, ...} on the ordinary initializer path. */
+long zero_list(void) {
+    if (tok != 256 || number_value) return 0;
+    long start = token_start;
+    long literals = literal_size;
+    advance();
+    take(',');
+    if (take('}')) return 1;
+    literal_size = literals;
+    cursor = start;
+    advance();
+    return 0;
+}
+
 void initialize_record(long t, long offset, char *image) {
     descend();
     need('{');
     zero_initializer(offset, width(t), image);
-    /* A single zero initializes even a nested first member, including
-     * the header of a union backed by a larger byte array. */
-    if (tok == 256 && !number_value) {
-        long start = token_start;
-        long literals = literal_size;
-        advance();
-        take(',');
-        if (take('}')) {
-            --depth;
-            return;
-        }
-        literal_size = literals;
-        cursor = start;
-        advance();
+    if (zero_list()) {
+        --depth;
+        return;
     }
     long item = 1;
     long nested = 0;
@@ -173,6 +177,10 @@ void initialize_slot(long t, long count, long offset, char *image) {
         need('{');
         long i = 0;
         long bytes = width(t);
+        if ((aggregate(t) || array_row(t)) && zero_list()) {
+            zero_initializer(offset, bytes * count, image);
+            return;
+        }
         /* An index may jump ahead or resume inside an earlier gap.
          * Clear only unvisited ranges so backtracking preserves the tail. */
         long filled = 0;

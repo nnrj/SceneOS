@@ -99,12 +99,18 @@ long atomic_order(void) {
     return order;
 }
 
+/* LOCK, when needed, precedes this operand-size or REX prefix. */
+void atomic_width(long bytes) {
+    if (bytes == 2) emit(0x66);
+    if (bytes == 8) emit(0x48);
+}
+
 long atomic_builtin(long operation) {
     long ptr = operand(expression(1));
     long t = ptr - 256;
     if (t == 10) {
         if (operation != 1 && operation != 2 && operation != 5) diagnostic("invalid boolean atomic operation");
-    } else if (t != 2 && t != 3 && t != 6 && t != 7) diagnostic("expected integer or boolean atomic pointer");
+    } else if (t < 1 || t > 9 || t == 4) diagnostic("expected integer or boolean atomic pointer");
     need(',');
     if (operation == 1) {
         long order = atomic_order();
@@ -131,14 +137,15 @@ long atomic_builtin(long operation) {
             /* Compute old | mask in RDI. A failed CMPXCHG updates RAX
              * with the observed value, so retry without losing the mask. */
             wide(0x89, 0xc2);
-            if (bytes == 8) emit(0x48);
-            pair(0x8b, 1);
+            atomic_width(bytes);
+            pair(bytes == 1 ? 0x8a : 0x8b, 1);
             long retry = pc;
             wide(0x89, 0xc7);
             wide(0x09, 0xd7);
             emit(0xf0);
-            if (bytes == 8) emit(0x48);
-            pair(0x0f, 0xb1);
+            if (bytes == 1) emit(0x40); /* select DIL instead of BH */
+            atomic_width(bytes);
+            pair(0x0f, bytes == 1 ? 0xb0 : 0xb1);
             emit(0x39);
             pair(0x0f, 0x85);
             bind(displacement(0), retry);
@@ -147,9 +154,9 @@ long atomic_builtin(long operation) {
         }
         if (operation == 6) wide(0xf7, 0xd8); /* fetch_sub adds the modular negative */
         emit(0xf0);
-        if (bytes == 8) emit(0x48);
-        pair(0x0f, 0xc1);
-        emit(1); /* lock xadd [rcx], eax/rax returns the old value */
+        atomic_width(bytes);
+        pair(0x0f, bytes == 1 ? 0xc0 : 0xc1);
+        emit(1); /* lock xadd returns the old value in the accumulator */
         narrow(t);
         return t;
     }
@@ -160,8 +167,8 @@ long atomic_builtin(long operation) {
         if (operation == 5 || order == 5) {
             emit(0x59); /* pop rcx */
             --stacked;
-            if (bytes == 8) emit(0x48);
-            pair(bytes == 1 ? 0x86 : 0x87, 1); /* xchg [rcx], al/eax/rax */
+            atomic_width(bytes);
+            pair(bytes == 1 ? 0x86 : 0x87, 1); /* xchg [rcx], accumulator */
             if (operation == 5) {
                 narrow(t == 10 ? 5 : t);
                 return t;
@@ -184,15 +191,15 @@ long atomic_builtin(long operation) {
     pair(0x5a, 0x59); /* pop rdx, pop rcx */
     emit(0x5f);       /* pop rdi */
     stacked -= 3;
-    if (bytes == 8) emit(0x48);
-    pair(0x8b, 1); /* mov eax/rax, [rcx] */
+    atomic_width(bytes);
+    pair(bytes == 1 ? 0x8a : 0x8b, 1); /* load expected */
     emit(0xf0);
-    if (bytes == 8) emit(0x48);
-    pair(0x0f, 0xb1);
-    emit(0x17); /* lock cmpxchg [rdi], edx/rdx */
-    pair(0x74, bytes == 8 ? 3 : 2);
-    if (bytes == 8) emit(0x48);
-    pair(0x89, 1); /* failure writes the observed value back to expected */
+    atomic_width(bytes);
+    pair(0x0f, bytes == 1 ? 0xb0 : 0xb1);
+    emit(0x17); /* lock cmpxchg [rdi], desired */
+    pair(0x74, bytes == 8 || bytes == 2 ? 3 : 2);
+    atomic_width(bytes);
+    pair(bytes == 1 ? 0x88 : 0x89, 1); /* failure writes the observed value back to expected */
     compare_result(0x94); /* mov did not change ZF */
     return 10;
 }
@@ -267,6 +274,17 @@ long primary(void) {
             }
             array_bytes = 0;
             return 2;
+        }
+        if (!strcmp(spelling[id], "__atomic_thread_fence")) {
+            long order = atomic_order();
+            need(')');
+            /* Keep even the weaker fences explicit at device queue boundaries.
+             * Relaxed needs no instruction. */
+            if (order) {
+                pair(0x0f, 0xae);
+                emit(order <= 2 ? 0xe8 : order == 3 ? 0xf8 : 0xf0);
+            }
+            return 4;
         }
         long operation = 0;
         if (!strcmp(spelling[id], "__atomic_load_n")) operation = 1;

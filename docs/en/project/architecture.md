@@ -244,8 +244,10 @@ Bootstrap identifies [PCI configuration](../../../kernel/src/arch/x86_64/pci.c),
 by full source path. The guest builds both production units and the
 [resource manager](../../../kernel/src/drivers/pci_driver.c). Enumeration exports
 `pci_boot` to the driver layer for MMIO and DMA checks. The guest builds the
-[block service](../../../kernel/src/core/block.c), which dispatches requests to the
-guest-compiled [ATA driver](../../../kernel/src/arch/x86_64/ata.c) or host-compiled virtio-blk and AHCI drivers.
+[block service](../../../kernel/src/core/block.c) and its [ATA](../../../kernel/src/arch/x86_64/ata.c),
+[virtio-blk](../../../kernel/src/drivers/virtio_block.c) and [AHCI](../../../kernel/src/drivers/ahci.c) drivers.
+The [virtio PCI transport](../../../kernel/src/drivers/virtio_pci.c) accesses 16-bit queue
+indices at their declared width and fences descriptor publication before notifying the device.
 The [kernel linker](../../../user/compiler/kernel.c) reads an
 ordered list of these objects, guest assembly and the remaining host objects.
 It groups input snapshots in shared allocations and uses the same bytes in both
