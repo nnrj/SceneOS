@@ -424,67 +424,100 @@ STATIC_INPUTS = {
 LIBC = ["LIBC.O", "STR.O", "MEM.O", "MEMORY.O"]
 
 
-def verify_static(files: dict[str, bytes], expected: dict[str, bytes]) -> dict[str, bytes]:
-    """Check the executable layout and each TPOFF32 result against the input symbols."""
+def verify_static(files: dict[str, bytes], inputs: dict[str, list[str]]) -> dict[str, bytes]:
+    """Reconstruct the loaded text from ET_REL, including PC32, PLT32 and TPOFF32."""
     programs = {}
-    for name, units in STATIC_INPUTS.items():
-        key = name.upper() + ".ELF"
-        image = files[key]
+    for name, units in inputs.items():
+        image = files[name.upper() + ".ELF"]
         h = struct.unpack_from("<16sHHIQQQIHHHHHH", image)
-        if (h[0][:7] != b"\x7fELF\x02\x01\x01" or h[1:4] != (2, 62, 1) or
+        if (h[0] != b"\x7fELF\x02\x01\x01" + bytes(9) or h[1:4] != (2, 62, 1) or
                 h[5:] != (64, 0, 0, 64, 56, 5, 0, 0, 0)):
             raise ValueError(f"invalid static ELF header: {name}")
-        ph = [struct.unpack_from("<II6Q", image, 64 + i * 56) for i in range(5)]
-        ro, rx, rw, stack, tls = ph
-        code_len = bss = tls_len = 0
+        ro, rx, rw, stack, tls = [struct.unpack_from("<II6Q", image, 64 + i * 56) for i in range(5)]
+        text = bytearray()
         literals = bytearray()
+        writable = bytearray()
+        bss = tls_len = 0
         defs = {}
         references = []
         for unit in ["RUNTIME.O", *units, *LIBC]:
             raw = files[unit]
-            code, pool, zeros, symbols, fixes = object_parts(raw, initialized=USER_DATA.get(unit, b""))
-            code_len = (code_len + 15) & -16
+            data = USER_DATA.get(unit, b"")
+            code, pool, zeros, symbols, fixes = object_parts(raw, initialized=data)
+            # Fixed alignments for the guest's static SDK objects.
+            if [struct.unpack_from("<Q", raw, 64 + 64 * s + 48)[0] for s in (1, 2, 3)] != [16, 1, 8]:
+                raise ValueError(f"unexpected static section alignment: {unit}")
+            text.extend(bytes(-len(text) % 16))
+            bss = (bss + 7) & -8
+            if data:
+                writable.extend(bytes(-len(writable) % 8))
+            offsets = {1: len(text), 2: len(literals), 3: bss, 9: tls_len, 10: len(writable)}
             for sym, info, section, value in symbols:
-                if info == 22 and section == 9:
-                    defs[sym] = tls_len + value
-            for place, kind, index, _ in fixes:
-                if kind == 23:
-                    sym, info, _, value = symbols[index]
-                    references.append((code_len + place, sym if info == 22 else tls_len + value))
-            code_len += len(code)
-            bss += zeros
-            tls_len += struct.unpack_from("<Q", raw, 640 + 32)[0]
+                if section and info >> 4:
+                    if sym in defs:
+                        raise ValueError(f"duplicate symbol in {name}: {sym!r}")
+                    defs[sym] = (section, offsets[section] + value)
+            for place, kind, index, add in fixes:
+                sym, info, section, value = symbols[index]
+                target = sym if info >> 4 else (section, offsets[section] + value)
+                pos = len(text) + place
+                if references and pos < references[-1][0] + 4:
+                    raise ValueError(f"overlapping fixups: {unit}")
+                references.append((pos, kind, target, add))
+            text.extend(code)
             literals.extend(pool)
+            writable.extend(data)
+            bss += zeros
+            tls_len += struct.unpack_from("<Q", raw, 64 + 9 * 64 + 32)[0]
         start = (4096 + len(literals) + 4095) & -4096
-        end = (start + code_len + 4095) & -4096
-        writable = (USER_DATA["FIRST.O"] + USER_DATA["SECOND.O"]).ljust(4096, b"\0") if name == "multi" else b""
+        end = (start + len(text) + 4095) & -4096
+        writable.extend(bytes(-len(writable) % 4096))
         limit = end + len(writable)
         base = 0x400000
-        if (h[4] != base + start or len(image) != limit or image[end:] != writable or
+        if (h[4] != base + start or defs.get(b"_start") != (1, 0) or len(image) != limit or
                 ro != (1, 4, 0, base, base, start, start, 4096) or
-                rx != (1, 5, start, h[4], h[4], code_len, code_len, 4096) or
+                rx != (1, 5, start, h[4], h[4], len(text), len(text), 4096) or
                 rw != (1, 6, end, base + end, base + end, len(writable), len(writable) + bss, 4096) or
-                stack[:2] != (0x6474e551, 6) or tls_len != (32 if name == "multi" else 8) or
+                stack != (0x6474e551, 6, 0, base, base, 0, 0, 1) or tls_len != (32 if name == "multi" else 8) or
                 tls != (7, 4, limit, base + limit, base + limit, 0, tls_len, 8) or
-                image[4096:4096 + len(literals)] != literals or not references):
+                not any(r[1] == 23 for r in references)):
             raise ValueError(f"invalid static layout: {name}")
-        for pos, symbol in references:
-            offset = defs[symbol] if isinstance(symbol, bytes) else symbol
-            if struct.unpack_from("<i", image, start + pos)[0] != offset - tls_len:
-                raise ValueError(f"incorrect TLS offset: {name}")
-        expected[key] = image
+        bases = {1: start, 2: 4096, 3: limit, 9: -tls_len, 10: end}
+        for pos, kind, target, add in references:
+            if isinstance(target, bytes):
+                if target not in defs:
+                    raise ValueError(f"unresolved symbol in {name}: {target!r}")
+                target = defs[target]
+            section, offset = target
+            if (kind == 23) != (section == 9) or (kind == 4 and section != 1):
+                raise ValueError(f"wrong relocation target in {name}")
+            value = bases[section] + offset + add
+            if kind != 23:
+                value -= start + pos
+            struct.pack_into("<i", text, pos, value)
+        if (any(image[64 + 56 * 5:4096]) or image[4096:start] != literals.ljust(start - 4096, b"\0") or
+                image[start:end] != text.ljust(end - start, b"\0") or image[end:] != writable):
+            raise ValueError(f"incorrect static bytes or relocation: {name}")
         programs[f"bin/{name}"] = image
         print(f"Guest static {name} {len(image)} bytes SHA-256 {sha256(image).hexdigest()}")
     return programs
+
+
+def link_static(files: dict[str, bytes], inputs: dict[str, list[str]], work: Path, linker: str) -> None:
+    for unit in {"RUNTIME.O", *LIBC, *(unit for units in inputs.values() for unit in units)}:
+        (work / unit).write_bytes(files[unit])
+    for name, units in inputs.items():
+        subprocess.run([linker, "-static", "--no-undefined", "--fatal-warnings",
+                        "-T", str(ROOT / "x86_64.ld"), "-o", name + ".elf",
+                        "RUNTIME.O", *units, *LIBC], cwd=work, check=True, timeout=30)
 
 
 def verify_lld(files: dict[str, bytes], binary_dir: Path, linker: str) -> None:
     """Check the public object format using the project's independent ELF linker."""
     with tempfile.TemporaryDirectory(dir=binary_dir.parent) as temp:
         work = Path(temp)
-        for key, data in files.items():
-            if key in ("CC.O", "SH.O", "MKINIT.O", "FIRST.O", "SECOND.O", "SHARED.O", "RUNTIME.O", *LIBC):
-                (work / key).write_bytes(data)
+        link_static(files, STATIC_INPUTS, work, linker)
+        (work / "SHARED.O").write_bytes(files["SHARED.O"])
         for name, inputs in (("compiler", ["CC.O"]), ("multi", ["FIRST.O", "SECOND.O", "SHARED.O"]),
                              ("shell", ["SH.O", "STR.O", "MEM.O", "MEMORY.O"])):
             output = work / (name + ".elf")
@@ -495,10 +528,6 @@ def verify_lld(files: dict[str, bytes], binary_dir: Path, linker: str) -> None:
             image = output.read_bytes()
             if image[:7] != b"\x7fELF\x02\x01\x01" or struct.unpack_from("<HH", image, 16) != (3, 62):
                 raise ValueError(f"independent link failed: {name}")
-        for name, units in STATIC_INPUTS.items():
-            subprocess.run([linker, "-static", "--no-undefined", "--fatal-warnings",
-                            "-T", str(ROOT / "x86_64.ld"), "-o", name + ".elf",
-                            "RUNTIME.O", *units, *LIBC], cwd=work, check=True, timeout=30)
         print("LLD linked guest compiler, shell and cross-file objects as PIE and static ELF, plus static mkinit")
 
 
@@ -568,6 +597,110 @@ def kernel_inputs(build: Path, *, tests: bool = False) -> list[tuple[Path, str |
 def archive_member(name: str, raw: bytes) -> bytes:
     header = f"{name + '/':<16}{0:<12}{0:<6}{0:<6}{'100644':<8}{len(raw):<10}".encode("ascii")
     return header + b"\x60\n" + raw + (b"\n" if len(raw) % 2 else b"")
+
+
+# These are ordinary /bin programs. Keep optional SDK files out of the
+# runtime manifest, and reuse sources already shipped with the base SDK.
+USER_PROGRAMS = ("cc", "sh", "mkinit", "init", "cat", "echo", "ls", "pwd", "upper", "wc",
+                 "abi", "cpu", "lspci", "sleep", "mkdir", "rmdir", "rm", "mv", "cp", "play")
+INIT_TESTS = {
+    "network": ("inet", "SCENEOS_NETWORK_SELF_TEST", "net_test"),
+    "audio": ("iaudio", "SCENEOS_AUDIO_SELF_TEST", "audio_test"),
+    "files": ("ifiles", "SCENEOS_FILES_SELF_TEST", "files"),
+    "shell": ("ishell", "SCENEOS_SHELL_SELF_TEST", "commands"),
+    "packages": ("ipkg", "SCENEOS_PACKAGE_SELF_TEST", "package_test"),
+}
+
+
+def user_inputs(name: str) -> list[str]:
+    objects = [name.upper() + ".O"]
+    if name == "cp":
+        objects.append("COPY.O")
+    return objects
+
+
+def user_commands(name: str, macro: str = "") -> list[str]:
+    source = "init" if macro else name
+    if source == "cc":
+        path = "/share/cc.c"
+    elif source in (*COMMANDS, "mkinit"):
+        path = f"/share/sdk/src/{source}.c"
+    else:
+        path = f"/share/sdk/src/programs/{source}.c"
+    flags = "" if source in ("cc", "sh", "mkinit") else " -ffreestanding"
+    if macro:
+        flags += " -D " + macro
+    units = " ".join("/data/" + unit.lower() for unit in user_inputs(name))
+    return [f"cc -c {path} /data/{name}.o{flags}",
+            f"cc -static /data/{name}.elf /data/runtime.o {units} /data/libc.o /data/string.o /data/umem.o /data/umema.o"]
+
+
+def user_sdk() -> dict[str, bytes]:
+    result = {}
+    commands = [
+        "cc -a /share/sdk/src/runtime.asm /data/runtime.o",
+        "cc -c /share/sdk/src/runtime.c /data/libc.o",
+        "cc -c /share/sdk/src/string.c /data/string.o",
+        "cc -c /share/sdk/src/memory.c /data/umem.o",
+        "cc -a /share/sdk/src/memory.asm /data/umema.o",
+        "cc -c /share/sdk/src/libc/copy.c /data/copy.o -ffreestanding",
+    ]
+    for header in ("path_tool.h", "transfer_tool.h", "copy.h"):
+        result[f"share/sdk/kernel/include/{header}"] = (ROOT / "include" / header).read_bytes()
+    for path in ("desktop/exit.h", "libc/copy.c"):
+        result[f"share/sdk/src/{path}"] = (ROOT / path).read_bytes()
+    paths = []
+    for name in USER_PROGRAMS:
+        if name not in (*COMMANDS, "mkinit", "cc"):
+            result[f"share/sdk/src/programs/{name}.c"] = (ROOT / f"programs/{name}.c").read_bytes()
+        commands.extend(user_commands(name))
+        paths.extend((f"bin/{name}", f"/data/{name}.elf"))
+    result["share/sdk/user.sh"] = ("\n".join(commands) + "\n").encode("ascii")
+    result["share/sdk/user.map"] = newc.manifest(paths)
+    return result
+
+
+def user_variants() -> list[str]:
+    return [line for name, macro, _ in INIT_TESTS.values() for line in user_commands(name, macro)]
+
+
+def verify_users(files: dict[str, bytes], build: Path, linker: str) -> tuple[dict[str, bytes], dict[str, bytes]]:
+    """Check the SDK outputs before any of them replace a boot program."""
+    if files["UMEM.O"] != files["MEM.O"] or files["UMEMA.O"] != files["MEMORY.O"]:
+        raise ValueError("kernel and user builds of the shared memory primitives differ")
+    inputs = {name: user_inputs(name) for name in USER_PROGRAMS}
+    inputs.update({name: user_inputs(name) for name, _, _ in INIT_TESTS.values()})
+    objects = {**files, "STR.O": files["STRING.O"], "MEM.O": files["UMEM.O"], "MEMORY.O": files["UMEMA.O"]}
+    required = {
+        "cat": "open read close", "echo": "write_all strlen", "ls": "listdir_ex stat",
+        "pwd": "getcwd", "upper": "read write_all", "wc": "read puts strcmp",
+        "abi": "scene_abi_query", "cpu": "scene_set_affinity spawn_io waitpid", "lspci": "pci_info",
+        "sleep": "sleep_until", "mkdir": "mkdir", "rmdir": "rmdir", "rm": "unlink",
+        "mv": "rename", "cp": "copy_file", "copy": "fs_guarded publish",
+        "play": "audio_open audio_write audio_drain audio_close",
+    }
+    paths = {"init": []}
+    paths.update({name: [b"/bin/" + test.encode("ascii")] for name, _, test in INIT_TESTS.values()})
+    for name in paths:
+        required[name] = "getpid getppid spawn waitpid service_pid request_call"
+    for name, dependencies in required.items():
+        code, pool, _, symbols, fixes = object_parts(files[name.upper() + ".O"])
+        calls = {symbols[i][0] for _, kind, i, _ in fixes if kind == 4 and symbols[i][2] == 0}
+        entry = b"copy_file" if name == "copy" else b"main"
+        if (not code or not any(s[:3] == (entry, 18, 1) for s in symbols) or
+                not set(dependencies.encode("ascii").split()) <= calls):
+            raise ValueError(f"missing program entry or dependencies: {name}")
+        if name in paths:
+            commands = [p for p in pool.split(b"\0") if p.startswith(b"/bin/")]
+            if commands != [b"/bin/sh", b"/bin/init", b"/bin/echo", *paths[name], b"/bin/desktop"]:
+                raise ValueError(f"incorrect init selection: {name}")
+    programs = verify_static(objects, inputs)
+    with tempfile.TemporaryDirectory(dir=build) as temp:
+        link_static(objects, inputs, Path(temp), linker)
+    variants = {label: programs.pop(f"bin/{name}") for label, (name, _, _) in INIT_TESTS.items()}
+    print(f"Verified static instructions, relocations and LLD links for {len(programs)} programs "
+          f"and {len(variants)} test init variants")
+    return programs, variants
 
 
 def kernel_sdk(build: Path) -> dict[str, bytes]:
@@ -668,6 +801,37 @@ def devices_test(build: Path, clang: str) -> dict[str, bytes]:
                 "share/pool.o": pool, "share/badpool.o": bytes(bad)}
 
 
+def invalid_maps() -> list[bytes]:
+    target = b"share/new\n"
+    pair = target + b"/bin/init\n"
+    return [
+        b"", target, pair + target, pair + pair, b"share/missing\n/bin/init\n",
+        target + b"\n", b"\n" + pair, target + b"/data/f\0ile\n", target + b"/data/f\r",
+        target + b"../file", target + b"/data//f", target + b"/data/../f",
+        target + b"/data/./f", target + b"/data/f/", target + b"/data/a\\b",
+        target + b"/data/\tf", target + b"/data/\x7f", target + b"@/share/tiny.map",
+        target + b"/" + b"a" * 1023, pair.ljust(newc.LIST_LIMIT + 1, b"x"),
+    ]
+
+
+def capacity_map() -> list[tuple[str, str]]:
+    """Reach the map byte and file limits together. Every data path is a replacement."""
+    rows = [("bin/init", "/bin/init")]
+    rows.extend((f"share/{i:03}", "/share/empty") for i in range(1, newc.FILES))
+    rows[-1] = (rows[-1][0], "/share/tiny.lst")
+    left = newc.LIST_LIMIT - sum(len(name) + len(path) + 2 for name, path in rows)
+    if left < 0:
+        raise ValueError("insufficient map capacity")
+    for i in range(1, len(rows)):
+        name, path = rows[i]
+        extra = min(left, newc.NAME_LIMIT - 1 - len(name))
+        rows[i] = (name + "x" * extra, path)
+        left -= extra
+    if left:
+        raise ValueError("unable to reach map capacity")
+    return rows
+
+
 def archive_lists() -> dict[str, bytes]:
     """Exercise manifest parsing independently of the host's sorted boot list."""
     init = b"bin/init\n"
@@ -684,6 +848,12 @@ def archive_lists() -> dict[str, bytes]:
     result = {f"share/reject{i}.lst": data for i, data in enumerate(invalid)}
     result["share/tiny.lst"] = b"share/new\r\nbin/init\nshare/empty"
     result["share/empty"] = b""
+    for i, data in enumerate(invalid_maps()):
+        result[f"share/reject{i}.map"] = data
+    result["share/tiny.map"] = "share/new\r\n/data/新 文件\r\nbin/init\n/bin/init".encode()
+    rows = capacity_map()
+    result["share/max.lst"] = newc.manifest([name for name, _ in reversed(rows)])
+    result["share/max.map"] = newc.manifest([item for row in rows for item in row])
     # Cross the single file limit with two independent includes. The
     # nested include must resolve relative to its own parent.
     result["share/demo/entry.c"] = (
@@ -2142,7 +2312,9 @@ def verify(path: Path, linker: str) -> tuple[dict[str, bytes], dict[str, bytes]]
                 "CHECK.SH": b"cd /data\npwd\necho test | upper\nexit\necho unreachable\n"}
     verify_objects(files, expected)
     verify_assembly(files, expected, path.parent / "bin")
-    programs = verify_static(files, expected)
+    programs = verify_static(files, STATIC_INPUTS)
+    for name in STATIC_INPUTS:
+        expected[name.upper() + ".ELF"] = programs["bin/" + name]
     expected["ALT.SPK"] = files["SH.SPK"]
     products = [("multi", 1, ["MULTI"]), ("self", 1, ["ONE", "TWO", "LINKED"]), ("primes", 1, ["SEED", "PRIME"]),
                 ("hello", 2, ["NEW"]), ("layout", 1, ["LAYOUT"])]

@@ -8,9 +8,9 @@ import time
 from typing import BinaryIO
 
 if __package__:
-    from . import gpu_check, qemu_monitor
+    from . import gpu_check, qemu_monitor, toolchain_check
 else:
-    import gpu_check, qemu_monitor
+    import gpu_check, qemu_monitor, toolchain_check
 
 
 def verify(command: list[str], serial_log: Path, timeout: int, net: str | None = None,
@@ -500,19 +500,8 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
         reject(bad.replace("/data/bad.elf", "/data/hold.elf"), "output exists or cannot be published")
         check("cat /data/hold.elf\r", "keep")
         print("Rejected 12 invalid or conflicting kernel links")
-        check("cc -c /share/sdk/src/runtime.c /data/libc.o\r", "Compiled relocatable ELF")
-        check("cc -a /share/sdk/src/runtime.asm /data/runtime.o\r", "Compiled relocatable ELF")
-    check("cc -c /share/sdk/src/string.c /data/string.o\r", "Compiled relocatable ELF")
-    if kernel_command is not None:
-        check("cc -c /share/cc.c /data/cc.o\r", "Compiled relocatable ELF")
-        check("cc -static /data/cc.elf /data/runtime.o /data/cc.o /data/libc.o /data/string.o "
-              "/data/mem.o /data/memory.o\r", "Linked static ELF")
-        check("cc -c /share/sdk/src/sh.c /data/sh.o\r", "Compiled relocatable ELF")
-        check("cc -static /data/sh.elf /data/runtime.o /data/sh.o /data/libc.o /data/string.o "
-              "/data/mem.o /data/memory.o\r", "Linked static ELF")
-        check("cc -c /share/sdk/src/mkinit.c /data/mkinit.o\r", "Compiled relocatable ELF")
-        check("cc -static /data/mkinit.elf /data/runtime.o /data/mkinit.o /data/libc.o /data/string.o "
-              "/data/mem.o /data/memory.o\r", "Linked static ELF")
+        check("sh -e < /share/sdk/user.sh\r", "Linked static ELF")
+        check("sh -e < /share/utests.sh\r", "Linked static ELF")
         invalid_list = "mkinit invalid file list or replacement"
         for i in range(15):
             check(f"mkinit /data/bad.cpi /share/reject{i}.lst\r", invalid_list)
@@ -525,12 +514,19 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
         check("mkinit /data/tiny.cpi /share/tiny.lst share/new /data/hold.elf\r",
               "Created newc boot archive")
         print("Rejected 20 bad newc lists, input files or conflicting outputs")
+        for i in range(len(toolchain_check.invalid_maps())):
+            check(tiny + f" @/share/reject{i}.map\r", invalid_list)
+        check(tiny + " @/share/tiny.map bin/init /bin/init\r", "usage  mkinit OUTPUT [LIST [NAME FILE] ...] or "
+              "mkinit OUTPUT LIST @MAP")
+        check("echo keep > '/data/新 文件'\r", "")
+        check("mkinit /data/mapped.cpi /share/tiny.lst @/share/tiny.map\r", "Created newc boot archive")
+        check("mkinit /data/max.cpi /share/max.lst @/share/max.map\r", "Created newc boot archive")
         check("mkinit /data/full.cpi /share/full.lst\r", "Created newc boot archive")
-        check("mkinit /data/boot.cpi /share/sdk/boot.list bin/sh /data/sh.elf bin/mkinit /data/mkinit.elf "
-              "bin/cc /data/cc.elf\r",
-              "Created newc boot archive")
-    check("cc -c /share/sdk/src/echo.c /data/echo.o\r", "Compiled relocatable ELF")
-    check("cc -o /data/greet.spk greet 1 /data/string.o /data/echo.o\r", "Compiled native package")
+        check("mkinit /data/boot.cpi /share/sdk/boot.list @/share/sdk/user.map\r", "Created newc boot archive")
+    else:
+        check("cc -c /share/sdk/src/string.c /data/string.o\r", "Compiled relocatable ELF")
+    check("cc -c /share/sdk/src/echo.c /data/greet.o\r", "Compiled relocatable ELF")
+    check("cc -o /data/greet.spk greet 1 /data/string.o /data/greet.o\r", "Compiled native package")
     check("pkg install /data/greet.spk\r", "greet 1")
     check("pkg run greet linked | upper\r", "LINKED")
     check("cc /share/primes.c /data/primes.spk primes 1\r", "Compiled native package")
@@ -553,6 +549,20 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
     check("echo on-disk > résumé.txt\r", "", folder)
     check("cat RÉSUMÉ.TXT | upper\r", "ON-DISK", folder)
     check("cd /\n", "")
+    check("pwd\r", "/")
+    check("mkdir '/data/测试 目录'\r", "")
+    check("echo Test > /data/p.txt\r", "")
+    check("cp /data/p.txt '/data/测试 目录'\r", "")
+    check("cp /data/p.txt '/data/测试 目录'\r", "cp  /data/测试 目录/p.txt  already exists")
+    check("ls '/data/测试 目录'\r", "P.TXT")
+    check("mv '/data/测试 目录/p.txt' /data/q.txt\r", "")
+    check("cat /data/q.txt | upper\r", "TEST")
+    check("wc < /data/q.txt\r", "1 1 5")
+    check("play /data/q.txt\r", "play  expected 16-bit PCM WAV, mono or stereo, 8000-96000 Hz")
+    check("rm /data/p.txt /data/q.txt\r", "")
+    check("rmdir '/data/测试 目录'\r", "")
+    check("cat /data/p.txt\r", "cat: no such file /data/p.txt")
+    check("ls '/data/测试 目录'\r", "ls: cannot list directory")
     check("sleep 0.04\r", "")
     send(b"cat | upper\r")
     until(b"cat | upper\r\n")

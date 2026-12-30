@@ -1981,6 +1981,31 @@ python tools/scenectl.py smoke --mouse --timeout 10
   `us-run2.log` 已试编 17 个程序并测试目录操作、管道与 Shell 重启。初代编译器、
   部分用户程序、测试代码和启动介质仍由宿主提供，完整系统自举未完成。
 
+## 2026-12-31 自举 init、文件工具、播放器等 20 个系统程序
+
+- `run --kernel-sdk` 或 `image --kernel-sdk` 增加 `/share/sdk/user.sh` 和 `user.map`。
+  在无冲突的数据盘上运行 `sh -e < /share/sdk/user.sh`，然后
+  `mkinit /data/boot.cpi /share/sdk/boot.list @/share/sdk/user.map`。
+  用户态和内核脚本输出可以共存。默认清单排除可选的源码、脚本和私有头。
+- 普通归档替换 `cc sh mkinit init cat echo ls pwd upper wc abi cpu lspci sleep mkdir rmdir rm mv cp play`。
+  另外从同一源码编译网络、音频、文件、Shell 和包管理专项 `init`，逐轮检查 CMake 配置、
+  调用依赖和入口路径。独立还原静态 ELF 的 PC32、PLT32、TPOFF32、完整指令、数据、填充与权限，
+  再用 LLD 解析并链接同一批目标。每轮超时增至 600 秒。
+- `mkinit` 保留默认和直接参数方式，新增清单名与绝对路径交替的替换表。20 组原错误用例、
+  20 份错误替换表与混用参数均拒绝。中文含空格路径及 CRLF、LF、末行无换行通过。
+  验收恰好 64 KiB、512 对替换，另查 512 个文件与 256 个目录的整个 SDK 归档还原。
+- `build/verify/vgl-20261230/us-map1.log`、`us-dev1.log`、`us-rel1.log`。
+  两套 25 份目标和 25 份 ELF 均与临时镜像中独立重建的结果逐字节相同。
+  分别拒绝 275 份单字节改动的映像和五种错配的 `init`。COM1 检查中文目录的复制、
+  重名保护、移动、读回和删除。普通归档分别为 6828444 和 6172324 字节。
+- Dev virtio-blk 45 次启动，Release 双核 AHCI 47 次启动。各含 38 次专项启动，
+  普通启动验收无 HPET 和有 HPET 的串口、PS/2、USB、二维 GPU，Release 加 VirGL 复位与失效。
+  Dev TCG 两条 SIMD 告警仍在，Release WHPX 两次均收到 DIVSD #XM、LDMXCSR #GP。
+  WHPX 性能监控及向量 0 提示、Windows ANGLE 两次各两条已知诊断仍在。未跑 Linux CI、KVM 或真机。
+- 下步接入网络服务、网络命令与 Counter。`more-probe1.log`、`nd-probe1.log`、`nd-run1.log`
+  已用临时镜像验证补充 32 位整数边界后可编译并链接，两个虚拟网卡的本机 TCP 及桌面操作通过。
+  尚需正式接入 SDK、设备专项回归和普通启动，继续保留其他用户程序及完整介质重建。
+
 ## 建议下一步
 
 交互目标已达到。M1 初版完成，保留 M2 及以后未完项，并发审计随新模块持续更新。

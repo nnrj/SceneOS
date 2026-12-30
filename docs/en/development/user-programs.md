@@ -32,10 +32,28 @@ mkinit /data/boot.cpi
 
 [`mkinit`](../../../user/programs/mkinit.c) writes a newc archive to an unused path and leaves
 the current boot media untouched. The default manifest includes itself and
-omits optional kernel sources, private headers and the build script. Use
+omits optional kernel and program sources, private headers and scripts. Use
 `mkinit OUTPUT LIST NAME SOURCE` with up to six replacement pairs.
 For example, after [building a static shell](native-compiler.md), run
 `mkinit /data/next.cpi /share/sdk/boot.list bin/sh /data/sh.elf`.
+
+Boot with `python tools/scenectl.py run --kernel-sdk` and use a disk with
+unused output paths. Run these commands in Terminal to build 20 static
+programs and put them in a new archive.
+
+```text
+sh -e < /share/sdk/user.sh
+cat /share/sdk/user.map
+mkinit /data/boot.cpi /share/sdk/boot.list @/share/sdk/user.map
+```
+
+`mkinit OUTPUT LIST @MAP` reads a manifest name such as `bin/init` on one line
+and an absolute source such as `/data/init.elf` on the next. Source paths accept
+up to 1023 bytes including spaces and UTF-8 without quoting. Control characters,
+backslashes, empty components and dot components are invalid. Line endings
+follow the manifest rules. Each name may appear once. Use a nonempty map
+of up to 64 KiB and 512 pairs. Nesting and mixing with command-line pairs
+are invalid. Both files share a volume revision. Invalid input cancels publication.
 
 A custom list contains one relative path per line, with LF, CRLF or a final
 line without a newline. Unchanged inputs come from the same absolute paths.

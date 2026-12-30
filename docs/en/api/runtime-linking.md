@@ -84,6 +84,11 @@ Static mode (`cc -static`) emits ET_EXEC at `0x400000`. The
 at global `_start`. Headers and constants are read-only, code is executable,
 globals occupy separate writable pages and the stack is non-executable.
 All references must resolve within the input objects.
+The bootstrap SDK links startup, program objects, system calls, strings and
+both memory implementations in order. Verification aligns the input sections,
+recomputes PC32, PLT32 and TPOFF32, then checks code, data, padding and segment
+permissions. The [replacement map](../development/user-programs.md) selects
+archive files. Each executable still undergoes ELF validation at load time.
 
 ### Guest object files
 

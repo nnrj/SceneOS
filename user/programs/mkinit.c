@@ -5,6 +5,7 @@
 #include <string.h>
 
 static char listing[SCENE_NEWC_LIST_LIMIT + 1];
+static char replacements[SCENE_NEWC_LIST_LIMIT + 1];
 static char *targets[SCENE_INITRAMFS_FILES];
 static char *sources[SCENE_INITRAMFS_FILES];
 static char *directories[SCENE_INITRAMFS_DIRS];
@@ -75,33 +76,69 @@ static int fetch(const char *path, char *buffer, size_t size) {
     return close(fd) || error;
 }
 
-static int manifest(const char *path, int count, char **pairs) {
+static int bind_source(const char *name, char *path) {
+    size_t i = 0;
+    while (i < files && strcmp(targets[i], name)) ++i;
+    if (i == files || sources[i]) return 1;
+    sources[i] = path;
+    return 0;
+}
+
+/* Map paths are independent of the current directory. Keep spaces and
+ * UTF-8 bytes intact, but never normalize ambiguous path components. */
+static int invalid_source(const char *path) {
+    if (*path != '/' || strlen(path) >= SCENE_PATH_CAP) return 1;
+    const char *start = path + 1;
+    for (const char *p = start; ; ++p) {
+        if (*p == '/' || !*p) {
+            if (p == start || (start[0] == '.' &&
+                (p == start + 1 || (p == start + 2 && start[1] == '.')))) return 1;
+            if (!*p) return 0;
+            start = p + 1;
+        } else if (*p == '\\' || (uint8_t)*p < ' ' || *p == 127) return 1;
+    }
+}
+
+/* Names and sources point into these two buffers until publication.
+ * A map alternates destination and source lines without tokenization. */
+static int read_list(const char *path, char *buffer, int map) {
     struct scene_stat st;
     if (stat(path, &st) || st.type != SCENE_FILE_REGULAR || !st.size || st.size > SCENE_NEWC_LIST_LIMIT ||
-        fetch(path, listing, st.size)) return 1;
+        fetch(path, buffer, st.size)) return 1;
+    char *name = 0;
     size_t begin = 0;
-    for (size_t i = 0; i < st.size; ++i) {
-        if (!listing[i]) return 1;
-        if (listing[i] == '\n') {
-            listing[i] = 0;
-            if (i > begin && listing[i - 1] == '\r') listing[i - 1] = 0;
-            if (add_file(listing + begin)) return 1;
-            begin = i + 1;
+    for (size_t i = 0; i <= st.size; ++i) {
+        if (i < st.size) {
+            if (!buffer[i]) return 1;
+            if (buffer[i] != '\n') continue;
+            if (i > begin && buffer[i - 1] == '\r') buffer[i - 1] = 0;
+        } else if (begin == i) break;
+        buffer[i] = 0;
+        char *line = buffer + begin;
+        if (!*line) return 1;
+        if (!map) {
+            if (add_file(line)) return 1;
+        } else if (!name) {
+            name = line;
+        } else {
+            if (invalid_source(line) || bind_source(name, line)) return 1;
+            name = 0;
         }
+        begin = i + 1;
     }
-    if (begin < st.size && add_file(listing + begin)) return 1;
-    if (!files) return 1;
-    int init = 0;
-    for (size_t i = 0; i < files; ++i) {
-        if (!strcmp(targets[i], "bin/init")) init = 1;
+    return name != 0;
+}
+
+static int manifest(const char *path, int count, char **pairs) {
+    if (read_list(path, listing, 0)) return 1;
+    size_t i = 0;
+    while (i < files && strcmp(targets[i], "bin/init")) ++i;
+    if (i == files) return 1;
+    if (count == 1) return read_list(pairs[0] + 1, replacements, 1);
+    for (int j = 0; j < count; j += 2) {
+        if (bind_source(pairs[j], pairs[j + 1])) return 1;
     }
-    for (int i = 0; i < count; i += 2) {
-        size_t j = 0;
-        while (j < files && strcmp(targets[j], pairs[i])) ++j;
-        if (j == files || sources[j]) return 1;
-        sources[j] = pairs[i + 1];
-    }
-    return !init;
+    return 0;
 }
 
 static void hex8(char *field, size_t number) {
@@ -175,8 +212,9 @@ static int save_archive(const char *target) {
 }
 
 int main(int argc, char **argv) {
-    if (argc < 2 || (argc > 2 && !(argc & 1))) {
-        puts("usage  mkinit OUTPUT [LIST [NAME FILE] ...]");
+    int map = argc == 4 && argv[3][0] == '@' && argv[3][1];
+    if (argc < 2 || (argc > 2 && !(argc & 1) && !map)) {
+        puts("usage  mkinit OUTPUT [LIST [NAME FILE] ...] or mkinit OUTPUT LIST @MAP");
         return 2;
     }
     struct scene_stat st;

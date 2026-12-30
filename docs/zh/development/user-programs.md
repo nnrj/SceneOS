@@ -28,9 +28,24 @@ mkinit /data/boot.cpi
 
 [`mkinit`](../../../user/programs/mkinit.c) 按清单生成独立的 newc 文件。
 输出必须是新文件，当前启动介质保持原样。清单包含自身，默认跳过可选的
-内核源码、私有头和构建脚本。可用 `mkinit 输出 清单 归档名 源路径` 指定替换，
+内核与用户程序源码、私有头和构建脚本。可用 `mkinit 输出 清单 归档名 源路径` 指定替换，
 最多 6 对。例如先完成[静态 Shell 构建](native-compiler.md)，再执行
 `mkinit /data/next.cpi /share/sdk/boot.list bin/sh /data/sh.elf`。
+
+用 `python tools/scenectl.py run --kernel-sdk` 启动，选一张输出路径空闲的数据盘，
+在终端依次执行以下命令，重建 20 个静态程序并装入新归档。
+
+```text
+sh -e < /share/sdk/user.sh
+cat /share/sdk/user.map
+mkinit /data/boot.cpi /share/sdk/boot.list @/share/sdk/user.map
+```
+
+`mkinit 输出 清单 @替换表` 逐对读取两行，第一行是清单里的归档名（如 `bin/init`），
+第二行是源文件绝对路径（如 `/data/init.elf`）。源路径最多 1023 字节，允许中文和空格，
+无需加引号。拒绝控制字符、反斜杠、空组件和点路径。换行规则同清单。每个归档名
+只能替换一次。替换表上限为 64 KiB、512 对，不能留空、嵌套或混用命令行替换对。
+两个文件均在同一卷版本下读取。任一输入无效都会取消发布。
 
 自定义清单每行一个相对路径，接受 LF、CRLF 和无末尾换行的最后一行。
 未替换的文件从同名绝对路径读取。路径必须在 `bin/` 或 `share/` 下，

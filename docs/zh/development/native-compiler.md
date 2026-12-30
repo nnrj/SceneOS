@@ -130,7 +130,20 @@ cc -static /data/sh.elf /data/start.o /data/shell.o /data/libc.o /data/strings.o
 成功时终端打印 `Linked SceneOS kernel ELF`。产物是 `/data/kernel.elf`，
 不会改写当前启动文件。任一命令失败都会停止，已成功写出的目标文件保留。
 
-脚本汇编 7 个目标，直接编译 72 份原始 C 源码，最后执行
+同一个 SDK 还可以独立重建 20 个系统程序。先用 `cat /share/sdk/user.sh` 检查输出路径，
+再执行以下两行。两个脚本可在同一张空数据盘上各执行一次。
+
+```text
+sh -e < /share/sdk/user.sh
+mkinit /data/boot.cpi /share/sdk/boot.list @/share/sdk/user.map
+```
+
+程序包括 `cc sh mkinit init cat echo ls pwd upper wc abi cpu lspci sleep mkdir rmdir rm mv cp play`。
+脚本单独编译用户态入口、系统调用封装、字符串、内存例程和文件复制实现。
+`cp` 链接 `copy.o`，两个内存目标分别写入 `umem.o` 和 `umema.o`，可与内核输出并存。
+`user.map` 把这些程序在归档中的名称对应到新 ELF。详见[批量替换](user-programs.md)。
+
+内核脚本汇编 7 个目标，直接编译 72 份原始 C 源码，最后执行
 `cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`。可用 `cat /share/sdk/kernel.rsp`
 查看 79 个输入，均为机内本次生成的 `/data/*.o`。
 直接文件名和清单可以混用，详见[链接限制](../api/runtime-linking.md)。
@@ -337,7 +350,7 @@ cc -c /share/sdk/src/kernel/main.c /data/kmain.o -ffreestanding
 机内直接生成 AMD64 指令、PC 相对引用、[ELF64 PIE 和应用包](../api/runtime-linking.md)。
 没有运行期编译服务或可写可执行映射。应用经[包管理器](packages.md)启动。
 
-`python tools/scenectl.py smoke --toolchain --virtio-disk --timeout 480` 在独立测试盘上
+`python tools/scenectl.py smoke --toolchain --virtio-disk --timeout 600` 在独立测试盘上
 逐字节比较两代自编译包和两份素数程序，安装并执行，检查参数、退出码、递归、管道、
 机内新增源码、29 组错误 C 输入与发布冲突。用自举编译器重建六个命令和 Shell，
 以 `-c` 和标准输入检查引号、管道、追加、目录继承、错误码及 `exit`，
@@ -398,12 +411,17 @@ PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和�
 对同一批输入另用 LLD `-O0` 链接，关闭常量合并。只去掉参照文件的
 节目录字段及最后一个装载段之后的内容，其他字节必须与机内产物完全一致。
 
-机内构建的 [`mkinit`](user-programs.md) 从清单读取启动文件，替换为刚生成的
-编译器、Shell 与打包工具。核对 20 组无效输入、乱序清单、空文件和替换后的实际内容。
+机内构建的 [`mkinit`](user-programs.md) 用替换表装入 20 个刚链接的静态程序。
+宿主按目标文件中的符号和重定位重算代码，检查完整指令、填充、只读常量、数据及 TLS，
+并用 LLD 独立链接。网络、音频、文件、Shell 与包管理五种专项配置另编译各自的 `init`，
+比对 CMake 宏和实际启动路径。串口测试覆盖中文路径、重名保护、跨目录移动及删除。
+核对 20 组原有无效输入、20 份坏替换表及混用两种替换方式的错误。
+让含空格的中文源路径和直接参数两种输入生成相同的归档，再用恰好 64 KiB 的
+512 对替换表检查每项内容。
 第二次启动还从反序清单重打包满容量 SDK，覆盖 512 个普通文件、256 个隐式目录
 和 126 字节路径。文件余量小于待补目录数时，让部分测试文件分布在多级子目录下，
 同时测满两项上限。`/data/full.cpi` 必须逐字节还原第二次启动的原始归档。
-另用默认运行清单生成 `/data/boot.cpi`，不携带可选的内核编译输入和测试数据。
+另用默认运行清单生成 `/data/boot.cpi`，不携带可选的内核和用户程序编译输入和测试数据。
 完整 newc 归档须与宿主独立生成的参照逐字节一致。
 另用 Clang 在关闭优化的情况下独立编译 HID 和键盘布局。按表名提取 9 张表，依机内顺序
 比对全部 4620 字节，包括未指定键位的零值、修饰键、小键盘导航与组合字符。

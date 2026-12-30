@@ -148,7 +148,22 @@ for this build. With all listed output paths free, run
 and leaves `/data/kernel.elf` on disk. Boot files stay untouched. A failed
 command stops the script and leaves earlier successful objects in place.
 
-The script assembles seven objects, compiles 72 original C sources and runs
+The same SDK builds 20 system programs independently. Review the outputs with
+`cat /share/sdk/user.sh`, then run these commands. Both scripts can run once on
+the same clean disk.
+
+```text
+sh -e < /share/sdk/user.sh
+mkinit /data/boot.cpi /share/sdk/boot.list @/share/sdk/user.map
+```
+
+The script builds `cc sh mkinit init cat echo ls pwd upper wc abi cpu lspci sleep mkdir rmdir rm mv cp play`
+with their own startup, system calls, string and memory routines. The copy
+command also links `copy.o`. The memory objects use `umem.o` and `umema.o` so
+the kernel build can share the disk. See [replacement maps](user-programs.md)
+for the mapping from archive names to new ELF files.
+
+The kernel script assembles seven objects, compiles 72 original C sources and runs
 `cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 79 ordered
 input paths with `cat /share/sdk/kernel.rsp`. All refer to objects just created in `/data`.
 The linker accepts a mix of direct
@@ -409,7 +424,7 @@ and translation unit limits independently. The guest emits AMD64 instructions, P
 neither a compiler service nor writable executable mappings. The
 [package manager](packages.md) starts installed programs.
 
-`python tools/scenectl.py smoke --toolchain --virtio-disk --timeout 480` compares
+`python tools/scenectl.py smoke --toolchain --virtio-disk --timeout 600` compares
 two compiler generations and two sieve builds byte for byte on an isolated
 test volume. It checks installation, arguments, exit status, recursion, pipes,
 new guest source, 29 invalid C inputs and publication conflicts. The guest-built
@@ -501,13 +516,19 @@ LLD `-O0` to disable constant merging. Remove only
 the reference section directory fields and the bytes after the last load.
 Every remaining byte must match the guest output.
 
-The guest-built [`mkinit`](user-programs.md) reads the boot list, substituting
-the freshly built compiler, shell and archive utility. Check 20 rejection cases plus
-an unsorted list, an empty file and replaced contents. The second boot also
+The guest-built [`mkinit`](user-programs.md) reads a map to replace 20 static
+programs. The host reconstructs instructions from symbols and relocations,
+checks all bytes including padding, literals, data and TLS offsets, and links
+with LLD independently. Network, audio, file, shell and package tests each use
+a separate guest-built `init`. Check CMake macros and launch paths. COM1 covers
+Chinese paths, collision handling, moves across directories and removal.
+Check 20 existing rejections, 20 invalid maps and a mixed argument form.
+Require a UTF-8 path with spaces to give the same archive as a direct pair.
+Check all 512 replacements in an exact 64 KiB map. The second boot also
 repacks the full SDK from a reverse-ordered list with 512 files, 256 implicit
 directories and 126-byte paths. When fewer file slots than directories remain,
 nested test paths fill both limits. `/data/full.cpi` must match that boot's
-archive exactly. The default runtime list omits optional kernel build inputs
+archive exactly. The default runtime list omits optional kernel and user build inputs
 and test data from `/data/boot.cpi`. This runtime archive
 must match the independently generated host reference byte for byte.
 Compile HID and keymap sources separately with Clang without optimization. Reorder

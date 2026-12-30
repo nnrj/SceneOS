@@ -365,10 +365,12 @@ Dev 使用无日志旧盘，Release 使用带日志新盘。只在首轮核验�
 
 运行 `.\run.ps1 --source .\example.c` 后，在 Terminal 运行
 `cc /share/input.c /data/app.spk app 1`、`pkg install /data/app.spk` 和 `pkg run app`。
-[机内自举](native-compiler.md)回归用 `python tools/scenectl.py smoke --toolchain --timeout 480`。
+[机内自举](native-compiler.md)回归用 `python tools/scenectl.py smoke --toolchain --timeout 600`。
 第一轮串口保存在 `toolchain-first-boot.log`。宿主用全部 7 个机内汇编目标重链接
 `bin/scene-kernel-rebuilt.elf`，核对入口和 4 个装载段。第二轮用该内核和临时归档
 运行机内生成的 Shell 和编译器，从原始目录重建静态编译器、Shell、`mkinit` 及 7 个汇编目标。
+`user.sh` 共构建 20 个静态程序，另用 `utests.sh` 构建五种专项 `init`。检查替换表容量、
+代码重定位、中文目录中的复制、移动、重名保护与删除。
 脚本还编译原版 `ranges.c`、`memory.c`、`utf8.c`、`framebuffer.c`、
 `acpi.c`、`hpet.c`、`madt.c`、`irq.c`、按键状态、PS/2 控制器与两种协议及驱动、
 串口、PIT、日志、控制台、TSC、单调时钟、本地定时器、定时队列、内存锁、物理页分配器、x86-64 页表、slab、内核堆、输入队列、文本输入、启动归档索引、ELF 加载器和私有内存区域，以及多核启动、并行分发、线程调度、上下文初始化、异常和中断分发、GDT 与 TSS、APIC 控制、PCI 配置与枚举、设备资源管理、块服务、ATA、virtio PCI 传输层、virtio-blk、AHCI、virtio-rng、virtio-net、e1000、网卡服务、HDA 驱动和音频混音器、xHCI、USB 输入服务、HID 解码、键盘布局、显示服务、virtio-gpu、VirGL、FAT 文件名、事务日志、FAT32、VFS、进程、IPC、请求、系统调用、程序管理、内核入口和 Limine 适配层，共 72 份。
@@ -435,8 +437,10 @@ PIC 且无 HPET 时为 1，时钟回退到 TSC。两轮均检查八个阻塞发�
 `toolchain-virgl-loss-boot.log`。USB 轮在设备复位前后各验证一次深度遮挡。PS/2 轮断开渲染器，
 检查固件回退、焦点与应用可用性。两轮都检查 11 层合成和八窗口预览。
 `serial.log` 是最后一次启动的串口。手动体验可用
-`python tools/scenectl.py run --kernel-sdk`，再在终端执行 `sh -e < /share/sdk/kernel.sh`
-和 [`mkinit /data/boot.cpi`](user-programs.md)，预先确保输出路径空闲。
+在项目目录运行 `python tools/scenectl.py run --kernel-sdk`，确保输出路径空闲。
+在终端依次执行 `sh -e < /share/sdk/kernel.sh`、`sh -e < /share/sdk/user.sh`
+和 [`mkinit /data/boot.cpi /share/sdk/boot.list @/share/sdk/user.map`](user-programs.md)。
+`/data/kernel.elf` 与 `/data/boot.cpi` 是新生成的内核与运行归档，当前启动介质保持原样。
 
 普通终端运行 `abi` 查看本机版本，`abi 51` 显示 `implemented`（退出 0），
 `abi 127` 显示 `absent`（退出 1），无效调用号退出 2。

@@ -593,6 +593,11 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
     }
     programs.update(toolchain_check.sources())
     if getattr(arguments, "rebuilt", None):
+        if "bin/init" in arguments.rebuilt:
+            selection = toolchain_check.INIT_TESTS.get(getattr(arguments, "entry_test", ""))
+            configured = (build_directory / "user/init-defines.txt").read_text(encoding="utf-8").split()
+            if configured != ([selection[1] + "=1"] if selection else []):
+                raise SceneCtlError("guest init does not match the configured user program")
         programs.update(arguments.rebuilt)
     if getattr(arguments, "toolchain", False):
         programs["bin/toolchain_test"] = (build_directory / "bin" / "toolchain_test.elf").read_bytes()
@@ -634,12 +639,14 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
     if getattr(arguments, "kernel_sdk", False):
         sdk = toolchain_check.kernel_sdk(build_directory)
         programs.update(sdk)
+        programs.update(toolchain_check.user_sdk())
         if hasattr(arguments, "kernel_asm"):
             cases, arguments.kernel_command = toolchain_check.kernel_cases(
                 arguments.kernel_asm, sdk["share/sdk/kernel.rsp"])
             programs.update(cases)
             variants = toolchain_check.variant_commands(arguments.lapic_scheduler)
             programs["share/variants.sh"] = ("\n".join(variants) + "\n").encode("ascii")
+            programs["share/utests.sh"] = ("\n".join(toolchain_check.user_variants()) + "\n").encode("ascii")
             programs.update(toolchain_check.archive_lists())
             programs.update(toolchain_check.devices_test(build_directory, find_tool("clang")))
             for test in ("spans.c", "routes.c", "timing.c", "callbacks.c"):
@@ -985,7 +992,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         raise SceneCtlError("--smp requires APIC and at least two CPUs")
     if arguments.timeout is None:
         if arguments.toolchain:
-            arguments.timeout = 480
+            arguments.timeout = 600
         elif arguments.virgl:
             arguments.timeout = 240
         elif desktop_test:
@@ -2040,10 +2047,20 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                                 "share/new": b"keep\n", "share/empty": b""})
         if after.get("TINY.CPI") != tiny or not after.get("BOOT.CPI"):
             raise SceneCtlError("custom newc archive mismatch or missing boot archive")
+        if after.get("MAPPED.CPI") != tiny:
+            raise SceneCtlError("mixed line endings or UTF-8 source failed in newc map")
+        sources = toolchain_check.archive_lists()
+        sources["bin/init"] = (build_directory / "bin/init.elf").read_bytes()
+        maximum = initramfs_bytes({name: sources[path[1:]] for name, path in toolchain_check.capacity_map()})
+        if after.get("MAX.CPI") != maximum:
+            raise SceneCtlError("full replacement map produced incorrect contents")
+        print(f"Verified {newc.FILES} replacements from a {newc.LIST_LIMIT}-byte map")
         full = build_directory / "media-root/boot/initramfs.cpio"
         if after.get("FULL.CPI") != full.read_bytes():
             raise SceneCtlError("guest repack of the full boot archive differs")
         print(f"Guest rebuilt {newc.FILES} files and {newc.DIRECTORIES} implicit directories byte for byte")
+        users, init_tests = toolchain_check.verify_users(after, build_directory, linker)
+        programs.update(users)
         if not after.get("KERNEL.ELF"):
             raise SceneCtlError("missing guest-linked kernel")
         if after.get("AR.ELF") != after["KERNEL.ELF"]:
@@ -2108,7 +2125,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             stress.no_hpet = label in ("smp", "ipc-pic")
             if stress.process or (stress.ipc and not stress.pic):
                 stress.accel = arguments.accel
-            stress.rebuilt = programs
+            stress.rebuilt = {**programs, "bin/init": init_tests[test]} if test in init_tests else programs
             stress.kernel_asm = units
             stress.relinker = linker
             # Match the guest C configuration to the selected CMake test.
@@ -2226,7 +2243,7 @@ def parser() -> argparse.ArgumentParser:
             command.add_argument("--lapic-scheduler", action="store_true")
         if name == "image":
             command.add_argument("--kernel-sdk", action="store_true",
-                                 help="include kernel sources, headers and a native build script in /share/sdk")
+                                 help="include kernel and user program sources, headers and build scripts in /share/sdk")
             command.add_argument("--audio", action="store_true", help="enable HDA output")
             command.add_argument("--source", type=Path, help="include C or assembly source as /share/input.c")
             command.add_argument("--package", type=Path, help="include an application or library as /share/input.spk")
@@ -2243,7 +2260,7 @@ def parser() -> argparse.ArgumentParser:
 
     run_command = subcommands.add_parser("run")
     run_command.add_argument("--kernel-sdk", action="store_true",
-                             help="include kernel sources, headers and a native build script in /share/sdk")
+                             help="include kernel and user program sources, headers and build scripts in /share/sdk")
     run_command.add_argument("--source", type=Path, help="include C or assembly source as /share/input.c")
     run_command.add_argument("--package", type=Path, help="include an application or library as /share/input.spk")
     run_command.add_argument("--wav", type=Path, help="include WAV as /share/input.wav with --audio")
@@ -2289,7 +2306,7 @@ def parser() -> argparse.ArgumentParser:
     smoke.add_argument("--cpus", type=int, choices=range(1, 9), help="QEMU CPUs (1, or 4 for --smp)")
     smoke.add_argument("--lapic-scheduler", action="store_true",
                        help="prefer local APIC slices and one-shot idle wakeups, with PIT fallback")
-    smoke.add_argument("--timeout", type=int, help="seconds per boot (10, 25 for USB, net, GPU, multiple CPUs, programs or serial console, 45 for packages, files, shell, audio or network, 75 for graphical tests, 240 for VirGL, 480 for toolchain)")
+    smoke.add_argument("--timeout", type=int, help="seconds per boot (10, 25 for USB, net, GPU, multiple CPUs, programs or serial console, 45 for packages, files, shell, audio or network, 75 for graphical tests, 240 for VirGL, 600 for toolchain)")
     smoke.add_argument("--slow-disk", action="store_true",
                        help="limit disposable --block media to two write requests per second")
     smoke.add_argument("--accel", choices=("tcg", "whpx", "kvm"), default="tcg",

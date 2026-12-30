@@ -140,7 +140,10 @@ archive index, ELF loader, private regions, SMP startup, parallel dispatch, thre
 context initialization, exception and interrupt dispatch, GDT and TSS setup, APIC control, PCI configuration and enumeration, device resource management, the block service, ATA, the virtio PCI transport, virtio-blk, AHCI, virtio-rng, virtio-net, e1000, the NIC service, HDA driver and mixer, xHCI, USB input service, HID decoder, keyboard layouts, display service, virtio-gpu, VirGL, FAT names, journal, FAT32, VFS, processes, IPC, requests, system calls, program launch, kernel entry and the Limine adapter.
 The guest links the ordinary kernel from all 72 C and seven assembly objects in
 `/share/sdk/kernel.rsp`. Tests compare the three request sections with Clang and the final kernel with LLD.
-The rebuilt `mkinit` creates the boot filesystem.
+The guest also builds 20 static programs including `init`, file commands and
+`play`. The rebuilt `mkinit` installs them in the boot filesystem using a
+[replacement map](docs/en/development/user-programs.md). Five test-specific
+versions of `init` match the CMake configurations.
 Thirty-eight boots with LLD-linked test kernels check physical allocation, private roots, heap, timers,
 thread growth, preemption, register isolation, exception stacks, guard faults, PIC fallback, LAPIC recovery, PCI enumeration, MSI-X, disk queues with interrupt and polling recovery, isolated Ethernet, entropy, HDA mixing, xHCI polling and hotplug, 2D GPU reset, SMP, archives, ELF and input. Only address space and
 program tests use guest-built paging objects with fault injection. Only the SMP
@@ -156,9 +159,17 @@ Five more boots use both verified guest outputs to test COM1 with and without HP
 the PS/2 desktop, USB input and virtio-gpu scanout recovery. Add `--toolchain-virgl`
 to `--toolchain` on an OpenGL host to test eight window previews during GPU reset and
 firmware fallback after renderer loss.
-Try `python tools/scenectl.py run --kernel-sdk`, then run
-`sh -e < /share/sdk/kernel.sh` and `mkinit /data/boot.cpi` in Terminal on
-a clean data disk. The commands leave the active boot media untouched.
+Start with `python tools/scenectl.py run --kernel-sdk` and a clean data disk.
+In Terminal, build the kernel and programs, then pack the runtime archive.
+
+```text
+sh -e < /share/sdk/kernel.sh
+sh -e < /share/sdk/user.sh
+mkinit /data/boot.cpi /share/sdk/boot.list @/share/sdk/user.map
+```
+
+These commands leave the active boot media untouched. The remaining programs
+and the initial boot media still use the host build.
 
 Try the [package manager](docs/en/development/packages.md) with
 `pkg install /share/units2.spk` and `pkg run units 68 f c` for 20.

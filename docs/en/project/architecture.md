@@ -296,6 +296,11 @@ target declarations, dynamic exports and runtime behavior.
 
 Ordinary boots use a host-built newc archive. The guest utility `mkinit`
 can build the same [boot filesystem](../development/user-programs.md).
+The optional SDK provides `user.sh` to rebuild 20 static system programs and
+`user.map` to select their ELF files. Bootstrap tests check entry points and
+all code relocations before booting the archive. The five test variants of
+`init` must match their CMake definitions. The remaining user programs and
+initial boot media still depend on the host build.
 Both writers and the kernel use the same [limits](../../../include/scene/newc.h).
 The index references names and contents in the boot module. Parent handles,
 ordinals and file slots occupy 16 bits each.

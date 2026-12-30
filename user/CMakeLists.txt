@@ -29,6 +29,8 @@ function(scene_user_program name)
 endfunction()
 
 scene_user_program(init)
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/init-defines.txt"
+    CONTENT "$<JOIN:$<TARGET_PROPERTY:scene-user-init,COMPILE_DEFINITIONS>,\n>\n")
 scene_user_program(echo)
 scene_user_program(abi)
 scene_user_program(cc)

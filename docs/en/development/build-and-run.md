@@ -447,12 +447,15 @@ Run `python tools/scenectl.py smoke --block --slow-disk --timeout 20` for delaye
 
 Launch `.\run.ps1 --source .\example.c`. In Terminal run
 `cc /share/input.c /data/app.spk app 1`, `pkg install /data/app.spk` and `pkg run app`.
-Use `python tools/scenectl.py smoke --toolchain --timeout 480` for
+Use `python tools/scenectl.py smoke --toolchain --timeout 600` for
 [native bootstrap checks](native-compiler.md). The first boot saves `toolchain-first-boot.log`.
 Host LLD relinks `bin/scene-kernel-rebuilt.elf` with all seven guest assembly objects.
 After verifying its entry and four load segments, the second boot runs this kernel
 with a guest-built shell and compiler from a temporary archive. It rebuilds the
-static compiler from the original tree, the shell, `mkinit` and seven assembly objects, then compiles the original `ranges.c`,
+static compiler from the original tree, the shell, `mkinit` and seven assembly objects.
+In all, `user.sh` builds 20 static programs and `utests.sh` adds five test variants of
+`init`. Checks cover map capacity, code relocations, copies, moves, collisions and
+removal in Chinese directories. The kernel build compiles the original `ranges.c`,
 `memory.c`, `utf8.c`, `framebuffer.c`, `acpi.c`, `hpet.c`, `madt.c`, `irq.c`, key state,
 PS/2 controller, protocols and input drivers, COM1, PIT, log, console, TSC,
 monotonic clock, local timer, timer queue, memory guard, physical page allocator, x86-64 page tables, slab allocator, kernel
@@ -554,9 +557,11 @@ With host OpenGL, add `--toolchain-virgl` to `--toolchain` and inspect
 depth before and after reset. The PS/2 boot checks firmware fallback, focus and
 application use after renderer loss. Both exercise eleven layers and eight live
 previews. The last serial log is also available as `serial.log`.
-To try it manually, use `python tools/scenectl.py run --kernel-sdk`
-and then run `sh -e < /share/sdk/kernel.sh` and [`mkinit /data/boot.cpi`](user-programs.md)
-in Terminal with unused output paths.
+To try it manually, use `python tools/scenectl.py run --kernel-sdk`.
+In Terminal, with all output paths free, run `sh -e < /share/sdk/kernel.sh`,
+`sh -e < /share/sdk/user.sh` and
+[`mkinit /data/boot.cpi /share/sdk/boot.list @/share/sdk/user.map`](user-programs.md).
+The outputs are `/data/kernel.elf` and `/data/boot.cpi`. The active media stay unchanged.
 
 In Terminal run `abi` to inspect the host ABI. `abi 51` prints `implemented`
 (exit 0), `abi 127` prints `absent` (exit 1), invalid numbers exit 2.
