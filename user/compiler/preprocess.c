@@ -137,18 +137,34 @@ void target_macro(char *name, char *replacement) {
 
 long stdbool_seen;
 long stdint_seen;
+char *current_file;
 
 void include_file(long p, long end) {
-    if (p >= end || raw[p] != '<') diagnostic("expected SDK include");
+    long local_header = freestanding && p < end && raw[p] == '"';
+    if (p >= end || (!local_header && raw[p] != '<')) diagnostic("expected SDK include");
+    long closer = local_header ? '"' : '>';
     long a = p + 1;
     p = a;
-    while (p < end && raw[p] != '>') {
+    while (p < end && raw[p] != closer) {
         char c = raw[p];
-        if (!(letter(c) || digit(c) || c == '.' || c == '/') ||
+        if (!(letter(c) || digit(c) || c == '.' || (!local_header && c == '/')) ||
             (c == '.' && p + 1 < end && raw[p + 1] == '.')) diagnostic("invalid include path");
         p = p + 1;
     }
     if (p == end || p == a || p - a > 96 || blanks(p + 1, end) != end) diagnostic("invalid include");
+    if (local_header) {
+        /* A quoted private header is a sibling of its immediate includer.
+         * It never grants imports, even for sources under /data. */
+        char sibling[SCENE_PATH_CAP];
+        long n = (long)strlen(current_file);
+        while (n && current_file[n - 1] != '/') --n;
+        if (n + p - a >= SCENE_PATH_CAP) diagnostic("long local header path");
+        memcpy(sibling, current_file, (size_t)n);
+        memcpy(sibling + n, raw + a, (size_t)(p - a));
+        sibling[n + p - a] = 0;
+        preprocess(sibling, 0);
+        return;
+    }
     char path[128];
     memcpy(path, "/share/sdk/include/", 19);
     memcpy(path + 19, raw + a, (size_t)(p - a));
@@ -275,6 +291,8 @@ void preprocess(char *path, long header) {
     long base = conditional_depth;
     long saved = line_no;
     long old_origin = from_header;
+    char *previous = current_file;
+    current_file = path;
     from_header = header;
     line_no = 1;
     header_depth = header_depth + 1;
@@ -297,6 +315,7 @@ void preprocess(char *path, long header) {
     if (conditional_depth != base) diagnostic("unterminated conditional");
     if (comment) diagnostic("unterminated comment");
     from_header = old_origin;
+    current_file = previous;
     header_depth = header_depth - 1;
     line_no = saved;
 }

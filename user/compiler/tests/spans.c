@@ -4,16 +4,84 @@
 #include <scene/framebuffer.h>
 #include <scene/memory.h>
 #include <scene/utf8.h>
+#include "acpi.h"
 
 int puts(const char *text);
 _Static_assert(sizeof(struct scene_boot_range) == 24, "boot range ABI");
 _Static_assert(sizeof(struct scene_boot_info) == 7424, "boot info ABI");
 _Static_assert(sizeof(enum scene_disk_kind) == 4, "boot disk ABI");
+_Static_assert(sizeof(struct scene_acpi_sdt_header) == 36, "ACPI header ABI");
 
 static struct scene_boot_info info;
 static struct scene_utf8_stream decoder;
 static struct scene_framebuffer frame;
 static uint32_t pixels[241 * 240];
+
+/* Independent byte offsets exercise packed fields, including unaligned
+ * 64-bit pointers. No driver-specific struct is used to create a table. */
+static uint8_t firmware[256];
+
+static void checksum(uint8_t *table, size_t size, size_t index) {
+    table[index] = 0;
+    unsigned sum = 0;
+    for (size_t i = 0; i < size; ++i) sum += table[i];
+    table[index] = (uint8_t)(0U - sum);
+}
+
+static int check_acpi(void) {
+    uint8_t *rsdp = firmware + 1;
+    uint8_t *root = firmware + 65;
+    uint8_t *child = firmware + 129;
+    info.hhdm_offset = (uintptr_t)firmware - 0x1000U;
+    info.rsdp = rsdp;
+    info.range_count = 1;
+    info.ranges[0].first = 0x1000U;
+    info.ranges[0].end = 0x1100U;
+    info.ranges[0].firmware = true;
+    memcpy(rsdp, "RSD PTR ", 8);
+    rsdp[16] = 65;
+    rsdp[17] = 16;
+    checksum(rsdp, 20, 8);
+    memcpy(root, "RSDT", 4);
+    root[4] = 40;
+    root[36] = 129;
+    root[37] = 16;
+    checksum(root, 40, 9);
+    memcpy(child, "HPET", 4);
+    child[4] = 56;
+    checksum(child, 56, 9);
+    if ((const uint8_t *)scene_acpi_find_table(&info, "HPET") != child ||
+        scene_acpi_find_table(&info, "APIC")) return 22;
+    rsdp[15] = 2;
+    rsdp[20] = 36;
+    rsdp[24] = 65;
+    rsdp[25] = 16;
+    checksum(rsdp, 20, 8);
+    checksum(rsdp, 36, 32);
+    root[0] = 'X';
+    root[4] = 44;
+    checksum(root, 44, 9);
+    if ((const uint8_t *)scene_acpi_find_table(&info, "HPET") != child) return 23;
+    child[9]++;
+    if (scene_acpi_find_table(&info, "HPET")) return 24;
+    child[9]--;
+    root[4] = 43;
+    checksum(root, 43, 9);
+    if (scene_acpi_find_table(&info, "HPET")) return 25;
+    root[4] = 44;
+    root[40] = 1;
+    checksum(root, 44, 9);
+    if (scene_acpi_find_table(&info, "HPET")) return 26;
+    root[40] = 0;
+    checksum(root, 44, 9);
+    info.ranges[0].end = 0x1000U + 129 + 55;
+    if (scene_acpi_find_table(&info, "HPET")) return 27;
+    info.ranges[0].end++;
+    if ((const uint8_t *)scene_acpi_find_table(&info, "HPET") != child) return 28;
+    rsdp[32]++;
+    if (scene_acpi_find_table(&info, "HPET")) return 29;
+    return 0;
+}
 
 static int check_text(void) {
     uint8_t buf[4] = {1, 2, 3, 4};
@@ -100,6 +168,8 @@ int main(void) {
     if (error) return error;
     error = check_frame();
     if (error) return error;
-    puts("Kernel ranges, memory, UTF-8 and framebuffer verified");
+    error = check_acpi();
+    if (error) return error;
+    puts("Kernel ranges, memory, UTF-8, framebuffer and ACPI verified");
     return 0;
 }

@@ -22,6 +22,8 @@ KERNEL_C = {
     "memory.c": ("memory.c", "MEM.O", "common/memory.c"),
     "utf8.c": ("kernel/utf8.c", "UTF8.O", "common/text/utf8.c"),
     "framebuffer.c": ("kernel/framebuffer.c", "FRAME.O", "kernel/src/graphics/framebuffer.c"),
+    "acpi.c": ("kernel/acpi.c", "ACPI.O", "kernel/src/arch/x86_64/acpi.c"),
+    "hpet.c": ("kernel/hpet.c", "HPET.O", "kernel/src/arch/x86_64/hpet.c"),
 }
 
 
@@ -420,8 +422,11 @@ def kernel_sdk(build: Path) -> dict[str, bytes]:
     result["share/sdk/kernel.rsp"] = ("\n".join(inputs) + "\n").encode("ascii")
     commands.append("cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp")
     result["share/sdk/kernel.sh"] = ("\n".join(commands) + "\n").encode("ascii")
-    for header in ("kernel/include/scene/boot.h", "kernel/include/scene/framebuffer.h", "include/scene/utf8.h"):
+    for header in ("kernel/include/scene/boot.h", "kernel/include/scene/framebuffer.h", "include/scene/utf8.h",
+                   "kernel/include/scene/paging.h", "kernel/include/scene/physical.h"):
         result[f"share/sdk/{header}"] = (ROOT.parent / header).read_bytes()
+    for header in ("acpi.h", "apic.h"):
+        result[f"share/sdk/src/kernel/{header}"] = (ROOT.parent / "kernel/src/arch/x86_64" / header).read_bytes()
     return result
 
 
@@ -482,6 +487,13 @@ def kernel_c_objects(files: dict[str, bytes]) -> dict[str, bytes]:
         "utf8.c": ({b"scene_text_input_encode_utf8", b"scene_utf8_feed", b"scene_utf8_finish"}, set(), set()),
         "framebuffer.c": ({b"scene_framebuffer_draw_boot_scene"}, set(),
                           {b"pack_rgb", b"fill_rectangle", b"scale_component"}),
+        "acpi.c": ({b"scene_acpi_find_table"}, {b"scene_boot_firmware_span"},
+                   {b"bytes_equal", b"checksum_valid", b"table_at", b"read_unaligned_entry"}),
+        "hpet.c": ({b"scene_arch_hpet_init", b"scene_arch_hpet_ready", b"scene_arch_hpet_counter",
+                    b"scene_arch_hpet_frequency_hz"},
+                   {b"scene_acpi_find_table", b"scene_boot_device_span", b"scene_arch_apic_reserved",
+                    b"scene_paging_map", b"scene_paging_unmap"},
+                   {b"read_register", b"write_register"}),
     }
     result = {}
     for source, (_, key, _) in KERNEL_C.items():
@@ -489,15 +501,21 @@ def kernel_c_objects(files: dict[str, bytes]) -> dict[str, bytes]:
         code, literals, bss, symbols, rels = object_parts(raw)
         tls_size = struct.unpack_from("<Q", raw, 64 + 9 * 64 + 32)[0]
         exports, imports, private = expected[source]
-        functions = symbols[2:]
-        if (not code or literals or bss or tls_size or
+        variables = {b"hpet_base": 0, b"hpet_frequency_hz": 8, b"hpet_ready": 16} if source == "hpet.c" else {}
+        strings = {"acpi.c": b"RSD PTR \0XSDT\0RSDT\0", "hpet.c": b"HPET\0"}.get(source, b"")
+        offsets = {0, 9, 14} if source == "acpi.c" else {0} if strings else set()
+        calls = {(4, n) for n in imports | private}
+        data = {(2, n) for n in variables}
+        if (not code or literals != strings or bss != len(variables) * 8 or tls_size or
                 symbols[:2] != [(b"", 0, 0, 0), (b"", 3, 2, 0)] or
-                len(functions) != len(exports) + len(imports) + len(private) or
-                any(off >= len(code) for _, _, _, off in functions) or
-                {n for n, binding, sec, _ in functions if (binding, sec) == (18, 1)} != exports or
-                {n for n, binding, sec, _ in functions if (binding, sec) == (2, 1)} != private or
-                {n for n, binding, sec, _ in functions if (binding, sec) == (18, 0)} != imports or
-                {(kind, symbols[i][0]) for _, kind, i, _ in rels} != {(4, n) for n in imports | private}):
+                len(symbols) != 2 + len(exports) + len(imports) + len(private) + len(variables) or
+                any(off >= len(code) for _, _, sec, off in symbols if sec == 1) or
+                {n for n, binding, sec, _ in symbols if (binding, sec) == (18, 1)} != exports or
+                {n for n, binding, sec, _ in symbols if (binding, sec) == (2, 1)} != private or
+                {n for n, binding, sec, _ in symbols if (binding, sec) == (18, 0)} != imports or
+                {n: off for n, binding, sec, off in symbols if (binding, sec) == (1, 3)} != variables or
+                {(kind, symbols[i][0]) for _, kind, i, _ in rels if i != 1} != calls | data or
+                {(kind, add + 4) for _, kind, i, add in rels if i == 1} != {(2, i) for i in offsets}):
             raise ValueError(f"unexpected freestanding symbols or dependencies in {key}")
         result[source] = raw
     print(f"Verified {len(result)} freestanding kernel C objects from the guest")

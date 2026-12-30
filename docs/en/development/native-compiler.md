@@ -148,8 +148,8 @@ for this build. With all listed output paths free, run
 and leaves `/data/kernel.elf` on disk. Boot files stay untouched. A failed
 command stops the script and leaves earlier successful objects in place.
 
-The script assembles seven objects, compiles four original C sources and runs
-`cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 16 ordered
+The script assembles seven objects, compiles six original C sources and runs
+`cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 20 ordered
 input paths with `cat /share/sdk/kernel.rsp`. The linker accepts a mix of direct
 paths and lists under the [input limits](../api/runtime-linking.md).
 To try the C steps individually on an empty disk, use these commands.
@@ -160,12 +160,17 @@ cc -c /share/sdk/src/kernel/ranges.c /data/ranges.o -ffreestanding
 cc -c /share/sdk/src/memory.c /data/mem.o -ffreestanding
 cc -c /share/sdk/src/kernel/utf8.c /data/utf8.o -ffreestanding
 cc -c /share/sdk/src/kernel/framebuffer.c /data/frame.o -ffreestanding
+cc -c /share/sdk/src/kernel/acpi.c /data/acpi.o -ffreestanding
+cc -c /share/sdk/src/kernel/hpet.c /data/hpet.o -ffreestanding
 ```
 
 This mode skips implicit user headers. Angle brackets first search
 `/share/sdk/kernel/include/` and then the public SDK. The script uses the
-original `scene/boot.h`, `scene/memory.h`, `scene/utf8.h` and
-`scene/framebuffer.h`. The host packs the remaining
+original `scene/boot.h`, `scene/memory.h`, `scene/utf8.h`, `scene/framebuffer.h`,
+`scene/physical.h` and `scene/paging.h`. Quoted private headers like `"acpi.h"`
+and `"apic.h"` resolve only beside the immediate includer. Their names cannot
+contain separators or consecutive dots. They grant no user runtime imports.
+The host packs the remaining
 adjacent Clang C objects into System V `ar` archives in CMake link order. The
 [native linker](../../../user/compiler/kernel.c) includes every member and
 records section layouts and global definitions in the first pass. It copies
@@ -182,7 +187,8 @@ and absent from a default boot.
   parameters, block scope, zero-initialized globals, fixed-size one-dimensional
   arrays and local scalar initializers are available. Local arrays of scalars
   accept initializer lists with zero-filled tails. Bounds accept integers,
-  parentheses, `sizeof` and `+ - * / %` with intermediate values from 0 through
+  parentheses, `sizeof` and `+ - * / % << >> & | ^` with shifts from 0 through
+  31 and intermediate values from 0 through
   2147483647. Bounds must be 1 through 8388608 elements and fit in storage.
 - By default the [preprocessor](../../../user/compiler/preprocess.c) includes
   the actual `scene.h` and `string.h` from `/share/sdk/include`. Include `errno.h`
@@ -270,13 +276,17 @@ duplicate and missing symbols, section permissions, relocation types, symbol
 indices, spans, overlap, overflow and pre-existing output. Check that existing
 contents survive and no failed output or temporary file remains.
 
-Link the same four C objects and `memory.o` into a
+Link the five hardware-independent C objects and `memory.o` into a
 [process](../../../user/compiler/tests/spans.c) to check unordered adjacent
 ranges, gaps, non-firmware overlaps, half-open bounds, address overflow,
 incomplete maps and copies overlapping in both directions. Check four-byte
 UTF-8, malformed and truncated sequences, framebuffer pitch, colors and bounds.
-Verify ten compiler diagnostics and eight list failures. Inspect symbols and
-relocations in all four C objects. Only `memcpy` needs an external definition.
+Use unaligned RSDT and XSDT data to verify lookup, checksum failures,
+out-of-range addresses and truncation. Verify 17 compiler diagnostics and
+eight list failures. Inspect symbols and relocations in all six C objects,
+firmware signature strings and the HPET driver's private zero-filled data.
+The third boot requires a stable HPET clock and successful APIC and PCI ECAM
+initialization through the guest-built ACPI code.
 For a second link mix multiple lists and direct paths, adding empty objects up
 to 128 inputs. Account for alignment padding even for empty sections.
 For each complete input sequence use
@@ -290,5 +300,5 @@ an unsorted list, an empty file and replaced contents. The full newc archive
 must match the independently generated host reference byte for byte.
 The third boot uses the guest's `bin/scene-kernel-native.elf` and
 `bin/initramfs-native.cpio` directly for USB keyboard, pointer, window,
-Terminal, pinyin and Chinese FAT32 path checks. The remaining 68 kernel C
+Terminal, pinyin and Chinese FAT32 path checks. The remaining 66 kernel C
 objects, some programs and the outer boot media still require host tools.

@@ -16,13 +16,20 @@ long extent_expression(long priority) {
         n = number_value;
         advance();
     }
-    while (precedence(tok) >= priority && precedence(tok) >= 10) {
+    while (precedence(tok) >= priority && (precedence(tok) >= 9 ||
+            tok == '&' || tok == '|' || tok == '^')) {
         long op = tok;
         advance();
         long rhs = extent_expression(precedence(op) + 1);
         if (op == '+') n += rhs;
         if (op == '-') n -= rhs;
         if (op == '*') n *= rhs;
+        if (op == '&') n &= rhs;
+        if (op == '|') n |= rhs;
+        if (op == '^') n ^= rhs;
+        if ((op == '<' * 257 || op == '>' * 257) && rhs > 31) diagnostic("invalid bound shift");
+        if (op == '<' * 257) n <<= rhs;
+        if (op == '>' * 257) n >>= rhs;
         if ((op == '/' || op == '%') && !rhs) diagnostic("zero divisor in array bound");
         if (op == '/') n /= rhs;
         if (op == '%') n %= rhs;

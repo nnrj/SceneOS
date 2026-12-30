@@ -146,7 +146,7 @@ long common_type(long a, long b) {
 }
 
 long array_bound(void);
-void layout_struct(long t);
+void layout_struct(long t, long packed);
 long enum_type(void);
 
 long parse_type(void) {
@@ -172,6 +172,14 @@ long parse_type(void) {
             t = 6;
         }
     } else if (keyword("struct")) {
+        long packed = keyword("__attribute__");
+        if (packed) {
+            need('(');
+            need('(');
+            if (!keyword("packed")) diagnostic("unsupported struct attribute");
+            need(')');
+            need(')');
+        }
         long id = name_token();
         if (tag_type[id] && !aggregate(tag_type[id])) diagnostic("conflicting tag");
         if (!tag_type[id]) {
@@ -180,7 +188,8 @@ long parse_type(void) {
             record_count = record_count + 1;
         }
         t = tag_type[id];
-        if (tok == '{') layout_struct(t);
+        if (tok == '{') layout_struct(t, packed);
+        else if (packed) diagnostic("packed attribute requires definition");
     } else diagnostic("type expected");
     while (take('*')) {
         if (t >= 2048) diagnostic("pointer too deep");
@@ -205,7 +214,7 @@ long member(long t, long id) {
 
 /* Anonymous unions share a base address, aligned for the largest member. */
 long layout_depth;
-void layout_struct(long t) {
+void layout_struct(long t, long packed) {
     layout_depth = layout_depth + 1;
     if (layout_depth > 16) diagnostic("layout nesting limit");
     if (record_align[t]) diagnostic("struct already defined");
@@ -250,6 +259,9 @@ void layout_struct(long t) {
             long size = width(base);
             long alignment = size;
             if (aggregate(base)) alignment = record_align[base];
+            /* Preserve the inner record's size and field offsets. Only
+             * its placement in this record becomes byte-aligned. */
+            if (packed) alignment = 1;
             if (field_array[i]) size = size * field_array[i];
             if (size > 12582912) diagnostic("field too large");
             if (alignment > record_align[t]) record_align[t] = alignment;

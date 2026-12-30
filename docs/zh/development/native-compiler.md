@@ -130,9 +130,9 @@ cc -static /data/sh.elf /data/start.o /data/shell.o /data/libc.o /data/strings.o
 成功时终端打印 `Linked SceneOS kernel ELF`。产物是 `/data/kernel.elf`，
 不会改写当前启动文件。任一命令失败都会停止，已成功写出的目标文件保留。
 
-脚本汇编 7 个目标，直接编译 4 份原始 C 源码，最后执行
+脚本汇编 7 个目标，直接编译 6 份原始 C 源码，最后执行
 `cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`。可用 `cat /share/sdk/kernel.rsp`
-查看 16 个有序输入路径。直接文件名和清单可以混用，详见[链接限制](../api/runtime-linking.md)。
+查看 20 个有序输入路径。直接文件名和清单可以混用，详见[链接限制](../api/runtime-linking.md)。
 在空盘上单独试编 C 源码可用以下命令。再次运行完整脚本前需腾出这些输出路径。
 
 ```text
@@ -140,11 +140,15 @@ cc -c /share/sdk/src/kernel/ranges.c /data/ranges.o -ffreestanding
 cc -c /share/sdk/src/memory.c /data/mem.o -ffreestanding
 cc -c /share/sdk/src/kernel/utf8.c /data/utf8.o -ffreestanding
 cc -c /share/sdk/src/kernel/framebuffer.c /data/frame.o -ffreestanding
+cc -c /share/sdk/src/kernel/acpi.c /data/acpi.o -ffreestanding
+cc -c /share/sdk/src/kernel/hpet.c /data/hpet.o -ffreestanding
 ```
 
 该模式不预载用户态声明。尖括号先搜索 `/share/sdk/kernel/include/`，
 再搜索公共 SDK。脚本使用原版 `scene/boot.h`、`scene/memory.h`、
-`scene/utf8.h` 和 `scene/framebuffer.h`。
+`scene/utf8.h`、`scene/framebuffer.h`、`scene/physical.h` 和 `scene/paging.h`。
+双引号只读取当前包含文件的同目录私有头，例如 `"acpi.h"` 和 `"apic.h"`，
+不能带路径分隔符或连续的点。私有头不引入用户态运行库符号。
 宿主只把剩余相邻的 Clang C 目标按 CMake 顺序收入 System V `ar` 归档。
 [机内链接器](../../../user/compiler/kernel.c)保留所有成员，第一轮记录节布局
 和全局定义，第二轮从同一批只读快照复制数据、解析重定位。它按
@@ -157,7 +161,8 @@ cc -c /share/sdk/src/kernel/framebuffer.c /data/frame.o -ffreestanding
 - 每个源文件独立编译，程序入口 `int main(void)` 或 `int main(int argc, char **argv)`。
   支持带名字的函数声明和定义、递归、最多六个整数或指针参数、局部作用域、
   零初始化全局对象、单维定长数组和标量局部初始化。局部标量数组支持花括号初始化和尾部补零。
-  数组长度支持整数、括号、`sizeof` 及 `+ - * / %`，中间值限 0 到 2147483647。
+  数组长度支持整数、括号、`sizeof` 及 `+ - * / % << >> & | ^`，位移量为 0 至 31，
+  中间值限 0 到 2147483647。
   最终长度在 1 到 8388608 个元素间，还受所在存储区的字节上限约束。
 - [预处理器](../../../user/compiler/preprocess.c)默认自动读取 `/share/sdk/include` 中实际的
   `scene.h` 和 `string.h`，按需包含 `errno.h`。默认尖括号只搜索该目录。
@@ -220,11 +225,13 @@ Shell 的两个 C 库和[内存汇编例程](../../../common/arch/x86_64/memory.
 符号冲突和缺失、错误节权限、重定位类型、索引、范围、重叠、溢出及已有文件。
 检查原文件内容保持不变，失败时没有新输出或残余暂存文件。
 
-将同一批 4 个 C 目标及 `memory.o` 链入[用户进程](../../../user/compiler/tests/spans.c)，
+将同一批 5 个不访问硬件的 C 目标及 `memory.o` 链入[用户进程](../../../user/compiler/tests/spans.c)，
 检查乱序相邻区间、空洞、非固件重叠、半开边界、地址溢出、不完整内存图和双向重叠复制。
 还检查 UTF-8 四字节标量、错误恢复和截断，以及帧缓冲行距、颜色和边界。
-另验收 10 个编译错误和 8 组错误清单。宿主核对 4 个 C 目标的符号和重定位，
-只有 `memcpy` 需要外部绑定。另一次链接混用路径和多份清单，加空目标至 128 个，
+用未对齐的 RSDT 和 XSDT 验证表查找，检查校验和、越界地址和截断。
+另验收 17 个编译错误和 8 组错误清单。宿主核对 6 个 C 目标的符号、重定位、
+固件签名字面量和 HPET 的私有零填充区。第三次启动要求由机内生成的代码实际
+提供稳定的 HPET 时钟、APIC 和 PCI ECAM 查表。另一次链接混用路径和多份清单，加空目标至 128 个，
 保留空节引入的对齐填充。两种输入顺序都按各自的完整清单验收。
 对同一批输入另用 LLD `-O0` 链接，关闭常量合并。只去掉参照文件的
 节目录字段及最后一个装载段之后的内容，其他字节必须与机内产物完全一致。
@@ -233,4 +240,4 @@ Shell 的两个 C 库和[内存汇编例程](../../../common/arch/x86_64/memory.
 Shell 与打包工具。核对 20 组无效输入、乱序清单、空文件和替换后的实际内容。
 完整 newc 归档须与宿主独立生成的参照逐字节一致。第三次启动直接使用机内
 `bin/scene-kernel-native.elf` 和 `bin/initramfs-native.cpio`，验收 USB 键鼠、
-窗口、终端、拼音和 FAT32 中文路径。其余 68 个内核 C 目标、部分程序和外层介质仍需宿主。
+窗口、终端、拼音和 FAT32 中文路径。其余 66 个内核 C 目标、部分程序和外层介质仍需宿主。

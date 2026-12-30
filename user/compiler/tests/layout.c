@@ -26,6 +26,13 @@ struct record {
 _Static_assert(sizeof(struct record) == 56, "host and guest layout");
 _Static_assert(sizeof(bool) == 1, "one byte boolean");
 enum item { FIRST = 2, NEXT, COUNT = FIRST + NEXT, };
+enum flags { LOW = 1U << 1, HIGH = 1U << 4, PAIR = HIGH | LOW };
+struct __attribute__((packed)) packed_outer {
+    uint8_t prefix;
+    struct record nested;
+    uint32_t suffix;
+};
+_Static_assert(sizeof(struct packed_outer) == 61, "packed nested record");
 
 bool truth(bool value) {
     return value;
@@ -40,6 +47,11 @@ long combine(int a, int b, long c, long d, long e, long f) {
 }
 
 int main(void) {
+    struct packed_outer obj;
+    obj.nested.values[1] = UINT64_C(0x8000000000000001);
+    if (PAIR != 18 || (uint8_t *)&obj.suffix - (uint8_t *)&obj != 57 ||
+        (uint8_t *)&obj.nested.values[1] - (uint8_t *)&obj != 17 ||
+        obj.nested.values[1] != UINT64_C(0x8000000000000001)) return 10;
     if (UINT64_C(0xffffffffffffffff) != 18446744073709551615U ||
         UINT64_MAX + 1 || (UINT64_C(0x8000000000000000) >> 63) != 1 ||
         sizeof(UINT32_C(0x10ffff)) != 4 || sizeof(UINT64_C(1)) != 8 ||

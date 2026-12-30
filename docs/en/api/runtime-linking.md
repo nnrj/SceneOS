@@ -101,6 +101,9 @@ same file.
 It requires explicit includes and keeps unresolved functions as external symbols.
 Kernel linking uses no user runtime. A `_Bool` occupies one byte, stores 0 or 1 and
 returns in AL. Nonnegative enums use unsigned four-byte storage.
+A `struct __attribute__((packed))` definition places members at byte boundaries
+and uses byte alignment for the record. A nested ordinary record retains its
+size and internal offsets. AMD64 integer accesses may be unaligned.
 
 The separate [static kernel linker](../../../user/compiler/kernel.c) accepts
 up to 13 arguments after `cc -kernel OUTPUT`. Each is a file or an `@LIST`

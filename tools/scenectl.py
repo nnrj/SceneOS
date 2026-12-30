@@ -634,7 +634,7 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
                 arguments.kernel_asm, sdk["share/sdk/kernel.rsp"], len(toolchain_check.kernel_inputs(build_directory)))
             programs.update(cases)
             programs.update(toolchain_check.archive_lists())
-            programs["share/spans.c"] = (ROOT / "user/compiler/tests/spans.c").read_bytes()
+            programs["share/sdk/src/kernel/spans.c"] = (ROOT / "user/compiler/tests/spans.c").read_bytes()
     archive = initramfs_bytes(programs)
     if hasattr(arguments, "guest_archive"):
         if arguments.guest_archive != archive:
@@ -1214,6 +1214,11 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     clock_source = (
         "calibrated TSC" if arguments.tsc_clock else "HPET"
     )
+    if hasattr(arguments, "guest_kernel"):
+        if ("Clock source: HPET\n" not in output or "Clock source stable: yes\n" not in output or
+                "PCI ECAM windows: 1\n" not in output or "Interrupt controller: Local APIC + IOAPIC\n" not in output):
+            raise SceneCtlError("guest-built ACPI and HPET failed to initialize the QEMU platform")
+        print("Guest-compiled ACPI and HPET served PCI ECAM, APIC and the system clock")
     interrupt_controller = "8259A PIC" if arguments.pic else "Local APIC + IOAPIC"
     if arguments.exception:
         expected = (

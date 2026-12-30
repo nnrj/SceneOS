@@ -453,12 +453,12 @@ Host LLD relinks `bin/scene-kernel-rebuilt.elf` with all seven guest assembly ob
 After verifying its entry and four load segments, the second boot runs this kernel
 with a guest-built shell and compiler from a temporary archive. It rebuilds the
 shell, `mkinit` and seven assembly objects, then compiles the original `ranges.c`,
-`memory.c`, `utf8.c` and `framebuffer.c`. SceneOS links the kernel using
-`/share/sdk/kernel.rsp`, tests memory, ranges, UTF-8 and graphics with the same
+`memory.c`, `utf8.c`, `framebuffer.c`, `acpi.c` and `hpet.c`. SceneOS links the kernel using
+`/share/sdk/kernel.rsp`, tests memory, ranges, UTF-8, graphics and ACPI with the same
 objects, verifies a separate 128-object link and packs the boot filesystem.
 Inspect `toolchain-second-boot.log` and `toolchain-second-boot.raw`.
 The third boot uses the verified `bin/scene-kernel-native.elf` and
-`bin/initramfs-native.cpio`, exercises the USB keyboard, pointer and desktop and
+`bin/initramfs-native.cpio`, checks HPET, APIC and PCI ECAM, exercises the USB keyboard, pointer and desktop and
 saves `serial.log`. To try it manually, use `python tools/scenectl.py run --kernel-sdk`
 and then run `sh -e < /share/sdk/kernel.sh` and [`mkinit /data/boot.cpi`](user-programs.md)
 in Terminal with unused output paths.

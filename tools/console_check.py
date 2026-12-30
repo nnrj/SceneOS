@@ -133,11 +133,11 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
         check("multi\r", "two files")
         check("multi | upper\r", "TWO FILES")
         check("sh -e < /share/sdk/kernel.sh\r", "Linked SceneOS kernel ELF")
-        check("cc -c /share/spans.c /data/spans.o -ffreestanding\r", "Compiled relocatable ELF")
+        check("cc -c /share/sdk/src/kernel/spans.c /data/spans.o -ffreestanding\r", "Compiled relocatable ELF")
         check("cc -o /data/spans.spk spans 1 /data/spans.o /data/ranges.o "
-              "/data/mem.o /data/memory.o /data/utf8.o /data/frame.o\r", "Compiled native package")
+              "/data/mem.o /data/memory.o /data/utf8.o /data/frame.o /data/acpi.o\r", "Compiled native package")
         check("pkg install /data/spans.spk\r", "spans 1")
-        check("pkg run spans\r", "Kernel ranges, memory, UTF-8 and framebuffer verified")
+        check("pkg run spans\r", "Kernel ranges, memory, UTF-8, framebuffer and ACPI verified")
 
         def reject(line: str, reason: str) -> None:
             send((line + "\r").encode())
@@ -155,10 +155,17 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
                                ("int f(enum a { X } x);", "invalid enum definition"),
                                ("long f(void){ return 0x10000000000000000UL; }", "integer overflow"),
                                ("long f(void){ return 18446744073709551616U; }", "integer overflow"),
-                               ("long f(void){ return 1UUL; }", "invalid integer suffix")):
+                               ("long f(void){ return 1UUL; }", "invalid integer suffix"),
+                               ("struct __attribute__((aligned)) a { int b; };", "unsupported struct attribute"),
+                               ("struct __attribute__((packed)) a;", "packed attribute requires definition"),
+                               ("enum a { X = 1U << 32 };", "invalid bound shift"),
+                               ("enum a { X = 1U << 31 };", "array bound out of range"),
+                               ('#include "../sdk.h"', "invalid include path"),
+                               ('#include "/boot.h"', "invalid include path"),
+                               ('#include "reject.c"', "include depth limit")):
             check(f"echo '{source}' > /data/reject.c\r", "")
             reject("cc -c /data/reject.c /data/bad.elf -ffreestanding", reason)
-        print("Checked ranges, memory, UTF-8, framebuffer and 10 freestanding diagnostics")
+        print("Checked ranges, memory, UTF-8, framebuffer, ACPI and 17 freestanding diagnostics")
         bad = kernel_command.replace("/data/kernel.elf", "/data/bad.elf")
         check("echo 'extern int unused;' > /data/empty.c\r", "")
         check("cc -c /data/empty.c /data/empty.o -ffreestanding\r", "Compiled relocatable ELF")
