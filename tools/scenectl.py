@@ -1362,15 +1362,19 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "Kernel heap allocated bytes: 0",
         )
         if arguments.usb:
-            expected += ("xHCI: polling ready" if arguments.pic else "xHCI: MSI-X ready",
+            expected += ("PCI config: CF8/CFC" if arguments.pci_ports else "PCI ECAM windows: 1",
+                         "xHCI: polling ready" if arguments.pic else "xHCI: MSI-X ready",
                          "USB HID keyboard port: ", "USB keyboard LED state: 0",
                          "USB HID mouse port: " if arguments.usb == "mouse" else
                          "USB HID absolute pointer port: ")
-            irq = re.search(r"USB input online, MSI-X interrupts: (\d+)", output)
+            interrupts = [int(n) for n in re.findall(r"USB input online, MSI-X interrupts: (\d+)", output)]
             if arguments.desktop and not gpu_loss and (output.count("USB detached port: ") != 2 or
-                                      output.count("USB input online") != 3):
+                                                       len(interrupts) != 3):
                 raise SceneCtlError("USB HID hotplug sequence incomplete")
-            if not irq or (int(irq[1]) == 0) != arguments.pic or any(
+            # Require new interrupt delivery after each hotplug, or no
+            # delivery at all when only the legacy PIC is available.
+            valid = all(n == 0 if arguments.pic else n > prev for prev, n in zip([0] + interrupts, interrupts))
+            if not interrupts or not valid or any(
                     s in output for s in ("PS/2 keyboard: ready", "PS/2 mouse: ready",
                                           "USB input controller failed", "xHCI completion timeout",
                                           "USB unsupported or failed port")):
@@ -2034,32 +2038,35 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             raise SceneCtlError("missing guest-linked kernel")
         if not after.get("CHECK.ELF") or not after.get("EMPTY.O") or not after.get("TABLE.O"):
             raise SceneCtlError("missing boundary kernel link")
-        native_c = toolchain_check.kernel_c_objects(after)
+        keyboard = toolchain_check.keyboard_tables(build_directory, find_tool("clang"))
+        native_c = toolchain_check.kernel_c_objects(after, keyboard)
         toolchain_check.link_kernel(build_directory, units, linker, after["CHECK.ELF"],
                                     native_c, extra=(after["TABLE.O"], after["EMPTY.O"]))
         shutil.copy2(serial_log, build_directory / "toolchain-second-boot.log")
         # These instrumentation builds keep the normal guest objects but
         # require a fresh LLD link with the original CMake test harnesses.
-        variants = {name: toolchain_check.kernel_c_objects(after, test=name)
+        variants = {name: toolchain_check.kernel_c_objects(after, keyboard, test=name)
                     for name in toolchain_check.TEST_OBJECTS}
         for label in ("physical", "address-space", "heap", "threads", "thread-preempt",
                       "thread-idle", "smp", "process", "programs", "thread-wait", "text-input",
                       "exception", "page-fault", "thread-guard", "pic", "lapic-timer",
                       "pci", "pci-ports", "block-ata", "block-virtio", "block-ahci",
                       "block-virtio-pic", "block-ahci-pic", "network-virtio", "network-e1000",
-                      "network-virtio-pic", "network-e1000-pic", "audio", "audio-pic"):
+                      "network-virtio-pic", "network-e1000-pic", "audio", "audio-pic", "usb-pic"):
             # Several boots share one instrumented object. Keep all other
             # production units, including the PCI bus driver, unchanged.
             family, _, device = label.partition("-")
-            test = family if family in ("block", "network", "pci", "audio") else label
+            test = family if family in ("block", "network", "pci", "audio", "usb") else label
             flags = ["--pic", "--thread-preempt"] if test == "pic" else ["--" + test]
+            if test == "usb":
+                flags = ["--desktop", "--usb", "mouse"]
             if test == "network":
                 flags.extend(("--net", device.removesuffix("-pic")))
             if label == "pci-ports":
                 flags.append("--pci-ports")
             if label.endswith("-pic"):
                 flags.extend(("--pic", "--pci-ports"))
-            minimum = 2 if test in ("pci", "block", "network", "audio") else 1
+            minimum = 2 if test in ("pci", "block", "network", "audio", "usb") else 1
             if label in ("smp", "block-ata", "network-virtio", "audio"):
                 minimum = 4
             stress = parser().parse_args(["smoke", "--preset", arguments.preset, *flags,

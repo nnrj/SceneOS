@@ -130,9 +130,9 @@ cc -static /data/sh.elf /data/start.o /data/shell.o /data/libc.o /data/strings.o
 成功时终端打印 `Linked SceneOS kernel ELF`。产物是 `/data/kernel.elf`，
 不会改写当前启动文件。任一命令失败都会停止，已成功写出的目标文件保留。
 
-脚本汇编 7 个目标，直接编译 54 份原始 C 源码，最后执行
+脚本汇编 7 个目标，直接编译 58 份原始 C 源码，最后执行
 `cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`。可用 `cat /share/sdk/kernel.rsp`
-查看 70 个有序输入路径。直接文件名和清单可以混用，详见[链接限制](../api/runtime-linking.md)。
+查看 71 个有序输入路径。直接文件名和清单可以混用，详见[链接限制](../api/runtime-linking.md)。
 在空盘上单独试编 C 源码可用以下命令。再次运行完整脚本前需腾出这些输出路径。
 
 ```text
@@ -190,6 +190,10 @@ cc -c /share/sdk/src/kernel/drivers/e1000.c /data/e1000.o -ffreestanding
 cc -c /share/sdk/src/kernel/core/nic.c /data/nic.o -ffreestanding
 cc -c /share/sdk/src/kernel/drivers/hda.c /data/hda.o -ffreestanding
 cc -c /share/sdk/src/kernel/core/audio.c /data/audio.o -ffreestanding
+cc -c /share/sdk/src/kernel/drivers/input/usb_hid.c /data/usbhid.o -ffreestanding
+cc -c /share/sdk/src/kernel/drivers/usb.c /data/usb.o -ffreestanding
+cc -c /share/sdk/src/kernel/drivers/xhci.c /data/xhci.o -ffreestanding
+cc -c /share/sdk/src/text/keymap.c /data/keymap.o -ffreestanding
 ```
 
 该模式不预载用户态声明。尖括号先搜索 `/share/sdk/kernel/include/`，
@@ -346,7 +350,7 @@ Shell 的两个 C 库和[内存汇编例程](../../../common/arch/x86_64/memory.
 另验稀疏二维数组、回调参数、行地址、对齐和 `+a` 输出地址仅求值一次。
 验证联合布局、条件表达式仅执行选中分支、结构返回后的独立性。检查结构数组与二维数组的单零初始化、
 六种线程栅栏以及 8 位和 16 位比较失败回写时的相邻元素。
-检查 180 个编译错误和 8 组错误清单。宿主核对 54 个 C 目标的符号、重定位、
+检查 180 个编译错误和 8 组错误清单。宿主核对 58 个 C 目标的符号、重定位、
 固件签名、只读 TLS 地址常量及其对齐和零填充区。后续启动检查单调时钟推进、
 PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和多份清单，加入
 [稀疏回调表](../../../user/compiler/tests/callbacks.c)和空目标至 128 个。检查同一目标内的可写数据、
@@ -361,7 +365,9 @@ PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和�
 同时测满两项上限。`/data/full.cpi` 必须逐字节还原第二次启动的原始归档。
 另用默认运行清单生成 `/data/boot.cpi`，不携带可选的内核编译输入和测试数据。
 完整 newc 归档须与宿主独立生成的参照逐字节一致。
-第三至三十一次启动由 LLD 用机内目标链接内核测试代码，保留同名的测试源文件。
+另用 Clang 在关闭优化的情况下独立编译 HID 和键盘布局。按表名提取 9 张表，依机内顺序
+比对全部 4620 字节，包括未指定键位的零值、修饰键、小键盘导航与组合字符。
+第三至三十二次启动由 LLD 用机内目标链接内核测试代码，保留同名的测试源文件。
 先检查物理页保留、位图选址、对齐连续分配、碎片、耗尽与回收。第四次检查私有页表创建、
 共享分支同步、失败回滚、跨页复制和抢占。地址空间及程序测试各自用机内编译器重新编译
 `paging.c`，分别指定 `-D SCENEOS_SPACE_SELF_TEST` 和 `-D SCENEOS_PROGRAM_SELF_TEST`。
@@ -390,8 +396,10 @@ Shell 管道、FAT32 请求与响应及 DMA 回收。
 用 `-D SCENEOS_AUDIO_SELF_TEST` 单独编译 `audtest.o`。对 MSI 和 PIC 轮询各启动一次，
 采集 48 kHz 双声道输出，核对并发混音限幅、音量、单声道与立体声重采样、部分排空、
 设备空闲后重启和队列回收。普通版使用不带测试代码的 `audio.o`。
-第三十二至三十五次启动直接使用机内
+第 32 次启动使用 `intspic.o`、CF8/CFC、USB 键盘和相对鼠标。关闭 i8042，
+键盘和鼠标各热插拔一次，要求三次上线均无 MSI-X 中断。
+第三十三至三十六次启动直接使用机内
 `bin/scene-kernel-native.elf` 和 `bin/initramfs-native.cpio`。先移除 Q35 的 HPET，
 核对 TSC 频率与 PIT 实测值一致，再恢复 HPET。两次均检查 COM1 IRQ4 输入、管道和
 Shell 重启。最后分别用 PS/2 和 USB 键鼠验收窗口、终端、拼音和 FAT32 中文路径。
-其余 18 个内核 C 目标、部分程序和外层介质仍需宿主。
+其余 14 个内核 C 目标、部分程序和外层介质仍需宿主。

@@ -256,6 +256,10 @@ share the virtio transport code.
 The guest-built [mixer](../../../kernel/src/core/audio.c) sums two 32-bit channels and
 clips them to 16 bits before writing the DMA ring. The [HDA driver](../../../kernel/src/drivers/hda.c)
 uses two-parameter macros to access registers at the correct width.
+The guest-built [xHCI driver](../../../kernel/src/drivers/xhci.c) issues a memory fence
+after publishing transfers. The [USB service](../../../kernel/src/drivers/usb.c) handles
+hotplug and keyboard LEDs. The [HID decoder](../../../kernel/src/drivers/input/usb_hid.c)
+produces key and pointer events. USB and PS/2 share the [keymap](../../../common/text/keymap.c).
 The [kernel linker](../../../user/compiler/kernel.c) reads an
 ordered list of these objects, guest assembly and the remaining host objects.
 It groups input snapshots in shared allocations and uses the same bytes in both

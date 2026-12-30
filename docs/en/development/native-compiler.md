@@ -148,8 +148,8 @@ for this build. With all listed output paths free, run
 and leaves `/data/kernel.elf` on disk. Boot files stay untouched. A failed
 command stops the script and leaves earlier successful objects in place.
 
-The script assembles seven objects, compiles 54 original C sources and runs
-`cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 70 ordered
+The script assembles seven objects, compiles 58 original C sources and runs
+`cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 71 ordered
 input paths with `cat /share/sdk/kernel.rsp`. The linker accepts a mix of direct
 paths and lists under the [input limits](../api/runtime-linking.md).
 To try the C steps individually on an empty disk, use these commands.
@@ -210,6 +210,10 @@ cc -c /share/sdk/src/kernel/drivers/e1000.c /data/e1000.o -ffreestanding
 cc -c /share/sdk/src/kernel/core/nic.c /data/nic.o -ffreestanding
 cc -c /share/sdk/src/kernel/drivers/hda.c /data/hda.o -ffreestanding
 cc -c /share/sdk/src/kernel/core/audio.c /data/audio.o -ffreestanding
+cc -c /share/sdk/src/kernel/drivers/input/usb_hid.c /data/usbhid.o -ffreestanding
+cc -c /share/sdk/src/kernel/drivers/usb.c /data/usb.o -ffreestanding
+cc -c /share/sdk/src/kernel/drivers/xhci.c /data/xhci.o -ffreestanding
+cc -c /share/sdk/src/text/keymap.c /data/keymap.o -ffreestanding
 ```
 
 This mode skips implicit user headers. Angle brackets first search
@@ -437,7 +441,7 @@ Check union layout, evaluation of just the selected branch and the independence
 of the returned record. Check single-zero initializers for arrays of records and rows,
 all six fence orders and the neighbors of failed 8- and 16-bit compare operands.
 Verify 180 compiler diagnostics and eight list failures.
-Inspect symbols and relocations in all 54 C objects, firmware signatures, read-only
+Inspect symbols and relocations in all 58 C objects, firmware signatures, read-only
 TLS address and alignment, and zero-filled data. Later boots check monotonic progress,
 PCI ECAM, MADT discovery, IRQ registration and all requested CPUs online.
 For a second link combine multiple lists and direct paths. Include the
@@ -458,7 +462,10 @@ nested test paths fill both limits. `/data/full.cpi` must match that boot's
 archive exactly. The default runtime list omits optional kernel build inputs
 and test data from `/data/boot.cpi`. This runtime archive
 must match the independently generated host reference byte for byte.
-For boots three through thirty-one, LLD links the guest C and assembly objects with
+Compile HID and keymap sources separately with Clang without optimization. Reorder
+the nine named arrays into guest order and compare all 4,620 bytes, including empty
+entries, modifier keys, keypad navigation and composed letters.
+For boots three through thirty-two, LLD links the guest C and assembly objects with
 the original kernel tests. Keep test files with the same basenames as production
 sources. Check reservations, bitmap placement, aligned allocation, fragmentation,
 exhaustion and recovery. Boot four checks shared kernel branches, rollback,
@@ -501,10 +508,13 @@ Compile `audtest.o` with `-D SCENEOS_AUDIO_SELF_TEST`. Capture 48 kHz stereo out
 with MSI and again with PIC polling. Check saturation of concurrent streams, gain,
 mono and stereo resampling, partial drain, idle restart and queue reclamation.
 Ordinary boots use `audio.o` without the test instrumentation.
-Boots thirty-two through thirty-five reuse the guest's `bin/scene-kernel-native.elf` and
+Boot 32 uses `intspic.o`, CF8/CFC, a USB keyboard and a relative mouse. Disable
+i8042, unplug and reconnect each device separately and require zero MSI-X interrupts
+on all three announcements.
+Boots thirty-three through thirty-six reuse the guest's `bin/scene-kernel-native.elf` and
 `bin/initramfs-native.cpio`. Remove the Q35 HPET and check the TSC frequency
 against the PIT measurement. Restore HPET and check for a stable clock.
 Both boots test COM1 IRQ4 input, pipes and shell respawn. Then exercise
 windows, Terminal, pinyin and Chinese FAT32 paths with PS/2 and USB input
-separately. The remaining 18 kernel C objects, some programs and the outer
+separately. The remaining 14 kernel C objects, some programs and the outer
 boot media still require host tools.

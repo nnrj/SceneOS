@@ -73,6 +73,10 @@ KERNEL_C = {
     "nic.c": ("kernel/core/nic.c", "NIC.O", "kernel/src/core/nic.c"),
     "hda.c": ("kernel/drivers/hda.c", "HDA.O", "kernel/src/drivers/hda.c"),
     "audio.c": ("kernel/core/audio.c", "AUDIO.O", "kernel/src/core/audio.c"),
+    "usb_hid.c": ("kernel/drivers/input/usb_hid.c", "USBHID.O", "kernel/src/drivers/input/usb_hid.c"),
+    "usb.c": ("kernel/drivers/usb.c", "USB.O", "kernel/src/drivers/usb.c"),
+    "xhci.c": ("kernel/drivers/xhci.c", "XHCI.O", "kernel/src/drivers/xhci.c"),
+    "keymap.c": ("text/keymap.c", "KEYMAP.O", "common/text/keymap.c"),
 }
 
 
@@ -547,7 +551,7 @@ def kernel_sdk(build: Path) -> dict[str, bytes]:
                    "kernel/include/scene/block.h", "kernel/include/scene/ata.h",
                    "kernel/include/scene/ahci.h", "kernel/include/scene/virtio_block.h",
                    "kernel/include/scene/entropy.h", "kernel/include/scene/nic.h",
-                   "kernel/include/scene/audio.h",
+                   "kernel/include/scene/audio.h", "kernel/include/scene/usb.h",
                    "kernel/include/scene/pci.h", "kernel/include/scene/pci_driver.h",
                    "include/scene/newc.h", "include/scene/keymap.h", "kernel/include/scene/process.h"):
         result[f"share/sdk/{header}"] = (ROOT.parent / header).read_bytes()
@@ -555,6 +559,7 @@ def kernel_sdk(build: Path) -> dict[str, bytes]:
                    "arch/x86_64/smp.h", "arch/x86_64/apic.h", "arch/x86_64/acpi.h", "arch/x86_64/madt.h",
                    "tests/address_space.h", "tests/smp.h", "drivers/pci_internal.h", "drivers/virtio_pci.h",
                    "drivers/ethernet.h", "core/ipc_internal.h", "drivers/hda.h",
+                   "drivers/xhci.h", "drivers/input/usb_hid.h", "drivers/input/key_state.h",
                    "arch/x86_64/user.h", "core/process_internal.h", "core/clock_internal.h",
                    "core/thread_internal.h", "core/thread_private.h",
                    "core/local_timer_math.h", "core/local_timer_internal.h"):
@@ -704,6 +709,11 @@ TEST_OBJECTS = {
 
 def check_instructions(code: bytes, symbols: list, source: str, key: str) -> None:
     checks = {
+        "xhci.c": {
+            b"\xf0\x48\x0f\xc1\x01": [b"interrupt"],
+            b"\x0f\xae\xf0": [b"xhci_start", b"enqueue", b"take"],
+            b"\x59\x89\x01\x0f\xae\xf0": [b"enqueue", b"take"],
+        },
         "hda.c": {
             b"\xf0\x0f\xb1\x39": [b"interrupt"],
             b"\xf0\x48\x0f\xc1\x01": [b"interrupt"],
@@ -809,7 +819,41 @@ def check_instructions(code: bytes, symbols: list, source: str, key: str) -> Non
             raise ValueError(f"unexpected {opcode.hex()} instructions in {key}")
 
 
-def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, bytes]:
+def keyboard_tables(build: Path, clang: str) -> dict[str, bytes]:
+    """Reassemble each read-only pool from individually named Clang tables."""
+    layouts = {
+        "usb_hid.c": (("key.codes", 404), ("hid_keyboard_decode.modifiers", 32)),
+        "keymap.c": (("us_symbols", 824), ("de_symbols", 824), ("de_altgr", 412),
+                     ("ar_symbols", 824), ("intl_altgr", 824), ("scene_key_action.navigation", 44),
+                     ("latin", 432)),
+    }
+    result = {}
+    with tempfile.TemporaryDirectory(dir=build) as temp:
+        target = Path(temp) / "tables.o"
+        for unit, layout in layouts.items():
+            # Optimization may fold or eliminate local arrays. Clang's object
+            # order and alignment also differ from the guest compiler's.
+            subprocess.run([clang, "--target=x86_64-unknown-none-elf", "-ffreestanding", "-std=c17",
+                            "-Ikernel/include", "-Iinclude", "-O0", "-fdata-sections",
+                            "-c", KERNEL_C[unit][2], "-o", str(target.resolve())],
+                           cwd=ROOT.parent, check=True, timeout=30)
+            raw = target.read_bytes()
+            header = struct.unpack_from("<16sHHIQQQIHHHHHH", raw)
+            sections = [struct.unpack_from("<II4QIIQQ", raw, header[6] + 64 * i) for i in range(header[12])]
+            start, length = sections[header[13]][4:6]
+            strings = raw[start:start + length]
+            tables = {}
+            for off, kind, flags, _, pos, size, *_ in sections:
+                name = strings[off:].split(b"\0", 1)[0]
+                if name.startswith(b".rodata.") and kind == 1 and flags == 2:
+                    tables[name[8:]] = raw[pos:pos + size]
+            if any(len(tables.get(name.encode(), b"")) != size for name, size in layout):
+                raise ValueError(f"missing or malformed Clang keyboard tables in {unit}")
+            result[unit] = b"".join(tables[name.encode()] for name, _ in layout)
+    return result
+
+
+def kernel_c_objects(files: dict[str, bytes], keyboard: dict[str, bytes], *, test: str = "") -> dict[str, bytes]:
     """Check actual exports and dependencies before using the new C units in the kernel."""
     methods = (b"start", b"stop", b"link", b"receive", b"transmit", b"interrupts")
     drivers = {"virtio_net.c": (b"virtio_net", 56), "e1000.c": (b"e1000", 24)}
@@ -829,7 +873,31 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
         paging_image += b"\xff" * 8
         if test == "address-space":
             paging_exports.add(b"scene_test_kernel_branch")
+    hid = {b"hid_pointer_parse", b"hid_pointer_decode", b"hid_keyboard_decode", b"hid_keyboard_tick", b"hid_leds"}
+    xhci = {b"xhci_start", b"xhci_stop", b"xhci_connected", b"xhci_address", b"xhci_disable", b"xhci_packet",
+            b"xhci_configure", b"xhci_control", b"xhci_interrupt_in", b"xhci_poll"}
     expected = {
+        "usb_hid.c": (
+            hid, {b"scene_input_push_key", b"key_transition"},
+            {b"key", b"sign_extend", b"fields", b"extract", b"normalized", b"repeatable", b"transition"}),
+        "usb.c": (
+            {b"scene_usb_start", b"scene_usb_collect", b"usb_report"},
+            hid | xhci | {b"scene_clock_monotonic_ns", b"scene_log_line", b"scene_log_u64", b"memset",
+                          b"scene_input_push_pointer", b"scene_pci_find", b"scene_thread_create_with_priority",
+                          b"scene_thread_reap", b"scene_thread_bootstrap"},
+            {b"word", b"describe", b"descriptors", b"detach", b"scan", b"service"}),
+        "xhci.c": (
+            xhci,
+            {b"scene_arch_cpu_relax", b"scene_pci_claim", b"scene_pci_region", b"scene_pci_release",
+             b"scene_pci_msix_attach", b"scene_pci_msix_detach", b"scene_pci_dma_allocate", b"scene_pci_master",
+             b"scene_pci_dma_free", b"scene_thread_sleep_until", b"scene_thread_wait_until", b"scene_wait_queue_wake_one",
+             b"usb_report", b"scene_clock_monotonic_ns", b"scene_log_line", b"scene_log_hex", b"scene_log_u64",
+             b"memcpy", b"memset", b"scene_thread_can_wait"},
+            {b"base", b"bus", b"command", b"page", b"ring", b"write64", b"delay", b"wait_bits", b"reset", b"protocols",
+             b"interrupt", b"allocate", b"enqueue", b"ready", b"take", b"dispatch", b"completion", b"port_status",
+             b"input_context", b"set_pipe"}),
+        "keymap.c": ({b"scene_key_action", b"scene_key_symbol", b"scene_compose_key", b"scene_latin_parts"},
+                     set(), {b"is_accent"}),
         "hda.c": (
             {b"hda_open", b"hda_close", b"hda_start", b"hda_stop", b"hda_position"},
             {b"scene_arch_cpu_relax", b"scene_pci_find", b"scene_pci_claim", b"scene_pci_region",
@@ -1256,6 +1324,8 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
     # Eight CPU descriptor blocks, each with a 32 KiB ring 0 stack and four 16 KiB ISTs.
     ap_stacks = 8 * (160 + 32768 + 4 * 16384)
     globals_by_unit = {
+        "usb.c": {b"host": 0, b"worker": 1112, b"retiring": 1120, b"inputs": 1128, b"keyboard": 2568,
+                  b"keys": 2688, b"pointer": 2696, b"debounce": 2704, b"retries": 3224},
         "audio.c": {b"output": 0, b"voices": 112, b"worker": 688, b"online": 696, b"retiring": 704,
                     b"played": 712, b"notifications": 720, b"mixed_periods": 728},
         "virtio_rng.c": {b"device": 0, b"queue": 120, b"cursor": 144, b"available": 152, b"failed": 160},
@@ -1326,9 +1396,11 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
     # instead end with arrays or records whose full extent is required.
     bss_sizes = {"console.c": 12400, "guard.c": 48, "slab.c": 16, "input.c": 3768, "paging.c": 24712,
                  "exceptions.c": 4096, "interrupts.c": 512, "descriptors.c": ap_stacks + 7 * 32768,
-                 "virtio_block.c": 184, "ahci.c": 128,
+                 "virtio_block.c": 184, "ahci.c": 128, "usb.c": 3296,
                  "drivers/pci.c": 32, "block.c": 96 if test == "block" else 64}
     local_export_calls = {
+        "keymap.c": {b"scene_key_action", b"scene_key_symbol"},
+        "xhci.c": {b"xhci_disable", b"xhci_interrupt_in"},
         "hda.c": {b"hda_stop"},
         "audio.c": {b"scene_audio_release"},
         "virtio_rng.c": {b"scene_entropy_stop"},
@@ -1363,12 +1435,22 @@ def kernel_c_objects(files: dict[str, bytes], *, test: str = "") -> dict[str, by
     # File-scope arrays have their own symbol. The local threshold table
     # in choose() instead shares a section symbol with the diagnostics.
     readonly_data = {
+        "usb_hid.c": ({}, keyboard["usb_hid.c"], 4, {0, 404}),
+        "keymap.c": ({b"us_symbols": 0, b"de_symbols": 824, b"de_altgr": 1648, b"ar_symbols": 2060,
+                      b"intl_altgr": 2884, b"latin": 3752}, keyboard["keymap.c"], 4, {3708}),
         "elf.c": ({b"thread_pointer": 0}, struct.pack("<Q", (1 << 47) - 19 * 4096), 8, set()),
         "thread.c": ({b"minimum_priority": 0}, priorities, 4, set()),
         "context.c": ({b"initial_fx": 0}, struct.pack("<H22xI484x", 0x037f, 0x1f80), 16, set()),
         "parallel.c": ({}, b"Parallel worker still executing\0" + priorities, 4, {0, 32}),
     }
     constants = {
+        "usb.c": (b"USB HID keyboard port: \0USB HID mouse port: \0USB HID absolute pointer port: \0"
+                  b"USB detached port: \0USB unsupported or failed port: \0USB keyboard LED state: \0"
+                  b"USB input online, MSI-X interrupts: \0USB input controller failed\0"
+                  b"USB retained controller DMA after failed reset\0USB retained controller DMA after failed start\0"
+                  b"xHCI: MSI-X ready\0xHCI: polling ready\0"),
+        "xhci.c": (b"xHCI interrupt transfer error: \0Unexpected xHCI event: \0xHCI control transfer error: \0"
+                   b"xHCI command error: \0xHCI completion timeout or invalid event\0"),
         "hda.c": b"HDA codec: \0HDA output converter: \0HDA output pin: \0",
         "audio.c": (b"HDA mixer missed DMA guard\0HDA playback stopped after device error\0"
                     b"HDA retained DMA after failed reset\0" +

@@ -457,13 +457,13 @@ static compiler from the original tree, the shell, `mkinit` and seven assembly o
 PS/2 controller, protocols and input drivers, COM1, PIT, log, console, TSC,
 monotonic clock, local timer, timer queue, memory guard, physical page allocator, x86-64 page tables, slab allocator, kernel
 heap, input queue, text translation, archive index, ELF loader, private memory regions,
-SMP startup, parallel dispatch, thread scheduling, context initialization, exception and interrupt dispatch, GDT and TSS setup, APIC control, PCI configuration and enumeration, device resource management, the block service, ATA, the virtio PCI transport, virtio-blk, AHCI, virtio-rng, virtio-net, e1000, the NIC service, HDA driver and audio mixer.
-These 54 C objects go into the kernel via
+SMP startup, parallel dispatch, thread scheduling, context initialization, exception and interrupt dispatch, GDT and TSS setup, APIC control, PCI configuration and enumeration, device resource management, the block service, ATA, the virtio PCI transport, virtio-blk, AHCI, virtio-rng, virtio-net, e1000, the NIC service, HDA driver and mixer, xHCI, USB input service, HID decoder and keyboard layouts.
+These 58 C objects go into the kernel via
 `/share/sdk/kernel.rsp`. Tests cover memory, ranges, UTF-8, graphics, ACPI,
 interrupts, input, timing, atomics, structure arguments and returns in both directions with
 Clang. A separate 128-object link with a sparse callback table and empty objects precedes boot filesystem packaging.
 Inspect `toolchain-second-boot.log` and `toolchain-second-boot.raw`.
-For boots three through thirty-one, LLD combines the 54 guest C objects and seven
+For boots three through thirty-two, LLD combines the 58 guest C objects and seven
 assembly objects from boot two with the kernel tests.
 Check reservations, contiguous allocation, fragmentation, exhaustion and recovery
 in `toolchain-physical-boot.log`. Inspect `toolchain-address-space-boot.log`
@@ -517,7 +517,11 @@ interrupts with MSI on at least four CPUs and zero with PIC polling. Both runs r
 at least 20 periods with concurrent producers. Keep `toolchain-audio.wav` and
 `toolchain-audio-pic.wav` to review frame counts, channels and ordering for saturation,
 gain and two resampling cases.
-Boots thirty-two through thirty-five use the same verified `bin/scene-kernel-native.elf` and
+Inspect `toolchain-usb-pic-boot.log`. With i8042 disabled, use a USB keyboard and
+relative mouse over CF8/CFC with the PIC. Check the lock LED and reconnect each
+device separately. Expect zero interrupts on all three announcements. The normal
+USB desktop uses an absolute pointer and requires MSI-X counts to rise after each reconnect.
+Boots thirty-three through thirty-six use the same verified `bin/scene-kernel-native.elf` and
 `bin/initramfs-native.cpio`. Check APIC, PCI ECAM, IRQ registration, monotonic
 clock progress and the online CPU count. Test COM1 without HPET for calibrated
 TSC fallback, then with HPET. Exercise the PS/2 desktop and the USB desktop.
