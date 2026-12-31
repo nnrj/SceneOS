@@ -25,6 +25,14 @@ _Static_assert(sizeof(unsigned long long) == 8 && _Alignof(long long int) == 8, 
 _Static_assert(2ULL * 4294967295U == 8589934590ll && 0xffffffffffffffffLLU == UINT64_MAX &&
     (1ull << 63) > 1LL && 07llu == 7, "64-bit suffixes");
 _Static_assert(1U << 5 >= 32 && 5 != 7 && (8 & 3) == 0, "constant precedence");
+_Static_assert(sizeof(INT32_MIN) == 4 && sizeof(INT32_MAX) == 4 && INT32_MAX == 2147483647 &&
+    INT32_MIN == -2147483647 - 1 && (uint32_t)INT32_MIN == (1U << 31), "signed 32-bit limits");
+_Static_assert((int8_t)255 == -1 && (uint8_t)257 == 1 && (int16_t)65535 == -1 &&
+    (uint16_t)-1 + 1 == 65536 && (int32_t)UINT32_MAX < 0 && (uint32_t)-1 + 1 == 0,
+    "narrowing and promotions");
+_Static_assert((_Bool)256 == 1 && !(_Bool)(uint8_t)256 && ~(uint8_t)255 == -256 &&
+    (uint64_t)(int8_t)255 == UINT64_MAX && (int64_t)UINT64_MAX == -1 &&
+    (uint32_t)(INT32_MIN + 1) == 2147483649U, "nested constant casts");
 _Static_assert(UINT8_C(255) == 255 && UINT16_C(0xff00) == 65280 &&
     ~UINT8_C(0) < 0 && ~UINT16_C(1) < 0 && sizeof(UINT16_C(1)) == 4, "promoted small integer macros");
 static const uint64_t high_bit = UINT64_C(1) << 63;
@@ -409,6 +417,8 @@ static int persistent(int round) {
 int puts(const char *text);
 
 int main(void) {
+    static const int limits[] = {(int8_t)255, (uint16_t)-1, (int32_t)(1U << 31), (_Bool)256};
+    if (limits[0] != -1 || limits[1] != 65535 || limits[2] != INT32_MIN || limits[3] != 1) return 64;
     static const char literal[] = "ab\b", padded[6] = "ab", exact[3] = "xy";
     if (sizeof(literal) != 4 || literal[2] != 8 || literal[3] ||
             padded[5] || sizeof(exact) != 3 || exact[1] != 'y') return 18;

@@ -302,6 +302,8 @@ void include_file(long p, long end) {
             target_macro("UINTPTR_MAX", "18446744073709551615UL");
             target_macro("SIZE_MAX", "18446744073709551615UL");
             target_macro("UINT32_MAX", "4294967295U");
+            target_macro("INT32_MIN", "(-2147483647-1)");
+            target_macro("INT32_MAX", "2147483647");
             target_macro("UINT16_MAX", "65535");
             target_macro("UINT8_MAX", "255");
             target_macro("INT16_MIN", "(-32767-1)");

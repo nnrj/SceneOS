@@ -38,7 +38,7 @@ For example, after [building a static shell](native-compiler.md), run
 `mkinit /data/next.cpi /share/sdk/boot.list bin/sh /data/sh.elf`.
 
 Boot with `python tools/scenectl.py run --kernel-sdk` and use a disk with
-unused output paths. Run these commands in Terminal to build 20 static
+unused output paths. Run these commands in Terminal to build 23 static
 programs and put them in a new archive.
 
 ```text
@@ -68,7 +68,10 @@ other files. See [volume revisions and exclusive publication](../api/storage.md)
 Bootstrap enables two-tick PIT slices and loads `/bin/init` and the
 [automation service](automation.md) `/bin/aid` from the read-only root. The runtime reads arguments on the private stack, calls C `main` and
 passes its return code to `_Exit`. Init spawns and waits for `/bin/echo`.
-Init then spawns and waits for `/bin/desktop`. The serial log includes these lines in order.
+Init then spawns and waits for `/bin/desktop`. The `echo` command buffers up to
+1024 bytes, including spaces and the final newline. It writes short lines in one call
+so other services cannot print between arguments during startup. Longer lines
+are split at argument boundaries. The serial log includes these lines in order.
 
 ```text
 ELF64 entry: /bin/init

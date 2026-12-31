@@ -140,10 +140,10 @@ archive index, ELF loader, private regions, SMP startup, parallel dispatch, thre
 context initialization, exception and interrupt dispatch, GDT and TSS setup, APIC control, PCI configuration and enumeration, device resource management, the block service, ATA, the virtio PCI transport, virtio-blk, AHCI, virtio-rng, virtio-net, e1000, the NIC service, HDA driver and mixer, xHCI, USB input service, HID decoder, keyboard layouts, display service, virtio-gpu, VirGL, FAT names, journal, FAT32, VFS, processes, IPC, requests, system calls, program launch, kernel entry and the Limine adapter.
 The guest links the ordinary kernel from all 72 C and seven assembly objects in
 `/share/sdk/kernel.rsp`. Tests compare the three request sections with Clang and the final kernel with LLD.
-The guest also builds 20 static programs including `init`, file commands and
-`play`. The rebuilt `mkinit` installs them in the boot filesystem using a
-[replacement map](docs/en/development/user-programs.md). Five test-specific
-versions of `init` match the CMake configurations.
+The guest also builds 23 static programs including `init`, file commands,
+`play`, Counter, `net` and `netd`. The rebuilt `mkinit` installs them using a
+[replacement map](docs/en/development/user-programs.md). Five test builds of
+`init` and a network test build of `netd` match their CMake configurations.
 Thirty-eight boots with LLD-linked test kernels check physical allocation, private roots, heap, timers,
 thread growth, preemption, register isolation, exception stacks, guard faults, PIC fallback, LAPIC recovery, PCI enumeration, MSI-X, disk queues with interrupt and polling recovery, isolated Ethernet, entropy, HDA mixing, xHCI polling and hotplug, 2D GPU reset, SMP, archives, ELF and input. Only address space and
 program tests use guest-built paging objects with fault injection. Only the SMP
@@ -155,8 +155,8 @@ Two boots use a guest-built VFS variant to interrupt and recover a FAT32 transac
 A third uses a separate VFS variant to verify concurrent pipes and shell redirection.
 Two mailbox boots check all eight CPUs, then PIC without HPET. Two more verify
 package installation and rollback across an interrupted version switch.
-Five more boots use both verified guest outputs to test COM1 with and without HPET,
-the PS/2 desktop, USB input and virtio-gpu scanout recovery. Add `--toolchain-virgl`
+Seven more boots test COM1 with and without HPET, TCP loopback with virtio-net
+and e1000, the PS/2 desktop, USB input and virtio-gpu recovery. Add `--toolchain-virgl`
 to `--toolchain` on an OpenGL host to test eight window previews during GPU reset and
 firmware fallback after renderer loss.
 Start with `python tools/scenectl.py run --kernel-sdk` and a clean data disk.

@@ -29,8 +29,6 @@ function(scene_user_program name)
 endfunction()
 
 scene_user_program(init)
-file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/init-defines.txt"
-    CONTENT "$<JOIN:$<TARGET_PROPERTY:scene-user-init,COMPILE_DEFINITIONS>,\n>\n")
 scene_user_program(echo)
 scene_user_program(abi)
 scene_user_program(cc)
@@ -60,6 +58,10 @@ target_sources(scene-user-aid PRIVATE automation/gateway.c automation/json.c aut
 scene_user_program(ai)
 target_sources(scene-user-ai PRIVATE automation/json.c libc/automation.c ../common/text/utf8.c)
 scene_user_program(netd)
+foreach(app init netd)
+    file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/${app}-defines.txt"
+        CONTENT "$<JOIN:$<TARGET_PROPERTY:scene-user-${app},COMPILE_DEFINITIONS>,\n>\n")
+endforeach()
 target_sources(scene-user-netd PRIVATE network/ipv4.c network/dhcp.c network/service.c
     network/tcp.c network/stream.c)
 scene_user_program(net)

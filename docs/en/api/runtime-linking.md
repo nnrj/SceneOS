@@ -89,6 +89,9 @@ both memory implementations in order. Verification aligns the input sections,
 recomputes PC32, PLT32 and TPOFF32, then checks code, data, padding and segment
 permissions. The [replacement map](../development/user-programs.md) selects
 archive files. Each executable still undergoes ELF validation at load time.
+For example, the initial UDP port 49152 in `netd` resides in the writable
+segment. Three PC32 references to the local object `ephemeral` must resolve
+to the same address. Zero-initialized connection state starts on a new page.
 
 ### Guest object files
 

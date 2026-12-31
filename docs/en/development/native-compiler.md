@@ -148,7 +148,7 @@ for this build. With all listed output paths free, run
 and leaves `/data/kernel.elf` on disk. Boot files stay untouched. A failed
 command stops the script and leaves earlier successful objects in place.
 
-The same SDK builds 20 system programs independently. Review the outputs with
+The same SDK builds 23 system programs independently. Review the outputs with
 `cat /share/sdk/user.sh`, then run these commands. Both scripts can run once on
 the same clean disk.
 
@@ -157,11 +157,15 @@ sh -e < /share/sdk/user.sh
 mkinit /data/boot.cpi /share/sdk/boot.list @/share/sdk/user.map
 ```
 
-The script builds `cc sh mkinit init cat echo ls pwd upper wc abi cpu lspci sleep mkdir rmdir rm mv cp play`
+The script builds `cc sh mkinit init cat echo ls pwd upper wc abi cpu lspci sleep mkdir rmdir rm mv cp play net netd counter`
 with their own startup, system calls, string and memory routines. The copy
 command also links `copy.o`. The memory objects use `umem.o` and `umema.o` so
 the kernel build can share the disk. See [replacement maps](user-programs.md)
 for the mapping from archive names to new ELF files.
+The network client links its request and DNS libraries. The daemon links
+IPv4, DHCP, request handling, TCP and streams. Counter links the theme,
+clipboard and UTF-8 code. The independently compiled user and kernel UTF-8
+objects must match byte for byte.
 
 The kernel script assembles seven objects, compiles 72 original C sources and runs
 `cc -kernel /data/kernel.elf @/share/sdk/kernel.rsp`. Inspect the 79 ordered
@@ -320,6 +324,8 @@ See [linker limits](../api/runtime-linking.md). The kernel source kit is optiona
 - The compiler accepts `volatile`, `_Bool` and three macros from `<stdbool.h>`.
   `<stdint.h>` supplies `UINT8_MAX`, `UINT16_MAX`, `UINT32_MAX`, `UINT64_MAX` and `UINTPTR_MAX`.
   The mixer uses `INT16_MIN` and `INT16_MAX` from the same header. Both have type `int`.
+  The network service uses `INT32_MAX` for handles and sequence wrap.
+  Both `INT32_MIN` and `INT32_MAX` have type `int`.
   `UINT8_C`, `UINT16_C`, `UINT32_C` and `UINT64_C` accept one unsuffixed decimal or hexadecimal
   integer token. The first two yield a promoted `int` on this target.
   Integer suffixes include `U`, `L` and `LL`. An unsigned marker can precede or
@@ -337,6 +343,10 @@ See [linker limits](../api/runtime-linking.md). The kernel source kit is optiona
   `_Static_assert(constant expression, "message")` are available. Assertions
   and integer initializers use signed or unsigned 32/64-bit target arithmetic,
   shifts, bitwise operations, comparisons and logic. Unsigned arithmetic wraps.
+  Explicit integer casts truncate and extend to the specified width before
+  integer promotion. A cast to `_Bool` tests for a nonzero value. For example,
+  `(uint16_t)-1 + 1` yields 65536 and `(uint32_t)-1 + 1` yields zero.
+  Pointer, record and void casts are invalid in integer constant expressions.
   Signed overflow, negative or out-of-width shifts and zero divisors fail.
   Both logical operands must be valid. Bounds and enums retain the limits above.
   Conditional expressions may select between two records of the same type.
@@ -497,7 +507,7 @@ single evaluation of the `+a` output address.
 Check union layout, evaluation of just the selected branch and the independence
 of the returned record. Check single-zero initializers for arrays of records and rows,
 all six fence orders and the neighbors of failed 8- and 16-bit compare operands.
-Verify 243 compiler diagnostics and eight list failures. Separately compile 16 named sections
+Verify 251 compiler diagnostics and eight list failures. Separately compile 16 named sections
 and reject a seventeenth. Exercise callback publication with release and acquire, invoke the
 callback and clear it with a sequentially consistent store.
 Inspect symbols and relocations in all 72 C objects, firmware signatures, read-only
@@ -516,12 +526,15 @@ LLD `-O0` to disable constant merging. Remove only
 the reference section directory fields and the bytes after the last load.
 Every remaining byte must match the guest output.
 
-The guest-built [`mkinit`](user-programs.md) reads a map to replace 20 static
+The guest-built [`mkinit`](user-programs.md) reads a map to replace 23 static
 programs. The host reconstructs instructions from symbols and relocations,
 checks all bytes including padding, literals, data and TLS offsets, and links
 with LLD independently. Network, audio, file, shell and package tests each use
-a separate guest-built `init`. Check CMake macros and launch paths. COM1 covers
-Chinese paths, collision handling, moves across directories and removal.
+a separate guest-built `init`. Check CMake macros and launch paths. Only the
+four network test boots replace `/bin/netd` with the build using `tnetd.o`.
+It replies to the test init's `STOP` request and exits so the kernel can reclaim
+the NIC. Reject that literal and its `memcmp` and `request_reply` calls in the
+ordinary object. COM1 covers Chinese paths, collisions, moves and removal.
 Check 20 existing rejections, 20 invalid maps and a mixed argument form.
 Require a UTF-8 path with spaces to give the same archive as a direct pair.
 Check all 512 replacements in an exact 64 KiB map. The second boot also
@@ -610,12 +623,14 @@ HPET. Require TSC fallback and a single CPU (mask 1). Boots 39 and 40 use `progs
 with just `SCENEOS_CHECK_PROGRAM_SLABS` for package installation, private runtimes
 and rejected upgrades. Interrupt a version switch, reboot, replay two sectors and
 verify history and rollback.
-Boots 41 through 45 reuse the guest's `bin/scene-kernel-native.elf` and
+Boots 41 through 47 reuse the guest's `bin/scene-kernel-native.elf` and
 `bin/initramfs-native.cpio`. Remove the Q35 HPET and check the TSC frequency
 against the PIT measurement. Restore HPET and check for a stable clock.
-Both boots test COM1 IRQ4 input, pipes and shell respawn. Then exercise
-windows, Terminal, pinyin and Chinese FAT32 paths with PS/2 and USB input
-separately. Boot 45 adds USB and virtio-gpu, requiring MSI-X on initial display and
+Both boots test COM1 IRQ4 input, pipes and shell respawn. Boots 43 and 44 use
+virtio-net and e1000 on restricted QEMU user networks. Verify the lease, loopback
+TCP request and half-close, a piped response and FAT32 readback. Then exercise
+windows, Counter, Terminal, pinyin and Chinese FAT32 paths with PS/2 and USB input
+separately. Boot 47 adds USB and virtio-gpu, requiring MSI-X on initial display and
 after reset. On a host with OpenGL, add `--toolchain-virgl` to `--toolchain` for two
 more boots with the same kernel and archive. Exercise eight previews during reset
 and verify firmware display fallback on renderer loss.

@@ -593,11 +593,15 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
     }
     programs.update(toolchain_check.sources())
     if getattr(arguments, "rebuilt", None):
-        if "bin/init" in arguments.rebuilt:
-            selection = toolchain_check.INIT_TESTS.get(getattr(arguments, "entry_test", ""))
-            configured = (build_directory / "user/init-defines.txt").read_text(encoding="utf-8").split()
-            if configured != ([selection[1] + "=1"] if selection else []):
-                raise SceneCtlError("guest init does not match the configured user program")
+        test = getattr(arguments, "entry_test", "")
+        for app in {source for source, _ in toolchain_check.USER_VARIANTS.values()}:
+            if f"bin/{app}" not in arguments.rebuilt:
+                continue
+            expected = [toolchain_check.INIT_TESTS[label][1] + "=1"
+                        for source, label in toolchain_check.USER_VARIANTS.values() if source == app and label == test]
+            configured = (build_directory / f"user/{app}-defines.txt").read_text(encoding="utf-8").split()
+            if configured != expected:
+                raise SceneCtlError(f"guest {app} does not match the configured user program")
         programs.update(arguments.rebuilt)
     if getattr(arguments, "toolchain", False):
         programs["bin/toolchain_test"] = (build_directory / "bin" / "toolchain_test.elf").read_bytes()
@@ -2059,7 +2063,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         if after.get("FULL.CPI") != full.read_bytes():
             raise SceneCtlError("guest repack of the full boot archive differs")
         print(f"Guest rebuilt {newc.FILES} files and {newc.DIRECTORIES} implicit directories byte for byte")
-        users, init_tests = toolchain_check.verify_users(after, build_directory, linker)
+        users, user_tests = toolchain_check.verify_users(after, build_directory, linker)
         programs.update(users)
         if not after.get("KERNEL.ELF"):
             raise SceneCtlError("missing guest-linked kernel")
@@ -2125,7 +2129,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             stress.no_hpet = label in ("smp", "ipc-pic")
             if stress.process or (stress.ipc and not stress.pic):
                 stress.accel = arguments.accel
-            stress.rebuilt = {**programs, "bin/init": init_tests[test]} if test in init_tests else programs
+            stress.rebuilt = {**programs, **user_tests.get(test, {})}
             stress.kernel_asm = units
             stress.relinker = linker
             # Match the guest C configuration to the selected CMake test.
@@ -2153,6 +2157,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         # Remove the HPET device on the first COM1 boot to test runtime fallback
         # without recompiling the guest kernel with a different configuration.
         boots = [("tsc", ["--console"]), ("serial", ["--console"]),
+                 ("serial-virtio", ["--console", "--net", "virtio"]),
+                 ("serial-e1000", ["--console", "--net", "e1000"]),
                  ("ps2", ["--desktop"]), ("usb", ["--desktop", "--usb"]),
                  ("gpu", ["--desktop", "--virtio-gpu", "--usb"])]
         # Neither the ordinary compiler bootstrap nor 2D scanout needs a
@@ -2174,7 +2180,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             native.guest_archive = after["BOOT.CPI"]
             command_smoke(native)
             shutil.copy2(serial_log, build_directory / f"toolchain-{label}-boot.log")
-        print("Guest-linked kernel and guest newc archive passed TSC/HPET, COM1, PS/2, USB and virtio-gpu" +
+        print("Guest-linked kernel and guest newc archive passed TSC/HPET, COM1, TCP, PS/2, USB and virtio-gpu" +
               (", VirGL reset and renderer loss" if arguments.toolchain_virgl else ""))
         return
     if arguments.packages or arguments.files or arguments.settings:

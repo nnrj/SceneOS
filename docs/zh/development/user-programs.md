@@ -33,7 +33,7 @@ mkinit /data/boot.cpi
 `mkinit /data/next.cpi /share/sdk/boot.list bin/sh /data/sh.elf`。
 
 用 `python tools/scenectl.py run --kernel-sdk` 启动，选一张输出路径空闲的数据盘，
-在终端依次执行以下命令，重建 20 个静态程序并装入新归档。
+在终端依次执行以下命令，重建 23 个静态程序并装入新归档。
 
 ```text
 sh -e < /share/sdk/user.sh
@@ -57,7 +57,9 @@ mkinit /data/boot.cpi /share/sdk/boot.list @/share/sdk/user.map
 
 启动线程开启两个 PIT tick 的时间片，从只读根加载 `/bin/init` 和[自动化服务](automation.md) `/bin/aid`。
 用户运行库在私有栈读取参数，调用 C 的 `main` 并将返回码传给 `_Exit`。
-初始进程创建并回收 `/bin/echo`，随后等待 `/bin/desktop`。串口依次出现
+初始进程创建并回收 `/bin/echo`，随后等待 `/bin/desktop`。`echo` 将参数、空格和换行
+合并到一个 1024 字节缓冲区，短行一次写出，避免并发启动的服务在参数间插入消息。
+更长的输出按参数边界分批写出。串口依次出现
 
 ```text
 ELF64 entry: /bin/init

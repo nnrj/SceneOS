@@ -376,7 +376,8 @@ def verify_assembly(files: dict[str, bytes], expected: dict[str, bytes], binary_
     print("NASM parity for code, labels, visibility, calls and 80 vector addresses")
 
 
-USER_DATA = {"FIRST.O": struct.pack("<B3xi", 7, -17), "SECOND.O": struct.pack("<QH", 34, 0xcdef)}
+USER_DATA = {"FIRST.O": struct.pack("<B3xi", 7, -17), "SECOND.O": struct.pack("<QH", 34, 0xcdef),
+             "NSERVICE.O": struct.pack("<H", 49152)}  # first ephemeral UDP port
 
 
 def verify_objects(files: dict[str, bytes], expected: dict[str, bytes]) -> None:
@@ -602,7 +603,22 @@ def archive_member(name: str, raw: bytes) -> bytes:
 # These are ordinary /bin programs. Keep optional SDK files out of the
 # runtime manifest, and reuse sources already shipped with the base SDK.
 USER_PROGRAMS = ("cc", "sh", "mkinit", "init", "cat", "echo", "ls", "pwd", "upper", "wc",
-                 "abi", "cpu", "lspci", "sleep", "mkdir", "rmdir", "rm", "mv", "cp", "play")
+                 "abi", "cpu", "lspci", "sleep", "mkdir", "rmdir", "rm", "mv", "cp", "play",
+                 "net", "netd", "counter")
+# Fixed input order for each executable. The user memory and UTF-8 objects
+# use independent output paths so either SDK script can run first.
+USER_LIBS = {
+    "copy": "libc/copy.c", "netlib": "libc/net.c", "dns": "libc/dns.c",
+    "ipv4": "network/ipv4.c", "dhcp": "network/dhcp.c", "nservice": "network/service.c",
+    "tcp": "network/tcp.c", "stream": "network/stream.c",
+    "theme": "libc/theme.c", "clip": "libc/clipboard.c", "uutf8": "common/text/utf8.c",
+}
+USER_DEPS = {
+    "cp": ("copy",),
+    "net": ("netlib", "dns"),
+    "netd": ("ipv4", "dhcp", "nservice", "tcp", "stream"),
+    "counter": ("theme", "clip", "uutf8"),
+}
 INIT_TESTS = {
     "network": ("inet", "SCENEOS_NETWORK_SELF_TEST", "net_test"),
     "audio": ("iaudio", "SCENEOS_AUDIO_SELF_TEST", "audio_test"),
@@ -611,16 +627,19 @@ INIT_TESTS = {
     "packages": ("ipkg", "SCENEOS_PACKAGE_SELF_TEST", "package_test"),
 }
 
+# Output name -> (ordinary program, test configuration). The network test
+# needs both ends of the test-only STOP exchange, never the ordinary daemon.
+USER_VARIANTS = {name: ("init", label) for label, (name, _, _) in INIT_TESTS.items()}
+USER_VARIANTS["tnetd"] = ("netd", "network")
+
 
 def user_inputs(name: str) -> list[str]:
-    objects = [name.upper() + ".O"]
-    if name == "cp":
-        objects.append("COPY.O")
-    return objects
+    source, _ = USER_VARIANTS.get(name, (name, ""))
+    return [unit.upper() + ".O" for unit in (name, *USER_DEPS.get(source, ()))]
 
 
-def user_commands(name: str, macro: str = "") -> list[str]:
-    source = "init" if macro else name
+def user_commands(name: str) -> list[str]:
+    source, test = USER_VARIANTS.get(name, (name, ""))
     if source == "cc":
         path = "/share/cc.c"
     elif source in (*COMMANDS, "mkinit"):
@@ -628,8 +647,8 @@ def user_commands(name: str, macro: str = "") -> list[str]:
     else:
         path = f"/share/sdk/src/programs/{source}.c"
     flags = "" if source in ("cc", "sh", "mkinit") else " -ffreestanding"
-    if macro:
-        flags += " -D " + macro
+    if test:
+        flags += " -D " + INIT_TESTS[test][1]
     units = " ".join("/data/" + unit.lower() for unit in user_inputs(name))
     return [f"cc -c {path} /data/{name}.o{flags}",
             f"cc -static /data/{name}.elf /data/runtime.o {units} /data/libc.o /data/string.o /data/umem.o /data/umema.o"]
@@ -643,12 +662,15 @@ def user_sdk() -> dict[str, bytes]:
         "cc -c /share/sdk/src/string.c /data/string.o",
         "cc -c /share/sdk/src/memory.c /data/umem.o",
         "cc -a /share/sdk/src/memory.asm /data/umema.o",
-        "cc -c /share/sdk/src/libc/copy.c /data/copy.o -ffreestanding",
     ]
-    for header in ("path_tool.h", "transfer_tool.h", "copy.h"):
+    for header in ("path_tool.h", "transfer_tool.h", "copy.h", "net.h", "clipboard.h", "window.h"):
         result[f"share/sdk/kernel/include/{header}"] = (ROOT / "include" / header).read_bytes()
-    for path in ("desktop/exit.h", "libc/copy.c"):
+    for path in ("desktop/exit.h", "network/protocol.h", "network/wire.h", "network/stack.h", "network/tcp.h"):
         result[f"share/sdk/src/{path}"] = (ROOT / path).read_bytes()
+    for unit, path in USER_LIBS.items():
+        source_root = ROOT.parent if path.startswith("common/") else ROOT
+        result[f"share/sdk/src/{path}"] = (source_root / path).read_bytes()
+        commands.append(f"cc -c /share/sdk/src/{path} /data/{unit}.o -ffreestanding")
     paths = []
     for name in USER_PROGRAMS:
         if name not in (*COMMANDS, "mkinit", "cc"):
@@ -661,24 +683,50 @@ def user_sdk() -> dict[str, bytes]:
 
 
 def user_variants() -> list[str]:
-    return [line for name, macro, _ in INIT_TESTS.values() for line in user_commands(name, macro)]
+    return [line for name in USER_VARIANTS for line in user_commands(name)]
 
 
-def verify_users(files: dict[str, bytes], build: Path, linker: str) -> tuple[dict[str, bytes], dict[str, bytes]]:
+def check_user_libraries(files: dict[str, bytes]) -> None:
+    dependencies = {
+        "NETLIB.O": "request_call service_pid", "DNS.O": "scene_random udp_receive tcp_read",
+        "IPV4.O": "dhcp_input echo_input tcp_input udp_input", "DHCP.O": "arp_reset datagram service_reset",
+        "NSERVICE.O": "request_peer request_reply tcp_reset tcp_step", "TCP.O": "ip_send scene_random tcp_allocate",
+        "STREAM.O": "new_handle respond tcp_output", "CLIP.O": "scene_utf8_feed send_message",
+    }
+    for key, imports in dependencies.items():
+        code, _, _, symbols, fixes = object_parts(files[key], initialized=USER_DATA.get(key, b""))
+        calls = {symbols[i][0] for _, kind, i, _ in fixes if kind == 4 and symbols[i][2] == 0}
+        if not set(imports.encode("ascii").split()) <= calls:
+            raise ValueError(f"missing library calls in {key}")
+        if key == "NSERVICE.O":
+            if ((b"ephemeral", 1, 10, 0) not in symbols or
+                    sum(kind == 2 and symbols[i][0] == b"ephemeral" for _, kind, i, _ in fixes) != 3):
+                raise ValueError("invalid UDP ephemeral port state")
+        if key in ("TCP.O", "NSERVICE.O"):
+            check_instructions(code, symbols, "network/tcp.c" if key == "TCP.O" else "network/service.c", key)
+
+
+def verify_users(
+    files: dict[str, bytes], build: Path, linker: str
+) -> tuple[dict[str, bytes], dict[str, dict[str, bytes]]]:
     """Check the SDK outputs before any of them replace a boot program."""
-    if files["UMEM.O"] != files["MEM.O"] or files["UMEMA.O"] != files["MEMORY.O"]:
-        raise ValueError("kernel and user builds of the shared memory primitives differ")
-    inputs = {name: user_inputs(name) for name in USER_PROGRAMS}
-    inputs.update({name: user_inputs(name) for name, _, _ in INIT_TESTS.values()})
+    for user, kernel in (("UMEM.O", "MEM.O"), ("UMEMA.O", "MEMORY.O"), ("UUTF8.O", "UTF8.O")):
+        if files[user] != files[kernel]:
+            raise ValueError(f"kernel and user builds of shared code differ: {user}")
+    inputs = {name: user_inputs(name) for name in (*USER_PROGRAMS, *USER_VARIANTS)}
     objects = {**files, "STR.O": files["STRING.O"], "MEM.O": files["UMEM.O"], "MEMORY.O": files["UMEMA.O"]}
     required = {
-        "cat": "open read close", "echo": "write_all strlen", "ls": "listdir_ex stat",
+        "cat": "open read close", "echo": "write_all strlen memcpy", "ls": "listdir_ex stat",
         "pwd": "getcwd", "upper": "read write_all", "wc": "read puts strcmp",
         "abi": "scene_abi_query", "cpu": "scene_set_affinity spawn_io waitpid", "lspci": "pci_info",
         "sleep": "sleep_until", "mkdir": "mkdir", "rmdir": "rmdir", "rm": "unlink",
         "mv": "rename", "cp": "copy_file", "copy": "fs_guarded publish",
+        "net": "net_info net_ping net_resolve udp_send udp_receive tcp_accept tcp_read tcp_write tcp_shutdown",
+        "netd": "scene_set_affinity request_next dhcp_step ethernet_input service_call service_step",
+        "counter": "send_message receive_message clipboard_reply transfer_append",
         "play": "audio_open audio_write audio_drain audio_close",
     }
+    required["tnetd"] = required["netd"]
     paths = {"init": []}
     paths.update({name: [b"/bin/" + test.encode("ascii")] for name, _, test in INIT_TESTS.values()})
     for name in paths:
@@ -690,16 +738,24 @@ def verify_users(files: dict[str, bytes], build: Path, linker: str) -> tuple[dic
         if (not code or not any(s[:3] == (entry, 18, 1) for s in symbols) or
                 not set(dependencies.encode("ascii").split()) <= calls):
             raise ValueError(f"missing program entry or dependencies: {name}")
+        if name in ("netd", "tnetd"):
+            test = name == "tnetd"
+            if ((b"STOP" in pool.split(b"\0")) != test or (b"memcmp" in calls) != test or
+                    (b"request_reply" in calls) != test):
+                raise ValueError(f"incorrect netd selection: {name}")
         if name in paths:
             commands = [p for p in pool.split(b"\0") if p.startswith(b"/bin/")]
             if commands != [b"/bin/sh", b"/bin/init", b"/bin/echo", *paths[name], b"/bin/desktop"]:
                 raise ValueError(f"incorrect init selection: {name}")
+    check_user_libraries(files)
     programs = verify_static(objects, inputs)
     with tempfile.TemporaryDirectory(dir=build) as temp:
         link_static(objects, inputs, Path(temp), linker)
-    variants = {label: programs.pop(f"bin/{name}") for label, (name, _, _) in INIT_TESTS.items()}
+    variants = {}
+    for name, (source, test) in USER_VARIANTS.items():
+        variants.setdefault(test, {})[f"bin/{source}"] = programs.pop(f"bin/{name}")
     print(f"Verified static instructions, relocations and LLD links for {len(programs)} programs "
-          f"and {len(variants)} test init variants")
+          f"and {len(USER_VARIANTS)} test variants")
     return programs, variants
 
 
@@ -1030,6 +1086,12 @@ def variant_commands(lapic: bool) -> list[str]:
 
 def check_instructions(code: bytes, symbols: list, source: str, key: str) -> None:
     checks = {
+        "network/service.c": {
+            bytes.fromhex("48 b8 ff ff ff 7f 00 00 00 00"): [b"new_handle", b"open_socket"],
+        },
+        "network/tcp.c": {
+            bytes.fromhex("48 b8 ff ff ff 7f 00 00 00 00"): [b"before"],
+        },
         "limine_boot.c": {
             # Load goto_address at +16. Publish extra_argument at +24 before the new entry.
             bytes.fromhex("48 8d 85 e8 ff ff ff 48 8b 00 48 05 10 00 00 00 48 8b 00 50 "

@@ -130,7 +130,7 @@ cc -static /data/sh.elf /data/start.o /data/shell.o /data/libc.o /data/strings.o
 成功时终端打印 `Linked SceneOS kernel ELF`。产物是 `/data/kernel.elf`，
 不会改写当前启动文件。任一命令失败都会停止，已成功写出的目标文件保留。
 
-同一个 SDK 还可以独立重建 20 个系统程序。先用 `cat /share/sdk/user.sh` 检查输出路径，
+同一个 SDK 还可以独立重建 23 个系统程序。先用 `cat /share/sdk/user.sh` 检查输出路径，
 再执行以下两行。两个脚本可在同一张空数据盘上各执行一次。
 
 ```text
@@ -138,9 +138,11 @@ sh -e < /share/sdk/user.sh
 mkinit /data/boot.cpi /share/sdk/boot.list @/share/sdk/user.map
 ```
 
-程序包括 `cc sh mkinit init cat echo ls pwd upper wc abi cpu lspci sleep mkdir rmdir rm mv cp play`。
+程序包括 `cc sh mkinit init cat echo ls pwd upper wc abi cpu lspci sleep mkdir rmdir rm mv cp play net netd counter`。
 脚本单独编译用户态入口、系统调用封装、字符串、内存例程和文件复制实现。
 `cp` 链接 `copy.o`，两个内存目标分别写入 `umem.o` 和 `umema.o`，可与内核输出并存。
+`net` 链接网络客户端和 DNS，`netd` 链接 IPv4、DHCP、请求服务、TCP 和流处理。
+`counter` 链接主题、剪贴板和 UTF-8 实现。机内独立编译的 `uutf8.o` 和内核的 `utf8.o` 须逐字节相同。
 `user.map` 把这些程序在归档中的名称对应到新 ELF。详见[批量替换](user-programs.md)。
 
 内核脚本汇编 7 个目标，直接编译 72 份原始 C 源码，最后执行
@@ -280,6 +282,7 @@ cc -c /share/sdk/src/kernel/main.c /data/kmain.o -ffreestanding
 - 支持 `volatile` 限定符、`_Bool` 和 `<stdbool.h>` 的三个宏。
   `<stdint.h>` 提供 `UINT8_MAX`、`UINT16_MAX`、`UINT32_MAX`、`UINT64_MAX` 和 `UINTPTR_MAX`。
   混音器使用同一头文件的 `INT16_MIN` 和 `INT16_MAX`，两者均按 `int` 求值。
+  网络服务使用 `INT32_MAX` 限制句柄和比较回绕序列号，同时提供 `INT32_MIN`，两者均为 `int`。
   `UINT8_C`、`UINT16_C`、`UINT32_C` 和 `UINT64_C` 接收单个无后缀十进制或十六进制整数。
   前两种在目标平台按整数提升规则产生 `int`。
   整数后缀支持 `U`、`L` 和 `LL`。无符号标记可置于长度标记前后，例如 `2ULL` 和 `7llu`。
@@ -293,6 +296,8 @@ cc -c /share/sdk/src/kernel/main.c /data/kmain.o -ffreestanding
   `continue` 和 `return`。支持具名结构、嵌套成员、具名和匿名联合、`long long`、
   `_Alignof(类型)` 和 `_Static_assert(常量表达式, "说明")`。断言和整数初值按目标平台的
   32/64 位有符号或无符号类型计算，支持算术、移位、按位、比较和逻辑运算。
+  显式整数转换先按指定位宽截断和扩展，`_Bool` 只保留是否非零，再按整数提升规则参与运算。
+  区分 `(uint16_t)-1 + 1` 的 65536 和 `(uint32_t)-1 + 1` 的 0。拒绝指针、结构及 void 转换。
   无符号运算按位宽回绕。拒绝有符号溢出、超出位宽的移位、负移位量及零除数。
   逻辑运算的两侧均须有效。数组长度和枚举仍使用前述范围。
   条件表达式可在两个同类型结构或联合之间选择。联合可用字节数组为带柔性数组的表头提供存储，
@@ -399,7 +404,7 @@ Shell 的两个 C 库和[内存汇编例程](../../../common/arch/x86_64/memory.
 另验稀疏二维数组、回调参数、行地址、对齐和 `+a` 输出地址仅求值一次。
 验证联合布局、条件表达式仅执行选中分支、结构返回后的独立性。检查结构数组与二维数组的单零初始化、
 六种线程栅栏以及 8 位和 16 位比较失败回写时的相邻元素。
-检查 243 个编译错误和 8 组错误清单，另测 16 个命名节成功、第 17 个失败。
+检查 251 个编译错误和 8 组错误清单，另测 16 个命名节成功、第 17 个失败。
 用获取和释放序读写函数指针，实际调用后用顺序一致的写清空。
 宿主核对 72 个 C 目标的符号、重定位、
 固件签名、只读 TLS 地址常量及其对齐和零填充区。后续启动检查单调时钟推进、
@@ -411,10 +416,13 @@ PCI ECAM、MADT、IRQ 注册和上线 CPU 数。另一次链接混用路径和�
 对同一批输入另用 LLD `-O0` 链接，关闭常量合并。只去掉参照文件的
 节目录字段及最后一个装载段之后的内容，其他字节必须与机内产物完全一致。
 
-机内构建的 [`mkinit`](user-programs.md) 用替换表装入 20 个刚链接的静态程序。
+机内构建的 [`mkinit`](user-programs.md) 用替换表装入 23 个刚链接的静态程序。
 宿主按目标文件中的符号和重定位重算代码，检查完整指令、填充、只读常量、数据及 TLS，
 并用 LLD 独立链接。网络、音频、文件、Shell 与包管理五种专项配置另编译各自的 `init`，
-比对 CMake 宏和实际启动路径。串口测试覆盖中文路径、重名保护、跨目录移动及删除。
+核对 CMake 宏和实际启动路径。网络专项还编译 `tnetd.o`，只在四次网络专项启动中
+替换 `/bin/netd`，接收专项 `init` 的 `STOP`，回复后退出并由内核回收网卡资源。
+普通版不得包含该字面量和对应的 `memcmp`、`request_reply` 调用。
+串口测试覆盖中文路径、重名保护、跨目录移动及删除。
 核对 20 组原有无效输入、20 份坏替换表及混用两种替换方式的错误。
 让含空格的中文源路径和直接参数两种输入生成相同的归档，再用恰好 64 KiB 的
 512 对替换表检查每项内容。
@@ -476,11 +484,12 @@ Shell 管道、FAT32 请求与响应及 DMA 回收。
 撤权和接收者退出。第 38 次切到 PIC，移除 HPET，要求 TSC 回退和单核掩码 1。
 第 39 和 40 次用 `progslab.o`（只定义 `SCENEOS_CHECK_PROGRAM_SLABS`）检查软件包安装、
 私有运行库和升级拒绝。在版本切换中断后重启，恢复 2 个扇区并核对版本历史和回滚。
-第四十一至四十五次启动直接使用机内
+第四十一至四十七次启动直接使用机内
 `bin/scene-kernel-native.elf` 和 `bin/initramfs-native.cpio`。先移除 Q35 的 HPET，
 核对 TSC 频率与 PIT 实测值一致，再恢复 HPET。两次均检查 COM1 IRQ4 输入、管道和
-Shell 重启。再分别用 PS/2 和 USB 键鼠验收窗口、终端、拼音和 FAT32 中文路径。
-第 45 次使用 USB 和 virtio-gpu，要求初次显示和复位恢复均有 MSI-X 中断。
+Shell 重启。第 43、44 次分别接入 virtio-net 和 e1000，在受限用户网络下核对地址租约、
+回环 TCP 请求、半关闭、管道响应和 FAT32 读回。再分别用 PS/2 和 USB 键鼠验收窗口、终端、
+Counter、拼音和 FAT32 中文路径。第 47 次使用 USB 和 virtio-gpu，要求初次显示和复位恢复均有 MSI-X 中断。
 在具备 OpenGL 的宿主，可给 `--toolchain` 追加 `--toolchain-virgl`。另两次用同一内核和归档
 启动 VirGL，分别检查八窗口预览中的复位重放和渲染器断开后的固件显示回退。
 普通内核的全部目标已在机内从源码重建。初代工具链、部分用户程序、专项测试代码及外层启动介质仍依赖宿主。

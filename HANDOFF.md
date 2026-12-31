@@ -13,6 +13,8 @@
 时与用户讨论。尚未完成或验证的部分继续留在路线图内。
 
 2026-12-30 用户在机内 Shell 重建后恢复了持续目标，范围不变。
+2026-12-31 用户要求为其他项目保留额度。完成网络服务、网络命令和 Counter 的机内构建
+与回归后暂停。恢复时从文末同日交接中的终端依赖接续，完整路线图仍有未完成项。
 
 上次普通启动交互目标已通过 QEMU 端到端验收。运行 `.\run.ps1`，待启动画面
 切换为山景桌面。终端输入 `echo hello | upper`，点击 Counter 的 `+ 1`。
@@ -2005,6 +2007,46 @@ python tools/scenectl.py smoke --mouse --timeout 10
 - 下步接入网络服务、网络命令与 Counter。`more-probe1.log`、`nd-probe1.log`、`nd-run1.log`
   已用临时镜像验证补充 32 位整数边界后可编译并链接，两个虚拟网卡的本机 TCP 及桌面操作通过。
   尚需正式接入 SDK、设备专项回归和普通启动，继续保留其他用户程序及完整介质重建。
+
+## 2026-12-31 机内构建 netd、net 与 Counter
+
+- 沿用 `run --kernel-sdk`、`sh -e < /share/sdk/user.sh` 和
+  `mkinit /data/boot.cpi /share/sdk/boot.list @/share/sdk/user.map`。
+  静态程序由 20 个增至 23 个。新增网络服务及 IPv4、DHCP、TCP、流处理，
+  网络命令及 DNS 客户端，还有使用主题、剪贴板和 UTF-8 的 Counter。
+  内核与用户态各自编译的 UTF-8 目标须相同。
+- 首轮在 `timing.c` 的 `(uint32_t)INT32_MIN` 断言处失败。保留原断言，给机内编译器
+  补齐 32 位有符号整数上下限和整型常量转换，按目标位宽截断、扩展后再提升。
+  新增静态断言、运行时读回和 8 个错误用例，共验收 251 个编译诊断。
+  独立检查网络句柄上限、TCP 序号回绕、初始 UDP 端口 49152 和三处 PC32 引用。
+- 第二轮复核时发现网络专项 `init` 需要可响应 `STOP` 的服务，主动停止两套旧测试。
+  现由 `utests.sh` 另编译 `tnetd.o`，只在四轮网络专项替换普通服务。
+  核对 CMake 定义、入口、字面量与调用，普通版不能有该退出分支。
+  5 种专项 `init` 和 1 种专项 `netd` 均独立链接，不进入普通归档。
+- 第三轮 Release 通过。Dev 的音频采样通过，但 `aid` 的通知插入了 `echo` 分次写出的
+  启动消息，完整串口断言失败，见 `nd-dev3-audio-interleaving.log`。保留原断言。
+  `echo` 改为短行一次写出，超出 1024 字节按参数分批。新增空参数、恰好填满及跨界检查。
+  应用包与放入普通归档的静态版均实测，见 `echo-test2.log`。最终两套回归中，
+  除各 3 次预期异常启动外，其余共 90 次均出现完整的启动消息。
+- 日志位于 `build/verify/vgl-20261230/`，独立测试另见 `cast-test1.log`、`tnetd-test1.log`。
+  完整复跑见 `nd-dev4.log`、`nd-rel4.log`。两套配置的 29 份目标和 29 份 ELF
+  均与独立镜像重建的结果逐字节相同。各拒绝 319 份单字节变更、5 种错配的 `init`
+  和两种互换的 `netd`，另查网络常量及端口初值的 5 处错误。普通归档各含 86 个文件，
+  Dev 和 Release 分别为 6803356 和 6246084 字节。
+- Dev virtio-blk 47 次启动，Release 双核 AHCI 49 次启动。两者各含 38 次专项启动，
+  覆盖两种网卡、PCI 两种访问方式、DNS、UDP、TCP 重传、半关闭、FAT32 和 DMA 回收。
+  普通启动分别接入受限的 virtio-net 与 e1000，从宿主回环地址向机内服务发起连接，
+  验证 DHCP、请求与响应、半关闭、管道和文件读回。见各构建目录下的
+  `toolchain-serial-virtio-boot.log`、`toolchain-serial-e1000-boot.log`。
+  核对 PS/2、USB、Counter、拼音、中文路径和 GPU 复位，Release 另测 VirGL 复位与失效。
+- 两组 HDA 录音的限幅、增益和重采样均通过。Dev TCG 仍报告 DIVSD 和 LDMXCSR 异常未送达，
+  Release WHPX 两次均收到 #XM、#GP。WHPX 性能监控和向量 0 提示、Windows ANGLE
+  的 4 条已知诊断仍在。未运行 Linux CI、KVM 或真机。
+- 用户要求为其他项目保留额度，本阶段提交后暂停持续目标。恢复时先接终端及其依赖。
+  `more-probe1.log` 中 `terminal.c` 可单独编译，但 `user/graphics/bidi.c`
+  的块内 `struct status` 声明仍失败。先补局部标签作用域、遮蔽和恢复，检查静态链接的
+  参数容量，分别验收普通终端与 `SCENEOS_PROGRAM_SELF_TEST` 版。其余用户程序、
+  初代工具链、部分测试代码和外层启动介质仍依赖宿主，后续范围按原路线图保留。
 
 ## 建议下一步
 

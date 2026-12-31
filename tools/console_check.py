@@ -124,6 +124,13 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
         check("net info\r", "Network unavailable")
         check("ai net\r", prefix + 'false,"error":"unavailable"}')
     check("echo serial | upper\r\n", "SERIAL")
+    check("echo | wc\r", "1 0 1")
+    check("echo '' left '' 'right side' ''\r", " left  right side ")
+    # Cover an exact fit, a flush before the next separator and an empty
+    # argument after a full buffer. Verify the bytes as well as the count.
+    check("echo " + "z" * 1023 + " | wc\r", "1 1 1024")
+    check("echo " + "a" * 1022 + " b\r", "a" * 1022 + " b")
+    check("echo " + "a" * 1023 + " '' end\r", "a" * 1023 + "  end")
     check("abi 51\r", "implemented")
     check("abi 52\r", "implemented")
     check("abi 53\r", "implemented")
@@ -383,6 +390,14 @@ def exercise(channel: socket.socket, log: BinaryIO, deadline: float, net: str | 
             ('int x=50000*50000;', "constant overflow"),
             ('long x=(-9223372036854775807L-1)/-1;', "constant overflow"),
             ('int x=1<<31;', "constant overflow"),
+            ('int x=(void)1;', "expected integer cast"),
+            ('int x=(int *)0;', "expected integer cast"),
+            ('struct a{int n;}; int x=(struct a)1;', "expected integer cast"),
+            ('int x=(uint8_t)1 << 31;', "constant overflow"),
+            ('int x=-(int32_t)0x80000000U;', "constant overflow"),
+            ('int x=(uint32_t)(2147483647 + 1);', "constant overflow"),
+            ('int x=1/(uint8_t)256;', "zero divisor in constant"),
+            ('long x=1U << (int8_t)255;', "invalid constant shift"),
             ('_Static_assert(_Alignof(struct incomplete) == 8,"no");', "incomplete type"),
             ('#define BAD(x,x) x', "duplicate macro parameter"),
             ('#define BAD(x y) x', "expected macro delimiter"),

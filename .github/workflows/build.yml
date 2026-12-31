@@ -385,10 +385,10 @@ jobs:
       - name: Check aligned objects and sparse initializers against Clang
         run: clang -target x86_64-unknown-none-elf -ffreestanding -Iinclude -Iuser/include -fsyntax-only -Wall -Wextra -Werror -Wno-unevaluated-expression user/compiler/tests/layout.c
 
-      - name: Check guest kernel, user SDK, init variants and newc maps with PIT and virtio-blk
+      - name: Check guest kernel, init, counter, network stack and newc maps with PIT and virtio-blk
         run: python3 tools/scenectl.py smoke --toolchain --virtio-disk --timeout 600
 
-      - name: Verify guest kernel and user programs with LAPIC, AHCI, filesystem, shell and VirGL recovery
+      - name: Verify guest kernel, network service and counter with LAPIC, AHCI, shell and VirGL recovery
         env:
           SCENEOS_VIRGL_DISPLAY: sdl
           SDL_VIDEODRIVER: x11

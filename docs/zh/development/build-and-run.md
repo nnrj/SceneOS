@@ -369,8 +369,8 @@ Dev 使用无日志旧盘，Release 使用带日志新盘。只在首轮核验�
 第一轮串口保存在 `toolchain-first-boot.log`。宿主用全部 7 个机内汇编目标重链接
 `bin/scene-kernel-rebuilt.elf`，核对入口和 4 个装载段。第二轮用该内核和临时归档
 运行机内生成的 Shell 和编译器，从原始目录重建静态编译器、Shell、`mkinit` 及 7 个汇编目标。
-`user.sh` 共构建 20 个静态程序，另用 `utests.sh` 构建五种专项 `init`。检查替换表容量、
-代码重定位、中文目录中的复制、移动、重名保护与删除。
+`user.sh` 共构建 23 个静态程序，另用 `utests.sh` 构建五种专项 `init` 和网络专项 `netd`。
+检查替换表容量、代码重定位、中文目录中的复制、移动、重名保护与删除。
 脚本还编译原版 `ranges.c`、`memory.c`、`utf8.c`、`framebuffer.c`、
 `acpi.c`、`hpet.c`、`madt.c`、`irq.c`、按键状态、PS/2 控制器与两种协议及驱动、
 串口、PIT、日志、控制台、TSC、单调时钟、本地定时器、定时队列、内存锁、物理页分配器、x86-64 页表、slab、内核堆、输入队列、文本输入、启动归档索引、ELF 加载器和私有内存区域，以及多核启动、并行分发、线程调度、上下文初始化、异常和中断分发、GDT 与 TSS、APIC 控制、PCI 配置与枚举、设备资源管理、块服务、ATA、virtio PCI 传输层、virtio-blk、AHCI、virtio-rng、virtio-net、e1000、网卡服务、HDA 驱动和音频混音器、xHCI、USB 输入服务、HID 解码、键盘布局、显示服务、virtio-gpu、VirGL、FAT 文件名、事务日志、FAT32、VFS、进程、IPC、请求、系统调用、程序管理、内核入口和 Limine 适配层，共 72 份。
@@ -428,10 +428,12 @@ e1000 和 PIC 下的两种网卡应轮询。核对 virtio-rng 短读、DHCP、DN
 PIC 且无 HPET 时为 1，时钟回退到 TSC。两轮均检查八个阻塞发送者的顺序与接收端退出。
 第 39、40 轮查看 `toolchain-packages-first-boot.log` 和 `toolchain-packages-boot.log`。
 第一次验证安装、升级拒绝和运行库绑定。第二次恢复版本切换时中断的两个扇区，核对历史、回滚和两份 FAT。
-第四十一至四十五轮用同一份 `bin/scene-kernel-native.elf` 和 `bin/initramfs-native.cpio`，
+第四十一至四十七轮用同一份 `bin/scene-kernel-native.elf` 和 `bin/initramfs-native.cpio`，
 检查 APIC、PCI ECAM、中断注册、单调时钟推进和上线 CPU 数。先移除 HPET 核对 TSC 回退，
-再恢复 HPET，两次都验收 COM1。随后依次验收 PS/2 桌面、USB 桌面与带 MSI-X 的二维 virtio-gpu。
-对应日志为 `toolchain-tsc-boot.log`、`toolchain-serial-boot.log`、`toolchain-ps2-boot.log`、`toolchain-usb-boot.log`，
+再恢复 HPET，两次都验收 COM1。分别接入两种网卡，检查受限网络上的 DHCP 和回环 TCP。
+随后依次验收带 Counter 的 PS/2 桌面、USB 桌面与带 MSI-X 的二维 virtio-gpu。
+对应日志为 `toolchain-tsc-boot.log`、`toolchain-serial-boot.log`、`toolchain-serial-virtio-boot.log`、
+`toolchain-serial-e1000-boot.log`、`toolchain-ps2-boot.log`、`toolchain-usb-boot.log`，
 以及 `toolchain-gpu-boot.log`。
 在具备 OpenGL 的环境给 `--toolchain` 追加 `--toolchain-virgl`，再查 `toolchain-virgl-boot.log` 和
 `toolchain-virgl-loss-boot.log`。USB 轮在设备复位前后各验证一次深度遮挡。PS/2 轮断开渲染器，

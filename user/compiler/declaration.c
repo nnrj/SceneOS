@@ -1137,6 +1137,11 @@ void function(long id, long ret, long sdk) {
 /* Static assertions and integer initializers use the target's arithmetic
  * conversions. Array extents retain the separate non-wrapping evaluator. */
 uint64_t constant_bits(uint64_t n, long t) {
+    if (t == 1) return (uint64_t)(int8_t)n;
+    if (t == 5) return (uint8_t)n;
+    if (t == 8) return (uint64_t)(int16_t)n;
+    if (t == 9) return (uint16_t)n;
+    if (t == 10) return n != 0;
     if (t == 2) return (uint64_t)(int32_t)n;
     if (t == 6) return (uint32_t)n;
     return n;
@@ -1148,9 +1153,19 @@ uint64_t fold_integer(long priority) {
     uint64_t n = 0;
     long t = 2;
     if (take('(')) {
-        n = fold_integer(1);
-        t = folded_type;
-        need(')');
+        if (type_start()) {
+            t = parse_type();
+            need(')');
+            if (t == 4 || t > 10) diagnostic("expected integer cast");
+            /* Narrow at the cast, then promote for the enclosing operator.
+             * Nested casts must see the signed or unsigned result first. */
+            n = constant_bits(fold_integer(12), t);
+            t = integer_rank(t);
+        } else {
+            n = fold_integer(1);
+            t = folded_type;
+            need(')');
+        }
     } else if (tok == '+' || tok == '-' || tok == '!' || tok == '~') {
         long op = tok;
         advance();

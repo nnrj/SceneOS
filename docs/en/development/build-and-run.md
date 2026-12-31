@@ -453,8 +453,8 @@ Host LLD relinks `bin/scene-kernel-rebuilt.elf` with all seven guest assembly ob
 After verifying its entry and four load segments, the second boot runs this kernel
 with a guest-built shell and compiler from a temporary archive. It rebuilds the
 static compiler from the original tree, the shell, `mkinit` and seven assembly objects.
-In all, `user.sh` builds 20 static programs and `utests.sh` adds five test variants of
-`init`. Checks cover map capacity, code relocations, copies, moves, collisions and
+In all, `user.sh` builds 23 static programs. `utests.sh` adds five test builds of
+`init` and one of `netd`. Checks cover map capacity, code relocations, copies, moves, collisions and
 removal in Chinese directories. The kernel build compiles the original `ranges.c`,
 `memory.c`, `utf8.c`, `framebuffer.c`, `acpi.c`, `hpet.c`, `madt.c`, `irq.c`, key state,
 PS/2 controller, protocols and input drivers, COM1, PIT, log, console, TSC,
@@ -546,11 +546,13 @@ exit on both boots. For boots 39 and 40, inspect `toolchain-packages-first-boot.
 and `toolchain-packages-boot.log`. Check installation, rejected upgrades and runtime
 binding. Recover two sectors after an interrupted version switch, then verify
 history, rollback and both FAT copies.
-Boots 41 through 45 use the same verified `bin/scene-kernel-native.elf` and
+Boots 41 through 47 use the same verified `bin/scene-kernel-native.elf` and
 `bin/initramfs-native.cpio`. Check APIC, PCI ECAM, IRQ registration, monotonic
 clock progress and the online CPU count. Test COM1 without HPET for calibrated
-TSC fallback, then with HPET. Exercise PS/2, USB and 2D virtio-gpu with MSI-X.
-Inspect `toolchain-tsc-boot.log`, `toolchain-serial-boot.log`, `toolchain-ps2-boot.log`,
+TSC fallback, then with HPET. Verify DHCP and loopback TCP on two restricted
+user networks. Exercise Counter with PS/2, USB and 2D virtio-gpu with MSI-X.
+Inspect `toolchain-tsc-boot.log`, `toolchain-serial-boot.log`, `toolchain-serial-virtio-boot.log`,
+`toolchain-serial-e1000-boot.log`, `toolchain-ps2-boot.log`,
 `toolchain-usb-boot.log` and `toolchain-gpu-boot.log` respectively.
 With host OpenGL, add `--toolchain-virgl` to `--toolchain` and inspect
 `toolchain-virgl-boot.log` and `toolchain-virgl-loss-boot.log`. The USB boot checks
