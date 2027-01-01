@@ -1,11 +1,12 @@
 #ifndef SCENE_BROWSER_H
 #define SCENE_BROWSER_H
 
-#include <window.h>
+#include <buttons.h>
 
 #define VIEW_W 620U
 #define VIEW_H 374U
 #define ROWS 6U
+#define LOCATIONS 16U
 #define LIST_X 116U
 #define LIST_Y 93U
 #define ROW_H 37U
@@ -16,7 +17,7 @@
 enum action {
     BROWSE, NEW_FOLDER, NEW_FILE, RENAME, COPY, MOVE, REMOVE, PREVIEW,
     PARENT, ROOT, DATA, APPS, SHARED, RELOAD, PREVIOUS, NEXT, OPEN, CANCEL, CONFIRM, DETAILS,
-    REVIEW, ACCEPT_COPY, ACCEPT_MOVE
+    REVIEW, ACCEPT_COPY, ACCEPT_MOVE, GO_BACK, GO_FORWARD
 };
 
 struct entry {
@@ -30,7 +31,17 @@ struct editor {
     int invalid;
 };
 
+struct location {
+    char path[SCENE_PATH_CAP];
+    size_t first;
+    unsigned selected;
+    int64_t revision;
+};
+
 struct browser {
+    struct buttons buttons;
+    struct location history[LOCATIONS];
+    unsigned current, visits;
     char path[SCENE_PATH_CAP];
     struct entry rows[ROWS];
     size_t first;
@@ -50,6 +61,7 @@ struct browser {
 };
 
 void paint_browser(const struct browser *b);
+void focus_next(struct browser *b, int reverse);
 enum action hit_button(const struct browser *b, unsigned x, unsigned y);
 void edit_name(struct editor *edit, const struct window_packet *event);
 void paste_name(struct editor *edit, const char *add, size_t bytes);

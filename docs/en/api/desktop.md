@@ -272,8 +272,8 @@ KEY carries the modifier mask in x. Ctrl+A uses key 1. Subscribe with
 WINDOW_CLIPBOARD (bit 1). See [shortcuts](../development/user-programs.md).
 
 - REGISTER with WINDOW_CONTROLS (512) for button tracking. It excludes
-  WINDOW_SELECTABLE and WINDOW_DRAG_SOURCE. Other clients keep their old
-  click path. WINDOW_CONTROL (34) key is move 1, down 2, up 3 or cancel 4.
+  WINDOW_SELECTABLE. Combining it with WINDOW_DRAG_SOURCE requires
+  WINDOW_ITEM_VIEW. Other clients keep their old click path. WINDOW_CONTROL (34) key is move 1, down 2, up 3 or cancel 4.
   Positions are logical client pixels, both UINT32_MAX outside the client.
   Only the hit client receives hover. A press captures its PID until release
   or cancellation by focus change, keyboard input, input loss or a DPI change.
@@ -283,6 +283,15 @@ WINDOW_CLIPBOARD (bit 1). See [shortcuts](../development/user-programs.md).
   disabled areas to -1. Only a release on the original button activates it.
   Tab and Shift+Tab wrap within the group. Settings tabs by row and uses
   arrows to skip unavailable options.
+- WINDOW_ITEM_VIEW (1024) requires both WINDOW_DRAG_SOURCE and WINDOW_CONTROLS.
+  Publish a list rectangle with the frame via `window_commit_items`, using
+  logical x, y, width and height of WINDOW_COMMIT. An empty, out-of-bounds
+  or plain commit clears the rectangle. Inside, WINDOW_CLICK width is 1 or 2.
+  A second press within 500 ms of release on the same PID and within four
+  pixels of the first press on each axis skips drag arming. Check the same
+  row in the client too. Outside the list use regular button capture.
+  Ctrl+Shift+N sends WINDOW_NEW_FOLDER (14) in WINDOW_KEY. Alt arrows and
+  Enter retain modifier bits in x.
 - Request WINDOW_ZOOMABLE (256) at REGISTER. WINDOW_ZOOM (33) key 0 resets,
   1 zooms in and 2 zooms out. Ctrl with =, minus or 0 (including keypad
   equivalents) targets focus. Ctrl+wheel targets the client under the pointer.
@@ -302,7 +311,9 @@ WINDOW_CLIPBOARD (bit 1). See [shortcuts](../development/user-programs.md).
   order, replacing explicit line breaks with spaces.
 - A copy gesture sends WINDOW_COPY (13) to the focused window with a nonzero
   token in key. An explicit copy clears the old value. For selectable clients
-  Ctrl+C sets x to 1 for conditional copy. Without a selection, reply with
+  or those with both WINDOW_ITEM_VIEW and WINDOW_PASTE_FILE, Ctrl+C sets
+  x to 1 for conditional copy. To clear an unselected terminal edit or a
+  Files name field while retaining the clipboard, reply with
   WINDOW_COPY_SKIP (30) and the same key before sending any data to retain the
   old clipboard. Other copy requests use x equal to zero. Reply with `clipboard_reply`
   using WINDOW_CLIPBOARD_DATA (14). Empty content declines the request.

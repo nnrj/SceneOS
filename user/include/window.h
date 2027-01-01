@@ -49,6 +49,9 @@ _Static_assert(sizeof(struct window_packet) == 124U, "Window wire size changed")
 #define WINDOW_SELECTABLE 128U
 #define WINDOW_ZOOMABLE 256U
 #define WINDOW_CONTROLS 512U
+#define WINDOW_ITEM_VIEW 1024U
+#define WINDOW_NEW_FOLDER 14U
+#define WINDOW_DOUBLE_CLICK 2U
 #define WINDOW_CONTROL_MOVE 1U
 #define WINDOW_CONTROL_DOWN 2U
 #define WINDOW_CONTROL_UP 3U
@@ -115,6 +118,14 @@ static inline void window_text_size(uint32_t x, uint32_t y, const char *text, ui
 
 static inline void window_control(uint32_t operation) {
     struct window_packet packet = {.operation = operation};
+    window_send(&packet);
+}
+
+/* Publish the draggable list together with its frame. Everything else
+ * belongs to buttons, including dialogs that cover the entire list. */
+static inline void window_commit_items(uint32_t x, uint32_t y, uint32_t width, uint32_t height) {
+    struct window_packet packet = {.operation = WINDOW_COMMIT, .x = x, .y = y,
+        .width = width, .height = height};
     window_send(&packet);
 }
 

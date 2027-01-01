@@ -136,6 +136,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         (directory / "desktop-selection.png").unlink(missing_ok=True)
     elif file_manager:
         (directory / "desktop-files.png").unlink(missing_ok=True)
+        (directory / "desktop-navigation.png").unlink(missing_ok=True)
     elif windows:
         (directory / "desktop-windows.png").unlink(missing_ok=True)
         (directory / "desktop-alt-tab.png").unlink(missing_ok=True)
@@ -1174,12 +1175,12 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         keys("f1 down down down ret")
         expect("second Files ready", lambda f: text_at(f, 399, 322, "1 2", 2, ink, selected))
         keys("end ret")
-        expect("empty B folder", lambda f: text_at(f, 306, 236, "/data/B", 2, ink, 0xEAF0F3))
+        expect("empty B folder", lambda f: text_at(f, 376, 236, "/data/B", 2, ink, 0xEAF0F3))
         move(455, 200)
         send("mouse_button 1")
         move(623, 200)
         send("mouse_button 0")
-        expect("two Files lists visible", lambda f: text_at(f, 474, 236, "/data/B", 2, ink, 0xEAF0F3))
+        expect("two Files lists visible", lambda f: text_at(f, 544, 236, "/data/B", 2, ink, 0xEAF0F3))
         drag(357, 333, 921, 408)
         expect("cross-process destination review", lambda f: path(f, 496, 305, "/data/3")
                and path(f, 496, 328, "/data/B/3"))
@@ -1189,7 +1190,9 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
             print(f"Optional preview unavailable: {error}")
         keys("m")
         expect("cross-window move", lambda f: text_at(f, 567, 322, "3", 2, ink, selected))
-        keys("ctrl-shift-c backspace down ret ctrl-v")
+        keys("ctrl-c backspace down ret ctrl-v")
+        expect("Ctrl+C and Ctrl+V require review", lambda f: path(f, 496, 328, "/data/A/3"))
+        keys("esc backspace end ret ctrl-shift-c backspace down ret ctrl-v")
         expect("clipboard copy to the open directory", lambda f: path(f, 496, 328, "/data/A/3"))
         keys("c")
         expect("copied from B into A", lambda f: text_at(f, 532, 549, "Copy", 2, teal, paper))
@@ -1246,7 +1249,10 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         keys("ret")
         expect("file created by explicit Enter", lambda f:
                text_at(f, 367, 290, "aaa", 2, 0x142E40, 0xD8F2EB))
-        keys("ctrl-shift-c alt-f4 ctrl-c e c h o spc ctrl-v")
+        keys("ctrl-c f 1 ctrl-c ctrl-v")
+        expect("clearing name preserves plain Ctrl+C path", lambda f:
+               han_at(f, 692, 385, "你好", 0x142E40, 0xFFFFFF))
+        keys("esc ctrl-shift-c alt-f4 ctrl-c e c h o spc ctrl-v")
         expect("full path from Files, no implicit Enter", lambda f:
                han_at(f, 580, 221, "你好", mint), "Desktop reaped browse")
         keys("home")
@@ -1404,10 +1410,75 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         expect("shell created source", lambda f: prompt(f, 4))
         launch()
         expect("Files showing the live volume", lambda f: row(f, 0, "1"))
-        keys("ret")
+
+        def small(f, x, y, text, ink, bg):
+            for i, char in enumerate(text):
+                for j, expected in enumerate(outline_check.scanlines(char, 10, 14, ink, bg)):
+                    start = ((y + j) * 1024 + x + i * 10) * 3
+                    if f[start:start + len(expected)] != expected:
+                        return False
+            return True
+
+        expect("readable size and hint", lambda f:
+               small(f, 768, 291, "3 B", 0x496374, selected) and
+               small(f, 332, 539, "Alt+Up", 0x496374, paper))
+
+        def address(f, path):
+            return text_at(f, 344, 204, path, 2, ink, 0xEAF0F3)
+
+        def double_click(i):
+            move(457, 294 + i * 37)
+            click()
+            click()
+
+        move(778, 251)
+        expect("hover Delete", lambda f: pixel(f, 746, 240) == 0x318782)
+        send("mouse_button 1")
+        expect("press Delete without opening a prompt", lambda f:
+               row(f, 0, "1") and pixel(f, 746, 240) == 0x075953)
+        move(711, 251)
+        send("mouse_button 0")
+        expect("release over Move cancels both", lambda f:
+               row(f, 0, "1") and pixel(f, 746, 240) == 0xFFE7DF)
+        keys("tab")
+        expect("Tab skips disabled history", lambda f: pixel(f, 305, 220) == teal)
+        keys("shift-tab shift-tab spc")
+        expect("reverse Tab to Info", lambda f: text_at(f, 224, 245, "File", 2, teal, paper))
+        keys("esc alt-ret")
+        expect("Alt+Enter properties", lambda f: text_at(f, 224, 273, "1", 2, ink, paper))
+        keys("alt-left ctrl-shift-n")
+        expect("Ctrl+Shift+N new folder", lambda f: text_at(f, 226, 204, "New folder", 2,
+               0xFFFFFF, 0x16364A))
+        keys("alt-ret")
+        expect("Alt+Enter does not submit a name", lambda f: pixel(f, 260, 403) == 0x007D76)
+        keys("esc alt-up")
+        expect("Alt+Up to root", lambda f: address(f, "/ ") and row(f, 0, "bin"))
+        keys("alt-left")
+        expect("Alt+Left back", lambda f: address(f, "/data") and row(f, 0, "1"))
+        keys("alt-right")
+        expect("Alt+Right forward", lambda f: address(f, "/ ") and row(f, 0, "bin"))
+        at(26, 24)
+        expect("Back arrow", lambda f: address(f, "/data") and row(f, 0, "1"))
+        at(65, 24)
+        expect("Forward arrow", lambda f: address(f, "/ ") and row(f, 0, "bin"))
+        if "PS/2 mouse protocol: Explorer" in check("mouse protocol"):
+            monitor.button("side", True)
+            monitor.button("side", False)
+            expect("mouse Back", lambda f: address(f, "/data"))
+            monitor.button("extra", True)
+            monitor.button("extra", False)
+            expect("mouse Forward", lambda f: address(f, "/ ") and row(f, 0, "bin"))
+        keys("alt-left")
+        expect("returned to file", lambda f: row(f, 0, "1"))
+        double_click(0)
+        expect("double-click read 10", lambda f: text_at(f, 224, 273, "10", 2, ink, paper))
+        keys("esc ret")
         expect("text preview read 10", lambda f: text_at(f, 224, 273, "10", 2, ink, paper))
         keys("esc delete ret")
         expect("Enter alone cannot delete", lambda f: text_at(f, 224, 249, "1", 2, ink, paper))
+        keys("shift-tab ret")
+        expect("Enter cannot delete even with the button focused", lambda f:
+               text_at(f, 224, 249, "1", 2, ink, paper))
         keys("alt-tab")
         expect("Terminal active during confirmation", lambda f: prompt(f, 4)
                and pixel(f, 270, 217) == TERM)
@@ -1422,7 +1493,25 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         expect("new folder dialog", lambda f: pixel(f, 260, 403) == 0x007D76)
         keys("h e l l o ret")
         expect("folder created", lambda f: row(f, 1, "HELLO", 0xFFFFFF))
-        keys("f 0 ret")
+        double_click(1)
+        expect("folder double-click", lambda f: address(f, "/data/HELLO"))
+        keys("alt-right")
+        expect("new navigation discarded old forward history", lambda f:
+               address(f, "/data/HELLO") and pixel(f, 268, 210) == 0x93AEBC)
+        keys("alt-left")
+        expect("back restores selected row", lambda f: row(f, 1, "HELLO"))
+        try:
+            send("screendump desktop-navigation.png -f png")
+        except ValueError as error:
+            print(f"Optional preview unavailable: {error}")
+        keys("ctrl-shift-n z ret end ret")
+        expect("new folder opened", lambda f: address(f, "/data/Z"))
+        keys("alt-left delete y")
+        expect("removed directory in history", lambda f: address(f, "/data") and status(f, "Dele"))
+        keys("alt-right")
+        expect("missing forward destination keeps current listing", lambda f:
+               address(f, "/data") and row(f, 1, "HELLO") and pixel(f, 322, 333) == teal)
+        keys("home f 0 ret")
         expect("empty file created", lambda f: row(f, 2, "0", 0xFFFFFF))
         at(220, 179)
         expect("clicked empty file", lambda f: row(f, 2, "0"))
@@ -1455,7 +1544,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         expect("first page full", lambda f: row(f, 0, "0") and row(f, 5, "4", 0xFFFFFF))
         keys("f2 backspace " + "a " * 52 + "5 ret")
         expect("long rename followed to page two", lambda f: row(f, 0, "aaa")
-               and text_at(f, 252, 533, "2", 1, 0xFFFFFF, 0x16364A))
+               and small(f, 265, 533, "2", 0xFFFFFF, 0x16364A))
         keys("i")
         expect("wrapped name in Info", lambda f: text_at(f, 224, 296, "aaaa5", 2, ink, paper))
         keys("esc delete")
@@ -1474,7 +1563,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         keys("n")
         expect("read-only creation refused", lambda f: status(f, "read", warn))
         keys("right")
-        expect("directory next page", lambda f: text_at(f, 252, 533, "2", 1, 0xFFFFFF, 0x16364A))
+        expect("directory next page", lambda f: small(f, 265, 533, "2", 0xFFFFFF, 0x16364A))
         keys("left")
         expect("back to last row of page one", lambda f: pixel(f, 321, 472) == teal)
         keys("ret")
@@ -1483,7 +1572,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         move(429, 336)
         monitor.wheel("down")
         expect("wheel advances to next directory page", lambda f:
-               text_at(f, 252, 533, "2", 1, 0xFFFFFF, 0x16364A) and pixel(f, 321, 287) == teal)
+               small(f, 265, 533, "2", 0xFFFFFF, 0x16364A) and pixel(f, 321, 287) == teal)
         monitor.wheel("down")
         expect("wheel moves selection", lambda f: pixel(f, 321, 324) == teal)
         at(56, 219)

@@ -396,6 +396,13 @@ static void receive(void) {
         } else if (w->awaiting) {
             resize_ack(w, &p);
         } else if (w->open && p.operation == WINDOW_COMMIT) {
+            if (w->item_view) {
+                const uint32_t width = (uint32_t)w->client.width, height = (uint32_t)w->client.height;
+                w->items = (struct bounds){0};
+                if (p.x < width && p.y < height && p.width <= width - p.x && p.height <= height - p.y) {
+                    w->items = (struct bounds){(int)p.x, (int)p.y, (int)p.width, (int)p.height};
+                }
+            }
             commit(w, id);
         } else if (w->open && p.x < (uint32_t)w->client.width && p.y < (uint32_t)w->client.height) {
             if (p.operation == WINDOW_FILL && p.width <= (uint32_t)w->client.width &&
@@ -463,6 +470,11 @@ static int zoom_modifier(uint32_t modifiers) {
         SCENE_KEY_MODIFIER_ALTGR)) == SCENE_KEY_MODIFIER_CONTROL;
 }
 
+static int in_items(const struct window *w, int x, int y) {
+    return w->item_view && x >= w->items.x && x - w->items.x < w->items.width &&
+        y >= w->items.y && y - w->items.y < w->items.height;
+}
+
 static void route_pointer(const struct scene_event *event) {
     const int press = (event->changed & event->buttons & SCENE_BUTTON_LEFT) != 0;
     if (press && codepoint_click(mx, my)) {
@@ -522,16 +534,19 @@ static void route_pointer(const struct scene_event *event) {
             activate(id);
         }
         const int edge = resize_edge(w, x, y);
+        if (edge || !in_items(w, x, y - TITLE)) {
+            drag_forget_click();
+        }
         if (edge) {
             begin_drag(id, edge);
         } else if (y >= TITLE) {
             cancel_drag();
             if (w->selectable) {
                 selection_begin(id, x, y - TITLE);
-            } else if (w->controls) {
+            } else if (w->controls && !in_items(w, x, y - TITLE)) {
                 control_begin(id, x, y - TITLE);
-            } else if (enqueue(id, WINDOW_CLICK, 0, x, y - TITLE)) {
-                drag_arm(id, x, y - TITLE);
+            } else {
+                drag_click(id, x, y - TITLE);
             }
         } else if (x >= 8 && x < 38) {
             system_open(id, w->x, w->y + TITLE);
@@ -544,6 +559,9 @@ static void route_pointer(const struct scene_event *event) {
             begin_drag(id, 0);
         }
         return;
+    }
+    if (press) {
+        drag_forget_click();
     }
     control_cancel();
 }
@@ -691,6 +709,19 @@ static void keyboard(const struct scene_raw_event *raw) {
         }
         return;
     }
+    if (w->item_view && !ime.length && !composition.accent) {
+        const uint32_t shortcut = modifiers & (SCENE_KEY_MODIFIER_CONTROL | SCENE_KEY_MODIFIER_SHIFT |
+            SCENE_KEY_MODIFIER_ALT | SCENE_KEY_MODIFIER_ALTGR);
+        const int folder = shortcut == (SCENE_KEY_MODIFIER_CONTROL | SCENE_KEY_MODIFIER_SHIFT) &&
+            code == SCENE_KEY_N;
+        if (folder || (shortcut == SCENE_KEY_MODIFIER_ALT && (action == SCENE_SPECIAL_LEFT ||
+                action == SCENE_SPECIAL_RIGHT || action == SCENE_SPECIAL_UP || action == '\n'))) {
+            if (!repeat) {
+                enqueue(focus, WINDOW_KEY, folder ? WINDOW_NEW_FOLDER : action, (int)modifiers, 0);
+            }
+            return;
+        }
+    }
     if (w->zoomable && zoom_modifier(modifiers)) {
         if (code == SCENE_KEY_EQUAL || code == SCENE_KEY_KP_ADD) {
             enqueue(focus, WINDOW_ZOOM, WINDOW_ZOOM_IN, 0, 0);
@@ -802,6 +833,9 @@ static void input(const struct scene_raw_event *raw) {
     if (event->changed || event->wheel || event->horizontal) {
         solo_super = 0;
     }
+    if ((event->changed & ~SCENE_BUTTON_LEFT) || event->wheel || event->horizontal) {
+        drag_forget_click();
+    }
     if (!switcher_active()) {
         cursor_damage(0);
     }
@@ -854,6 +888,7 @@ static void input(const struct scene_raw_event *raw) {
     if (drag >= 0) {
         move_drag((event->buttons & SCENE_BUTTON_LEFT) != 0);
     } else if (launcher_pointer(event, held_modifiers)) {
+        drag_forget_click();
         control_cancel();
     } else {
         if (event->changed & event->buttons) {

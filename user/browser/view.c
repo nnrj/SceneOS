@@ -1,4 +1,8 @@
 #include "browser.h"
+#include <font.h>
+
+#define SMALL 14U
+#define ADVANCE FONT_ADVANCE(SMALL)
 
 #define WHITE 0xffffffffU
 #define FIELD style(WHITE, 0xff22384f)
@@ -17,7 +21,8 @@ struct button {
 };
 
 static const struct button main_bar[] = {
-    {PARENT,"Up",10,9,47}, {RELOAD,"Refresh",505,9,104},
+    {GO_BACK,"",8,9,36}, {GO_FORWARD,"",48,9,36}, {PARENT,"Up",88,9,42},
+    {RELOAD,"Refresh",505,9,104},
     {ROOT,"Root",9,84,96}, {DATA,"Data",9,124,96},
     {APPS,"Bin",9,164,96}, {SHARED,"Share",9,204,96},
     {PREVIOUS,"<",9,274,44}, {NEXT,">",61,274,44},
@@ -51,9 +56,29 @@ static int hidden(const struct browser *b, enum action action) {
         (action == ACCEPT_MOVE && (b->source_info.flags & SCENE_FILE_READ_ONLY));
 }
 
+static int disabled(const struct browser *b, enum action action) {
+    return (action == GO_BACK && !b->current) ||
+        (action == GO_FORWARD && b->current + 1U >= b->visits);
+}
+
+/* Include the list or the editor itself as the neutral focus stop. */
+void focus_next(struct browser *b, int reverse) {
+    int stops[sizeof(main_bar) / sizeof(main_bar[0])] = {0};
+    int count = 1, at = 0;
+    for (const struct button *p = buttons(b); p->action; ++p) {
+        if (!hidden(b, p->action) && !disabled(b, p->action)) {
+            if (b->buttons.focus == (int)p->action) {
+                at = count;
+            }
+            stops[count++] = (int)p->action;
+        }
+    }
+    b->buttons.focus = stops[button_tab(at, count, reverse)];
+}
+
 enum action hit_button(const struct browser *b, unsigned x, unsigned y) {
     for (const struct button *p = buttons(b); p->action; ++p) {
-        if (hidden(b, p->action)) {
+        if (hidden(b, p->action) || disabled(b, p->action)) {
             continue;
         }
         if (x >= p->x && x - p->x < p->w && y >= p->y && y - p->y < 30U) {
@@ -85,21 +110,49 @@ static void controls(const struct browser *b) {
             solid ? 0xff136a68U : side ? 0xff234a60U : style(0xffdce8eeU, 0xff32475f);
         const uint32_t ink = solid || side ? WHITE : danger ? WARN : INK;
         const char *caption = p->action == CONFIRM && danger ? "Delete" : p->label;
-        window_fill(p->x, p->y, p->w, 30, bg);
+        const struct button_rect r = {p->x, p->y, p->w, 30};
+        button_face(&b->buttons, (int)p->action - 1, r, bg, solid || side);
+        if (p->action == GO_BACK || p->action == GO_FORWARD) {
+            const uint32_t color = disabled(b, p->action) ? style(0xff93aebc, 0xff69879c) : ink;
+            const int sign = p->action == GO_BACK ? 1 : -1;
+            window_fill(p->x + 10, p->y + 14, 16, 2, color);
+            for (int i = 0; i < 7; ++i) {
+                const unsigned x = p->x + (unsigned)(17 - sign * (7 - i));
+                window_fill(x, p->y + 14U - (unsigned)i, 2, 2, color);
+                window_fill(x, p->y + 14U + (unsigned)i, 2, 2, color);
+            }
+            continue;
+        }
         window_text(p->x + (p->w - (unsigned)strlen(caption) * 12U) / 2,
             p->y + 8, caption, 2, ink);
     }
 }
 
+/* Keep the name column fixed. Details always shows the exact byte count. */
+static void file_size(uint64_t bytes, unsigned y) {
+    static const char *const units[] = {"B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"};
+    unsigned unit = 0;
+    while (bytes >= 1000000U) {
+        bytes /= 1024U;
+        ++unit;
+    }
+    char buf[21];
+    const char *size = number(bytes, buf);
+    const unsigned suffix = 596U - (unsigned)strlen(units[unit]) * ADVANCE;
+    window_text_size(suffix - ((unsigned)strlen(size) + 1U) * ADVANCE,
+        y, size, SMALL, SLATE);
+    window_text_size(suffix, y, units[unit], SMALL, SLATE);
+}
+
 static void listing(const struct browser *b) {
     window_fill(0, 0, VIEW_W, 48, style(0xffeaf0f3U, 0xff0c1a2aU));
-    show_tail(72, 17, b->path, 35, INK);
+    show_tail(142, 17, b->path, 29, INK);
     window_fill(0, 48, LIST_X, VIEW_H - 48, DARK);
-    window_text(16, 62, "PLACES", 1, 0xff9ed8d3U);
-    window_text(12, 323, b->writable ? "Writable" : "Read only", 1, 0xffb5d8e2U);
+    window_text_size(16, 59, "PLACES", SMALL, 0xff9ed8d3U);
+    window_text_size(12, 320, b->writable ? "Writable" : "Read only", SMALL, 0xffb5d8e2U);
     char buf[21];
-    window_text(13, 346, "Page", 1, WHITE);
-    window_text(50, 346, number(b->first / ROWS + 1, buf), 1, WHITE);
+    window_text_size(13, 346, "Page", SMALL, WHITE);
+    window_text_size(63, 346, number(b->first / ROWS + 1, buf), SMALL, WHITE);
     if (!b->count) {
         window_text(240, 187, b->revision < 0 ? "Refresh to retry" : "Empty folder", 2, SLATE);
     }
@@ -119,18 +172,15 @@ static void listing(const struct browser *b) {
             window_fill(139, y + 13, 8, 2, WHITE);
             window_fill(139, y + 18, 8, 2, WHITE);
         }
-        show_text(165, y + 10, entry->name, 29, INK);
+        show_text(165, y + 10, entry->name, 27, INK);
         if (folder) {
-            window_text(549, y + 14, "Folder", 1, SLATE);
+            window_text_size(536, y + 11, "Folder", SMALL, SLATE);
         } else {
-            const char *size = number(entry->info.size, buf);
-            window_text(579U - (unsigned)strlen(size) * 6U, y + 14, size, 1, SLATE);
-            window_text(584, y + 14, "B", 1, SLATE);
+            file_size(entry->info.size, y + 11);
         }
     }
     window_fill(116, 320, 504, 1, 0xffcbdde4U);
-    window_text(130, 355, "Enter  Open    Backspace  Up    F2  Rename    Del  Delete    F5  Refresh",
-        1, SLATE);
+    window_text_size(130, 352, "Alt+Up  Parent   F2  Rename   Ctrl+Shift+N  Dir", SMALL, SLATE);
 }
 
 static void prompt(const struct browser *b) {
@@ -148,7 +198,7 @@ static void prompt(const struct browser *b) {
     window_fill(35, 184, 550, 46, 0xffd3e4e8U);
     window_fill(37, 186, 546, 42, FIELD);
     show_editor(&b->edit);
-    window_text(40, 244, "Enter  Save    Esc  Cancel    Ctrl+C  Clear    F9  Pinyin", 1, SLATE);
+    window_text_size(40, 242, "Enter  Save   Esc  Cancel   Ctrl+C  Clear   F9  Pinyin", SMALL, SLATE);
 }
 
 static void inspect(const struct browser *b) {
@@ -156,7 +206,7 @@ static void inspect(const struct browser *b) {
     window_fill(0, 0, VIEW_W, 48, DARK);
     if (b->mode == REMOVE) {
         window_text(22, 17, "Permanently delete this item?", 2, WHITE);
-        window_text(42, 313, "Y  Delete    Esc  Cancel", 1, WARN);
+        window_text_size(42, 311, "Y  Delete    Esc  Cancel", SMALL, WARN);
     } else {
         show_tail(106, 17, entry->name, 32, WHITE);
         const char *type = b->mode == DETAILS ?
@@ -164,21 +214,23 @@ static void inspect(const struct browser *b) {
             b->binary ? "Hex preview" : "Text preview";
         window_text(22, 58, type, 2, TEAL);
         char buf[21];
-        window_text(242, 61, number(entry->info.size, buf), 1, INK);
-        window_text(314, 61, "bytes", 1, SLATE);
+        const char *size = number(entry->info.size, buf);
+        const unsigned size_end = 186U + (unsigned)strlen(size) * ADVANCE;
+        window_text_size(186, 59, size, SMALL, INK);
+        window_text_size(size_end + ADVANCE, 59, "bytes", SMALL, SLATE);
         if (b->mode == PREVIEW && entry->info.size > b->size) {
-            window_text(411, 61, "First 4096 bytes", 1, WARN);
+            window_text_size(462, 59, "First 4096 B", SMALL, WARN);
         } else if (entry->info.flags & SCENE_FILE_READ_ONLY) {
-            window_text(411, 61, "Read only", 1, SLATE);
+            window_text_size(462, 59, "Read only", SMALL, SLATE);
         }
-        window_text(22, 347, "Esc  Back     Left / Right  Change page", 1, SLATE);
+        window_text_size(22, 347, "Esc  Back     Left / Right  Change page", SMALL, SLATE);
         if (!b->size) {
             window_text(22, 86, "Empty file", 2, SLATE);
         }
     }
     const size_t next = show_page(b, b->offset, 1);
     if (next < b->size) {
-        window_text(532, 347, "More >", 1, TEAL);
+        window_text_size(532, 347, "More >", SMALL, TEAL);
     }
 }
 
@@ -195,8 +247,8 @@ void paint_browser(const struct browser *b) {
         }
         const char *actions = b->source_info.type == SCENE_FILE_DIRECTORY ? "M  Move" :
             (b->source_info.flags & SCENE_FILE_READ_ONLY) ? "C  Copy file" : "C  Copy file    M  Move";
-        window_text(22, 347, actions, 1, SLATE);
-        window_text(202, 347, "Esc  Cancel    Left / Right  Change page", 1, SLATE);
+        window_text_size(22, 347, actions, SMALL, SLATE);
+        window_text_size(294, 347, "Esc  Cancel    Left/Right  Page", SMALL, SLATE);
     } else if (b->mode == PREVIEW || b->mode == DETAILS || b->mode == REMOVE) {
         inspect(b);
     } else {
@@ -204,10 +256,14 @@ void paint_browser(const struct browser *b) {
     }
     controls(b);
     if (b->mode == BROWSE) {
-        show_text(130, 330, b->notice ? b->notice : "Select a file or folder", 40,
+        show_text(130, 330, b->notice ? b->notice : "Double-click or press Enter to open", 40,
             b->error ? WARN : TEAL);
     } else if (b->notice && b->mode != REVIEW) {
         show_text(40, 266, b->notice, 44, b->error ? WARN : TEAL);
     }
-    window_control(WINDOW_COMMIT);
+    if (b->mode == BROWSE && b->count) {
+        window_commit_items(118, LIST_Y, 488, b->count * ROW_H);
+    } else {
+        window_control(WINDOW_COMMIT);
+    }
 }

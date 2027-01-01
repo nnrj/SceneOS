@@ -76,7 +76,7 @@ void clipboard_receive(uint64_t sender, const struct window_packet *p) {
         finish(0);
         return;
     }
-    /* Plain Ctrl+C in a terminal can clear an unselected edit instead of
+    /* Plain Ctrl+C can clear a terminal input or a filename edit instead of
      * copying. Only this request may leave the previous clipboard intact. */
     if (p->operation == WINDOW_COPY_SKIP && optional && !clip.used) {
         source = 0;
@@ -140,7 +140,8 @@ int clipboard_key(uint32_t code, uint32_t modifiers, int repeat) {
         return 0;
     }
     const struct window *w = &windows[focus];
-    const int conditional = ctrl && !shift && code == SCENE_KEY_C && w->selectable;
+    const int conditional = ctrl && !shift && code == SCENE_KEY_C &&
+        (w->selectable || (w->item_view && w->paste_file));
     const int copy = conditional || (ctrl && (code == SCENE_KEY_INSERT ||
         (code == SCENE_KEY_C && (shift || !w->accepts_text))));
     const int insert = (ctrl && code == SCENE_KEY_V) ||

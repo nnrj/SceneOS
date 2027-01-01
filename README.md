@@ -11,11 +11,12 @@ and see `HELLO`. Click **+ 1** or **Reset**, drag the title bars, or press Alt+T
 to switch windows. If the host intercepts Alt+Tab, press F7 and choose a
 preview with the arrow keys and Enter. Click an active task to minimize it. Type `exit` to close the shell and click Terminal on the
 taskbar to launch a fresh session. Click **Start** or press **Win**, **Ctrl+Esc** or **F1** for
-Files, Calculator, Settings or another instance. In **Files**, choose a directory or
-file and press Enter to open it. Use Ctrl+Shift+C to copy the selected path,
-and Ctrl+V to insert it in Terminal. Drag a file onto a folder to copy or move it. See [file controls](docs/en/development/user-programs.md#file-manager).
+Files, Calculator, Settings or another instance. In **Files**, double-click or press
+Enter to open. Use Alt+Left and Alt+Right for history, Alt+Up for the parent,
+Ctrl+Shift+N for a new folder and Alt+Enter for details. Ctrl+C copies a path.
+Paste with Ctrl+V in Terminal or review a transfer in another folder. Drag a file onto a folder to copy or move it. See [file controls](docs/en/development/user-programs.md#file-manager).
 Tab and Shift+Tab move between controls. Try Space to activate a focused
-button. In Counter, Calculator or Settings release on the same button to
+button. In Files, Counter, Calculator or Settings release on the same button to
 activate it, or drag off it to cancel. Alt+F4 closes the focused window. See [Quick start](#quick-start).
 
 Win+E opens Files and Win+I opens Settings. Win+D or the far-right taskbar

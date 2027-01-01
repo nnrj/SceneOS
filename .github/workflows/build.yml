@@ -302,7 +302,7 @@ jobs:
         run: python3 tools/scenectl.py smoke --preset release --files --ahci-disk --cpus 8 --lapic-scheduler --timeout 45
 
       - name: Exercise Files with SATA and USB
-        run: python3 tools/scenectl.py smoke --file-manager --ahci-disk --usb --timeout 90
+        run: python3 tools/scenectl.py smoke --file-manager --ahci-disk --usb --timeout 120
 
       - name: Validate ATA PIO with PIC and TSC in Release
         run: python3 tools/scenectl.py smoke --preset release --block --pic --tsc-clock --timeout 15
@@ -563,6 +563,7 @@ jobs:
             build/dev/desktop-alt-tab.png
             build/dev/desktop-review.png
             build/dev/desktop-files.png
+            build/dev/desktop-navigation.png
             build/dev/desktop-clipboard.png
             build/dev/desktop-selection.png
             build/dev/desktop-*-window-menu.png

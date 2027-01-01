@@ -65,6 +65,7 @@ void activate(int id) {
         windows[i].shown_before_desktop = 0;
     }
     if (focus != id) {
+        drag_forget_click();
         control_cancel();
         selection_cancel();
         cancel_composition();
@@ -77,6 +78,7 @@ void activate(int id) {
 }
 
 void minimize(int id) {
+    drag_forget_click();
     if (focus == id) {
         selection_cancel();
     }
@@ -93,6 +95,7 @@ void minimize(int id) {
 
 void show_desktop(void) {
     int restore = 0;
+    drag_forget_click();
     control_cancel();
     selection_cancel();
     cancel_drag();
@@ -193,13 +196,15 @@ static int allocate_window(int id, struct window *w, uint32_t width,
     if (w->open || w->closing) {
         return SCENE_EBUSY;
     }
+    const uint32_t combined = WINDOW_CONTROLS | WINDOW_DRAG_SOURCE;
     if (width < 192 || height < 64 || width > (uint32_t)(screen.width - 4) ||
         height > (uint32_t)(screen.height - TITLE - BAR - 6) ||
         (flags & ~(WINDOW_ACCEPT_TEXT | WINDOW_CLIPBOARD | WINDOW_DRAG_SOURCE |
                    WINDOW_DROP_TARGET | WINDOW_PASTE_FILE | WINDOW_THEMED | WINDOW_RESIZABLE |
-                   WINDOW_SELECTABLE | WINDOW_ZOOMABLE | WINDOW_CONTROLS)) ||
+                   WINDOW_SELECTABLE | WINDOW_ZOOMABLE | WINDOW_CONTROLS | WINDOW_ITEM_VIEW)) ||
         ((flags & WINDOW_SELECTABLE) && (!(flags & WINDOW_CLIPBOARD) || (flags & WINDOW_DRAG_SOURCE))) ||
-        ((flags & WINDOW_CONTROLS) && (flags & (WINDOW_SELECTABLE | WINDOW_DRAG_SOURCE))) ||
+        ((flags & WINDOW_CONTROLS) && (flags & WINDOW_SELECTABLE)) ||
+        (((flags & WINDOW_ITEM_VIEW) != 0) != ((flags & combined) == combined)) ||
         ((flags & WINDOW_PASTE_FILE) && !(flags & WINDOW_CLIPBOARD))) {
         return SCENE_EINVAL;
     }
@@ -223,6 +228,7 @@ static int allocate_window(int id, struct window *w, uint32_t width,
     w->selectable = (flags & WINDOW_SELECTABLE) != 0;
     w->zoomable = (flags & WINDOW_ZOOMABLE) != 0;
     w->controls = (flags & WINDOW_CONTROLS) != 0;
+    w->item_view = (flags & WINDOW_ITEM_VIEW) != 0;
     w->theme = window_theme;
     w->pending_top = 0;
     w->pending_end = (int)height;
@@ -245,7 +251,8 @@ void register_window(int id, const struct window_packet *p) {
     if (p->operation == WINDOW_OPEN) {
         const struct application *app = &applications[w->app];
         if (!w->open && !w->closing) {
-            if ((p->key & (WINDOW_RESIZABLE | WINDOW_SELECTABLE | WINDOW_ZOOMABLE | WINDOW_CONTROLS)) ||
+            if ((p->key & (WINDOW_RESIZABLE | WINDOW_SELECTABLE | WINDOW_ZOOMABLE |
+                    WINDOW_CONTROLS | WINDOW_ITEM_VIEW)) ||
                     allocate_window(id, w, app->legacy_width, app->legacy_height, p->key)) {
                 request_close(id);
             } else if (w->overflow) {
@@ -310,6 +317,9 @@ void window_input_lost(int id) {
         return;
     }
     w->overflow = 1;
+    if (w->item_view) {
+        drag_forget_click();
+    }
     if (w->open) {
         append(w, WINDOW_INPUT_LOST);
     }
@@ -444,6 +454,10 @@ int windows_test(void) {
         return 0;
     }
     p.key = WINDOW_CONTROLS | WINDOW_DRAG_SOURCE;
+    if (!registration_reply(p, SCENE_EINVAL)) {
+        return 0;
+    }
+    p.key = WINDOW_CONTROLS | WINDOW_ITEM_VIEW;
     if (!registration_reply(p, SCENE_EINVAL)) {
         return 0;
     }

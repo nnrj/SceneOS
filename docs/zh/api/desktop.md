@@ -202,8 +202,8 @@ Files 接收组合文本，在改名等对话框中按字素簇编辑，保留�
 KEY 的 x 携带修饰键位图，Ctrl+A 的 key 为 1。通过 WINDOW_CLIPBOARD（位 1）
 订阅复制和粘贴。见 [快捷键](../development/user-programs.md)。
 
-- WINDOW_CONTROLS（512）由 REGISTER 选择，与 WINDOW_SELECTABLE 及
-  WINDOW_DRAG_SOURCE 互斥。原 WINDOW_CLICK 仍服务未登记的客户区。
+- WINDOW_CONTROLS（512）由 REGISTER 选择，与 WINDOW_SELECTABLE 互斥。
+  只有同时注册 WINDOW_ITEM_VIEW 时才可以组合 WINDOW_DRAG_SOURCE。其余客户区保留原点击协议。
   WINDOW_CONTROL（34）以 key 区分移动 1、按下 2、松开 3 和取消 4。
   x、y 是客户区逻辑像素，拖出时均为 UINT32_MAX。仅指针下的可见客户区收悬停，
   按下后由原 PID 捕获直到松开或取消。焦点变化、键盘操作、输入缺口与 DPI 切换取消捕获。
@@ -211,6 +211,12 @@ KEY 的 x 携带修饰键位图，Ctrl+A 的 key 为 1。通过 WINDOW_CLIPBOARD
 - `user/include/buttons.h` 让应用用相同矩形绘制和命中。控件索引从零开始，
   命中测试对禁用项和空白返回 -1。仅在原控件上松开才返回动作，Tab 与 Shift+Tab
   在组内循环。设置单选组的 Tab 停在行上，左右键跳过不可用选项。
+- WINDOW_ITEM_VIEW（1024）要求同时登记 WINDOW_DRAG_SOURCE 与 WINDOW_CONTROLS。
+  `window_commit_items` 以 WINDOW_COMMIT 的 x、y、width、height 同步发布逻辑像素矩形。
+  越界、空矩形或普通提交均清除项目区域。矩形内左键按下发 WINDOW_CLICK，
+  width 为 1 或 2。第一次释放后 500 毫秒内，同一进程、每轴相差不超过 4 像素才算双击。
+  客户端还要核实同一行。双击不再发起拖放，矩形外走按钮捕获。
+  Ctrl+Shift+N 发送 WINDOW_KEY 的 WINDOW_NEW_FOLDER（14），Alt 方向键和回车保留 x 中的修饰键。
 - WINDOW_ZOOMABLE（256）在 REGISTER 时声明。WINDOW_ZOOM（33）的 key 为
   0 复位、1 放大、2 缩小。Ctrl 加等号、减号、0（含小键盘对应键）发给焦点窗口，
   Ctrl 加滚轮发给指针下的客户区。Alt 和 AltGr 组合不触发。未登记的窗口保留原事件。
@@ -224,7 +230,8 @@ KEY 的 x 携带修饰键位图，Ctrl+A 的 key 为 1。通过 WINDOW_CLIPBOARD
   拖动绑定原窗口 PID，连续移动只保留最后一条。焦点变化或输入中断时取消。
   终端按实际绘制的字素和方向定位，复制保留逻辑顺序，跨行时硬换行变为空格。
 - 桌面按用户操作向焦点窗口发 WINDOW_COPY（13），key 为非零令牌。显式复制清除旧值。
-  对可选区窗口，Ctrl+C 发 x=1 的条件复制。无选区时用相同 key 回复 WINDOW_COPY_SKIP（30）
+  对可选区窗口或同时登记 WINDOW_ITEM_VIEW 和 WINDOW_PASTE_FILE 的窗口，
+  Ctrl+C 发 x=1 的条件复制。终端无选区或 Files 清空名称框时用相同 key 回复 WINDOW_COPY_SKIP（30）
   即可保留既有剪贴板。该回复只在首个数据片到来之前有效。其他复制的 x 为零。
   客户端用 `clipboard_reply` 回送 WINDOW_CLIPBOARD_DATA（14），空内容表示拒绝。
   桌面核对来源 PID、令牌和 2 秒截止时间。应用不能主动读取剪贴板。

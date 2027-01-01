@@ -13,6 +13,15 @@ static struct {
 } pending;
 static uint32_t serial;
 
+/* A completed click can start a pair. A real drag, interrupted press or
+ * input in a different surface must never count towards the next pair. */
+static uint64_t clicked_pid, clicked_at;
+static int clicked_x, clicked_y;
+
+void drag_forget_click(void) {
+    clicked_pid = 0;
+}
+
 static int receiver(int x, int y) {
     for (int i = window_count - 1; i >= 0; --i) {
         const int id = stacking[i];
@@ -26,6 +35,7 @@ static int receiver(int x, int y) {
 }
 
 void drag_cancel(void) {
+    drag_forget_click();
     if (pending.source) {
         if (pending.token) {
             redraw = 1;
@@ -34,7 +44,28 @@ void drag_cancel(void) {
     }
 }
 
-void drag_arm(int id, int x, int y) {
+static void drag_arm(int id, int x, int y);
+
+void drag_click(int id, int x, int y) {
+    struct window_packet *p = enqueue(id, WINDOW_CLICK, 0, x, y);
+    if (!p) {
+        drag_cancel();
+        return;
+    }
+    if (windows[id].item_view) {
+        if (windows[id].pid == clicked_pid && now_ns() - clicked_at <= UINT64_C(500000000) &&
+                x >= clicked_x - 4 && x <= clicked_x + 4 &&
+                y >= clicked_y - 4 && y <= clicked_y + 4) {
+            p->width = WINDOW_DOUBLE_CLICK;
+            drag_cancel();
+            return;
+        }
+        p->width = 1;
+    }
+    drag_arm(id, x, y);
+}
+
+static void drag_arm(int id, int x, int y) {
     drag_cancel();
     if (windows[id].drag_source && !windows[id].overflow) {
         pending.source = windows[id].pid;
@@ -142,7 +173,13 @@ int drag_pointer(int x, int y, const struct scene_event *event) {
         if (window_hit(w, x, y, &dx, &dy) && dx > pending.start_x - 5 && dx < pending.start_x + 5 &&
                 dy > TITLE + pending.start_y - 5 && dy < TITLE + pending.start_y + 5) {
             if (!(event->buttons & SCENE_BUTTON_LEFT)) {
+                clicked_x = pending.start_x;
+                clicked_y = pending.start_y;
                 drag_cancel();
+                if (w->item_view && (event->changed & SCENE_BUTTON_LEFT)) {
+                    clicked_pid = w->pid;
+                    clicked_at = now_ns();
+                }
             }
             return 1;
         }
@@ -184,6 +221,27 @@ int drag_test(void) {
         .client = {.width = 240, .height = 64}};
     activate(1);
     activate(0);
+    a->item_view = 1;
+    drag_click(0, 10, 10);
+    drag_pointer(10, TITLE + 10, &release);
+    drag_click(0, 14, 14);
+    if (pending.source || a->count != 2 || a->events[0].width != 1 ||
+            a->events[1].width != WINDOW_DOUBLE_CLICK) {
+        return 0;
+    }
+    drag_click(0, 10, 10);
+    drag_pointer(10, TITLE + 10, &release);
+    drag_click(0, 15, 10);
+    if (!pending.source || a->count != 4 || a->events[3].width != 1) {
+        return 0;
+    }
+    drag_pointer(15, TITLE + 10, &release);
+    clicked_at -= UINT64_C(500000001);
+    drag_click(0, 15, 10);
+    if (!pending.source || a->count != 5 || a->events[4].width != 1) {
+        return 0;
+    }
+    a->item_view = a->count = 0;
     drag_arm(0, 10, 10);
     drag_pointer(13, TITLE + 13, &held);
     if (pending.token || a->count) {

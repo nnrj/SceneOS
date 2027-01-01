@@ -200,7 +200,12 @@ and may benefit from acceleration.
     menus work in the edit and scrollback. Verify with `--clipboard` and `--bidi`.
   - Counter, Calculator and Settings use shared button drawing, hit testing,
     capture, release cancellation and keyboard navigation. Verify with
-    `--windows` and `--settings`. Files, text fields and lists remain open.
+    `--windows` and `--settings`. Files uses the same buttons in its
+    sidebar, toolbar and dialogs.
+  - `--file-manager` exercises double-clicks, Alt navigation, mouse side buttons,
+    focus, release cancellation and stale history. Ctrl+C copies paths from
+    the list. Paste into a folder still requires review. Check `--clipboard`
+    and `--drag-drop` too. Text fields, lists and context menus need more work.
 - P2 appearance and applications. Unify icons, hierarchy, light and dark colours,
   spacing and motion. Reopen files saved in the text editor, observe live
   processes and resource changes in the system monitor, and open, zoom and
