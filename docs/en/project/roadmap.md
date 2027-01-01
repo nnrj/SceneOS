@@ -205,7 +205,9 @@ and may benefit from acceleration.
   - `--file-manager` exercises double-clicks, Alt navigation, mouse side buttons,
     focus, release cancellation and stale history. Ctrl+C copies paths from
     the list. Paste into a folder still requires review. Check `--clipboard`
-    and `--drag-drop` too. Text fields, lists and context menus need more work.
+    and `--drag-drop` too. Address and name fields share grapheme selection, mouse positioning
+    and clipboard handling. Ctrl+L and Alt+D focus the path. F2 preserves file
+    extensions. Lists and context menus need more work.
 - P2 appearance and applications. Unify icons, hierarchy, light and dark colours,
   spacing and motion. Reopen files saved in the text editor, observe live
   processes and resource changes in the system monitor, and open, zoom and

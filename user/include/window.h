@@ -50,6 +50,7 @@ _Static_assert(sizeof(struct window_packet) == 124U, "Window wire size changed")
 #define WINDOW_ZOOMABLE 256U
 #define WINDOW_CONTROLS 512U
 #define WINDOW_ITEM_VIEW 1024U
+#define WINDOW_LOCATION 12U
 #define WINDOW_NEW_FOLDER 14U
 #define WINDOW_DOUBLE_CLICK 2U
 #define WINDOW_CONTROL_MOVE 1U

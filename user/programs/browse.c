@@ -61,6 +61,7 @@ static int read_page(struct browser *b) {
 
 static void refresh(struct browser *b, size_t first, unsigned selected, int error, const char *text) {
     b->mode = BROWSE;
+    b->address = 0;
     b->first = first;
     int result = read_page(b);
     if (!result && !b->count && b->first) {
@@ -107,14 +108,14 @@ static void revisit(struct browser *b, int forward) {
     }
 }
 
-static void change_dir(struct browser *b, const char *path, int from_list) {
-    const int result = from_list ? fs_guarded(b->revision, SCENE_SYS_CHDIR, path, 0) : chdir(path);
+static void navigate(struct browser *b, const char *path, int64_t revision, unsigned index) {
+    const int result = revision < 0 ? chdir(path) : fs_guarded(revision, SCENE_SYS_CHDIR, path, 0);
     if (result) {
         report(b, result, 0);
         return;
     }
     remember(b);
-    refresh(b, 0, 0, 0, 0);
+    refresh(b, index / ROWS * ROWS, index % ROWS, 0, 0);
     if (strcmp(b->path, b->history[b->current].path)) {
         if (b->current + 1U == LOCATIONS) {
             memmove(b->history, b->history + 1, (LOCATIONS - 1U) * sizeof(b->history[0]));
@@ -123,6 +124,10 @@ static void change_dir(struct browser *b, const char *path, int from_list) {
         }
         b->visits = b->current + 1U;
     }
+}
+
+static void change_dir(struct browser *b, const char *path, int from_list) {
+    navigate(b, path, from_list ? b->revision : -1, 0);
 }
 
 static void preview(struct browser *b, const struct entry *entry) {
@@ -140,6 +145,49 @@ static void preview(struct browser *b, const struct entry *entry) {
     b->binary = binary_data(b);
     b->offset = 0;
     b->mode = PREVIEW;
+}
+
+/* Typed paths use the same VFS and preview limits as a double-click.
+ * Resolve the index, switch directory and open under the same revision. */
+static void visit_address(struct browser *b) {
+    if (b->edit.invalid) {
+        return;
+    }
+    const char *path = b->edit.bytes;
+    const int64_t revision = fs_revision();
+    struct scene_stat info;
+    const int result = !*path ? -SCENE_EINVAL : revision < 0 ? (int)revision : stat(path, &info);
+    if (result) {
+        report(b, result, 0);
+        return;
+    }
+    if (info.type == SCENE_FILE_DIRECTORY) {
+        navigate(b, path, revision, 0);
+        return;
+    }
+    const int index = dir_index(path, revision);
+    if (index < 0) {
+        report(b, index, 0);
+        return;
+    }
+    char parent[SCENE_PATH_CAP];
+    size_t split = strlen(path);
+    while (split && path[split - 1U] != '/') {
+        --split;
+    }
+    if (split) {
+        memcpy(parent, path, split);
+        parent[split] = 0;
+    }
+    navigate(b, split ? parent : ".", revision, (unsigned)index);
+    if (!b->address && !b->error) {
+        if (b->revision != revision || b->first + b->selected != (unsigned)index ||
+                b->selected >= b->count) {
+            report(b, -SCENE_EAGAIN, 0);
+        } else {
+            preview(b, &b->rows[b->selected]);
+        }
+    }
 }
 
 static void page(struct browser *b, int forward) {
@@ -316,7 +364,16 @@ static void act(struct browser *b, enum action action) {
     if (action == BROWSE) {
         return;
     }
+    if (action == ADDRESS && b->mode == BROWSE) {
+        select_name(&b->edit, b->path, 0);
+        b->address = 1;
+        b->buttons = (struct buttons){0};
+        report(b, 0, 0);
+        return;
+    }
     if (action == CANCEL) {
+        b->address = 0;
+        b->edit.tracking = 0;
         b->mode = BROWSE;
         report(b, 0, 0);
         return;
@@ -384,8 +441,7 @@ static void act(struct browser *b, enum action action) {
         b->offset = 0;
         b->binary = 0;
     } else if (action == RENAME) {
-        b->edit.cursor = strlen(entry->name);
-        memcpy(b->edit.bytes, entry->name, b->edit.cursor + 1U);
+        select_name(&b->edit, entry->name, entry->info.type != SCENE_FILE_DIRECTORY);
     }
 }
 
@@ -423,12 +479,20 @@ static void offer(struct browser *b, const struct window_packet *event) {
         drag_reply(event, 0, -1);
         return;
     }
-    if (b->mode >= NEW_FOLDER && b->mode <= MOVE) {
-        if (event->x) {
+    if (!drag && editing(b)) {
+        const size_t first = edit_first(&b->edit), past = edit_past(&b->edit);
+        if (event->x && (b->edit.invalid || first == past)) {
             struct window_packet skip = {.operation = WINDOW_COPY_SKIP, .key = event->key};
             window_send(&skip);
-            b->edit = (struct editor){0};
-            report(b, 0, 0);
+            if (!b->address || b->edit.invalid) {
+                b->edit = (struct editor){0};
+                report(b, 0, 0);
+            }
+        } else if (first != past && !b->edit.invalid) {
+            char selection[SCENE_PATH_CAP];
+            memcpy(selection, b->edit.bytes + first, past - first);
+            selection[past - first] = 0;
+            clipboard_reply(event, selection);
         } else {
             clipboard_reply(event, b->edit.invalid ? 0 : b->edit.bytes);
         }
@@ -514,12 +578,54 @@ static int prepare(struct browser *b, const struct file_drop *drop) {
     return 0;
 }
 
+static void editor_status(struct browser *b) {
+    b->notice = b->edit.invalid ? "Input rejected. Clear with Ctrl+C." : 0;
+    b->error = b->edit.invalid;
+}
+
+static int track_editor(struct browser *b, const struct window_packet *p, int *redraw) {
+    if (!editing(b)) {
+        return 0;
+    }
+    struct editor *e = &b->edit;
+    if (p->key == WINDOW_CONTROL_DOWN) {
+        if (!button_contains(editor_rect(b->address), p->x, p->y)) {
+            if (b->address) {
+                act(b, CANCEL);
+            }
+            return 0;
+        }
+        e->tracking = 1;
+        b->buttons = (struct buttons){0};
+    }
+    if (!e->tracking) {
+        return 0;
+    }
+    *redraw = 0;
+    const unsigned origin = b->address ? ADDRESS_X : FIELD_X;
+    if (p->key != WINDOW_CONTROL_CANCEL && p->x != UINT32_MAX) {
+        const size_t cursor = run_hit_gap(&e->hits, p->x < origin ? 0 : p->x - origin, 12U);
+        *redraw = cursor != e->cursor || p->key == WINDOW_CONTROL_DOWN;
+        e->cursor = cursor;
+        if (p->key == WINDOW_CONTROL_DOWN) {
+            e->anchor = cursor;
+        }
+    }
+    if (p->key == WINDOW_CONTROL_UP || p->key == WINDOW_CONTROL_CANCEL) {
+        e->tracking = 0;
+    }
+    return 1;
+}
+
 static void handle(struct browser *b, const struct window_packet *event) {
     if (event->operation == WINDOW_INPUT_LOST) {
         act(b, CANCEL);
         return;
     }
     if (event->operation == WINDOW_POINTER) {
+        if (b->address) {
+            return;
+        }
         const unsigned pressed = event->pointer.buttons & event->pointer.changed;
         b->buttons.focus = 0;
         if (b->mode == BROWSE && (pressed & (SCENE_BUTTON_SIDE | SCENE_BUTTON_EXTRA))) {
@@ -530,6 +636,7 @@ static void handle(struct browser *b, const struct window_packet *event) {
         return;
     }
     if (event->operation == WINDOW_CLICK) {
+        b->address = 0;
         b->buttons = (struct buttons){0};
         const unsigned index = (event->y - LIST_Y) / ROW_H;
         if (b->mode == BROWSE && event->x >= 118U && event->x < 606U &&
@@ -545,7 +652,14 @@ static void handle(struct browser *b, const struct window_packet *event) {
     }
     const int key_event = event->operation == WINDOW_KEY;
     const uint32_t key = key_event ? event->key : 0;
+    if (key == WINDOW_LOCATION) {
+        act(b, ADDRESS);
+        return;
+    }
     if (key == '\t') {
+        if (b->address) {
+            act(b, CANCEL);
+        }
         focus_next(b, (event->x & SCENE_KEY_MODIFIER_SHIFT) != 0);
         return;
     }
@@ -560,6 +674,10 @@ static void handle(struct browser *b, const struct window_packet *event) {
             (key == SCENE_SPECIAL_LEFT || key == SCENE_SPECIAL_RIGHT ||
              key == SCENE_SPECIAL_UP || key == '\n')) {
         if (b->mode == BROWSE) {
+            if (b->address && key == '\n') {
+                return;
+            }
+            b->address = 0;
             act(b, key == SCENE_SPECIAL_LEFT ? GO_BACK : key == SCENE_SPECIAL_RIGHT ? GO_FORWARD :
                 key == SCENE_SPECIAL_UP ? PARENT : DETAILS);
         } else if (key == SCENE_SPECIAL_LEFT && (b->mode == DETAILS || b->mode == PREVIEW)) {
@@ -567,6 +685,7 @@ static void handle(struct browser *b, const struct window_packet *event) {
         }
     } else if (key == WINDOW_NEW_FOLDER) {
         if (b->mode == BROWSE) {
+            b->address = 0;
             act(b, NEW_FOLDER);
         }
     } else if (focused && (key == ' ' || key == '\n')) {
@@ -579,17 +698,20 @@ static void handle(struct browser *b, const struct window_packet *event) {
         if (key == 'y' || key == 'Y') {
             act(b, CONFIRM);
         }
-    } else if (b->mode >= NEW_FOLDER && b->mode <= MOVE) {
+    } else if (editing(b)) {
         if (key == '\n') {
-            act(b, CONFIRM);
+            if (b->address) {
+                visit_address(b);
+            } else {
+                act(b, CONFIRM);
+            }
         } else if (key_event || event->operation == WINDOW_INSERT || event->operation == WINDOW_PASTE) {
             if (event->operation == WINDOW_PASTE) {
                 paste_name(&b->edit, incoming.text, incoming.total);
             } else {
                 edit_name(&b->edit, event);
             }
-            b->notice = b->edit.invalid ? "Input rejected. Clear with Ctrl+C." : 0;
-            b->error = b->edit.invalid;
+            editor_status(b);
         }
     } else if (key == SCENE_SPECIAL_UP || key == SCENE_SPECIAL_DOWN) {
         step(b, key == SCENE_SPECIAL_DOWN);
@@ -650,8 +772,10 @@ int main(void) {
         const enum action before = state.mode;
         if (event.operation == WINDOW_CONTROL) {
             int redraw;
-            const enum action action = button_event(&state, &event, &redraw);
-            if (!redraw) {
+            const int address = state.address;
+            const enum action action = track_editor(&state, &event, &redraw) ? BROWSE :
+                button_event(&state, &event, &redraw);
+            if (!redraw && state.address == address) {
                 continue;
             }
             if (event.key == WINDOW_CONTROL_UP) {
@@ -664,12 +788,15 @@ int main(void) {
             if (drop_receive(&dropped, &event) != 1) {
                 continue;
             }
-            if (state.mode == BROWSE) {
-                report(&state, prepare(&state, &dropped), 0);
-            } else if (state.mode >= NEW_FOLDER && state.mode <= MOVE) {
+            if (state.address && dropped.x != UINT32_MAX &&
+                    !button_contains(editor_rect(1), dropped.x, dropped.y)) {
+                act(&state, CANCEL);
+            }
+            if (editing(&state)) {
                 paste_name(&state.edit, dropped.path.text, dropped.path.total);
-                state.notice = state.edit.invalid ? "Input rejected. Clear with Ctrl+C." : 0;
-                state.error = state.edit.invalid;
+                editor_status(&state);
+            } else if (state.mode == BROWSE) {
+                report(&state, prepare(&state, &dropped), 0);
             }
         } else {
             if (event.operation == WINDOW_PASTE && transfer_append(&incoming, &event) != 1) {

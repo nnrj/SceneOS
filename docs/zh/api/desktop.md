@@ -216,7 +216,8 @@ KEY 的 x 携带修饰键位图，Ctrl+A 的 key 为 1。通过 WINDOW_CLIPBOARD
   越界、空矩形或普通提交均清除项目区域。矩形内左键按下发 WINDOW_CLICK，
   width 为 1 或 2。第一次释放后 500 毫秒内，同一进程、每轴相差不超过 4 像素才算双击。
   客户端还要核实同一行。双击不再发起拖放，矩形外走按钮捕获。
-  Ctrl+Shift+N 发送 WINDOW_KEY 的 WINDOW_NEW_FOLDER（14），Alt 方向键和回车保留 x 中的修饰键。
+  Ctrl+L 或 Alt+D 发送 WINDOW_KEY 的 WINDOW_LOCATION（12），Ctrl+Shift+N 发送
+  WINDOW_NEW_FOLDER（14）。Alt 方向键和回车保留 x 中的修饰键。
 - WINDOW_ZOOMABLE（256）在 REGISTER 时声明。WINDOW_ZOOM（33）的 key 为
   0 复位、1 放大、2 缩小。Ctrl 加等号、减号、0（含小键盘对应键）发给焦点窗口，
   Ctrl 加滚轮发给指针下的客户区。Alt 和 AltGr 组合不触发。未登记的窗口保留原事件。
@@ -267,6 +268,10 @@ WINDOW_INSERT（9）。text 为带终止零的 UTF-8，连同终止符至多 96 
 拼音最多提交 84 个有效字节。码位面板提交一个标量。终端校验完整消息后替换选区，
 拒绝截断、U+FFFD、控制符与越界。光标、换行与重绘共享 `shape_cluster`。
 AR 的 Lam-Alef 组合键通过一条 WINDOW_INSERT 提交两个普通字母。
+布局完成后，`run_map_item` 按视觉列和文字方向将每个半格映射到输入边界。
+`run_hit_gap` 使用相同的逻辑像素字宽。文件管理器传入 UTF-8 字节偏移，终端使用
+标量或字素索引。设置 `text_run.selection_ink` 可为选区指定独立文字色，零沿用原色。
+
 `run_add` 在文件管理器中每行最多收集 48 个字素簇，终端上限为 192。`run_flush` 在分包之前按显示列排版，
 将一个逻辑选区映射成一段或多段高亮，`run_caret` 返回逻辑间隙对应的列。
 TEXT 仍接收完整字素簇。WINDOW_GLYPH（26）绘制定宽阿拉伯字形，

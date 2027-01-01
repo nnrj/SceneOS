@@ -13,7 +13,8 @@ preview with the arrow keys and Enter. Click an active task to minimize it. Type
 taskbar to launch a fresh session. Click **Start** or press **Win**, **Ctrl+Esc** or **F1** for
 Files, Calculator, Settings or another instance. In **Files**, double-click or press
 Enter to open. Use Alt+Left and Alt+Right for history, Alt+Up for the parent,
-Ctrl+Shift+N for a new folder and Alt+Enter for details. Ctrl+C copies a path.
+Ctrl+Shift+N for a new folder and Alt+Enter for details. Press Ctrl+L or Alt+D
+to type a path. F2 selects the name without its extension. Ctrl+C copies a path from the list.
 Paste with Ctrl+V in Terminal or review a transfer in another folder. Drag a file onto a folder to copy or move it. See [file controls](docs/en/development/user-programs.md#file-manager).
 Tab and Shift+Tab move between controls. Try Space to activate a focused
 button. In Files, Counter, Calculator or Settings release on the same button to

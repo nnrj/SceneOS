@@ -137,6 +137,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
     elif file_manager:
         (directory / "desktop-files.png").unlink(missing_ok=True)
         (directory / "desktop-navigation.png").unlink(missing_ok=True)
+        (directory / "desktop-address.png").unlink(missing_ok=True)
     elif windows:
         (directory / "desktop-windows.png").unlink(missing_ok=True)
         (directory / "desktop-alt-tab.png").unlink(missing_ok=True)
@@ -783,7 +784,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         expect("Files displays Arabic name", lambda f: shape(f, 367, 290, salam, ink, selected))
         keys("ret")
         expect("Arabic preview", lambda f: shape(f, 224, 273, salam, ink, paper))
-        keys("esc f2 left left")
+        keys("esc f2 end left left")
         expect("Files cursor inside ligature", lambda f:
                shape(f, 260, 385, salam, ink, 0xFFFFFF) and pixel(f, 284, 403) == 0x007D76)
         keys("ctrl-c f8 f8 f8 f f f")
@@ -843,7 +844,10 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         expect("Files opened phrase path", lambda f: han_at(f, 367, 290, "操作系统", ink, selected))
         keys("ret")
         expect("phrase payload in Files", lambda f: han_at(f, 224, 273, "你好世界", ink, 0xF8FAFB))
-        keys("esc f2 ctrl-c f9 b e i j i n g")
+        keys("esc f2")
+        expect("F2 highlights the original phrase", lambda f:
+               han_at(f, 260, 385, "操作系统", 0xFFFFFF, 0x275573))
+        keys("ctrl-c f9 b e i j i n g")
         expect("alternates in rename editor", lambda f: word(f, "北京") and word(f, "背景", 1))
         move(511, 624)
         click()
@@ -928,7 +932,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         keys("ret")
         expect("supplementary name committed", lambda f:
                match(f, 367, 290, planes, ink, 0xD8F2EB))
-        keys("f2 e")
+        keys("f2 end e")
         start(0x301)
         keys("ret")
         expect("Files composes for display", lambda f:
@@ -1175,12 +1179,12 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         keys("f1 down down down ret")
         expect("second Files ready", lambda f: text_at(f, 399, 322, "1 2", 2, ink, selected))
         keys("end ret")
-        expect("empty B folder", lambda f: text_at(f, 376, 236, "/data/B", 2, ink, 0xEAF0F3))
+        expect("empty B folder", lambda f: text_at(f, 376, 236, "/data/B", 2, ink, 0xFFFFFF))
         move(455, 200)
         send("mouse_button 1")
         move(623, 200)
         send("mouse_button 0")
-        expect("two Files lists visible", lambda f: text_at(f, 544, 236, "/data/B", 2, ink, 0xEAF0F3))
+        expect("two Files lists visible", lambda f: text_at(f, 544, 236, "/data/B", 2, ink, 0xFFFFFF))
         drag(357, 333, 921, 408)
         expect("cross-process destination review", lambda f: path(f, 496, 305, "/data/3")
                and path(f, 496, 328, "/data/B/3"))
@@ -1421,16 +1425,75 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
 
         expect("readable size and hint", lambda f:
                small(f, 768, 291, "3 B", 0x496374, selected) and
-               small(f, 332, 539, "Alt+Up", 0x496374, paper))
+               small(f, 332, 539, "Ctrl+L", 0x496374, paper))
 
         def address(f, path):
-            return text_at(f, 344, 204, path, 2, ink, 0xEAF0F3)
+            return text_at(f, 344, 204, path, 2, ink, 0xFFFFFF)
 
         def double_click(i):
             move(457, 294 + i * 37)
             click()
             click()
 
+        def field(f, value, highlighted=False, x=356):
+            return text_at(f, x, 203, value, 2, 0xFFFFFF if highlighted else ink,
+                           0x275573 if highlighted else 0xFFFFFF)
+
+        keys("tab")
+        expect("Tab skips disabled history", lambda f: pixel(f, 305, 220) == teal)
+        keys("ctrl-l")
+        expect("Ctrl+L selects the address", lambda f: field(f, "/data", True))
+        keys("ctrl-c slash b i n ret")
+        expect("address opened /bin", lambda f: address(f, "/bin") and row(f, 0, "abi"))
+        keys("alt-d ctrl-v")
+        expect("pasting the copied address waits for Enter", lambda f:
+               field(f, "/data") and row(f, 0, "abi"))
+        keys("ret")
+        expect("address returned to data", lambda f: address(f, "/data") and row(f, 0, "1"))
+        at(246, 24)
+        expect("click selects address", lambda f: field(f, "/data", True))
+        keys("slash n o n e ret")
+        expect("invalid address stays editable", lambda f: field(f, "/none") and row(f, 0, "1"))
+        keys("ctrl-a 1 ret")
+        expect("relative address previews file", lambda f: text_at(f, 224, 273, "10", 2, ink, paper))
+        keys("esc ctrl-l end slash 1 ret")
+        expect("absolute file address", lambda f: text_at(f, 224, 273, "10", 2, ink, paper))
+        keys("esc ctrl-l slash b i n ret ctrl-l slash d a t a slash 1 ret")
+        expect("file address navigates from a different directory", lambda f:
+               text_at(f, 224, 273, "10", 2, ink, paper))
+        keys("esc alt-d")
+        expect("Alt+D selects directory", lambda f: field(f, "/data", True))
+        move(370, 210)
+        send("mouse_button 1")
+        move(418, 210)
+        send("mouse_button 0")
+        move(668, 222)
+        expect("drag selected part of address", lambda f:
+               field(f, "/") and field(f, "data", True, 368))
+        try:
+            send("screendump desktop-address.png -f png")
+        except ValueError as error:
+            print(f"Optional preview unavailable: {error}")
+        keys("ctrl-c b i n")
+        expect("replace selected text only", lambda f: field(f, "/bin"))
+        keys("esc f ctrl-v")
+        expect("pasted logical selection into name", lambda f:
+               text_at(f, 260, 385, "data", 2, ink, 0xFFFFFF))
+        keys("home shift-right shift-right")
+        expect("Shift extends an edit selection", lambda f:
+               text_at(f, 260, 385, "da", 2, 0xFFFFFF, 0x275573) and
+               text_at(f, 284, 385, "ta", 2, ink, 0xFFFFFF))
+        keys("delete")
+        expect("delete replaces just the selection", lambda f:
+               text_at(f, 260, 385, "ta", 2, ink, 0xFFFFFF))
+        keys("esc f x dot t x t ret end f2")
+        expect("F2 keeps extension outside selection", lambda f:
+               text_at(f, 260, 385, "X", 2, 0xFFFFFF, 0x275573) and
+               text_at(f, 272, 385, ".TXT", 2, ink, 0xFFFFFF))
+        keys("d o c ret")
+        expect("renamed file retained extension", lambda f: row(f, 1, "DOC.TXT"))
+        keys("delete y home")
+        expect("temporary text file removed", lambda f: row(f, 0, "1") and pixel(f, 334, 330) == paper)
         move(778, 251)
         expect("hover Delete", lambda f: pixel(f, 746, 240) == 0x318782)
         send("mouse_button 1")
@@ -1441,7 +1504,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         expect("release over Move cancels both", lambda f:
                row(f, 0, "1") and pixel(f, 746, 240) == 0xFFE7DF)
         keys("tab")
-        expect("Tab skips disabled history", lambda f: pixel(f, 305, 220) == teal)
+        expect("Tab starts at Back when available", lambda f: pixel(f, 224, 220) == teal)
         keys("shift-tab shift-tab spc")
         expect("reverse Tab to Info", lambda f: text_at(f, 224, 245, "File", 2, teal, paper))
         keys("esc alt-ret")

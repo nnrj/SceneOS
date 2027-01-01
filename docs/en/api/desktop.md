@@ -290,8 +290,13 @@ WINDOW_CLIPBOARD (bit 1). See [shortcuts](../development/user-programs.md).
   A second press within 500 ms of release on the same PID and within four
   pixels of the first press on each axis skips drag arming. Check the same
   row in the client too. Outside the list use regular button capture.
-  Ctrl+Shift+N sends WINDOW_NEW_FOLDER (14) in WINDOW_KEY. Alt arrows and
-  Enter retain modifier bits in x.
+  Ctrl+L or Alt+D sends WINDOW_LOCATION (12) in WINDOW_KEY. Ctrl+Shift+N
+  sends WINDOW_NEW_FOLDER (14). Alt arrows and Enter retain modifier bits in x.
+- After layout, `run_map_item` maps visual half-cells to logical gaps using
+  the resolved direction. Pass the same logical pixel advance to `run_hit_gap`.
+  Files uses UTF-8 byte offsets and Terminal uses scalar or grapheme indices.
+  Optional `text_run.selection_ink` changes the foreground of selected items.
+  Zero keeps the original text color.
 - Request WINDOW_ZOOMABLE (256) at REGISTER. WINDOW_ZOOM (33) key 0 resets,
   1 zooms in and 2 zooms out. Ctrl with =, minus or 0 (including keypad
   equivalents) targets focus. Ctrl+wheel targets the client under the pointer.

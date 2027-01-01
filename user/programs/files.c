@@ -1,6 +1,7 @@
 #include <scene.h>
 #include <string.h>
 #include <cells.h>
+#include <scene/keys.h>
 #include <copy.h>
 #include "../browser/browser.h"
 
@@ -360,6 +361,29 @@ static int browser_text(void) {
     edit_name(&b.edit, &(struct window_packet){.operation = WINDOW_KEY, .key = '\b'});
     if (b.edit.cursor || b.edit.invalid || strcmp(b.edit.bytes, "🚀")) {
         return 106;
+    }
+    select_name(&b.edit, "one.文.txt", 1);
+    if (b.edit.anchor || b.edit.cursor != strlen("one.文")) {
+        return 109;
+    }
+    paste_name(&b.edit, "新", 3);
+    if (strcmp(b.edit.bytes, "新.txt") || b.edit.cursor != 3U || b.edit.anchor != 3U) {
+        return 110;
+    }
+    select_name(&b.edit, ".hidden", 1);
+    if (b.edit.cursor != 7U) {
+        return 111;
+    }
+    paste_name(&b.edit, "e\xcc\x81🚀", 7);
+    edit_name(&b.edit, &(struct window_packet){.operation = WINDOW_KEY,
+        .x = SCENE_KEY_MODIFIER_SHIFT, .key = SCENE_SPECIAL_LEFT});
+    if (b.edit.cursor != 3U || b.edit.anchor != 7U) {
+        return 112;
+    }
+    paste_name(&b.edit, "a\xc2", 2);
+    if (!b.edit.invalid || strcmp(b.edit.bytes, "e\xcc\x81🚀") || b.edit.cursor != 3U ||
+            b.edit.anchor != 7U) {
+        return 113;
     }
     b.binary = 0;
     memset(b.preview, 'x', 48U * 10U);

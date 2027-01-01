@@ -21,11 +21,20 @@ struct run_item {
 
 struct text_run {
     unsigned x, y, font_height;
-    uint32_t color;
+    uint32_t color, selection_ink;
     enum paragraph_direction direction;
     unsigned count;
     struct run_item items[RUN_CAP];
 };
+
+/* Each visual half-cell maps to a logical gap and its containing item.
+ * The caller supplies grapheme boundaries in its own offset units. */
+struct hit_row {
+    unsigned used;
+    uint16_t gap[RUN_CAP * 2U + 1U], offset[RUN_CAP * 2U];
+};
+void run_map_item(struct hit_row *hits, const struct run_item *item, unsigned before, unsigned after);
+unsigned run_hit_gap(const struct hit_row *hits, unsigned x, unsigned advance);
 
 void run_add(struct text_run *run, const uint32_t *text, size_t length, unsigned cells);
 void run_flush(struct text_run *run);

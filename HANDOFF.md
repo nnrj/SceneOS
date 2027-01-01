@@ -2161,10 +2161,22 @@ python tools/scenectl.py smoke --mouse --timeout 10
   `desktop-navigation.png`。另通过 `--drag-drop`、`--clipboard`（PS/2、USB）、
   `--bidi`、`--programs --virgl`。普通文件管理回归增加操作，限时调至 120 秒。
 
+## M5.5 地址栏与名称选区
+
+- Files 的路径框支持单击、Ctrl+L、Alt+D 选中路径，回车访问绝对或相对目录、预览文件，
+  不执行程序。定位文件用同一卷版本查索引、切父目录并打开，失败保留错误提示。
+- 地址栏、改名和新建等输入框按字素拖选，支持 Ctrl+A、Shift+方向键或 Home/End、复制、
+  粘贴替换、删除选区。F2 预选文件主名，原测试需要在末尾输入时显式按 End。
+  终端与 Files 共用视觉半格到逻辑位置映射。拖动超过可见文本的连续自动滚动仍待完善。
+- Dev `--file-manager` 实测跨目录输入、拖选、选区复制、保留 .TXT 后缀，核对了
+  `desktop-address.png`。另通过 `--files --virtio-disk`、`--clipboard`、`--drag-drop`、
+  `--display-mode --resolution 1366x768 --usb`，Release USB 的 `--phrases`、
+  `--codepoints`、`--bidi` 和 AHCI 文件管理路径。未扩展自举。
+
 ## 建议下一步
 
 按 M5.5 顺序从 P0 接续。以 `smoke --desktop` 的普通键鼠桌面和拼音截图为基线。
-接续地址栏、名称框的选择与剪贴板和右键操作。早期记录
+接续文件列表、空白处和编辑框的右键命令，保留版本校验与显式确认。早期记录
 中的“继续机内构建”属于已暂停的旧计划。
 
 每个阶段都应同步：实现、自动化 QEMU 验收、CI、中英文项目/开发/API 文档。

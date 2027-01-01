@@ -1,5 +1,5 @@
 #include "browser.h"
-#include <text_run.h>
+#include <scene/keys.h>
 #include <scene/utf8.h>
 
 /* All slices begin at scalar boundaries. Reject incomplete input rather
@@ -55,9 +55,36 @@ static size_t boundary(const char *text, size_t end, size_t pos, int previous) {
     return previous ? last : end;
 }
 
+/* Windows-style F2 highlights the stem of a file. Preserve the leading
+ * dot in hidden names and never split a combining sequence at the suffix. */
+void select_name(struct editor *edit, const char *name, int stem) {
+    *edit = (struct editor){0};
+    const size_t end = strlen(name);
+    memcpy(edit->bytes, name, end + 1U);
+    edit->cursor = end;
+    if (stem && end) {
+        for (size_t i = end - 1U; i; --i) {
+            if (name[i] == '.' && i + 1U < end && boundary(name, end, i, 0) == i) {
+                edit->cursor = i;
+                break;
+            }
+        }
+    }
+}
+
+static void replace(struct editor *edit, size_t first, size_t past, const char *add, size_t bytes) {
+    const size_t end = strlen(edit->bytes);
+    memmove(edit->bytes + first + bytes, edit->bytes + past, end - past + 1U);
+    if (bytes) {
+        memcpy(edit->bytes + first, add, bytes);
+    }
+    edit->anchor = edit->cursor = boundary(edit->bytes, end - (past - first) + bytes, first + bytes, 0);
+}
+
 void paste_name(struct editor *edit, const char *add, size_t bytes) {
     const size_t end = strlen(edit->bytes);
-    if (!bytes || bytes >= sizeof(edit->bytes) - end) {
+    const size_t first = edit_first(edit), past = edit_past(edit);
+    if (!bytes || bytes >= sizeof(edit->bytes) - (end - (past - first))) {
         edit->invalid = 1;
         return;
     }
@@ -69,10 +96,7 @@ void paste_name(struct editor *edit, const char *add, size_t bytes) {
             return;
         }
     }
-    char *at = edit->bytes + edit->cursor;
-    memmove(at + bytes, at, end - edit->cursor + 1);
-    memcpy(at, add, bytes);
-    edit->cursor = boundary(edit->bytes, end + bytes, edit->cursor + bytes, 0);
+    replace(edit, first, past, add, bytes);
 }
 
 void edit_name(struct editor *edit, const struct window_packet *event) {
@@ -95,26 +119,35 @@ void edit_name(struct editor *edit, const struct window_packet *event) {
     } else if (key == 3) {
         *edit = (struct editor){0};
         return;
-    } else if (key == SCENE_SPECIAL_HOME || key == SCENE_SPECIAL_END) {
-        edit->cursor = key == SCENE_SPECIAL_HOME ? 0 : end;
+    } else if (key == 1) {
+        edit->anchor = 0;
+        edit->cursor = end;
         return;
-    } else if (key == SCENE_SPECIAL_LEFT || key == '\b') {
-        edit->cursor = boundary(text, end, pos, 1);
-        if (key == '\b') {
-            memmove(text + edit->cursor, text + pos, end - pos + 1);
-            edit->cursor = boundary(text, strlen(text), edit->cursor, 0);
+    } else if (key == SCENE_SPECIAL_HOME || key == SCENE_SPECIAL_END ||
+            key == SCENE_SPECIAL_LEFT || key == SCENE_SPECIAL_RIGHT) {
+        const int extend = event->x & SCENE_KEY_MODIFIER_SHIFT;
+        if (key == SCENE_SPECIAL_HOME || key == SCENE_SPECIAL_END) {
+            edit->cursor = key == SCENE_SPECIAL_HOME ? 0 : end;
+        } else if (!extend && edit->anchor != pos) {
+            edit->cursor = key == SCENE_SPECIAL_LEFT ? edit_first(edit) : edit_past(edit);
+        } else {
+            edit->cursor = key == SCENE_SPECIAL_LEFT ? boundary(text, end, pos, 1) :
+                boundary(text, end, pos + 1U, 0);
+        }
+        if (!extend) {
+            edit->anchor = edit->cursor;
         }
         return;
-    } else if (key == SCENE_SPECIAL_RIGHT || key == SCENE_SPECIAL_DELETE) {
-        if (pos < end) {
-            const size_t next = boundary(text, end, pos + 1, 0);
-            if (key == SCENE_SPECIAL_DELETE) {
-                memmove(text + pos, text + next, end - next + 1);
-                edit->cursor = boundary(text, strlen(text), pos, 0);
+    } else if (key == '\b' || key == SCENE_SPECIAL_DELETE) {
+        size_t first = edit_first(edit), past = edit_past(edit);
+        if (first == past) {
+            if (key == '\b') {
+                first = boundary(text, end, pos, 1);
             } else {
-                edit->cursor = next;
+                past = boundary(text, end, pos + 1U, 0);
             }
         }
+        replace(edit, first, past, 0, 0);
         return;
     } else {
         if (key < 32 || (key >= 127 && key < 160) || key > 0x10ffffU) {
@@ -128,8 +161,10 @@ void edit_name(struct editor *edit, const struct window_packet *event) {
 
 /* Pack whole clusters, even when a row crosses several TEXT messages. */
 static size_t line(unsigned x, unsigned y, const char *s, size_t n, unsigned width,
-        uint32_t color, int draw, size_t pos, unsigned *caret) {
-    struct text_run run = {.x = x, .y = y, .color = color};
+        uint32_t color, int draw, struct editor *edit, unsigned *caret) {
+    struct text_run run = {.x = x, .y = y, .color = color, .selection_ink = 0xffffffffU};
+    const size_t offset = edit ? (size_t)(s - edit->bytes) : 0;
+    unsigned offsets[RUN_CAP + 1U];
     unsigned gap = 0;
     size_t i = 0;
     unsigned used = 0;
@@ -143,14 +178,25 @@ static size_t line(unsigned x, unsigned y, const char *s, size_t n, unsigned wid
         }
         if (draw) {
             run_add(&run, values, length, cells);
-            gap += i < pos;
+            if (edit) {
+                offsets[run.count - 1U] = (unsigned)(offset + i);
+                run.items[run.count - 1U].selected = offset + i >= edit_first(edit) &&
+                    offset + i < edit_past(edit);
+                gap += offset + i < edit->cursor;
+            }
         }
         used += cells;
         i = next;
     }
     if (draw) {
         run_flush(&run);
-        if (caret) {
+        if (edit) {
+            edit->hits.used = 0;
+            edit->hits.gap[0] = (uint16_t)offset;
+            offsets[run.count] = (unsigned)(offset + i);
+            for (unsigned j = 0; j < run.count; ++j) {
+                run_map_item(&edit->hits, &run.items[j], offsets[j], offsets[j + 1U]);
+            }
             *caret = run_caret(&run, gap);
         }
     }
@@ -195,18 +241,20 @@ void show_tail(unsigned x, unsigned y, const char *text, unsigned cells, uint32_
     (void)line(x, y, text + start, n - start, cells, color, 1, 0, 0);
 }
 
-void show_editor(const struct editor *edit) {
+void show_editor(struct editor *edit, int address) {
     unsigned used;
-    const size_t start = left_edge(edit->bytes, edit->cursor, EDIT_CELLS - 1U, &used);
+    const unsigned cells = address ? ADDRESS_CELLS : EDIT_CELLS;
+    const unsigned x = address ? ADDRESS_X : FIELD_X, y = address ? 16U : 198U;
+    const size_t start = left_edge(edit->bytes, edit->cursor, cells - 1U, &used);
     const size_t total = strlen(edit->bytes) - start;
-    const size_t shown = line(58, 198, edit->bytes + start, total, EDIT_CELLS,
-        style(0xff142e40, 0xfff2f9ff), 1, edit->cursor - start, &used);
-    window_fill(58U + used * 12U, 216, 10, 2, style(0xff007d76, 0xff7fe5c4));
+    const size_t shown = line(x, y, edit->bytes + start, total, cells,
+        style(0xff142e40, 0xfff2f9ff), 1, edit, &used);
+    window_fill(x + used * 12U, y + 18, 10, 2, style(0xff007d76, 0xff7fe5c4));
     if (start) {
-        window_text(40, 198, "<", 2, style(0xff527080, 0xffbbd4e5));
+        window_text(x - 15, y, "<", 2, style(0xff527080, 0xffbbd4e5));
     }
     if (shown < total) {
-        window_text(565, 198, ">", 2, style(0xff527080, 0xffbbd4e5));
+        window_text(x + (cells + 1U) * 12U, y, ">", 2, style(0xff527080, 0xffbbd4e5));
     }
 }
 

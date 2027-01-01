@@ -77,6 +77,9 @@ void focus_next(struct browser *b, int reverse) {
 }
 
 enum action hit_button(const struct browser *b, unsigned x, unsigned y) {
+    if (b->mode == BROWSE && !b->address && button_contains(editor_rect(1), x, y)) {
+        return ADDRESS;
+    }
     for (const struct button *p = buttons(b); p->action; ++p) {
         if (hidden(b, p->action) || disabled(b, p->action)) {
             continue;
@@ -144,9 +147,19 @@ static void file_size(uint64_t bytes, unsigned y) {
     window_text_size(suffix, y, units[unit], SMALL, SLATE);
 }
 
-static void listing(const struct browser *b) {
+static void listing(struct browser *b) {
     window_fill(0, 0, VIEW_W, 48, style(0xffeaf0f3U, 0xff0c1a2aU));
-    show_tail(142, 17, b->path, 29, INK);
+    const struct button_rect r = editor_rect(1);
+    if (b->address) {
+        window_fill(r.x, r.y, r.width, r.height, TEAL);
+        window_fill(r.x + 2, r.y + 2, r.width - 4, r.height - 4, FIELD);
+        show_editor(&b->edit, 1);
+    } else {
+        const int hot = b->buttons.hover == ADDRESS;
+        window_fill(r.x, r.y, r.width, r.height, hot ? TEAL : style(0xffc7d9e1, 0xff355064));
+        window_fill(r.x + 1, r.y + 1, r.width - 2, r.height - 2, FIELD);
+        show_tail(142, 17, b->path, 29, INK);
+    }
     window_fill(0, 48, LIST_X, VIEW_H - 48, DARK);
     window_text_size(16, 59, "PLACES", SMALL, 0xff9ed8d3U);
     window_text_size(12, 320, b->writable ? "Writable" : "Read only", SMALL, 0xffb5d8e2U);
@@ -180,10 +193,11 @@ static void listing(const struct browser *b) {
         }
     }
     window_fill(116, 320, 504, 1, 0xffcbdde4U);
-    window_text_size(130, 352, "Alt+Up  Parent   F2  Rename   Ctrl+Shift+N  Dir", SMALL, SLATE);
+    window_text_size(130, 352, b->address ? "Ctrl+A  All    Ctrl+C  Copy    Ctrl+V  Paste" :
+        "Ctrl+L  Path  F2  Rename  Ctrl+Shift+N  Folder", SMALL, SLATE);
 }
 
-static void prompt(const struct browser *b) {
+static void prompt(struct browser *b) {
     const char *caption = b->mode == MOVE ? "Move to path" :
         b->mode == COPY ? "Copy file to path" : b->mode == RENAME ? "Rename" :
         b->mode == NEW_FILE ? "New empty file" : "New folder";
@@ -197,8 +211,8 @@ static void prompt(const struct browser *b) {
         "Destination including the new name" : "Name", 2, TEAL);
     window_fill(35, 184, 550, 46, 0xffd3e4e8U);
     window_fill(37, 186, 546, 42, FIELD);
-    show_editor(&b->edit);
-    window_text_size(40, 242, "Enter  Save   Esc  Cancel   Ctrl+C  Clear   F9  Pinyin", SMALL, SLATE);
+    show_editor(&b->edit, 0);
+    window_text_size(40, 242, "Enter  Save   Esc  Cancel   Ctrl+A  Select   F9  Pinyin", SMALL, SLATE);
 }
 
 static void inspect(const struct browser *b) {
@@ -234,7 +248,7 @@ static void inspect(const struct browser *b) {
     }
 }
 
-void paint_browser(const struct browser *b) {
+void paint_browser(struct browser *b) {
     window_fill(0, 0, VIEW_W, VIEW_H, PAPER);
     if (b->mode == BROWSE) {
         listing(b);
@@ -256,7 +270,8 @@ void paint_browser(const struct browser *b) {
     }
     controls(b);
     if (b->mode == BROWSE) {
-        show_text(130, 330, b->notice ? b->notice : "Double-click or press Enter to open", 40,
+        const char *hint = b->address ? "Enter to go    Esc to cancel" : "Double-click or press Enter to open";
+        show_text(130, 330, b->notice ? b->notice : hint, 40,
             b->error ? WARN : TEAL);
     } else if (b->notice && b->mode != REVIEW) {
         show_text(40, 266, b->notice, 44, b->error ? WARN : TEAL);

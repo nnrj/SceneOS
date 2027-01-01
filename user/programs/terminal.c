@@ -72,10 +72,6 @@ static struct scene_utf8_stream decoder;
  * A run item can span several cells or point in the opposite direction.
  * The edit uses scalar offsets, the transcript uses absolute ring indices. */
 #define MAX_ROWS 64U
-struct hit_row {
-    unsigned used;
-    uint16_t gap[RUN_CAP * 2U + 1U], offset[RUN_CAP * 2U];
-};
 static struct hit_row output_hits[MAX_ROWS], edit_hits;
 static int tracking_edit, selecting;
 static uint64_t mark, point;
@@ -94,24 +90,6 @@ static void clear_selection(void) {
         clear_frame = 1;
     }
     mark = point = 0;
-}
-
-static void map_item(struct hit_row *hits, const struct run_item *item, unsigned before, unsigned after) {
-    const unsigned col = item->column * 2U, span = item->cells * 2U;
-    for (unsigned i = 0; i < span; ++i) {
-        const int forward = (i >= item->cells) != ((item->level & 1U) != 0);
-        hits->offset[col + i] = (uint16_t)before;
-        hits->gap[col + i] = (uint16_t)(forward ? after : before);
-    }
-    if (col + span > hits->used) {
-        hits->used = col + span;
-        hits->gap[hits->used] = (uint16_t)((item->level & 1U) ? before : after);
-    }
-}
-
-static unsigned hit_gap(const struct hit_row *hits, unsigned x) {
-    const unsigned half = x * 2U / font.advance;
-    return hits->gap[half < hits->used ? half : hits->used];
 }
 
 static struct output_cluster *at(uint64_t index) {
@@ -203,13 +181,13 @@ static int select_text(const struct window_packet *event) {
         return 0;
     }
     if (tracking_edit) {
-        cursor = y < row || x < edit_origin ? 0 : hit_gap(&edit_hits, x - edit_origin);
+        cursor = y < row || x < edit_origin ? 0 : run_hit_gap(&edit_hits, x - edit_origin, font.advance);
         if (event->key == WINDOW_SELECT_START) {
             anchor = cursor;
         }
     } else {
-        point = on_edit ? past + hit_gap(&edit_hits, x - edit_origin) :
-            layout[view + y].start + hit_gap(&output_hits[y], x);
+        point = on_edit ? past + run_hit_gap(&edit_hits, x - edit_origin, font.advance) :
+            layout[view + y].start + run_hit_gap(&output_hits[y], x, font.advance);
         if (event->key == WINDOW_SELECT_START) {
             mark = point;
         }
@@ -352,7 +330,7 @@ static void paint_line(unsigned i) {
     }
     run_flush(&run);
     for (unsigned j = 0; j < run.count; ++j) {
-        map_item(&output_hits[i], &run.items[j], j, j + 1U);
+        run_map_item(&output_hits[i], &run.items[j], j, j + 1U);
     }
 }
 
@@ -405,7 +383,7 @@ static void paint_edit(void) {
     edit_hits.gap[0] = (uint16_t)start;
     offsets[run.count] = (unsigned)end;
     for (unsigned j = 0; j < run.count; ++j) {
-        map_item(&edit_hits, &run.items[j], offsets[j], offsets[j + 1U]);
+        run_map_item(&edit_hits, &run.items[j], offsets[j], offsets[j + 1U]);
     }
     left = run_caret(&run, gap);
     window_fill(18U + (column + left) * font.advance, 14U + font.height + row * font.line,

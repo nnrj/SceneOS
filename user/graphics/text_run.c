@@ -2,6 +2,24 @@
 #include <scene/utf8.h>
 #include "joining.h"
 
+void run_map_item(struct hit_row *hits, const struct run_item *item, unsigned before, unsigned after) {
+    const unsigned col = item->column * 2U, span = item->cells * 2U;
+    for (unsigned i = 0; i < span; ++i) {
+        const int forward = (i >= item->cells) != ((item->level & 1U) != 0);
+        hits->offset[col + i] = (uint16_t)before;
+        hits->gap[col + i] = (uint16_t)(forward ? after : before);
+    }
+    if (col + span > hits->used) {
+        hits->used = col + span;
+        hits->gap[hits->used] = (uint16_t)((item->level & 1U) ? before : after);
+    }
+}
+
+unsigned run_hit_gap(const struct hit_row *hits, unsigned x, unsigned advance) {
+    const unsigned half = x * 2U / advance;
+    return hits->gap[half < hits->used ? half : hits->used];
+}
+
 void run_add(struct text_run *run, const uint32_t *text, size_t length, unsigned cells) {
     if (run->count == RUN_CAP) {
         return;
@@ -93,6 +111,7 @@ void run_flush(struct text_run *run) {
     char text[96];
     size_t used = 0;
     unsigned x = run->x;
+    const uint32_t ink = run->color;
     for (unsigned i = 0; i < line.count; ++i) {
         const struct run_item *item = &run->items[line.order[i]];
         uint8_t bytes[CLUSTER_LIMIT * 4U];
@@ -103,11 +122,13 @@ void run_flush(struct text_run *run) {
                 n += scene_text_input_encode_utf8(item->text[j], bytes + n, sizeof(bytes) - n);
             }
         }
-        if (used && (item->shaped || used + n >= sizeof(text))) {
+        const uint32_t color = item->selected && run->selection_ink ? run->selection_ink : ink;
+        if (used && (item->shaped || used + n >= sizeof(text) || color != run->color)) {
             text[used] = 0;
             send_text(run, x, text, f);
             used = 0;
         }
+        run->color = color;
         if (item->shaped) {
             send_glyph(run, item, f);
         } else {
@@ -122,6 +143,7 @@ void run_flush(struct text_run *run) {
         text[used] = 0;
         send_text(run, x, text, f);
     }
+    run->color = ink;
 }
 
 unsigned run_caret(const struct text_run *run, unsigned gap) {

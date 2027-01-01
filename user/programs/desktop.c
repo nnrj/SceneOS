@@ -714,10 +714,13 @@ static void keyboard(const struct scene_raw_event *raw) {
             SCENE_KEY_MODIFIER_ALT | SCENE_KEY_MODIFIER_ALTGR);
         const int folder = shortcut == (SCENE_KEY_MODIFIER_CONTROL | SCENE_KEY_MODIFIER_SHIFT) &&
             code == SCENE_KEY_N;
-        if (folder || (shortcut == SCENE_KEY_MODIFIER_ALT && (action == SCENE_SPECIAL_LEFT ||
+        const int location = (shortcut == SCENE_KEY_MODIFIER_CONTROL && code == SCENE_KEY_L) ||
+            (shortcut == SCENE_KEY_MODIFIER_ALT && code == SCENE_KEY_D);
+        if (location || folder || (shortcut == SCENE_KEY_MODIFIER_ALT && (action == SCENE_SPECIAL_LEFT ||
                 action == SCENE_SPECIAL_RIGHT || action == SCENE_SPECIAL_UP || action == '\n'))) {
             if (!repeat) {
-                enqueue(focus, WINDOW_KEY, folder ? WINDOW_NEW_FOLDER : action, (int)modifiers, 0);
+                const uint32_t command = location ? WINDOW_LOCATION : folder ? WINDOW_NEW_FOLDER : action;
+                enqueue(focus, WINDOW_KEY, command, (int)modifiers, 0);
             }
             return;
         }

@@ -243,12 +243,13 @@ incomplete edits. `--thread-wait` checks the position of the input gap.
 Open [Files](user-programs.md) with Win+E or from Start. Use F2 to rename,
 F5 to refresh and double-click or press Enter to open. Run `python tools/scenectl.py smoke --file-manager` for a
 120-second ordinary desktop check with disposable media. It checks release
-cancellation, double-clicks, navigation, missing paths, focus and a stale
+cancellation, double-clicks, navigation, missing paths, focus, selection in
+both fields, file addresses across directories, extension handling and a stale
 deletion after Terminal rewrites the file, previews, Chinese rename, page
 changes, read-only handling, copies, moves and cancellation. The host checks
 exact binary and text bytes, directory structure, journal, both FATs and all
 allocated clusters. With PNG support see `build/<preset>/desktop-files.png`
-and `desktop-navigation.png` in the same folder.
+and both `desktop-navigation.png` and `desktop-address.png` in the same folder.
 `--files` also checks a 255-Han-character name in Info and delete confirmation,
 editor capacity, alias protection and inherited stable readers. A child replaces
 the target directory after the last write. The test requires rejected

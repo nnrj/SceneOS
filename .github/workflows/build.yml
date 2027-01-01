@@ -564,6 +564,7 @@ jobs:
             build/dev/desktop-review.png
             build/dev/desktop-files.png
             build/dev/desktop-navigation.png
+            build/dev/desktop-address.png
             build/dev/desktop-clipboard.png
             build/dev/desktop-selection.png
             build/dev/desktop-*-window-menu.png

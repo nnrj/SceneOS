@@ -369,8 +369,9 @@ status briefly shows Copied, No copy, Empty or Cleared.
   pasting replaces selected input. Only Enter submits to the shell. Copies
   join soft wraps, replace line breaks with spaces and reject totals over 4095 bytes.
 - In Files, Ctrl+C copies the selected path or the current directory when
-  empty. In dialogs, Ctrl+Shift+C copies the edit and paste inserts at the
-  cursor. Ctrl+C clears the field and keeps the clipboard. Quote paths with spaces or shell metacharacters before execution.
+  empty. In fields, Ctrl+C copies selected text. Without a selection,
+  Ctrl+Shift+C copies the entire edit and Ctrl+C clears a name field while
+  keeping the previous clipboard. Quote paths with spaces or shell metacharacters before execution.
 - Counter and Calculator also accept Ctrl+C to copy. Counter accepts one to
   four digits. Calculator accepts up to 95 bytes of digits, spaces, decimal
   points, parentheses and arithmetic operators. Press Enter to evaluate.
@@ -388,8 +389,9 @@ as text or hex without executing the file. Info pages through the full name.
 | Open and return | Double-click, Open or Enter. Esc or Alt+Left leaves preview. Alt+Up, the Up button or Backspace goes to the parent. F5 refreshes |
 | Back and forward | Alt+Left and Alt+Right, the arrows before the path or supported mouse side buttons |
 | Buttons | Tab or Shift+Tab to focus, Space to activate. Enter cannot confirm deletion or a transfer. Release outside to cancel |
+| Address | Click the path or press Ctrl+L or Alt+D to select it. Enter an absolute or relative path and press Enter to visit a folder or preview a file. Esc cancels |
 | Create | Ctrl+Shift+N, +Dir or n for a folder, +File or f for an empty file. Enter a name without slashes |
-| Rename and inspect | F2 edits the name. Press Alt+Enter or i for the full name and size |
+| Rename and inspect | F2 selects the file stem or full directory name. Press Alt+Enter or i for the full name and size |
 | Copy and move | c copies a regular file. m moves a file or directory. Enter a complete destination such as `/data/备份.txt` or `../notes`. Existing targets are protected |
 | Delete | Del opens confirmation. Y or Delete on screen permanently removes a file or empty directory. Esc cancels |
 
@@ -399,8 +401,12 @@ revision. A missing destination leaves the current directory in place.
 Opening another directory after Back clears forward history. Info gives
 the exact byte count when the size column uses abbreviated units.
 
-Type spaces directly. F9 toggles Pinyin, Ctrl+C clears, Enter applies and Esc
-cancels. Letter shortcuts use lowercase. Use buttons when Pinyin is active.
+In either field, click to place the caret, drag to select or use Ctrl+A.
+Shift extends selection with Left, Right, Home and End. Typing or pasting
+replaces selected graphemes. Backspace or Delete removes them. F2 keeps
+the last file extension and selects an entire name such as `.profile`.
+Press End to append to the full name. Type spaces directly. F9 toggles
+Pinyin, Enter applies and Esc cancels. Pasting a path waits for Enter. Letter shortcuts use lowercase. Use buttons when Pinyin is active.
 After renaming, the [directory index](../api/storage.md) selects the new
 position. If Files changed appears after another process writes to disk,
 refresh and reselect. Esc cancels a copy after pending block I/O returns,

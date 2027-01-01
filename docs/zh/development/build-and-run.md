@@ -209,10 +209,11 @@ Win+Tab 保留窗口预览，Win+空格切换键盘布局。Win+数字按任务�
 
 用 Win+E 或 Start 打开 [Files](user-programs.md)，F2 改名，F5 刷新，双击或按回车打开。
 `python tools/scenectl.py smoke --file-manager` 在普通桌面驱动 Files 和终端，默认限时
-120 秒。验证按钮移出取消、双击、导航、目录失效和焦点。用独立盘验证
+120 秒。验证按钮移出取消、双击、导航、目录失效、焦点、地址栏拖选、
+跨目录预览、选区复制和保留扩展名的改名。用独立盘验证
 同名改写后拒绝删除、预览、中文改名、跨页定位、只读保护、复制、
 移动和中途取消。宿主逐字节比对二进制与文本、目录树、日志、两份 FAT 和所有已分配簇。
-支持 PNG 时另存 `build/<preset>/desktop-files.png` 和同目录下的 `desktop-navigation.png`。`--files` 另验 255 个汉字的详情
+支持 PNG 时另存 `build/<preset>/desktop-files.png` 和同目录下的 `desktop-navigation.png`、`desktop-address.png`。`--files` 另验 255 个汉字的详情
 分页和删除预览、编辑字节上限、别名与继承的稳定读描述符。复制测试在最后一次写后由
 子进程替换同名目录，核对发布失败、两目录均为空、暂存已清理、重新复制的 1301 字节一致。
 
