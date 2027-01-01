@@ -115,7 +115,7 @@ void paint_launcher(int y) {
         }
     }
     if (screen.width >= 928 && LEFT + n * width < screen.width - 424) {
-        label(screen, screen.width - 424, y + 22, "Tab  switch", 2, 0xffabc9d5);
+        label(screen, screen.width - 424, y + 22, "Alt+Tab  F7", 2, 0xffabc9d5);
     }
     if (menu) {
         start_menu();
@@ -166,7 +166,9 @@ int launcher_pointer(int x, int y, int press) {
         const int width = task_width(n);
         const int i = (x - LEFT) / width;
         if (i < n && (x - LEFT) % width < width - (width < 76 ? 4 : 10)) {
-            if (list[i].id >= 0) {
+            if (list[i].id >= 0 && list[i].id == focus && windows[focus].ready) {
+                minimize(focus);
+            } else if (list[i].id >= 0) {
                 activate(list[i].id);
             } else {
                 open_app(list[i].app);
@@ -178,7 +180,8 @@ int launcher_pointer(int x, int y, int press) {
 }
 
 int launcher_key(uint32_t code, uint32_t modifiers, int repeat) {
-    if (code == SCENE_KEY_F1) {
+    if (code == SCENE_KEY_F1 || (code == SCENE_KEY_ESCAPE &&
+            (modifiers & SCENE_KEY_MODIFIER_CONTROL) && !(modifiers & SCENE_KEY_MODIFIER_ALT))) {
         if (!repeat) {
             toggle();
         }

@@ -69,18 +69,6 @@ void activate(int id) {
     redraw = 1;
 }
 
-void cycle(int direction) {
-    /* Stable slot order permits cycling past the two most recent windows. */
-    int id = focus < 0 && direction < 0 ? 0 : focus;
-    for (int i = 0; i < WINDOWS; ++i) {
-        id = (id + WINDOWS + direction) % WINDOWS;
-        if (windows[id].pid && !windows[id].closing) {
-            activate(id);
-            break;
-        }
-    }
-}
-
 void minimize(int id) {
     windows[id].minimized = 1;
     if (drag == id) {

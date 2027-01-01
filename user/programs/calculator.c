@@ -1,5 +1,6 @@
 #include <arithmetic.h>
 #include <clipboard.h>
+#include <scene/keys.h>
 
 #define WIDTH 300U
 #define HEIGHT 360U
@@ -7,6 +8,7 @@
 #define INK style(0xff152e40U, 0xfff2f9ffU)
 
 static const char keys[] = "C()/789*456-123+0.<=";
+static int selected = -1;
 static char input[96];
 static char previous[sizeof(input)];
 static size_t used;
@@ -26,6 +28,10 @@ static void paint(int all) {
                 keys[i] == 'C' ? style(0xffffded0U, 0xff6a3840) :
                 op ? style(0xffd3e3ebU, 0xff38536d) : style(0xffffffffU, 0xff22384f);
             window_fill(x, y, 64, 46, bg);
+            if (selected == (int)i) {
+                window_fill(x + 6, y + 40, 52, 3,
+                    keys[i] == '=' ? 0xffffffffU : style(0xff136a68, 0xff7fe5c4));
+            }
             window_text(x + 25, y + 12, caption, 3, keys[i] == '=' ? 0xffffffffU : INK);
         }
     }
@@ -134,15 +140,29 @@ int main(void) {
             key = 27;
         } else if (event.operation == WINDOW_KEY) {
             key = event.key;
+            if (key == '\t') {
+                const int n = (int)sizeof(keys) - 1;
+                const int back = (event.x & SCENE_KEY_MODIFIER_SHIFT) != 0;
+                if (selected < 0 && back) {
+                    selected = 0;
+                }
+                selected = (selected + (back ? n - 1 : 1)) % n;
+                paint(1);
+                continue;
+            }
+            if (key == ' ' && selected >= 0) {
+                key = (uint8_t)keys[selected];
+            }
         } else if (event.operation == WINDOW_CLICK && event.x >= 14U && event.y >= 92U) {
             const uint32_t x = event.x - 14U;
             const uint32_t y = event.y - 92U;
             if (x < 276U && y < 260U && x % 69U < 64U && y % 52U < 46U) {
-                key = (uint8_t)keys[y / 52U * 4U + x / 69U];
+                selected = (int)(y / 52U * 4U + x / 69U);
+                key = (uint8_t)keys[selected];
             }
         }
         if (key && enter(key)) {
-            paint(0);
+            paint(event.operation == WINDOW_CLICK);
         }
     }
 }

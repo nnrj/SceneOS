@@ -7,14 +7,14 @@ AI agents.
 
 Ordinary QEMU boot opens **Terminal** and **Counter** with a visible mouse
 pointer. Type `echo hello | upper` and press Enter to run two ELF64 programs
-and see `HELLO`. Click **+ 1** or **Reset**, drag the title bars, or press Tab
-to switch focus. Type `exit` to close the shell and click Terminal on the
-taskbar to launch a fresh session. Click **Start** or press **F1** for
+and see `HELLO`. Click **+ 1** or **Reset**, drag the title bars, or press Alt+Tab
+to switch windows. If the host intercepts Alt+Tab, press F7 and choose a
+preview with the arrow keys and Enter. Click an active task to minimize it. Type `exit` to close the shell and click Terminal on the
+taskbar to launch a fresh session. Click **Start** or press **Ctrl+Esc** or **F1** for
 Files, Calculator, Settings or another instance. In **Files**, choose a directory or
 file and press Enter to open it. Use Ctrl+Shift+C to copy the selected path,
 and Ctrl+V to insert it in Terminal. Drag a file onto a folder to copy or move it. See [file controls](docs/en/development/user-programs.md#file-manager).
-Shift+Tab cycles back. Alt+F4 closes the
-focused window. See [Quick start](#quick-start).
+Tab and Shift+Tab move between controls. Alt+F4 closes the focused window. See [Quick start](#quick-start).
 
 Run `lspci` in Terminal or on COM1 to inspect the PCI hardware detected at boot.
 See [PCI discovery and QMP checks](docs/en/development/pci.md).

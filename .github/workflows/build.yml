@@ -428,7 +428,7 @@ jobs:
       - name: Review automation with USB and PIC in Release
         run: python3 tools/scenectl.py smoke --preset release --automation --usb --pic --tsc-clock
 
-      - name: Verify Start, multi-instance clients and capacity recovery
+      - name: Verify Alt+Tab, button focus, taskbar, Start, multi-instance clients and capacity recovery
         run: python3 tools/scenectl.py smoke --windows
 
       - name: Check the window stack with two CPUs and local scheduling
@@ -534,6 +534,7 @@ jobs:
             build/dev/desktop-phrases.png
             build/dev/desktop-bidi.png
             build/dev/desktop-windows.png
+            build/dev/desktop-alt-tab.png
             build/dev/desktop-review.png
             build/dev/desktop-files.png
             build/dev/desktop-clipboard.png

@@ -51,11 +51,13 @@ static int prepare(int id) {
         if (!w->layer.pixels) {
             return 0;
         }
-    } else if (w->layer_focus == (focus == id) && w->layer_theme == window_theme &&
+    } else if (w->layer_focus == (focus == id) && w->layer_caption == caption_state(id) &&
+               w->layer_theme == window_theme &&
                w->layer_overflow == (w->overflow != 0)) {
         return 1;
     }
     w->layer_focus = focus == id;
+    w->layer_caption = caption_state(id);
     w->layer_theme = window_theme;
     w->layer_overflow = w->overflow != 0;
     memset(w->layer.pixels, 0, bytes);

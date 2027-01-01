@@ -75,6 +75,55 @@ static void cursor_damage(int show) {
     }
 }
 
+enum { CAPTION_MIN = 1, CAPTION_CLOSE = 2, CAPTION_PRESSED = 4 };
+static int hover_id = -1, hover_button;
+static uint64_t captured_pid;
+static int captured_button;
+
+static int caption_button(int x, int width) {
+    return x >= width - 42 ? CAPTION_CLOSE : x >= width - 82 ? CAPTION_MIN : 0;
+}
+
+static void hover_caption(void) {
+    int id = -1, button = 0;
+    if (drag < 0 && !menu && !switcher_active() && !review_active() &&
+            !ime.length && !codepoint_active() && !drag_badge(mx, my)) {
+        for (int i = window_count - 1; i >= 0; --i) {
+            const int slot = stacking[i];
+            const struct window *w = &windows[slot];
+            const int x = mx - w->x, y = my - w->y;
+            if (!w->ready || w->minimized || x < 0 || x >= w->client.width ||
+                    y < 0 || y >= TITLE + w->client.height) {
+                continue;
+            }
+            if (y < TITLE) {
+                button = caption_button(x, w->client.width);
+                if (button && (!captured_pid ||
+                        (captured_pid == w->pid && button == captured_button))) {
+                    id = slot;
+                }
+            }
+            break;
+        }
+    }
+    if (id != hover_id || (id >= 0 && button != hover_button)) {
+        hover_id = id;
+        hover_button = button;
+        redraw = 1;
+    }
+}
+
+int caption_state(int id) {
+    return hover_id == id ? hover_button | (captured_pid ? CAPTION_PRESSED : 0) : 0;
+}
+
+static void cancel_capture(void) {
+    if (captured_pid) {
+        captured_pid = 0;
+        redraw = 1;
+    }
+}
+
 void draw_window(struct surface dst, int id, int x, int y) {
     const struct window *win = &windows[id];
     const int w = win->client.width;
@@ -93,10 +142,20 @@ void draw_window(struct surface dst, int id, int x, int y) {
     const int full = (size_t)(w - 130) >= strlen(name) * 12U;
     label(dst, x + 44, y + (full ? 12 : 15), name, full ? 2 : 1,
         win->overflow ? style(0xffaa3416, 0xffffb699) : style(0xff152e40, 0xffeaf3f3));
-    box(dst, x + w - 68, y + 22, 14, 2, style(0xff365161, 0xffc6d7e7));
+    const int state = caption_state(id);
+    const int pressed = state & CAPTION_PRESSED;
+    const uint32_t ink = style(0xff365161, 0xffc6d7e7);
+    if (state & CAPTION_CLOSE) {
+        round_box(dst, x + w - 42, y, 42, TITLE, 6, pressed ? 0xffad2034 : 0xffd02d42);
+    } else if (state & CAPTION_MIN) {
+        round_box(dst, x + w - 82, y, 40, TITLE, 5,
+            pressed ? style(0xffa7c7d2, 0xff5a768f) : style(0xffc6dfe6, 0xff405d78));
+    }
+    box(dst, x + w - 68, y + 22, 14, 2, ink);
+    const uint32_t cross = state & CAPTION_CLOSE ? 0xffffffff : ink;
     for (int i = 0; i < 12; ++i) {
-        box(dst, x + w - 28 + i, y + 13 + i, 2, 2, style(0xff365161, 0xffc6d7e7));
-        box(dst, x + w - 28 + i, y + 24 - i, 2, 2, style(0xff365161, 0xffc6d7e7));
+        box(dst, x + w - 28 + i, y + 13 + i, 2, 2, cross);
+        box(dst, x + w - 28 + i, y + 24 - i, 2, 2, cross);
     }
     copy_client(dst, x, y, win, 0, win->client.height);
 }
@@ -127,6 +186,7 @@ static void panel(void) {
     }
     pinyin_panel(&ime, screen, y - 8);
     codepoint_panel();
+    switcher_panel();
 }
 
 static void software_frame(void) {
@@ -145,7 +205,8 @@ static void software_frame(void) {
 
 static int layered_frame(void) {
     int x = 0, y = 0, w = screen.width, h = screen.height;
-    if (showing_layers && !redraw && dirty >= 0 && !ime_dirty && !windows[dirty].minimized) {
+    if (showing_layers && !redraw && dirty >= 0 && !ime_dirty && !switcher_active() &&
+            !windows[dirty].minimized) {
         const struct window *win = &windows[dirty];
         x = win->x;
         y = win->y + TITLE + dirty_top;
@@ -154,7 +215,7 @@ static int layered_frame(void) {
     } else {
         /* In layered mode screen holds only the transparent desktop UI.
          * Never include stale rows from a dismissed menu or review. */
-        panel_y = menu || ime.length || codepoint_active() ? 0 : screen.height - BAR;
+        panel_y = menu || ime.length || codepoint_active() || switcher_active() ? 0 : screen.height - BAR;
         memset(screen.pixels + panel_y * screen.width, 0,
             (size_t)(screen.height - panel_y) * (size_t)screen.width * sizeof(uint32_t));
         panel();
@@ -190,7 +251,7 @@ static void compose(void) {
         const int y = screen.height - BAR - 8 - IME_PANEL_HEIGHT;
         pinyin_panel(&ime, screen, y + IME_PANEL_HEIGHT);
         present(screen, x, y, IME_PANEL_WIDTH, IME_PANEL_HEIGHT, x, y);
-    } else if (!redraw && !menu && !ime.length && !codepoint_active() &&
+    } else if (!redraw && !menu && !switcher_active() && !ime.length && !codepoint_active() &&
         dirty == focus && dirty >= 0 && !windows[dirty].minimized) {
         struct window *w = &windows[dirty];
         copy_client(screen, w->x, w->y, w, dirty_top, dirty_end);
@@ -199,7 +260,7 @@ static void compose(void) {
     } else {
         software_frame();
     }
-    if (!showing_layers && !switcher_active()) {
+    if (!showing_layers && !switcher_spatial()) {
         cursor_damage(1);
     }
     dirty = -1;
@@ -377,10 +438,10 @@ static void route_pointer(const struct scene_event *event) {
             if (enqueue(id, WINDOW_CLICK, 0, x, y - TITLE)) {
                 drag_arm(id, x, y - TITLE);
             }
-        } else if (x >= w->client.width - 42) {
-            request_close(id);
-        } else if (x >= w->client.width - 82) {
-            minimize(id);
+        } else if (caption_button(x, w->client.width)) {
+            captured_pid = w->pid;
+            captured_button = caption_button(x, w->client.width);
+            redraw = 1;
         } else {
             drag = id;
             drag_x = x;
@@ -425,12 +486,16 @@ static void keyboard(const struct scene_raw_event *raw) {
     const uint32_t code = raw->event.key;
     const uint32_t modifiers = raw->event.modifiers;
     const bool repeat = (raw->flags & SCENE_RAW_REPEAT) != 0;
-    if (!(raw->flags & SCENE_RAW_PRESSED)) {
-        return;
+    const bool pressed = (raw->flags & SCENE_RAW_PRESSED) != 0;
+    if (pressed) {
+        const int cancel_drag = code == SCENE_KEY_ESCAPE && (captured_pid || drag_badge(mx, my));
+        cancel_capture();
+        drag_cancel();
+        if (cancel_drag) {
+            return;
+        }
     }
-    const int cancel_drag = code == SCENE_KEY_ESCAPE && drag_badge(mx, my);
-    drag_cancel();
-    if (cancel_drag || switcher_key(code, modifiers, repeat)) {
+    if (switcher_key(code, modifiers, repeat, pressed) || !pressed) {
         return;
     }
     if (!repeat && code == SCENE_KEY_F10 && history_open()) {
@@ -452,12 +517,9 @@ static void keyboard(const struct scene_raw_event *raw) {
         }
         return;
     }
-    if (code == SCENE_KEY_F8 || code == SCENE_KEY_TAB) {
-        if (!repeat && code == SCENE_KEY_F8) {
+    if (code == SCENE_KEY_F8) {
+        if (!repeat) {
             change_layout();
-        } else if (!repeat) {
-            cancel_composition();
-            cycle((modifiers & SCENE_KEY_MODIFIER_SHIFT) ? -1 : 1);
         }
         return;
     }
@@ -480,6 +542,12 @@ static void keyboard(const struct scene_raw_event *raw) {
         return;
     }
     if (w->accepts_text && codepoint_key(code, modifiers, repeat)) {
+        return;
+    }
+    if (code == SCENE_KEY_TAB) {
+        if (!ime.length && !composition.accent) {
+            enqueue(focus, WINDOW_KEY, '\t', (int)modifiers, 0);
+        }
         return;
     }
     if (clipboard_key(code, modifiers, repeat)) {
@@ -545,6 +613,7 @@ static void keyboard(const struct scene_raw_event *raw) {
 static void input(const struct scene_raw_event *raw) {
     const struct scene_event *event = &raw->event;
     if (raw->flags & SCENE_RAW_GAP) {
+        cancel_capture();
         switcher_cancel();
         if (review_active()) {
             review_input(raw);
@@ -586,6 +655,22 @@ static void input(const struct scene_raw_event *raw) {
         switcher_pointer(event);
         return;
     }
+    if (captured_pid) {
+        hover_caption();
+        if (!(event->buttons & SCENE_BUTTON_LEFT)) {
+            const int id = hover_id;
+            cancel_capture();
+            if (id >= 0 && (event->changed & SCENE_BUTTON_LEFT)) {
+                if (captured_button == CAPTION_CLOSE) {
+                    request_close(id);
+                } else {
+                    minimize(id);
+                }
+            }
+        }
+        cursor_damage(1);
+        return;
+    }
     if (drag_pointer(mx, my, event)) {
         cursor_damage(1);
         return;
@@ -602,6 +687,7 @@ static void input(const struct scene_raw_event *raw) {
     if (drag < 0 && (event->changed || event->wheel || event->horizontal)) {
         route_pointer(event);
     }
+    hover_caption();
     cursor_damage(1);
 }
 
@@ -848,6 +934,12 @@ int main(void) {
         drag_service();
         if (ready) {
             review_service();
+            if (captured_pid && (review_active() || window_from_pid(captured_pid) != focus)) {
+                cancel_capture();
+            }
+            if (redraw) {
+                hover_caption();
+            }
         }
         if (!ready && (!windows[terminal].pid || !windows[counter].pid)) {
             return 2;

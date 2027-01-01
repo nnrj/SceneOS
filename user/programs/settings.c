@@ -137,8 +137,16 @@ static void click(uint32_t x, uint32_t y) {
     }
 }
 
-static void key(uint32_t code) {
-    if (code == SCENE_SPECIAL_UP || code == SCENE_SPECIAL_DOWN) {
+static void key(uint32_t code, uint32_t modifiers) {
+    if (code == '\t') {
+        const int pos = selected == ROWS ? ROWS + button : selected;
+        const int count = ROWS + BUTTONS;
+        const int next = (pos + (modifiers & SCENE_KEY_MODIFIER_SHIFT ? count - 1 : 1)) % count;
+        selected = next < ROWS ? next : ROWS;
+        if (selected == ROWS) {
+            button = next - ROWS;
+        }
+    } else if (code == SCENE_SPECIAL_UP || code == SCENE_SPECIAL_DOWN) {
         selected = (selected + (code == SCENE_SPECIAL_UP ? ROWS : 1)) % (ROWS + 1);
     } else if (code == SCENE_SPECIAL_LEFT || code == SCENE_SPECIAL_RIGHT) {
         const int direction = code == SCENE_SPECIAL_LEFT ? -1 : 1;
@@ -151,7 +159,7 @@ static void key(uint32_t code) {
             } while (!enabled(selected, choice[selected]));
             update();
         }
-    } else if (code == '\n') {
+    } else if (code == '\n' || (code == ' ' && selected == ROWS)) {
         action(selected == ROWS ? button : 1);
     } else if (code == 's' || code == 'S') {
         action(2);
@@ -187,7 +195,7 @@ int main(void) {
         } else if (event.operation == WINDOW_CLICK && version) {
             click(event.x, event.y);
         } else if (event.operation == WINDOW_KEY && version) {
-            key(event.key);
+            key(event.key, event.x);
         } else if (event.operation != WINDOW_THEME) {
             continue;
         }

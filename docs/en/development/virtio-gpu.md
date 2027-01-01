@@ -146,7 +146,7 @@ using their most recent committed contents. Left, Right, Tab, Shift+Tab, F6 and
 the wheel change selection. Enter confirms. Clicking a visible window activates
 it directly. Esc or a click on the background cancels. Clients receive no
 keystrokes during selection. An input gap, a consent review or a stale process
-cancels the preview. Ordinary Tab cycling works without this backend.
+cancels the preview. The Alt+Tab and F7 picker also works on software displays.
 
 - [PROJECT](../api/desktop.md) creates a Z16 target on demand. Some devices
   list the format only as sampleable. Draw a small near plane before a larger

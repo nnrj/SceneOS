@@ -140,12 +140,13 @@ recomposition. The compositor and wallpaper share one resolution-sized
 for its front and staging pixels, released on launch failure or client
 collection. Clients have no direct access. With VirGL the desktop caches an additional
 decorated surface per visible window. Client commits update only committed rows.
-Focus, theme and overflow changes rebuild the affected decoration. These caches
+Focus, theme, caption feedback and overflow changes rebuild the affected decoration. These caches
 can be discarded under memory pressure. Input and hit testing use the same
 stacking order regardless of the rendering path.
 
-The desktop routes KEY by focus. Left presses produce a client CLICK or a title
-bar action. Off-drag wheel and non-left button changes produce WINDOW_POINTER
+The desktop routes KEY by focus. Left presses produce a client CLICK or begin a title drag.
+Minimize and close take effect on release over the original button and process.
+Release outside, Esc or an input gap cancels the press. Off-drag wheel and non-left button changes produce WINDOW_POINTER
 for the client under the cursor without switching focus. Its pointer payload
 shares the text storage and contains wheel, horizontal, buttons and changed.
 Counter increments on up/right or extra press and decrements on down/left or
@@ -162,9 +163,17 @@ exiting. The taskbar can launch a fresh instance after collection.
 
 The desktop supports 640×480 through 1280×800, using the top left on larger
 screens. The default is 1024×768. Eight slots include starting and exiting
-clients. Start or F1 opens another instance. Tab and Shift+Tab follow stable
-slot order. Alt+F4 closes the active window. The catalogue lives in
-`user/desktop/windows.c`.
+clients. Start, Ctrl+Esc or F1 opens another instance. Alt+F4 closes the active
+window. Clicking its taskbar button minimizes it. Click again to restore.
+The catalogue lives in `user/desktop/windows.c`.
+
+Alt+Tab snapshots the most recent windows and their owners, including minimized
+windows. Hold left Alt, press Tab or Shift+Tab to advance or reverse, then release
+Alt to activate. Ctrl+Alt+Tab or F7 keeps the picker open. Arrows and the wheel
+move the selection. Enter or a click accepts it. Esc, input loss or a stale
+owner cancels it. Right Alt remains AltGr. F6 keeps its separate spatial preview.
+Outside menus and composition, plain Tab reaches the client as WINDOW_KEY with
+`key=9` and modifiers in `x`. Calculator and Settings support focus in both directions.
 
 ## Scale, themes and settings
 

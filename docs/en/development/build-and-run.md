@@ -167,18 +167,23 @@ Terminal and Counter. The serial log reports `Desktop ready`.
 Click inside QEMU to capture input. Terminal starts with focus. Enter
 `echo hello | upper` and expect `HELLO` and a fresh prompt. Click **+ 1**
 to increment and **Reset** to clear the count. Drag title bars, minimize
-or close windows, press Tab to switch, and use taskbar buttons to restore
-or relaunch. Type `exit` to close the shell and terminal.
+or close windows. Caption buttons respond on hover and press. Release outside
+to cancel. Use taskbar buttons to minimize, restore or relaunch. Hold left Alt
+and press Tab or Shift+Tab. Release Alt to select. If the host intercepts this
+shortcut, use F7. Like Ctrl+Alt+Tab it keeps the picker open. Use arrows and
+Enter, click a preview or press Esc to cancel. Type `exit` to close the shell and terminal.
 See [user programs](user-programs.md) for more commands.
 
-Click Start or press F1, use the arrows and Enter to open another instance.
-Type `5+5` in Calculator and click equals to see 10. Shift+Tab cycles back.
+Click Start or press Ctrl+Esc or F1, use the arrows and Enter to open another instance.
+Type `5+5` in Calculator and click equals to see 10. Use Tab and Shift+Tab
+to focus a button and Space to press it.
 Alt+F4 closes a window. Press Esc at an Input lost warning.
-`python tools/scenectl.py smoke --windows` checks Start, arithmetic and error
+`python tools/scenectl.py smoke --windows` checks Alt+Tab, focus, cancellation,
+taskbar buttons, Start, arithmetic and error
 recovery, independent instances, rejection of a ninth window and running a new
 shell after all clients exit. It drives the ordinary build using PS/2 and
 checks pixels with a 75-second default timeout. With PNG support it saves
-`build/<preset>/desktop-windows.png`. Use `--programs` to check invalid
+`build/<preset>/desktop-windows.png` and `desktop-alt-tab.png`. Use `--programs` to check invalid
 registration, legacy OPEN, ordered overflow and close, and rejection of
 incomplete edits. `--thread-wait` checks the position of the input gap.
 

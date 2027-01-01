@@ -182,6 +182,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         (directory / "desktop-files.png").unlink(missing_ok=True)
     elif windows:
         (directory / "desktop-windows.png").unlink(missing_ok=True)
+        (directory / "desktop-alt-tab.png").unlink(missing_ok=True)
     else:
         preview.unlink(missing_ok=True)
         composition.unlink(missing_ok=True)
@@ -332,7 +333,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         add("pointer", usb, 2)
         move(512, 384)
         expect("USB reconnect cancelled held drag", lambda f: digit(f, "0") and pointer(f, x, y))
-        keys("tab")
+        keys("alt-tab")
         expect("terminal refocused after USB hotplug", lambda f: prompt(f, 3))
 
     def direction_checks():
@@ -540,7 +541,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
             send("screendump desktop-unicode.png -f png")
         except ValueError as error:
             print(f"Optional preview unavailable: {error}")
-        keys("tab tab f9")
+        keys("alt-tab alt-tab f9")
         expect("focus change cancelled entry", lambda f: prompt(f, 3) and pixel(f, 298, 640) != 0x112F43)
         keys("e c h o spc")
         start(0x10400)
@@ -668,14 +669,14 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
             keys("up left ret right ret")
             expect("defaults applied without saving", lambda f: not night(f) and
                    text_at(f, 922, 732, "US", 2, 0xEAF3F3, 0x183448))
-            keys("tab e c h o spc 1 spc shift-dot spc slash d a t a slash s c e n e dot c f g ret")
+            keys("alt-tab e c h o spc 1 spc shift-dot spc slash d a t a slash s c e n e dot c f g ret")
             # Windows keep their logical position when a larger workspace opens.
             def resumed(f):
                 return (text_at(f, 73, 170, "$", 2, 0xE3EDF0, TERM) and
                         pixel(f, 97, 186) == 0x79E1C2)
 
             expect("shell replaced configuration", resumed)
-            keys("shift-tab s")
+            keys("alt-tab s")
             expect("refused to overwrite foreign data", lambda f:
                    text_at(f, 71, 340, "File c", 2, 0xAE3C20, 0xF8FAFB))
             keys("alt-f4")
@@ -732,7 +733,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
             click()
             expect("scaled hit raised Terminal", lambda f:
                    text(f, 88, 150, "$", 150, 0xE3EDF0, 0x091524))
-            keys("shift-tab")
+            keys("alt-tab")
             expect("settings focus after scaled hit", lambda f:
                    text(f, 120, 360, "Saved", 150, 0xBBD4E5, 0x16263A))
             py = 385
@@ -797,16 +798,16 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         keys("ret")
         expect("explicit Enter read dropped path", lambda f: prompt(f, 8) and digit(f, "0", 2)
                and text_at(f, 64, 301, "5", 2, 0xE3EDF0, TERM))
-        keys("shift-tab")
+        keys("alt-tab")
         expect("Files regained focus", lambda f: row(f, 0, "1 2"))
         drag(469, 294, 494, 370, cancel=True)
         expect("Esc released capture", lambda f: row(f, 0, "1 2") and pixel(f, 511, 388) != 0x007D76)
         drag(469, 294, 494, 370)
         expect("drop requires review", lambda f: path(f, 296, 273, "/data/1 2") and
                path(f, 296, 296, "/data/A/1 2"))
-        keys("tab e c h o spc 4 spc shift-dot spc slash d a t a slash 3 ret")
+        keys("alt-tab e c h o spc 4 spc shift-dot spc slash d a t a slash 3 ret")
         expect("other process changed volume", lambda f: prompt(f, 9))
-        keys("shift-tab c")
+        keys("alt-tab c")
         expect("stale transfer rejected", lambda f: text_at(f, 332, 517, "Files", 2, warn, paper))
         drag(469, 294, 494, 370)
         expect("fresh copy reviewed", lambda f: path(f, 296, 296, "/data/A/1 2"))
@@ -869,17 +870,17 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         expect("selection replaced after source exit", lambda f:
                text_at(f, 112, 221, "125", 2, mint, TERM) and pixel(f, 148, 237) == mint,
                "Desktop reaped calculator")
-        keys("tab ctrl-v")
+        keys("alt-tab ctrl-v")
         expect("pasted into Counter", lambda f: digit(f, "5"))
-        keys("spc spc ctrl-c tab ctrl-a ctrl-v")
+        keys("spc spc ctrl-c alt-tab ctrl-a ctrl-v")
         expect("Counter to Terminal", lambda f:
                text_at(f, 112, 221, "7", 2, mint, TERM) and pixel(f, 124, 237) == mint)
         keys("ctrl-c f9 n i h a o spc spc f9 home shift-end")
         expect("wide selection", lambda f: han_at(f, 112, 221, "你好", mint, selected))
-        keys("ctrl-insert tab shift-insert")
+        keys("ctrl-insert alt-tab shift-insert")
         expect("Counter rejects text", lambda f: digit(f, "7") and
                text_at(f, 756, 314, "Us", 2, 0xB64428, PAPER))
-        keys("tab ctrl-c ctrl-shift-v")
+        keys("alt-tab ctrl-c ctrl-shift-v")
         expect("wide clipboard round trip", lambda f: han_at(f, 112, 221, "你好", mint))
         # Grow to 95 ASCII bytes, then split the first Han scalar at byte 96.
         keys("ctrl-c " + "a " * 19 + "ctrl-shift-c " + "ctrl-v " * 4 +
@@ -935,12 +936,12 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         expect("text preview read 10", lambda f: text_at(f, 224, 273, "10", 2, ink, paper))
         keys("esc delete ret")
         expect("Enter alone cannot delete", lambda f: text_at(f, 224, 249, "1", 2, ink, paper))
-        keys("tab")
+        keys("alt-tab")
         expect("Terminal active during confirmation", lambda f: prompt(f, 4)
                and pixel(f, 270, 217) == TERM)
         keys("e c h o spc 5 spc shift-dot spc slash d a t a slash 1 ret")
         expect("Terminal replaced contents", lambda f: prompt(f, 5))
-        keys("shift-tab y")
+        keys("alt-tab y")
         expect("stale deletion refused", lambda f: status(f, "Files", warn))
         keys("f5 ret")
         expect("replacement survived", lambda f: text_at(f, 224, 273, "5", 2, ink, paper))
@@ -1014,19 +1015,20 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         monitor.wheel("down")
         expect("wheel moves selection", lambda f: pixel(f, 321, 324) == teal)
         at(56, 219)
-        keys("right down")
-        expect("SDK folder selected", lambda f: row(f, 1, "sdk"))
-        keys("ret")
-        expect("SDK include folder", lambda f: row(f, 0, "inc") and row(f, 1, "src", 0xFFFFFF))
+        keys("right down down")
+        expect("SDK folder selected", lambda f: row(f, 2, "sdk"))
+        keys("ret down")
+        expect("SDK include folder", lambda f: row(f, 0, "boo", 0xFFFFFF)
+               and row(f, 1, "inc") and row(f, 2, "src", 0xFFFFFF))
         keys("ret down down ret")
         expect("nested SDK headers", lambda f: row(f, 0, "abi") and row(f, 1, "mem", 0xFFFFFF))
         at(56, 219)
-        keys("home right right")
-        expect("width resource selected", lambda f: row(f, 0, "wid"))
+        keys("home right right down")
+        expect("width resource selected", lambda f: row(f, 1, "wid"))
         keys("c slash d a t a slash 2 ret")
         expect("binary copy from archive", lambda f: status(f, "Copy"))
-        keys("home down down down")
-        expect("font resource selected", lambda f: row(f, 3, "plan"))
+        keys("home down down down down")
+        expect("font resource selected", lambda f: row(f, 4, "plan"))
         keys("c slash d a t a slash 3 ret")
         expect("large copy progress", lambda f: pixel(f, 770, 405) == 0xDCDEE6)
         keys("esc")
@@ -1177,6 +1179,52 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         def menu_open(f):
             return pixel(f, 26, 654) == 0x102B40 and pixel(f, 322, 674) == 0x102B40
 
+        def active(f, n, i):
+            end = 758 if n <= 7 else 878
+            width = min(158, (end - 164) // n)
+            return pixel(f, 164 + i * width + (width - 10) // 2, 756) == 0x7FE5C4
+
+        keys("ctrl-esc")
+        expect("Ctrl+Esc opens Start", menu_open)
+        keys("esc tab")
+        expect("Tab stays in Terminal", lambda f: not menu_open(f) and active(f, 2, 0))
+        monitor.key("alt", True)
+        keys("tab")
+        expect("Alt held shows two previews without activating Counter", lambda f:
+               active(f, 2, 0) and pixel(f, 515, 360) == 0x7FE5C4 and
+               pixel(f, 655, 389) == PAPER and pixel(f, 450, 405) == TERM)
+        keys("shift-tab")
+        expect("Shift reverses pending selection", lambda f: pixel(f, 299, 360) == 0x7FE5C4)
+        keys("tab esc")
+        monitor.key("alt", False)
+        expect("Esc cancels without changing focus", lambda f:
+               pixel(f, 515, 360) == TERM and active(f, 2, 0))
+        monitor.key("alt", True)
+        keys("tab")
+        monitor.key("alt", False)
+        expect("Alt release chooses Counter", lambda f: active(f, 2, 1))
+        move(955, 274)
+        expect("Close hover", lambda f: pixel(f, 946, 273) == 0xD02D42)
+        send("mouse_button 1")
+        expect("Close held without closing", lambda f: pixel(f, 946, 273) == 0xAD2034 and digit(f, "0"))
+        move(917, 275)
+        send("mouse_button 0")
+        expect("release over Minimize cancels Close", lambda f:
+               pixel(f, 904, 273) == 0xC6DFE6 and digit(f, "0") and active(f, 2, 1))
+        move(392, 739)
+        click()
+        expect("active task minimizes", lambda f: active(f, 2, 0) and pixel(f, 750, 400) != PAPER)
+        keys("alt-tab")
+        expect("Alt+Tab restores a minimized window", lambda f: active(f, 2, 1) and digit(f, "0"))
+        click()
+        expect("Counter minimized again", lambda f: active(f, 2, 0) and pixel(f, 750, 400) != PAPER)
+        click()
+        expect("inactive task restores", lambda f: active(f, 2, 1) and digit(f, "0"))
+        keys("f7")
+        expect("F7 keeps the picker open", lambda f: pixel(f, 515, 360) == 0x7FE5C4)
+        move(633, 407)
+        click()
+        expect("selected Terminal preview by mouse", lambda f: active(f, 2, 0))
         keys("f1")
         expect("keyboard Start", menu_open)
         keys("esc")
@@ -1187,6 +1235,12 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         move(187, 527)
         click()
         expect("Calculator registered", calculator("0"))
+        keys("tab")
+        expect("Tab focuses the first button", lambda f:
+               active(f, 3, 2) and pixel(f, 391, 327) == 0x136A68)
+        keys("shift-tab")
+        expect("Shift+Tab wraps within Calculator", lambda f:
+               active(f, 3, 2) and pixel(f, 598, 535) == 0xFFFFFF)
         if virgl:
             # The calculator covers the right half of Terminal. Its left
             # shadow should darken the terminal without hiding it completely.
@@ -1210,13 +1264,20 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         expect("new Counter registered", lambda f: digit(f, "0", 32, 32))
         keys("spc")
         expect("second Counter incremented", lambda f: digit(f, "1", 32, 32))
-        keys("shift-tab")
-        expect("reverse cycle to Calculator", lambda f: calculator("1")(f)
+        keys("alt-tab")
+        expect("recent Calculator restored", lambda f: calculator("1")(f)
                and pixel(f, 564, 164) == 0xF1F7F4)
-        keys("shift-tab")
-        expect("first Counter unchanged", lambda f: digit(f, "0"))
-        keys("tab tab")
-        expect("forward cycle over three clients", lambda f: digit(f, "1", 32, 32))
+        keys("alt-shift-tab")
+        expect("reverse to first Counter", lambda f: digit(f, "0") and active(f, 4, 1))
+        keys("alt-tab ctrl-alt-tab tab")
+        expect("persistent picker over four clients", lambda f:
+               active(f, 4, 2) and pixel(f, 515, 360) == 0x7FE5C4)
+        try:
+            send("screendump desktop-alt-tab.png -f png")
+        except ValueError as error:
+            print(f"Optional preview unavailable: {error}")
+        keys("ret")
+        expect("forward cycle over three clients", lambda f: digit(f, "1", 32, 32) and active(f, 4, 3))
         try:
             send("screendump desktop-windows.png -f png")
         except ValueError as error:
@@ -1231,11 +1292,6 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
                text_at(f, 120, 253, "$", 2, 0xE3EDF0, TERM))
         keys("e x i t ret")
         expect("second shell reaped", lambda f: prompt(f, 3), "Desktop reaped terminal")
-
-        def active(f, n, i):
-            end = 758 if n <= 7 else 878
-            width = min(158, (end - 164) // n)
-            return pixel(f, 164 + i * width + (width - 10) // 2, 756) == 0x7FE5C4
 
         for n in range(3, 9):
             keys("f1 down ret")
@@ -1270,7 +1326,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
             expect("eight windows survived renderer interruption", lambda f:
                    active(f, 8, 6) and not active(f, 8, 7) and pixel(f, 420, 245) == TERM and
                    pointer(f, x, y), recovery_marker)
-            keys("tab")
+            keys("alt-tab")
             expect("cycle back to top counter after recovery", lambda f: active(f, 8, 7))
         for n in range(7, 1, -1):
             keys("alt-f4")
@@ -1282,7 +1338,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         keys("alt-f4")
         expect("all clients closed", lambda f: pixel(f, 100, 180) != TERM and
                check("reap").count("Desktop reaped terminal") == 2)
-        keys("tab shift-tab 5 ret f1 ret")
+        keys("alt-tab alt-shift-tab 5 ret f1 ret")
         expect("Start reopened Terminal", lambda f: prompt(f, 3))
         keys("e c h o spc 1 0 ret")
         expect("new shell printed 10", lambda f: prompt(f, 5) and
@@ -1413,7 +1469,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         move(392, 739)
         click()
         expect("counter relaunched", lambda f: digit(f, "0", -50, 50))
-        keys("tab e x i t ret")
+        keys("alt-tab e x i t ret")
         expect("terminal closed", lambda f: pixel(f, 100, 180) != TERM,
                "Desktop reaped terminal")
         move(234, 739)
@@ -1477,7 +1533,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         expect("cancel pending selection", lambda f: prompt(f, 11) and not first_item(f, "安"))
         keys("n i")
         candidate("你")
-        keys("tab tab h a o")
+        keys("alt-tab alt-tab h a o")
         candidate("好")
         keys("esc ctrl-spc")
         layout("US")
