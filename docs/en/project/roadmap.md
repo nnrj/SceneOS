@@ -212,8 +212,10 @@ and may benefit from acceleration.
     keyboard menus. Verify disabled read-only commands, explicit deletion and
     transfer review with `--file-manager`.
   - `--shortcuts` verifies desktop launches, grid moves, keyboard selection, context
-    menus, DPI reflow, persistence and conflicts across boots. Further work
-    includes Start, taskbar and list interaction.
+    menus, DPI reflow, persistence and conflicts across boots.
+  - `--launcher` verifies Start search, Win+X, Win+T, hover previews, background
+    window actions, middle-click launches and high DPI. Files lists and
+    Settings are next.
 - P2 appearance and applications. Unify icons, hierarchy, light and dark colours,
   spacing and motion. Reopen files saved in the text editor, observe live
   processes and resource changes in the system monitor, and open, zoom and

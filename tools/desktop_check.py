@@ -41,6 +41,18 @@ def text_at(frame, x, y, text, scale, ink, paper, *, cells=1, skip=0, stride=102
     return True
 
 
+def sized_text_at(frame, x, y, text, height, ink, paper, *, stride=1024, dpi=100):
+    advance = height * 3 // 4
+    for char in text:
+        w, h = pos(x + advance, dpi) - pos(x, dpi), pos(y + height, dpi) - pos(y, dpi)
+        for row, expected in enumerate(outline_check.scanlines(char, w, h, ink, paper)):
+            start = ((pos(y, dpi) + row) * stride + pos(x, dpi)) * 3
+            if frame[start:start + len(expected)] != expected:
+                return False
+        x += advance
+    return True
+
+
 def prompt(frame, row):
     y = 161 + 20 * row
     return (text_at(frame, 88, y, "$", 2, 0xE3EDF0, TERM)
@@ -99,7 +111,7 @@ def check_local_display(monitor, check):
 
 def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = False,
            programs: bool = False, resize: bool = False, shortcuts: bool = False,
-           mode: tuple[int, int] | None = None,
+           launcher: bool = False, mode: tuple[int, int] | None = None,
            file_manager: bool = False, clipboard: bool = False, drag_drop: bool = False,
            settings: bool = False, reboot: bool = False, codepoints: bool = False,
            phrases: bool = False, bidi: bool = False, usb: str | None = None,
@@ -110,7 +122,10 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
     dump = directory / "desktop-check.ppm"
     preview = directory / "desktop-clicked.png"
     composition = directory / "desktop-pinyin.png"
-    if shortcuts and not reboot:
+    if launcher:
+        for part in ("start", "search", "taskbar", "task-menu", "start-150"):
+            (directory / f"desktop-{part}.png").unlink(missing_ok=True)
+    elif shortcuts and not reboot:
         for part in ("icons", "icon-menu", "icons-150"):
             (directory / f"desktop-{width}x{height}-{part}.png").unlink(missing_ok=True)
     elif resize:
@@ -274,6 +289,175 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
     def click():
         send("mouse_button 1")
         send("mouse_button 0")
+
+    def launcher_checks():
+        def capture(part):
+            try:
+                send(f"screendump desktop-{part}.png -f png")
+            except ValueError as error:
+                print(f"Optional preview unavailable: {error}")
+
+        def button(name):
+            monitor.button(name, True)
+            monitor.button(name, False)
+
+        def start(f):
+            return text_at(f, 64, 371, "Search apps", 2, 0x466471, 0xEAF4F7)
+
+        def result(f, name, index=0, color=0x295064):
+            return text_at(f, 82, 422 + index * 50, name, 2, 0xF0F8FB, color)
+
+        def active(f, index):
+            return pixel(f, 238 + index * 158, 756) == 0x7FE5C4
+
+        def thumbnail(f, index, name):
+            return text_at(f, 169 + index * 158, 544, name, 2, 0xF2F9FA, 0x1A384E)
+
+        def task_item(f, index, row, name, enabled=True):
+            return text_at(f, 180 + index * 158, 541 + 34 * row, name, 2,
+                           0x102B40 if enabled else 0x829399, 0xD1E8EF if row == 0 else 0xF3F8F9)
+
+        keys("meta_l-s")
+        expect("Win+S focuses app search", lambda f: start(f) and result(f, "Terminal") and
+               sized_text_at(f, 122, 732, "F1", 14, 0xABC9D5, 0x295064) and
+               sized_text_at(f, 896, 732, "F8", 14, 0xABC9D5, 0x183448))
+        capture("start")
+        keys("end")
+        expect("End selects the final app", lambda f: result(f, "Settings", 4))
+        keys("home shift-c a l x ret")
+        expect("no match keeps Enter local to Start", lambda f: text_at(
+            f, 38, 424, "No matching apps", 2, 0xC8DEE6, 0x102B40))
+        keys("left delete c")
+        expect("edit filters by name ignoring case", lambda f: result(f, "Calculator") and
+               text_at(f, 58, 371, "Calc", 2, 0x143345, 0xEAF4F7))
+        capture("search")
+        keys("ctrl-a")
+        expect("select search text", lambda f: text_at(f, 58, 371, "Calc", 2, 0xFFFFFF, 0x1B6784))
+        keys("e x p l")
+        expect("alias resolves only the Files app", lambda f: result(f, "Files"))
+        move(322, 378)
+        send("mouse_button 1")
+        move(255, 379)
+        send("mouse_button 0")
+        expect("release outside Clear keeps the filter", lambda f: result(f, "Files"))
+        move(321, 378)
+        click()
+        move(410, 385)
+        expect("Clear restores all applications", lambda f: start(f) and result(f, "Terminal"))
+        keys("c m d esc")
+        expect("cancel returns to shell without typing", lambda f: prompt(f, 3) and active(f, 0))
+        keys("ctrl-esc f i e s")
+        move(82, 380)
+        click()
+        keys("l")
+        expect("pointer positions search caret", lambda f: result(f, "Files"))
+        move(112, 426)
+        click()
+        expect("filtered first row launches Files", lambda f: active(f, 2) and
+               text_at(f, 246, 161, "Files", 2, 0x152E40, 0xF1F7F4))
+        keys("alt-f4")
+        expect("search-launched Files closes", lambda f: prompt(f, 3), "Desktop reaped browse")
+        keys("meta_l c a l c ret")
+        expect("keyboard search runs Calculator", lambda f: active(f, 2) and
+               text_at(f, 630, 240, "0", 3, 0x152E40, 0xEDF2F5))
+        keys("meta_l-t")
+        expect("Win+T previews Terminal without activation", lambda f:
+               active(f, 2) and thumbnail(f, 0, "Terminal") and pixel(f, 182, 718) == 0x7FE5C4 and
+               pixel(f, 244, 625) == TERM)
+        keys("meta_l-t")
+        expect("next task shows Counter content", lambda f: thumbnail(f, 1, "Counter") and
+               active(f, 2) and pixel(f, 374, 595) == PAPER)
+        capture("taskbar")
+        keys("meta_l-shift-t")
+        expect("reverse task order", lambda f: thumbnail(f, 0, "Terminal") and active(f, 2))
+        keys("end right esc")
+        expect("Esc cancels task navigation", lambda f: active(f, 2) and not thumbnail(f, 0, "Terminal"))
+        keys("meta_l-t right ret")
+        expect("Enter activates task", lambda f: active(f, 1))
+        keys("meta_l-t end shift-f10")
+        expect("keyboard menu targets background Calculator", lambda f:
+               active(f, 1) and task_item(f, 2, 0, "Switch to") and task_item(f, 2, 3, "Maximize", False))
+        capture("task-menu")
+        keys("c")
+        expect("task menu closes background client", lambda f: active(f, 1) and digit(f, "0"),
+               "Desktop reaped calculator")
+        move(213, 736)
+        button("right")
+        expect("Terminal task menu preserves Counter focus", lambda f:
+               active(f, 1) and task_item(f, 0, 3, "Maximize"))
+        keys("n")
+        expect("minimize background Terminal", lambda f: active(f, 1) and not prompt(f, 3))
+        button("right")
+        expect("minimized task disables Minimize", lambda f: task_item(f, 0, 2, "Minimize", False))
+        keys("ret")
+        expect("restore by menu", lambda f: prompt(f, 3) and active(f, 0))
+        button("right")
+        keys("x")
+        expect("maximize Terminal from task menu", lambda f:
+               text_at(f, 46, 14, "Terminal", 2, 0x152E40, 0xF1F7F4))
+        button("right")
+        expect("maximized task offers Restore size", lambda f: task_item(f, 0, 3, "Restore size"))
+        keys("x")
+        expect("restore Terminal from task menu", lambda f: prompt(f, 3) and active(f, 0))
+        move(346, 738)
+        expect("pointer dwell shows live task preview", lambda f: thumbnail(f, 1, "Counter"))
+        move(406, 625)
+        click()
+        expect("preview activation", lambda f: active(f, 1) and not thumbnail(f, 1, "Counter"))
+        move(397, 738)
+        monitor.button("middle", True)
+        move(205, 738)
+        monitor.button("middle", False)
+        expect("dragged off middle click cancels", lambda f: active(f, 1) and not active(f, 2))
+        move(396, 738)
+        button("middle")
+        expect("middle click launches second Counter", lambda f: active(f, 2) and digit(f, "0", 32, 32))
+        move(546, 739)
+        expect("third task preview", lambda f: thumbnail(f, 2, "Counter"))
+        move(655, 551)
+        send("mouse_button 1")
+        move(547, 619)
+        send("mouse_button 0")
+        expect("release outside preview close cancels", lambda f: active(f, 2) and digit(f, "0", 32, 32))
+        move(551, 739)
+        expect("preview reopened", lambda f: thumbnail(f, 2, "Counter"))
+        move(655, 551)
+        click()
+        expect("preview closes only its own instance", lambda f: digit(f, "0") and active(f, 1),
+               "Desktop reaped counter")
+        move(64, 733)
+        button("right")
+        expect("right-click Start quick actions", lambda f: text_at(
+            f, 80, 541, "Show desktop", 2, 0x102B40, 0xD1E8EF))
+        keys("t")
+        expect("Terminal quick action", lambda f: active(f, 2) and
+               text_at(f, 120, 253, "$", 2, 0xE3EDF0, TERM))
+        keys("alt-f4")
+        expect("original tasks survived launcher actions", lambda f:
+               prompt(f, 3) and digit(f, "0"), "Desktop reaped terminal")
+        keys("meta_l-x d")
+        expect("Win+X shows desktop", lambda f: not prompt(f, 3) and not digit(f, "0"))
+        keys("meta_l-x")
+        expect("quick menu describes restoration", lambda f: text_at(
+            f, 26, 541, "Restore windows", 2, 0x102B40, 0xD1E8EF))
+        keys("ret")
+        expect("restore both tasks", lambda f: prompt(f, 3) and digit(f, "0"))
+        keys("meta_l-i")
+        expect("Settings launched for scale change", lambda f:
+               text_at(f, 266, 164, "Settings", 2, 0x152E40, 0xF1F7F4))
+        keys("down right right ret")
+        expect("taskbar at 150%", lambda f: text_at(f, 870, 714, "US", 2, 0xEAF3F3, 0x183448, dpi=150))
+        keys("alt-f4 meta_l-s c a l c")
+        expect("Start search at 150%", lambda f:
+               text_at(f, 123, 249, "Calculator", 2, 0xF0F8FB, 0x295064, dpi=150))
+        capture("start-150")
+        move(211, 257, 150)
+        click()
+        expect("scaled result click launches Calculator", lambda f:
+               text_at(f, 870, 714, "US", 2, 0xEAF3F3, 0x183448, dpi=150) and
+               pixel(f, 712, 750) == 0x7FE5C4)
+        keys("alt-f4")
+        expect("scaled Calculator closed", lambda f: check("reap").count("Desktop reaped calculator") == 2)
 
     def shortcut_checks():
         col = (width - 16) // 120 - 1
@@ -2018,7 +2202,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
             return lambda f: text_at(f, 648 - len(value) * 18, 240, value, 3, 0x152E40, 0xEDF2F5)
 
         def menu_open(f):
-            return pixel(f, 26, 654) == 0x102B40 and pixel(f, 322, 674) == 0x102B40
+            return pixel(f, 26, 654) == 0x102B40 and pixel(f, 338, 674) == 0x102B40
 
         def active(f, n, i):
             end = 758 if n <= 7 else 878
@@ -2230,7 +2414,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
             expect(f"window {n} active", lambda f: active(f, n, n - 1) and not menu_open(f))
         keys("f1 ret")
         expect("ninth window rejected", lambda f: menu_open(f) and
-               text_at(f, 34, 673, "Window limit", 1, 0xFFB699, 0x102B40))
+               sized_text_at(f, 34, 669, "Window limit. Close a window.", 14, 0xFFB699, 0x102B40))
         keys("esc")
         expect("eight clients retained", lambda f: not menu_open(f) and active(f, 8, 7))
         if endpoint:
@@ -2312,6 +2496,9 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
             return
         if local_display:
             check_local_display(monitor, check)
+        if launcher:
+            launcher_checks()
+            return
         if automation:
             automation_checks()
             return

@@ -98,6 +98,7 @@ int switcher_key(uint32_t code, uint32_t modifiers, int repeat, int pressed) {
                 step(reverse ? -1 : 1);
             }
             menu = 0;
+            taskbar_cancel();
             cancel_drag();
             cancel_composition();
             redraw = 1;
@@ -136,7 +137,8 @@ static struct tile tile_at(int i) {
     };
 }
 
-static void thumbnail(struct tile t, struct surface src) {
+void draw_thumbnail(struct bounds area, struct surface src) {
+    const struct tile t = {area.x, area.y, area.width, area.height};
     const int logical_w = clamp((t.h - 52) * src.width / src.height, 1, t.w - 24);
     const int logical_h = clamp(logical_w * src.height / src.width, 1, t.h - 52);
     const int left = pixel_x(screen, t.x + (t.w - logical_w) / 2);
@@ -170,8 +172,9 @@ void switcher_panel(void) {
         round_box(screen, t.x, t.y, t.w, t.h, 7, i == selected ? 0xff295064 : 0xff1a384e);
         draw_app_icon(screen, win->app, t.x + 10, t.y + 8, 22);
         const int full = (int)strlen(app->name) * 12 <= t.w - 43;
-        label(screen, t.x + 37, t.y + (full ? 11 : 15), app->name, full ? 2 : 1, 0xfff2f9fa);
-        thumbnail(t, win->client);
+        const int size = full ? 16 : (int)strlen(app->name) * 10 <= t.w - 43 ? 14 : 12;
+        sized_label(screen, t.x + 37, t.y + (38 - size) / 2, app->name, size, 0xfff2f9fa);
+        draw_thumbnail((struct bounds){t.x, t.y, t.w, t.h}, win->client);
         if (win->minimized) {
             box(screen, t.x + 11, t.y + t.h - 9, 18, 2, app->accent);
         }
@@ -270,7 +273,7 @@ static void backdrop(void) {
     const int x = cx - (int)strlen(app->name) * 9;
     label(screen, x, y - 10, app->name, 3, 0xfff1f7f4);
     if (win->minimized) {
-        label(screen, x, y + 20, "MINIMIZED", 1, app->accent);
+        sized_label(screen, cx - 45, y + 20, "MINIMIZED", 14, app->accent);
     }
     label(screen, 30, y - 7, "Windows", 2, 0xffbbd4e5);
     const char position[] = {(char)('1' + selected), ' ', '/', ' ', (char)('0' + count), 0};

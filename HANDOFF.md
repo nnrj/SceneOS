@@ -2197,9 +2197,21 @@ python tools/scenectl.py smoke --mouse --timeout 10
   `--windows`、`--settings`、`--resize`、`--file-manager` 和 VirGL `--programs`。
   Windows 宿主 ANGLE 在 VirGL 下仍打印 `texImage2D 0x501`，本轮截图、合成和回读检查通过。
 
+## M5.5 开始菜单与任务栏
+
+- `start.c` 支持输入筛选、别名、光标定位、全选、清除和空结果。Win+S 直接打开搜索。
+  当前目录为内置应用，搜索框只收 19 个可打印 ASCII 字符。未实现全盘搜索。
+- `launcher.c` 的 Win+T 和悬停预览复用 Alt+Tab 缩略图，只读取已提交的客户区。
+  支持激活、关闭、移出取消、中键新开、Shift+F10、任务右键与 Win+X。F1、F8
+  及开始菜单提示放大到 14 逻辑像素。任务操作重验 PID。
+- `--launcher` 通过 Dev PS/2、Release USB 平板 PIC 和 VirGL，含后台最小化和关闭、
+  预览移出取消、双实例、150% 搜索点击。已审查截图。另通过双核和 VirGL
+  `--windows`、USB 平板 `--desktop`、1366×768 virtio-gpu `--shortcuts`、
+  `--settings`、1920×1080 `--display-mode`。Windows 宿主仍可能打印前述 ANGLE 报错。
+
 ## 建议下一步
 
-继续 M5.5 的开始菜单与任务栏，在窗口和已有快捷键回归下验证。早期记录
+继续 M5.5 的文件列表、设置与复用控件，在窗口和已有快捷键回归下验证。早期记录
 中的“继续机内构建”属于已暂停的旧计划。
 
 每个阶段都应同步：实现、自动化 QEMU 验收、CI、中英文项目/开发/API 文档。

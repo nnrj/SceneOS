@@ -972,7 +972,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     select_qemu_display(arguments)
     width, height = map(int, arguments.resolution.split("x"))
     mode_test = arguments.display_mode or arguments.resize or arguments.shortcuts
-    desktop_test = (mode_test or arguments.desktop or arguments.windows or arguments.file_manager
+    desktop_test = (mode_test or arguments.desktop or arguments.windows or arguments.launcher or arguments.file_manager
                     or arguments.clipboard or arguments.drag_drop or arguments.settings
                     or arguments.codepoints or arguments.phrases or arguments.bidi or arguments.automation
                     or (arguments.virgl and arguments.programs))
@@ -1135,6 +1135,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         pci_check.verify(command, serial_log, arguments.timeout)
     elif desktop_test:
         desktop_check.verify(command, serial_log, arguments.timeout, windows=arguments.windows,
+                             launcher=arguments.launcher,
                              programs=arguments.programs, resize=arguments.resize,
                              shortcuts=arguments.shortcuts, mode=(width, height) if mode_test else None,
                              file_manager=arguments.file_manager, clipboard=arguments.clipboard,
@@ -1584,6 +1585,9 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             raise SceneCtlError("network service or device failed")
     if arguments.windows:
         expected += ("Desktop reaped calculator",)
+    if arguments.launcher:
+        expected += ("Desktop reaped calculator", "Desktop reaped browse", "Desktop reaped counter",
+                     "Desktop reaped terminal", "Terminal reaped shell")
     if "Automation service fault" in output:
         raise SceneCtlError("automation service terminated unexpectedly")
     if arguments.automation:
@@ -2394,6 +2398,8 @@ def parser() -> argparse.ArgumentParser:
                              help="verify the requested scanout, desktop layout and pointer coordinates")
     fault_tests.add_argument("--resize", action="store_true",
                              help="snap, resize, maximize and restore Terminal and verify transcript reflow")
+    fault_tests.add_argument("--launcher", action="store_true",
+                             help="verify Start search, task previews, per-window menus and keyboard navigation")
     fault_tests.add_argument("--shortcuts", action="store_true",
                              help="drive desktop icons, context menus, DPI reflow and saved layouts across boots")
     fault_tests.add_argument("--windows", action="store_true",

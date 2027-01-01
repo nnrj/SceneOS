@@ -309,6 +309,7 @@ int output_change(uint32_t scale, uint32_t theme) {
     system_cancel();
     control_cancel();
     shortcuts_leave();
+    taskbar_cancel();
     selection_cancel();
     drag_cancel();
     cache_background();

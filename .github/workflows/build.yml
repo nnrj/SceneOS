@@ -445,6 +445,12 @@ jobs:
       - name: Review automation with USB and PIC in Release
         run: python3 tools/scenectl.py smoke --preset release --automation --usb --pic --tsc-clock
 
+      - name: Search Start and manage background tasks with keyboard and pointer
+        run: python3 tools/scenectl.py smoke --launcher
+
+      - name: Verify scaled Start and per-process previews with an absolute tablet
+        run: python3 tools/scenectl.py smoke --preset release --launcher --usb tablet --pic --tsc-clock
+
       - name: Drive desktop icons, context menus and saved positions across reboots
         run: python3 tools/scenectl.py smoke --shortcuts
 
@@ -560,6 +566,11 @@ jobs:
             build/dev/desktop-*-150.png
             build/dev/desktop-*-zoom.png
             build/dev/desktop-*-snap.png
+            build/dev/desktop-start.png
+            build/dev/desktop-start-150.png
+            build/dev/desktop-search.png
+            build/dev/desktop-taskbar.png
+            build/dev/desktop-task-menu.png
             build/dev/desktop-*-icons.png
             build/dev/desktop-*-icon-menu.png
             build/dev/desktop-controls.png

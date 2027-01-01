@@ -213,6 +213,21 @@ Outside menus and composition, plain Tab reaches the client as WINDOW_KEY with
   commit a complete frame. Close, settings and clipboard traffic still works.
   Successive changes can produce several notifications.
 
+## Application search and task previews
+
+`start.c` matches case-insensitive English substrings within the catalog.
+Search accepts up to 19 printable ASCII characters with a US key-position
+fallback for non-Latin layouts. Filtering resets selection. Pointer capture
+tracks the application ID. Enter and clicks can only invoke a catalog entry.
+Queries are independent of client text, shell commands, paths and IME preedit.
+
+`launcher.c` checks the slot and process identity. Win+T previews immediately
+and pointer hover waits 450 ms. Both task previews and Alt+Tab read only
+committed client pixels. Client exit, slot reuse, input gaps, switching and
+review overlays invalidate stale targets. Task menus can target background
+windows. Closing uses the existing `WINDOW_CLOSE` request. No new client
+permissions or messages are needed.
+
 ## Desktop icons
 
 The desktop owns shortcuts and reuses the application catalog, launcher and

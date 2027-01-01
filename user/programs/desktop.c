@@ -113,7 +113,7 @@ static int caption_button(int x, const struct window *w) {
 static void hover_caption(void) {
     int id = -1, button = 0;
     hover_edge = 0;
-    if (!control_active() && !shortcuts_capture() && drag < 0 && !menu && !system_active() && !selection_active() &&
+    if (!control_active() && !taskbar_preview() && !shortcuts_capture() && drag < 0 && !menu && !system_active() && !selection_active() &&
             !switcher_active() && !review_active() && !ime.length && !codepoint_active() &&
             !drag_badge(pointer_x, pointer_y)) {
         for (int i = window_count - 1; i >= 0; --i) {
@@ -173,7 +173,8 @@ void draw_window(struct surface dst, int id, int x, int y) {
     const char *name = win->overflow ? (w >= 242 ? "Input lost   Esc" : "Lost  Esc") : app->name;
     const int extra = win->min_width ? 40 : 0;
     const int full = (size_t)(w - 130 - extra) >= strlen(name) * 12U;
-    label(dst, x + 44, y + (full ? 12 : 15), name, full ? 2 : 1,
+    const int caption = full ? 16 : (int)strlen(name) * 10 <= w - 130 - extra ? 14 : 12;
+    sized_label(dst, x + 44, y + (full ? 12 : 13), name, caption,
         win->overflow ? style(0xffaa3416, 0xffffb699) : style(0xff152e40, 0xffeaf3f3));
     const int state = caption_state(id);
     const int pressed = state & CAPTION_PRESSED;
@@ -222,7 +223,7 @@ static void panel(void) {
     if (clipboard_hint()) {
         label(screen, lx + 10, y + 22, clipboard_hint(), 2, 0xff7fe5c4);
     } else {
-        label(screen, lx + 10, y + 23, "F8", 1, 0xffabc9d5);
+        sized_label(screen, lx + 8, y + 22, "F8", 14, 0xffabc9d5);
         label(screen, lx + 34, y + 22, layout, 2, 0xffeaf3f3);
     }
     if (composition.accent) {
@@ -273,12 +274,14 @@ static void ime_damage(int *x, int *y, int *w, int *h) {
 static int layered_frame(void) {
     int x = 0, y = 0, w = screen.stride, h = screen.rows;
     if (showing_layers && !redraw && dirty >= 0 && !ime_dirty && !switcher_active() &&
+            !taskbar_preview() &&
             !windows[dirty].minimized) {
         client_damage(&windows[dirty], &x, &y, &w, &h);
     } else {
         /* In layered mode screen holds only the transparent desktop UI.
          * Never include stale rows from a dismissed menu or review. */
-        panel_y = resizing() || shortcuts_overlay_visible() || system_active() || menu || ime.length || codepoint_active() || switcher_active()
+        panel_y = resizing() || shortcuts_overlay_visible() || taskbar_preview() ||
+            system_active() || menu || ime.length || codepoint_active() || switcher_active()
             ? 0 : pixel_y(screen, screen.height - BAR);
         memset(screen.pixels + panel_y * screen.stride, 0,
             (size_t)(screen.rows - panel_y) * (size_t)screen.stride * sizeof(uint32_t));
@@ -313,7 +316,8 @@ static void compose(void) {
         ime_damage(&x, &y, &w, &h);
         pinyin_panel(&ime, screen, screen.height - BAR - 8);
         present(screen, x, y, w, h, x, y);
-    } else if (!redraw && !resizing() && !shortcuts_overlay_visible() && !system_active() && !menu && !switcher_active() && !ime.length && !codepoint_active() &&
+    } else if (!redraw && !resizing() && !shortcuts_overlay_visible() && !taskbar_preview() &&
+        !system_active() && !menu && !switcher_active() && !ime.length && !codepoint_active() &&
         dirty == focus && dirty >= 0 && !windows[dirty].minimized) {
         struct window *w = &windows[dirty];
         copy_client(screen, w->x, w->y, w, dirty_top, dirty_end);
@@ -670,13 +674,13 @@ static void keyboard(const struct scene_raw_event *raw) {
         }
         return;
     }
-    if (system_key(code, modifiers, repeat)) {
+    if (taskbar_key(code, modifiers, repeat) || system_key(code, modifiers, repeat)) {
         return;
     }
     if (focus < 0 && !menu && shortcuts_key(code, modifiers, repeat)) {
         return;
     }
-    if (!repeat && code == SCENE_KEY_F10 && history_open()) {
+    if (!menu && !repeat && code == SCENE_KEY_F10 && history_open()) {
         return;
     }
     if (launcher_key(code, modifiers, repeat)) {
@@ -822,6 +826,7 @@ static void input(const struct scene_raw_event *raw) {
     const struct scene_event *event = &raw->event;
     if (raw->flags & SCENE_RAW_GAP) {
         held_modifiers = solo_super = 0;
+        taskbar_cancel();
         control_cancel();
         launcher_cancel();
         shortcuts_cancel();
@@ -1224,6 +1229,7 @@ int main(void) {
         if (ready) {
             shortcuts_tick();
             review_service();
+            taskbar_tick();
             if (review_active()) {
                 launcher_cancel();
                 shortcuts_cancel();

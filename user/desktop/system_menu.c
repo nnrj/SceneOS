@@ -3,12 +3,12 @@
 
 /* Standard window commands belong to the desktop. Keep the PID as well
  * as the slot so that an exit and relaunch cannot inherit a pending click. */
-enum { RESTORE, MOVE, SIZE, MINIMIZE, MAXIMIZE, CLOSE, ITEMS };
+enum { RESTORE, MOVE, SIZE, MINIMIZE, MAXIMIZE, CLOSE, ITEMS, SWITCH_TASK, NEW_INSTANCE };
 enum { WIDTH = 220, ENTRY = 34, PAD = 6 };
 enum { COPY, PASTE, SELECT_ALL, EDIT_ITEMS };
 static const char *const edits[EDIT_ITEMS] = {"Copy", "Paste", "Select all"};
 static const uint32_t edit_keys[EDIT_ITEMS] = {SCENE_KEY_C, SCENE_KEY_V, SCENE_KEY_A};
-enum menu_kind { CAPTION, TEXT, ROW, FOLDER, BACKGROUND, SHORTCUT };
+enum menu_kind { CAPTION, TEXT, ROW, FOLDER, BACKGROUND, SHORTCUT, TASK, BAR_MENU };
 struct menu_command {
     const char *name, *hint;
     uint32_t shortcut, action;
@@ -34,6 +34,21 @@ static const struct menu_command desktop_commands[] = {
     {"Files", "Win+E", SCENE_KEY_F, BROWSE},
     {"Settings", "Win+I", SCENE_KEY_I, CONFIGURE}
 };
+static const struct menu_command task_commands[] = {
+    {"Switch to", "Enter", SCENE_KEY_S, SWITCH_TASK},
+    {"New window", "W", SCENE_KEY_W, NEW_INSTANCE},
+    {"Minimize", "N", SCENE_KEY_N, MINIMIZE},
+    {"Maximize", "X", SCENE_KEY_X, MAXIMIZE},
+    {"Close window", "C", SCENE_KEY_C, CLOSE}
+};
+enum { BAR_SHOW, BAR_SEARCH, BAR_FILES, BAR_SETTINGS, BAR_TERMINAL };
+static const struct menu_command bar_commands[] = {
+    {"Show desktop", "Win+D", SCENE_KEY_D, BAR_SHOW},
+    {"Search apps", "Win+S", SCENE_KEY_S, BAR_SEARCH},
+    {"Files", "Win+E", SCENE_KEY_E, BAR_FILES},
+    {"Settings", "Win+I", SCENE_KEY_I, BAR_SETTINGS},
+    {"Terminal", "T", SCENE_KEY_T, BAR_TERMINAL}
+};
 static int shortcut_app;
 static enum menu_kind kind;
 static const struct menu_command *commands;
@@ -57,9 +72,15 @@ void system_cancel(void) {
 }
 
 int system_active(void) {
-    if (owner && (focus != slot || (slot >= 0 && (windows[slot].pid != owner ||
-            windows[slot].closing || windows[slot].minimized || windows[slot].overflow)) || menu ||
-            switcher_active() || review_active())) {
+    if (!owner) {
+        return 0;
+    }
+    /* Task menus can target background and minimized clients. They never
+     * bring one forward until the user requests it. */
+    const int task = kind == TASK || kind == BAR_MENU;
+    if ((!task && focus != slot) || (slot >= 0 && (windows[slot].pid != owner ||
+            windows[slot].closing || (!task && (windows[slot].minimized || windows[slot].overflow)))) ||
+            menu || switcher_active() || review_active()) {
         system_cancel();
     }
     return owner != 0;
@@ -68,6 +89,17 @@ int system_active(void) {
 static int enabled(int item) {
     if (item < 0 || item >= count) {
         return 0;
+    }
+    if (kind == TASK) {
+        const struct window *win = slot < 0 ? 0 : &windows[slot];
+        switch (commands[item].action) {
+            case SWITCH_TASK: return 1;
+            case NEW_INSTANCE: return shortcut_app != APP_SETTINGS && window_count < WINDOWS;
+            case MINIMIZE: return win && !win->minimized;
+            case MAXIMIZE: return win && win->min_width;
+            case CLOSE: return win != 0;
+            default: return 0;
+        }
     }
     if (slot < 0 || kind == TEXT) {
         return 1;
@@ -94,14 +126,14 @@ static int enabled(int item) {
 
 static void open_menu(int id, int x, int y, enum menu_kind type) {
     const struct window *w = id >= 0 ? &windows[id] : 0;
-    if (w && (w->closing || !w->ready || w->minimized)) {
+    if (w && (w->closing || !w->ready || (w->minimized && type != TASK))) {
         return;
     }
     cancel_composition();
     control_cancel();
     drag_cancel();
     cancel_drag();
-    if (w) {
+    if (w && type != TASK) {
         activate(id);
     }
     owner = w ? w->pid : UINT64_MAX;
@@ -116,6 +148,14 @@ static void open_menu(int id, int x, int y, enum menu_kind type) {
         case FOLDER:
             commands = folder_commands;
             count = (int)(sizeof(folder_commands) / sizeof(*commands));
+            break;
+        case TASK:
+            commands = task_commands;
+            count = id >= 0 ? (int)(sizeof(task_commands) / sizeof(*commands)) : 1;
+            break;
+        case BAR_MENU:
+            commands = bar_commands;
+            count = (int)(sizeof(bar_commands) / sizeof(*commands));
             break;
         case SHORTCUT: case BACKGROUND:
             commands = desktop_commands + (kind == BACKGROUND);
@@ -138,6 +178,11 @@ static void open_menu(int id, int x, int y, enum menu_kind type) {
     left = clamp(x, 2, screen.width - width - 2);
     top = clamp(y, 2, screen.height - BAR - height - 2);
     redraw = 1;
+}
+
+void task_menu_open(int id, int app, int x, int y) {
+    shortcut_app = app;
+    open_menu(id, x, y, app < 0 ? BAR_MENU : TASK);
 }
 
 void shortcuts_menu_open(int app, int x, int y) {
@@ -190,7 +235,28 @@ static void invoke(int item) {
     if (commands) {
         const uint32_t action = commands[item].action;
         system_cancel();
-        if (slot < 0) {
+        if (kind == TASK) {
+            if (slot < 0 || action == NEW_INSTANCE) {
+                open_app(shortcut_app);
+            } else if (action == CLOSE) {
+                request_close(slot);
+            } else if (action == MINIMIZE) {
+                minimize(slot);
+            } else {
+                activate(slot);
+                if (action == MAXIMIZE) {
+                    toggle_maximize(slot);
+                }
+            }
+        } else if (kind == BAR_MENU) {
+            switch (action) {
+                case BAR_SHOW: show_desktop(); break;
+                case BAR_SEARCH: launcher_toggle(); break;
+                case BAR_FILES: open_app(APP_FILES); break;
+                case BAR_SETTINGS: open_app(APP_SETTINGS); break;
+                case BAR_TERMINAL: open_app(APP_TERMINAL); break;
+            }
+        } else if (slot < 0) {
             switch (action) {
                 case RUN_APP: open_app(shortcut_app); break;
                 case ARRANGE: shortcuts_arrange(); break;
@@ -430,7 +496,14 @@ void system_panel(void) {
         const uint32_t ink = active ? style(0xff102b40, 0xfff2f9fa) : style(0xff829399, 0xff718295);
         const char *hint = commands ? commands[i].hint : kind == TEXT ? text_hints[i] : hints[i];
         const char *name = commands ? commands[i].name : kind == TEXT ? edits[i] : names[i];
-        if (slot < 0 && commands[i].action == VISIBILITY && shortcuts_hidden()) {
+        if (kind == BAR_MENU && commands[i].action == BAR_SHOW && desktop_shown()) {
+            name = "Restore windows";
+        } else if (kind == TASK && !i && slot < 0) {
+            name = "Open";
+        } else if (kind == TASK && slot >= 0 && commands[i].action == MAXIMIZE && windows[slot].maximized) {
+            name = "Restore size";
+        } else if ((kind == BACKGROUND || kind == SHORTCUT) &&
+                commands[i].action == VISIBILITY && shortcuts_hidden()) {
             name = "Show icons";
         }
         label(screen, left + 16, y + 9, name, 2, ink);

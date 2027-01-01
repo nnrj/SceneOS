@@ -240,6 +240,13 @@ checks pixels with a 75-second default timeout. With PNG support it saves
 registration, legacy OPEN, ordered overflow and close, and rejection of
 incomplete edits. `--thread-wait` checks the position of the input gap.
 
+Run `python tools/scenectl.py smoke --launcher` for Start search, no matches,
+keyboard and pointer editing, Win+T, Win+X, canceling a preview close, background
+window actions, middle-click launch and 150% picking. Try `--usb tablet` or
+`--virgl`. With PNG support inspect `build/<preset>/desktop-start.png`,
+`desktop-search.png`, `desktop-taskbar.png`, `desktop-task-menu.png` and
+`desktop-start-150.png`.
+
 Run `python tools/scenectl.py smoke --shortcuts` for desktop icons and context
 menus. Try `--resolution 1366x768 --virtio-gpu --usb tablet`. Two ordinary boots
 share a disposable volume. The first tests occlusion, cancellation, swaps,

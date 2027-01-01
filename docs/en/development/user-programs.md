@@ -318,6 +318,24 @@ reclaimed. Retry with `--shell --cpus 4 --accel whpx --timeout 45` or `--accel k
 `--shell` checks prompts in a multiline pipe session, failed-command cleanup,
 reader exit, 8193 bytes over 4096-byte pipes, redirected contents and statuses.
 
+## Start and taskbar
+
+Click Start or press Win, Ctrl+Esc, F1 or Win+S. Type part of an installed
+app's English name or try `cmd`, `calc` or `explorer`. Search ignores case.
+Position the caret with Left, Right, Home, End or a click. Use Ctrl+A,
+Backspace, Delete or the clear button to edit. Choose with Up, Down, Tab,
+Shift+Tab or the wheel, Enter to launch, Esc to dismiss. Enter on an empty
+result does nothing. Right-click Start or use Win+X for Show desktop, app
+search, Files, Settings and Terminal.
+
+Hover over a task to preview its window. Click the thumbnail to activate or
+its close button to close just that window. Middle-click or Shift-click a
+task to request a new instance. Settings stays single-instance. Use Win+T
+or Win+Shift+T to cycle, then Left, Right, Tab, Home or End. Enter or Space
+activates, Esc cancels. Right-click a task or press Shift+F10 while navigating
+to manage an individual window, including minimizing or closing a background
+window without first activating it.
+
 ## Desktop shortcuts
 
 Win+D or the far end of the taskbar hides visible windows. Click to select,

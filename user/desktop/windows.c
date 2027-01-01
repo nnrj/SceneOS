@@ -65,6 +65,7 @@ void activate(int id) {
         windows[i].shown_before_desktop = 0;
     }
     shortcuts_leave();
+    taskbar_cancel();
     if (focus != id) {
         drag_forget_click();
         control_cancel();
@@ -94,19 +95,24 @@ void minimize(int id) {
     redraw = 1;
 }
 
+int desktop_shown(void) {
+    for (int i = 0; i < window_count; ++i) {
+        const struct window *w = &windows[stacking[i]];
+        if (w->shown_before_desktop && !w->closing) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 void show_desktop(void) {
-    int restore = 0;
+    const int restore = desktop_shown();
     shortcuts_leave();
+    taskbar_cancel();
     drag_forget_click();
     control_cancel();
     selection_cancel();
     cancel_drag();
-    for (int i = 0; i < window_count; ++i) {
-        const struct window *w = &windows[stacking[i]];
-        if (w->shown_before_desktop && !w->closing) {
-            restore = 1;
-        }
-    }
     for (int i = 0; i < window_count; ++i) {
         struct window *w = &windows[stacking[i]];
         if (w->closing) {

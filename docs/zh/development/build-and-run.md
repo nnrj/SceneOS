@@ -207,6 +207,12 @@ Win+Tab 保留窗口预览，Win+空格切换键盘布局。Win+数字按任务�
 `build/<preset>/desktop-windows.png`、`desktop-alt-tab.png` 和 `desktop-controls.png`。`--programs` 还检查非法注册、旧 OPEN、
 满队列通知与关闭次序、终端拒绝不完整命令。`--thread-wait` 核对溢出位置。
 
+用 `python tools/scenectl.py smoke --launcher` 验证开始菜单搜索、无匹配、键盘与鼠标
+定位、Win+T、Win+X、预览关闭取消、后台窗口操作、中键多实例和 150% 命中。
+可选 `--usb tablet` 或 `--virgl`。支持 PNG 时查看 `build/<preset>/desktop-start.png`、
+`desktop-search.png`、`desktop-taskbar.png`、`desktop-task-menu.png` 和
+`desktop-start-150.png`。
+
 运行 `python tools/scenectl.py smoke --shortcuts` 检查桌面图标和右键菜单。可加
 `--resolution 1366x768 --virtio-gpu --usb tablet`。两次普通启动共用独立测试盘。
 首次验证遮挡、取消、交换、双击、键盘、100% 到 150% 的重排和两次保存。
