@@ -116,6 +116,9 @@ static enum scene_key_code decode_extended(uint8_t code) {
         case 0x51: return SCENE_KEY_PAGE_DOWN;
         case 0x52: return SCENE_KEY_INSERT;
         case 0x53: return SCENE_KEY_DELETE;
+        case 0x5b: return SCENE_KEY_LEFT_SUPER;
+        case 0x5c: return SCENE_KEY_RIGHT_SUPER;
+        case 0x5d: return SCENE_KEY_MENU;
         default: return SCENE_KEY_UNKNOWN;
     }
 }

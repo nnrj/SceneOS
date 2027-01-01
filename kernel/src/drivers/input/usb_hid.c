@@ -216,14 +216,15 @@ static enum scene_key_code key(uint8_t usage) {
         SCENE_KEY_NUM_LOCK, SCENE_KEY_KP_DIVIDE, SCENE_KEY_KP_MULTIPLY, SCENE_KEY_KP_SUBTRACT,
         SCENE_KEY_KP_ADD, SCENE_KEY_KP_ENTER, SCENE_KEY_KP_1, SCENE_KEY_KP_2, SCENE_KEY_KP_3,
         SCENE_KEY_KP_4, SCENE_KEY_KP_5, SCENE_KEY_KP_6, SCENE_KEY_KP_7, SCENE_KEY_KP_8,
-        SCENE_KEY_KP_9, SCENE_KEY_KP_0, SCENE_KEY_KP_DECIMAL, SCENE_KEY_ISO_102
+        SCENE_KEY_KP_9, SCENE_KEY_KP_0, SCENE_KEY_KP_DECIMAL, SCENE_KEY_ISO_102, SCENE_KEY_MENU
     };
     return usage < sizeof(codes) / sizeof(codes[0]) ? codes[usage] : SCENE_KEY_UNKNOWN;
 }
 
 static bool repeatable(enum scene_key_code code) {
     return code != SCENE_KEY_CAPS_LOCK && code != SCENE_KEY_NUM_LOCK &&
-        code != SCENE_KEY_SCROLL_LOCK && code != SCENE_KEY_PRINT_SCREEN && code != SCENE_KEY_PAUSE;
+        code != SCENE_KEY_SCROLL_LOCK && code != SCENE_KEY_PRINT_SCREEN &&
+        code != SCENE_KEY_PAUSE && code != SCENE_KEY_MENU;
 }
 
 static void transition(struct hid_keyboard *k, enum scene_key_code code, bool pressed) {
@@ -236,8 +237,8 @@ static void transition(struct hid_keyboard *k, enum scene_key_code code, bool pr
 
 bool hid_keyboard_decode(struct hid_keyboard *k, const uint8_t *data, size_t length, uint64_t now) {
     static const enum scene_key_code modifiers[8] = {
-        SCENE_KEY_LEFT_CONTROL, SCENE_KEY_LEFT_SHIFT, SCENE_KEY_LEFT_ALT, SCENE_KEY_UNKNOWN,
-        SCENE_KEY_RIGHT_CONTROL, SCENE_KEY_RIGHT_SHIFT, SCENE_KEY_RIGHT_ALT, SCENE_KEY_UNKNOWN
+        SCENE_KEY_LEFT_CONTROL, SCENE_KEY_LEFT_SHIFT, SCENE_KEY_LEFT_ALT, SCENE_KEY_LEFT_SUPER,
+        SCENE_KEY_RIGHT_CONTROL, SCENE_KEY_RIGHT_SHIFT, SCENE_KEY_RIGHT_ALT, SCENE_KEY_RIGHT_SUPER
     };
     if (length != 8) {
         return false;

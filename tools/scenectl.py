@@ -1027,6 +1027,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             arguments.timeout = 600
         elif arguments.virgl:
             arguments.timeout = 240
+        elif arguments.resize:
+            arguments.timeout = 120
         elif desktop_test:
             arguments.timeout = 75
         elif arguments.packages or arguments.files or arguments.shell or arguments.audio or arguments.network:
@@ -2375,9 +2377,9 @@ def parser() -> argparse.ArgumentParser:
     fault_tests.add_argument("--display-mode", action="store_true",
                              help="verify the requested scanout, desktop layout and pointer coordinates")
     fault_tests.add_argument("--resize", action="store_true",
-                             help="resize, maximize and restore Terminal and verify transcript reflow")
+                             help="snap, resize, maximize and restore Terminal and verify transcript reflow")
     fault_tests.add_argument("--windows", action="store_true",
-                             help="drive Start, overlapping clients and Calculator through PS/2")
+                             help="drive Win shortcuts, Start, overlapping clients and Calculator")
     fault_tests.add_argument(
         "--desktop",
         action="store_true",

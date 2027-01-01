@@ -210,8 +210,9 @@ static int resize_clients(int scale) {
         if (!w->open) {
             continue;
         }
-        const int sw = w->maximized ? max_w : clamp(w->client.width, 0, max_w);
-        const int sh = w->maximized ? max_h : clamp(w->client.height, 0, max_h);
+        const int sw = w->maximized ? max_w : w->snapped ?
+            snap_width(w->snapped, max_w, w->min_width) : clamp(w->client.width, 0, max_w);
+        const int sh = w->maximized || w->snapped ? max_h : clamp(w->client.height, 0, max_h);
         next[i] = canvas_at(0, sw, sh, scale);
         const size_t area = (size_t)next[i].stride * (size_t)next[i].rows;
         if (w->min_width && w->ready && !w->closing) {
@@ -294,6 +295,9 @@ int output_change(uint32_t scale, uint32_t theme) {
     for (int i = 0; i < WINDOWS; ++i) {
         struct window *w = windows + i;
         if (w->open) {
+            if (w->snapped) {
+                w->x = w->snapped == SNAP_LEFT ? 2 : screen.width - w->client.width - 2;
+            }
             w->x = clamp(w->x, 2, screen.width - w->client.width - 2);
             w->y = clamp(w->y, 2, screen.height - BAR - TITLE - w->client.height - 4);
         }

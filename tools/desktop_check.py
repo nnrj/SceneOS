@@ -110,13 +110,14 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
     preview = directory / "desktop-clicked.png"
     composition = directory / "desktop-pinyin.png"
     if resize:
-        for part in ("maximized", "window-menu"):
+        for part in ("maximized", "window-menu", "snap"):
             (directory / f"desktop-{width}x{height}-{part}.png").unlink(missing_ok=True)
     elif mode:
         preview = directory / f"desktop-{width}x{height}.png"
         native_preview = directory / f"desktop-{width}x{height}-150.png"
         preview.unlink(missing_ok=True)
         native_preview.unlink(missing_ok=True)
+        (directory / f"desktop-{width}x{height}-zoom.png").unlink(missing_ok=True)
     elif automation:
         (directory / "desktop-review.png").unlink(missing_ok=True)
     elif bidi:
@@ -296,6 +297,43 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
 
         expect("Terminal opened at its preferred size", lambda f: title(f) and shell(f, 3),
                "Desktop ready")
+        # Snap and maximize use the same original bounds until restore.
+        split = (width - 8) // 2
+        right = split + 6
+        keys("meta_l-left")
+        expect("Win+Left fills left work area", lambda f: title(f, 2, 2) and
+               pixel(f, split - 3, height - 70, width) == TERM and
+               pixel(f, split + 16, height - 70, width) != TERM)
+        keys("meta_r-right")
+        expect("right Win snaps right", lambda f: title(f, right, 2) and
+               pixel(f, width - 12, height - 70, width) == TERM)
+        keys("meta_l-up")
+        expect("Win+Up maximized from snapped", maximum)
+        keys("meta_l-down")
+        expect("Win+Down restored original bounds", lambda f: title(f) and shell(f, 3))
+        move(sx + 185, sy + 20)
+        send("mouse_button 1")
+        move(1, sy + 5)
+        expect("drag to side previews split", lambda f: pixel(f, split + 1, 144, width) == 0x70F1CF)
+        send("mouse_button 0")
+        expect("side snap committed on release", lambda f: title(f, 2, 2) and
+               pixel(f, split - 3, height - 70, width) == TERM)
+        try:
+            send(f"screendump desktop-{width}x{height}-snap.png -f png")
+        except ValueError as error:
+            print(f"Optional preview unavailable: {error}")
+        keys("alt-spc r")
+        expect("restore snapped frame via system menu", lambda f: title(f) and shell(f, 3))
+        move(sx + 182, sy + 22)
+        send("mouse_button 1")
+        move(sx + 170, 1)
+        send("mouse_button 0")
+        expect("top edge maximized", maximum)
+        keys("meta_l-down meta_l-down")
+        expect("Win+Down again minimizes", lambda f: not title(f) and
+               pixel(f, sx + 310, sy + 94, width) != TERM)
+        keys("meta_l-1")
+        expect("Win+1 restores pinned terminal", lambda f: title(f) and shell(f, 3))
         keys("alt-spc")
         expect("Alt+Space opens window controls", lambda f:
                text_at(f, sx + 16, sy + 38 + 49, "Move", 2, 0x102B40, 0xD1E8EF, stride=width))
@@ -1610,6 +1648,62 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
             width = min(158, (end - 164) // n)
             return pixel(f, 164 + i * width + (width - 10) // 2, 756) == 0x7FE5C4
 
+        monitor.key("meta_l", True)
+        time.sleep(0.12)
+        expect("Win down waits for a possible chord", lambda f: not menu_open(f) and active(f, 2, 0))
+        monitor.key("meta_l", False)
+        expect("Win alone opens Start on release", menu_open)
+        keys("meta_r")
+        expect("right Win closes Start", lambda f: not menu_open(f))
+        keys("meta_l-spc")
+        layout("INTL")
+        keys("meta_l-spc meta_l-spc meta_l-spc")
+        layout("US")
+        keys("meta_l-q")
+        expect("unassigned chord did not type or open Start", lambda f: prompt(f, 3) and not menu_open(f))
+        keys("meta_l-tab")
+        expect("Win+Tab keeps window picker visible", lambda f: pixel(f, 515, 360) == 0x7FE5C4)
+        keys("esc meta_l-2")
+        expect("Win+2 switches to Counter", lambda f: active(f, 2, 1) and digit(f, "0"))
+        keys("meta_l-down")
+        expect("Win+Down minimizes a fixed window", lambda f: active(f, 2, 0) and not digit(f, "0"))
+        keys("meta_l-d")
+        expect("Win+D hides visible windows", lambda f: not prompt(f, 3) and not digit(f, "0") and
+               not active(f, 2, 0) and not active(f, 2, 1))
+        move(1015, 741)
+        click()
+        expect("desktop strip restores only previously visible windows", lambda f:
+               prompt(f, 3) and active(f, 2, 0) and not digit(f, "0"))
+        keys("meta_l-2 meta_l-1")
+        expect("pinned tasks keep their original order", lambda f: prompt(f, 3) and digit(f, "0")
+               and active(f, 2, 0))
+        click()
+        expect("desktop strip hides both windows", lambda f: not prompt(f, 3) and not digit(f, "0"))
+        keys("meta_r-d")
+        expect("Win+D restored both and focus", lambda f: prompt(f, 3) and digit(f, "0")
+               and active(f, 2, 0))
+        keys("meta_l-i")
+        expect("Win+I opens Settings", lambda f: active(f, 3, 2) and
+               text_at(f, 242, 468, "Sessio", 2, 0x496374, 0xF8FAFB))
+        keys("alt-f4")
+        expect("close Settings", lambda f: active(f, 2, 0) and prompt(f, 3), "Desktop reaped settings")
+        keys("meta_l-e")
+        expect("Win+E opens Files", lambda f: active(f, 3, 2) and
+               text_at(f, 246, 161, "Files", 2, 0x152E40, 0xF1F7F4))
+        keys("alt-f4")
+        expect("close Files", lambda f: active(f, 2, 0) and prompt(f, 3), "Desktop reaped browse")
+        move(62, 739)
+        send("mouse_button 1")
+        expect("Start held without opening", lambda f: not menu_open(f) and pixel(f, 39, 728) == 0x116365)
+        move(222, 671)
+        send("mouse_button 0")
+        expect("dragged off Start cancels", lambda f: not menu_open(f) and active(f, 2, 0))
+        move(344, 738)
+        send("mouse_button 1")
+        expect("Counter held without switching", lambda f: active(f, 2, 0) and pixel(f, 376, 725) == 0x116365)
+        move(205, 736)
+        send("mouse_button 0")
+        expect("release over another button cancels", lambda f: active(f, 2, 0) and digit(f, "0"))
         keys("ctrl-esc")
         expect("Ctrl+Esc opens Start", menu_open)
         keys("esc tab")
@@ -1773,6 +1867,12 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         keys("e c h o spc 1 0 ret")
         expect("new shell printed 10", lambda f: prompt(f, 5) and
                text_at(f, 64, 241, "10", 2, 0xE3EDF0, TERM))
+        keys("meta_l-shift-1")
+        expect("Win+Shift+1 launched another shell", lambda f:
+               text_at(f, 120, 253, "$", 2, 0xE3EDF0, TERM))
+        keys("alt-f4")
+        expect("original shell survived the second instance", lambda f: prompt(f, 5)
+               and check("reap").count("Desktop reaped terminal") == 3)
 
     try:
         monitor = Monitor(process, deadline)

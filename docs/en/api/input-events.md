@@ -103,6 +103,11 @@ to the raw queue. The desktop uses the following shared interfaces.
   first symbol or zero. Layouts are US, INTL, DE and AR. Latin case uses Shift
   XOR Caps. Use `scene_compose_key` for two-scalar AR keys. B, Shift+B, Shift+G
   and Shift+T return U+0644 followed by U+0627, U+0622, U+0623 and U+0625 respectively.
+- Modifier bit 7 (SCENE_KEY_MODIFIER_SUPER) stays set while either Win
+  key is down. LEFT_SUPER, RIGHT_SUPER and MENU follow KP_ENTER, preserving
+  previous key numbers. PS/2 uses E0 5B, E0 5C and E0 5D. USB uses modifier
+  bits 3 and 7 and usage 0x65. A lone Win release toggles Start. Another
+  key press, a mouse button or an input gap cancels that pending action.
 - Modifier bits 5 and 6 represent Num Lock and Scroll Lock. New key codes follow
   ISO_102. `scene_key_action(key, modifiers)` maps keypad Enter and navigation
   to editing keys and preserves positions in numeric mode. DE uses a decimal

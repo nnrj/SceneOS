@@ -10,11 +10,17 @@ pointer. Type `echo hello | upper` and press Enter to run two ELF64 programs
 and see `HELLO`. Click **+ 1** or **Reset**, drag the title bars, or press Alt+Tab
 to switch windows. If the host intercepts Alt+Tab, press F7 and choose a
 preview with the arrow keys and Enter. Click an active task to minimize it. Type `exit` to close the shell and click Terminal on the
-taskbar to launch a fresh session. Click **Start** or press **Ctrl+Esc** or **F1** for
+taskbar to launch a fresh session. Click **Start** or press **Win**, **Ctrl+Esc** or **F1** for
 Files, Calculator, Settings or another instance. In **Files**, choose a directory or
 file and press Enter to open it. Use Ctrl+Shift+C to copy the selected path,
 and Ctrl+V to insert it in Terminal. Drag a file onto a folder to copy or move it. See [file controls](docs/en/development/user-programs.md#file-manager).
 Tab and Shift+Tab move between controls. Alt+F4 closes the focused window. See [Quick start](#quick-start).
+
+Win+E opens Files and Win+I opens Settings. Win+D or the far-right taskbar
+strip hides and restores the visible windows. Win+1 and Win+2 target the
+first two tasks. Hold Shift as well to request a new instance. Snap Terminal
+with Win+Left/Right, maximize with Win+Up and restore or minimize with Win+Down.
+If the host takes the Win key, drag the title to a side or the top edge.
 
 Resize **Terminal** from its edges or corners. Double-click its title to maximize
 or restore it. Right-click a title bar or press Alt+Space for window commands.

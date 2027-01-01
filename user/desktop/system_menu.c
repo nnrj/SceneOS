@@ -42,7 +42,7 @@ static int enabled(int item) {
     }
     const struct window *w = &windows[slot];
     switch (item) {
-        case RESTORE: return w->maximized;
+        case RESTORE: return w->maximized || w->snapped;
         case MOVE: return !w->maximized;
         case SIZE: case MAXIMIZE: return w->min_width && !w->maximized;
         case MINIMIZE: case CLOSE: return 1;
@@ -108,6 +108,8 @@ static void invoke(int item) {
         request_close(slot);
     } else if (item == MINIMIZE) {
         minimize(slot);
+    } else if (item == RESTORE) {
+        window_arrow(slot, SCENE_KEY_DOWN);
     } else {
         toggle_maximize(slot);
     }
@@ -115,10 +117,13 @@ static void invoke(int item) {
 
 static void finish(void) {
     if (adjusting == MOVE) {
+        windows[slot].snapped = 0;
         windows[slot].x = target.x;
         windows[slot].y = target.y;
     } else {
-        resize_window(slot, target);
+        if (resize_window(slot, target)) {
+            windows[slot].snapped = 0;
+        }
     }
     system_cancel();
 }
@@ -161,8 +166,9 @@ int system_key(uint32_t code, uint32_t modifiers, int repeat) {
     const int alt = (modifiers & (SCENE_KEY_MODIFIER_ALT | SCENE_KEY_MODIFIER_ALTGR |
         SCENE_KEY_MODIFIER_CONTROL)) == SCENE_KEY_MODIFIER_ALT;
     if (!system_active()) {
-        if (focus >= 0 && windows[focus].selectable && !menu && code == SCENE_KEY_F10 &&
-                (modifiers & SCENE_KEY_MODIFIER_SHIFT)) {
+        if (focus >= 0 && windows[focus].selectable && !menu &&
+                (code == SCENE_KEY_MENU || (code == SCENE_KEY_F10 &&
+                (modifiers & SCENE_KEY_MODIFIER_SHIFT)))) {
             if (!repeat) {
                 text_menu_open(focus, windows[focus].x + 12, windows[focus].y + TITLE);
             }

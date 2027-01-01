@@ -183,6 +183,8 @@ QEMU 串口应输出 `SceneOS kernel bootstrap`、GDT/TSS/IDT、bootloader、内
 输入 `exit` 可结束 Shell 和终端。更多命令见[用户程序](user-programs.md)。
 
 终端可拖动四条边和四角调整大小。双击标题栏或按中间按钮最大化和还原。
+按 Win+左右键或把终端标题栏拖到屏幕侧边贴靠，Win+上或拖到顶部最大化。
+Win+下先还原，普通窗口再按一次最小化。若宿主机截获 Win 键，请使用鼠标或窗口菜单。
 从最大化标题栏向下拖可恢复原大小并移动。按 Alt+空格、单击窗口图标或右键标题栏打开窗口菜单。
 X 最大化，R 还原，N 最小化，C 关闭。M 移动，S 调整大小，用方向键操作，
 按住 Ctrl 微调，Enter 确认，Esc 取消。固定尺寸的窗口会禁用大小相关命令。
@@ -191,12 +193,16 @@ X 最大化，R 还原，N 最小化，C 关闭。M 移动，S 调整大小，�
 `python tools/scenectl.py smoke --resize --resolution 1920x1080 --usb` 验证这些操作、
 真实 Shell 输出重排和最大化时切换 DPI。也可省略分辨率及 USB 在默认 PS/2 下测试。
 支持 PNG 时截图在 `build/<preset>/desktop-<宽>x<高>-window-menu.png` 及同目录的
-`desktop-<宽>x<高>-maximized.png`。
+`desktop-<宽>x<高>-maximized.png` 和 `desktop-<宽>x<高>-snap.png`。普通调整测试限时 120 秒。
 
-点击 Start 或按 Ctrl+Esc、F1，上下选择后回车可再开一个应用。试用 Calculator 输入 `5+5`，
+Win+E 打开文件管理器，Win+I 打开设置。Win+D 或任务栏最右侧窄条切换显示桌面。
+Win+Tab 保留窗口预览，Win+空格切换键盘布局。Win+数字按任务栏位置选择，
+按住 Shift 可另开实例。任务栏和开始菜单内按下再移出松开会取消操作。
+
+点击 Start 或按 Win、Ctrl+Esc、F1，上下选择后回车可再开一个应用。试用 Calculator 输入 `5+5`，
 点击等号得 10，用 Tab 和 Shift+Tab 在按钮间移动，用空格触发，按 Alt+F4 关闭。标题提示 Input lost 时按 Esc。
 `python tools/scenectl.py smoke --windows` 通过普通构建的 PS/2 键鼠与屏幕像素验证
-Alt+Tab、焦点、按钮取消和任务栏、Start、计算器和错误恢复、重复启动的应用各自独立、开满八个窗口后拒绝第九个、
+左右 Win 键、显示桌面、Alt+Tab、焦点、按钮取消和任务栏、Start、计算器和错误恢复、重复启动的应用各自独立、开满八个窗口后拒绝第九个、
 全部关闭后重启终端执行命令。默认限时 75 秒，支持 PNG 时输出
 `build/<preset>/desktop-windows.png` 和 `desktop-alt-tab.png`。`--programs` 还检查非法注册、旧 OPEN、
 满队列通知与关闭次序、终端拒绝不完整命令。`--thread-wait` 核对溢出位置。

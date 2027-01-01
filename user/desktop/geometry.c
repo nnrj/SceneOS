@@ -1,8 +1,9 @@
 #include "windows.h"
+#include <scene/keys.h>
 
-enum { LEFT = 1, RIGHT = 2, TOP = 4, BOTTOM = 8 };
+enum { LEFT = SNAP_LEFT, RIGHT = SNAP_RIGHT, TOP = 4, BOTTOM = 8 };
 int drag = -1;
-static int edges, start_x, start_y, moved;
+static int edges, start_x, start_y, moved, snap_edge;
 static struct bounds original, preview;
 static uint64_t last_pid, last_click;
 
@@ -10,14 +11,46 @@ static struct bounds bounds_of(const struct window *w) {
     return (struct bounds){w->x, w->y, w->client.width, w->client.height};
 }
 
-void toggle_maximize(int id) {
+int snap_width(int side, int available, int minimum) {
+    /* Two frames meet at the centre. Keep the minimum usable width on
+     * small displays even if two such clients would overlap. */
+    const int left = (available - 4) / 2;
+    return clamp(side == LEFT ? left : available - 4 - left, minimum, available);
+}
+
+static struct bounds snap_bounds(int side, int minimum) {
+    const int width = snap_width(side, screen.width - 4, minimum);
+    return (struct bounds){side == LEFT ? 2 : screen.width - width - 2,
+        2, width, screen.height - TITLE - BAR - 6};
+}
+
+static void arrange_window(int id, int mode, struct bounds normal) {
     struct window *w = &windows[id];
-    if (!w->maximized) {
-        w->restore = bounds_of(w);
-    }
     const struct bounds full = {2, 2, screen.width - 4, screen.height - TITLE - BAR - 6};
-    if (resize_window(id, w->maximized ? w->restore : full)) {
-        w->maximized = !w->maximized;
+    const struct bounds target = !mode ? w->restore : mode == TOP ? full :
+        snap_bounds(mode, w->min_width);
+    if (resize_window(id, target)) {
+        if (!w->maximized && !w->snapped) {
+            w->restore = normal;
+        }
+        w->maximized = mode == TOP;
+        w->snapped = mode == LEFT || mode == RIGHT ? mode : 0;
+    }
+}
+
+void toggle_maximize(int id) {
+    const struct window *w = &windows[id];
+    arrange_window(id, w->maximized ? 0 : TOP, bounds_of(w));
+}
+
+void window_arrow(int id, uint32_t code) {
+    const struct window *w = &windows[id];
+    if (code == SCENE_KEY_DOWN && !w->maximized && !w->snapped) {
+        minimize(id);
+    } else if (w->min_width) {
+        const int mode = code == SCENE_KEY_LEFT ? LEFT : code == SCENE_KEY_RIGHT ? RIGHT :
+            code == SCENE_KEY_UP ? TOP : 0;
+        arrange_window(id, mode, bounds_of(w));
     }
 }
 
@@ -70,6 +103,7 @@ int resizing(void) {
 
 void cancel_drag(void) {
     last_pid = 0;
+    snap_edge = 0;
     if (drag >= 0) {
         drag = -1;
         redraw = 1;
@@ -96,7 +130,7 @@ void begin_drag(int id, int edge) {
     edges = edge;
     start_x = mx;
     start_y = my;
-    moved = 0;
+    moved = snap_edge = 0;
     original = preview = bounds_of(w);
 }
 
@@ -128,12 +162,12 @@ void move_drag(int held) {
             preview.height = clamp(original.height + dy, w->min_height,
                 screen.height - BAR - TITLE - original.y - 4);
         }
-        if (!held) {
-            resize_window(drag, preview);
+        if (!held && moved && resize_window(drag, preview)) {
+            w->snapped = 0;
         }
         redraw = 1;
     } else if (moved) {
-        if (w->maximized) {
+        if (w->maximized || w->snapped) {
             struct bounds target = w->restore;
             const int width = clamp(target.width, w->min_width, screen.width - 4);
             target.x = mx - (start_x - original.x) * width / original.width;
@@ -142,7 +176,7 @@ void move_drag(int held) {
                 cancel_drag();
                 return;
             }
-            w->maximized = 0;
+            w->maximized = w->snapped = 0;
             original = bounds_of(w);
             start_x = mx;
             start_y = my;
@@ -150,6 +184,17 @@ void move_drag(int held) {
         w->x = clamp(original.x + mx - start_x, 2, screen.width - original.width - 2);
         w->y = clamp(original.y + my - start_y, 2,
             screen.height - BAR - TITLE - original.height - 4);
+        if (w->min_width) {
+            snap_edge = my <= 2 ? TOP : mx <= 2 ? LEFT : mx >= screen.width - 3 ? RIGHT : 0;
+            if (snap_edge) {
+                preview = snap_edge == TOP ?
+                    (struct bounds){2, 2, screen.width - 4, screen.height - TITLE - BAR - 6} :
+                    snap_bounds(snap_edge, w->min_width);
+                if (!held) {
+                    arrange_window(drag, snap_edge, original);
+                }
+            }
+        }
         redraw = 1;
     } else if (!held) {
         last_pid = w->pid;
@@ -160,7 +205,7 @@ void move_drag(int held) {
 }
 
 void resize_outline(void) {
-    if (resizing()) {
+    if (resizing() || (drag >= 0 && snap_edge)) {
         paint_outline(preview);
     }
 }

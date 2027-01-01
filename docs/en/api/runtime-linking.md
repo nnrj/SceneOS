@@ -147,10 +147,10 @@ at offset 24 in the object's `.bss`. Freestanding static address initializers
 can refer to visible static objects. Addresses of automatic objects are rejected.
 Kernel linking uses no user runtime. A `_Bool` occupies one byte, stores 0 or 1 and
 returns in AL. Nonnegative enums use unsigned four-byte storage.
-The [HID keyboard decoder](../../../kernel/src/drivers/input/usb_hid.c) uses 101 four-byte
+The [HID keyboard decoder](../../../kernel/src/drivers/input/usb_hid.c) uses 102 four-byte
 key codes and eight four-byte modifiers. These local tables use the read-only section
-symbol at offsets 0 and 404. The [keymap](../../../common/text/keymap.c) uses local
-object symbols for file-scope tables and section offset 3708 for keypad navigation.
+symbol at offsets 0 and 408. The [keymap](../../../common/text/keymap.c) uses local
+object symbols for file-scope tables and section offset 3816 for keypad navigation.
 The four read-only [VirGL](../../../kernel/src/drivers/virgl.c) shader strings start at
 offsets 0, 59, 356 and 466. Each includes its terminator. Two zero bytes align the
 six 32-bit triangle indices at 676. Block enumerators consume no stack slots.

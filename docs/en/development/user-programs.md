@@ -236,7 +236,7 @@ Page Down keep one line of overlap. Typing returns to live output. The terminal
 retains up to 16,384 graphemes and line breaks combined and rewraps on resize.
 Use Esc or Ctrl+C with no selection to clear the edit line. Ctrl+C does not signal programs
 yet. Ctrl+D closes session input. Overlong input blocks Enter until Esc clears
-the line. Launch graphical clients from Start or F1. Typing `counter`,
+the line. Launch graphical clients from Start, Win, Ctrl+Esc or F1. Typing `counter`,
 `calculator` or `terminal` directly prints a hint. Calculator supports decimal
 arithmetic, parentheses and chaining. Enter or equals evaluates, Backspace
 corrects and C clears.
@@ -320,7 +320,7 @@ reader exit, 8193 bytes over 4096-byte pipes, redirected contents and statuses.
 
 ## Settings
 
-Press F1, Up, Enter to open **Settings**. Opening it again returns to the same
+Press Win+I or F1, Up, Enter to open **Settings**. Opening it again returns to the same
 window. Move between rows with Up and Down and change the choice with Left and
 Right, or click an option. Day and Night themes apply to the desktop and all
 five built-in clients. Scale is 100%, 125% or 150%. Options that would clip
@@ -354,7 +354,7 @@ status briefly shows Copied, No copy, Empty or Cleared.
 - In Terminal click to position the edit caret. Drag to select edits, output
   or scrollback. Double-click groups adjacent characters of the same class.
   Triple-click selects a line. Shift with Left, Right, Home or End selects input.
-  Right-click or press Shift+F10 for Copy, Paste or Select all input. Ctrl+C
+  Right-click or press Menu or Shift+F10 for Copy, Paste or Select all input. Ctrl+C
   copies and deselects a selection. With none it clears the edit and keeps
   the clipboard. Ctrl+Shift+C defaults to copying the entire edit. Typing or
   pasting replaces selected input. Only Enter submits to the shell. Copies
@@ -368,7 +368,7 @@ status briefly shows Copied, No copy, Empty or Cleared.
 
 ## File manager
 
-Open **Files** from Start. It starts in `/data`, or at the root without a data
+Open **Files** from Start or with Win+E. It starts in `/data`, or at the root without a data
 volume. Click a place in the sidebar or select a directory and press Enter.
 Each instance owns its working directory. Open previews the first 4096 bytes
 as text or hex without executing the file. Info pages through the full name.

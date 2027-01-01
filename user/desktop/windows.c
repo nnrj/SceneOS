@@ -6,7 +6,7 @@ const struct application applications[] = {
     {"Terminal", "/bin/terminal", ">_", 0xff176b70, 0xff62d7bd, TERMINAL_W, TERMINAL_H},
     {"Counter", "/bin/counter", "+1", 0xffc35332, 0xfffa8c62, COUNTER_W, COUNTER_H},
     {"Calculator", "/bin/calculator", "=/", 0xff4c5795, 0xffb1baff, 0, 0},
-    {"Files", "/bin/browse", "[]", 0xffad6225, 0xffffcb76, 0, 0},
+    [APP_FILES] = {"Files", "/bin/browse", "[]", 0xffad6225, 0xffffcb76, 0, 0},
     [APP_SETTINGS] = {"Settings", "/bin/settings", "**", 0xff466071, 0xff9fd3ed, 0, 0}
 };
 #define APP_COUNT (sizeof(applications) / sizeof(applications[0]))
@@ -59,6 +59,11 @@ void activate(int id) {
     if (id < 0 || id >= WINDOWS || !windows[id].pid || windows[id].closing) {
         return;
     }
+    /* Activating any client ends Show Desktop. Markers live with the
+     * process, so slots reused after exit never inherit a restore. */
+    for (int i = 0; i < WINDOWS; ++i) {
+        windows[i].shown_before_desktop = 0;
+    }
     if (focus != id) {
         selection_cancel();
         cancel_composition();
@@ -81,6 +86,35 @@ void minimize(int id) {
     if (focus == id) {
         restore_focus();
     }
+    redraw = 1;
+}
+
+void show_desktop(void) {
+    int restore = 0;
+    selection_cancel();
+    cancel_drag();
+    for (int i = 0; i < window_count; ++i) {
+        const struct window *w = &windows[stacking[i]];
+        if (w->shown_before_desktop && !w->closing) {
+            restore = 1;
+        }
+    }
+    for (int i = 0; i < window_count; ++i) {
+        struct window *w = &windows[stacking[i]];
+        if (w->closing) {
+            continue;
+        }
+        if (restore) {
+            if (w->shown_before_desktop) {
+                w->minimized = 0;
+            }
+            w->shown_before_desktop = 0;
+        } else {
+            w->shown_before_desktop = !w->minimized;
+            w->minimized = 1;
+        }
+    }
+    restore_focus();
     redraw = 1;
 }
 
@@ -320,8 +354,8 @@ void service(int id) {
     struct scene_exit_status status;
     if (scene_call(SCENE_SYS_TRY_WAIT, w->pid, (uintptr_t)&status, 0, 0) > 0) {
         if (w->open) {
-            positions[w->app] = (struct position){1, w->maximized ? w->restore.x : w->x,
-                w->maximized ? w->restore.y : w->y};
+            positions[w->app] = (struct position){1, w->maximized || w->snapped ? w->restore.x : w->x,
+                w->maximized || w->snapped ? w->restore.y : w->y};
             if (scene_unmap(w->client.pixels) < 0 ||
                 (w->layer.pixels && scene_unmap(w->layer.pixels) < 0)) {
                 _Exit(9);

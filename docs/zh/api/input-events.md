@@ -83,6 +83,10 @@ IF 关闭；错误设备、空读取目标或超时会失败，失败读取不�
   或 0。布局有 US、INTL、DE 和 AR。拉丁字母大小写使用 Shift 与 Caps Lock 异或。
   AR 组合键用 `scene_compose_key` 获取两个标量，B、Shift+B、Shift+G、Shift+T
   分别返回 U+0644 后接 U+0627、U+0622、U+0623、U+0625。
+- 修饰位 7（SCENE_KEY_MODIFIER_SUPER）表示至少一侧 Win 键按下。
+  LEFT_SUPER、RIGHT_SUPER、MENU 追加在 KP_ENTER 后，原编号不变。
+  PS/2 使用 E0 5B、E0 5C、E0 5D，USB 使用修饰位 3、7 和键用途 0x65。
+  桌面在单独的 Win 键松开时打开开始菜单，发生组合按键、按下鼠标或输入缺口则取消。
 - 修饰位 5 和 6 表示 Num Lock、Scroll Lock。新键码均追加在 ISO_102 后。
   `scene_key_action(key, modifiers)` 把小键盘回车和导航转换成编辑键，数字模式保留原键。
   数字模式下小数点在 DE 为逗号，其他布局为句点。

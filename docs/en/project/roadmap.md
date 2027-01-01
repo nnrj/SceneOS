@@ -184,7 +184,10 @@ and may benefit from acceleration.
   - Implemented Alt+Tab, F7, Ctrl+Esc, taskbar activation and minimization,
     caption press and cancel, and Tab navigation in Calculator and Settings.
     Check with `--windows`.
-  - `--resize` covers Terminal corner drags, maximize and restore, title double-click,
+  - `--windows` also covers both Win keys, Show Desktop, numbered task keys,
+    Start and task capture with release outside, Win+E for Files, Win+I for
+    Settings and Win+Space for keyboard layouts.
+  - `--resize` covers Terminal keyboard and pointer snapping, corner drags, maximize and restore, title double-click,
     right-click and Alt+Space menus, keyboard move and size. Clients opt in.
     The other four applications retain fixed dimensions.
 - P1 workflows. Adapt terminal rows and columns to the window. Add scrollback,

@@ -1,6 +1,6 @@
 # SceneOS 会话交接
 
-> 更新时间：2027-01-01
+> 更新时间：2027-01-02
 > 新工作区：`E:\WORKSPACE\AgentWork\OSWork`  
 > SceneOS 仓库：`E:\WORKSPACE\AgentWork\OSWork\SceneOS`
 
@@ -2122,10 +2122,23 @@ python tools/scenectl.py smoke --mouse --timeout 10
   人工查看了 1024×768、150%、18 像素字号的截图。USB `--bidi` 覆盖阿拉伯文连字
   和选区复位，另验 `--clipboard --usb` 与 `--programs --virgl`。未执行远程 CI。
 
+### Windows 常用操作与窗口排列
+
+- 左右 Win 键、菜单键由 PS/2 和 USB 解码。Win 单按松开切换开始菜单，Win+Tab 保留预览，
+  Win+E 文件，Win+I 设置，Win+空格切布局，Win+数字按任务栏位置激活或最小化。
+  Shift 单击任务或 Win+Shift+数字开新实例。设置仍为单例。
+- Win+D 和右下角窄条切换显示桌面，保留原堆叠和之前最小化的窗口。
+  任务栏、开始菜单和标题栏均支持按下后移出取消。终端用方向键配合 Win 排列，
+  或拖标题至屏幕侧边贴靠、顶部最大化。连续排列后可返回原始大小。窄屏优先最小宽度。
+- 本地通过 `--keyboard`、`--windows`（PS/2、USB、VirGL USB 和 VirGL 设备丢失）、
+  `--resize`（1024×768 PS/2、1920×1080 USB）、`--display-mode`（1366×768 USB）、
+  `--desktop --usb`、`--programs --virgl`。人工核对了 1024×768 左贴边截图。
+  对照新增的 HID 用途和键码更新了原有只读表长度、偏移的逐项验证，未增加自举范围。
+
 ## 建议下一步
 
 按 M5.5 顺序从 P0 接续。以 `smoke --desktop` 的普通键鼠桌面和拼音截图为基线。
-接续 Win 键、窗口排列、可复用控件与其余常用操作。早期记录
+接续应用内部可复用控件与其余常用操作。早期记录
 中的“继续机内构建”属于已暂停的旧计划。
 
 每个阶段都应同步：实现、自动化 QEMU 验收、CI、中英文项目/开发/API 文档。

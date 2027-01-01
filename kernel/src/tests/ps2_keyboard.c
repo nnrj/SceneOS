@@ -70,6 +70,18 @@ static bool verify_commands(void) {
 static bool verify_special(void) {
     struct scene_ps2_key_decoder d = {0};
     struct scene_key_event out[2];
+    static const uint8_t super[] = {0x5b, 0x5c, 0xdb, 0xdc, 0x5d, 0xdd};
+    static const enum scene_key_code codes[] = {
+        SCENE_KEY_LEFT_SUPER, SCENE_KEY_RIGHT_SUPER, SCENE_KEY_LEFT_SUPER,
+        SCENE_KEY_RIGHT_SUPER, SCENE_KEY_MENU, SCENE_KEY_MENU
+    };
+    for (size_t i = 0; i < sizeof(super); ++i) {
+        if (scene_ps2_decode_key(&d, 0xe0, out) || scene_ps2_decode_key(&d, super[i], out) != 1 ||
+                out[0].code != codes[i] || out[0].pressed != (super[i] < 128) ||
+                out[0].modifiers != (i < 3 ? SCENE_KEY_MODIFIER_SUPER : 0)) {
+            return false;
+        }
+    }
     static const uint8_t interrupted[] = {0xe1, 0x1d, 0x1e};
     for (size_t i = 0; i < sizeof(interrupted); ++i) {
         if (scene_ps2_decode_key(&d, interrupted[i], out) != (i == 2U ? 1U : 0U)) {

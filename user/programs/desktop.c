@@ -419,7 +419,7 @@ static void receive(void) {
     }
 }
 
-static void change_layout(void) {
+void change_layout(void) {
     cancel_composition();
     ime.enabled = false;
     composition.layout = composition.layout == SCENE_KEYBOARD_LAYOUT_AR
@@ -428,7 +428,7 @@ static void change_layout(void) {
     redraw = 1;
 }
 
-static void toggle_pinyin(void) {
+void toggle_pinyin(void) {
     cancel_composition();
     ime.enabled = !ime.enabled;
     preferences_input();
@@ -455,6 +455,7 @@ static void commit_pinyin(const char *out) {
 /* Pointer events do not carry keyboard state. Drop the cached modifiers
  * after an input gap so a lost Ctrl release cannot latch wheel zoom. */
 static uint32_t held_modifiers;
+static uint32_t solo_super;
 
 static int zoom_modifier(uint32_t modifiers) {
     return (modifiers & (SCENE_KEY_MODIFIER_CONTROL | SCENE_KEY_MODIFIER_ALT |
@@ -473,24 +474,6 @@ static void route_pointer(const struct scene_event *event) {
             return;
         }
         cancel_composition();
-    }
-    if (launcher_pointer(mx, my, press)) {
-        return;
-    }
-    if (my >= screen.height - BAR) {
-        if (!press) {
-            return;
-        }
-        if (show_ime_hint() && mx >= screen.width - 258 && mx < screen.width - 146) {
-            toggle_pinyin();
-            return;
-        }
-        if (mx >= screen.width - 136 && mx < screen.width - 20 &&
-            my >= screen.height - BAR + 10 && my < screen.height - BAR + 48) {
-            change_layout();
-            return;
-        }
-        return;
     }
     for (int i = window_count - 1; i >= 0; --i) {
         const int id = stacking[i];
@@ -594,12 +577,46 @@ static void keyboard(const struct scene_raw_event *raw) {
     const bool pressed = (raw->flags & SCENE_RAW_PRESSED) != 0;
     if (pressed) {
         const int cancelling = code == SCENE_KEY_ESCAPE &&
-            (captured_pid || drag >= 0 || selection_active() || drag_badge(pointer_x, pointer_y));
+            (captured_pid || drag >= 0 || selection_active() || launcher_capture() ||
+                drag_badge(pointer_x, pointer_y));
+        launcher_cancel();
         selection_cancel();
         cancel_drag();
         cancel_capture();
         drag_cancel();
         if (cancelling) {
+            return;
+        }
+    }
+    const uint32_t other = SCENE_KEY_MODIFIER_CONTROL | SCENE_KEY_MODIFIER_ALT;
+    if (code == SCENE_KEY_LEFT_SUPER || code == SCENE_KEY_RIGHT_SUPER) {
+        if (pressed && !repeat) {
+            solo_super = solo_super || (modifiers & (other | SCENE_KEY_MODIFIER_SHIFT)) ? 0 : code;
+        } else if (!pressed) {
+            if (solo_super == code && !(modifiers & SCENE_KEY_MODIFIER_SUPER)) {
+                system_cancel();
+                switcher_cancel();
+                launcher_toggle();
+            }
+            solo_super = 0;
+        }
+        return;
+    }
+    if (pressed) {
+        solo_super = 0;
+        if (modifiers & SCENE_KEY_MODIFIER_SUPER) {
+            /* Never leak unsupported chords into the focused text client. */
+            if (!repeat && !(modifiers & other) && code != SCENE_KEY_LEFT_SHIFT &&
+                    code != SCENE_KEY_RIGHT_SHIFT) {
+                system_cancel();
+                switcher_cancel();
+                cancel_composition();
+                if (code == SCENE_KEY_TAB) {
+                    switcher_key(SCENE_KEY_F7, modifiers, 0, 1);
+                } else {
+                    launcher_super(code, (modifiers & SCENE_KEY_MODIFIER_SHIFT) != 0);
+                }
+            }
             return;
         }
     }
@@ -741,7 +758,8 @@ static void keyboard(const struct scene_raw_event *raw) {
 static void input(const struct scene_raw_event *raw) {
     const struct scene_event *event = &raw->event;
     if (raw->flags & SCENE_RAW_GAP) {
-        held_modifiers = 0;
+        held_modifiers = solo_super = 0;
+        launcher_cancel();
         cancel_capture();
         selection_cancel();
         system_cancel();
@@ -769,6 +787,9 @@ static void input(const struct scene_raw_event *raw) {
             keyboard(raw);
         }
         return;
+    }
+    if (event->changed || event->wheel || event->horizontal) {
+        solo_super = 0;
     }
     if (!switcher_active()) {
         cursor_damage(0);
@@ -821,7 +842,8 @@ static void input(const struct scene_raw_event *raw) {
     }
     if (drag >= 0) {
         move_drag((event->buttons & SCENE_BUTTON_LEFT) != 0);
-    } else if (event->changed || event->wheel || event->horizontal) {
+    } else if (!launcher_pointer(event, held_modifiers) &&
+            (event->changed || event->wheel || event->horizontal)) {
         route_pointer(event);
     }
     hover_caption();
@@ -1124,6 +1146,10 @@ int main(void) {
         drag_service();
         if (ready) {
             review_service();
+            if (review_active()) {
+                launcher_cancel();
+                solo_super = 0;
+            }
             if (captured_pid && (review_active() || window_from_pid(captured_pid) != focus)) {
                 cancel_capture();
             }

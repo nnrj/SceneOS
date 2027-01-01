@@ -170,13 +170,27 @@ exiting. The taskbar can launch a fresh instance after collection.
 
 The desktop supports 640×480 through 1920×1080, using the top left on larger
 screens. The default is 1024×768. Eight slots include starting and exiting
-clients. Start, Ctrl+Esc or F1 opens another instance. Alt+F4 closes the active
+clients. Start, Win, Ctrl+Esc or F1 opens another instance. Alt+F4 closes the active
 window. Clicking its taskbar button minimizes it. Click again to restore.
 The catalogue lives in `user/desktop/windows.c`.
 
+Start, menu items and task buttons show hover and press feedback. Release
+over the original target to accept. Task targets also check the PID.
+Shift-click or Win+Shift+number requests a new instance. Settings stays
+single-instance. Win+number follows taskbar order. Win+D or the far-right
+strip hides and restores only previously visible windows in stacking order.
+Activating a single client clears this restore set.
+
+For resizable windows Win+Left/Right snaps to a side, Win+Up maximizes and
+Win+Down restores or minimizes. Drag a title to a side or the top edge to
+preview, then release to apply. Repeated snaps and maximization retain the
+original normal bounds. Snapped windows follow the work area on DPI changes.
+The minimum width takes priority if half the screen is too narrow, so sides
+can overlap. Fixed clients still support minimizing.
+
 Alt+Tab snapshots the most recent windows and their owners, including minimized
 windows. Hold left Alt, press Tab or Shift+Tab to advance or reverse, then release
-Alt to activate. Ctrl+Alt+Tab or F7 keeps the picker open. Arrows and the wheel
+Alt to activate. Win+Tab, Ctrl+Alt+Tab or F7 keeps the picker open. Arrows and the wheel
 move the selection. Enter or a click accepts it. Esc, input loss or a stale
 owner cancels it. Right Alt remains AltGr. F6 keeps its separate spatial preview.
 Outside menus and composition, plain Tab reaches the client as WINDOW_KEY with

@@ -10,6 +10,9 @@
 #define QUEUE 64
 #define EVENT_LIMIT (QUEUE - 2)
 #define PINNED 2
+#define SNAP_LEFT 1
+#define SNAP_RIGHT 2
+#define APP_FILES 3
 #define APP_SETTINGS 4
 
 struct application {
@@ -31,14 +34,14 @@ struct window {
     uint32_t layer_theme;
     uint32_t *staging;
     size_t capacity;
-    int min_width, min_height, maximized;
+    int min_width, min_height, maximized, snapped;
     struct bounds restore;
     uint32_t generation, awaiting;
     int pending_top, pending_end;
     int app;
     int x, y;
     uint64_t pid;
-    int open, ready, minimized, accepts_text, clipboard, closing;
+    int open, ready, minimized, shown_before_desktop, accepts_text, clipboard, closing;
     int drag_source, drop_target, paste_file;
     int themed, selectable, zoomable;
     uint32_t theme;
@@ -69,6 +72,8 @@ uint32_t *client_buffer(size_t area);
 int resize_window(int id, struct bounds target);
 void notify_resize(struct window *w);
 void toggle_maximize(int id);
+void window_arrow(int id, uint32_t code);
+int snap_width(int side, int available, int minimum);
 int resize_edge(const struct window *w, int x, int y);
 void begin_drag(int id, int edge);
 void move_drag(int held);
@@ -138,6 +143,7 @@ int window_from_pid(uint64_t sender);
 int launch(int app);
 void activate(int id);
 void minimize(int id);
+void show_desktop(void);
 void request_close(int id);
 void window_input_lost(int id);
 void service(int id);
@@ -145,7 +151,13 @@ struct window_packet *enqueue(int id, uint32_t operation, uint32_t key, int x, i
 void register_window(int id, const struct window_packet *request);
 
 void paint_launcher(int bar_y);
-int launcher_pointer(int x, int y, int press);
+void launcher_super(uint32_t code, int shift);
+void launcher_toggle(void);
+int launcher_pointer(const struct scene_event *e, uint32_t modifiers);
+int launcher_capture(void);
+void launcher_cancel(void);
+void change_layout(void);
+void toggle_pinyin(void);
 int launcher_key(uint32_t code, uint32_t modifiers, int repeat);
 int show_ime_hint(void);
 int clipboard_key(uint32_t code, uint32_t modifiers, int repeat);

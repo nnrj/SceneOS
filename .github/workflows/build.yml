@@ -427,7 +427,7 @@ jobs:
           python3 tools/scenectl.py smoke --preset release --display-mode --resolution 1920x1080 --virtio-gpu --cpus 4
           xvfb-run -a python3 tools/scenectl.py smoke --preset release --display-mode --resolution 1600x900 --virgl --usb
 
-      - name: Verify window menus, resizing, Terminal reflow, scrollback and history
+      - name: Verify Win+arrows, edge snapping, window menus, Terminal reflow, scrollback and history
         run: |
           python3 tools/scenectl.py smoke --resize --timeout 120
           python3 tools/scenectl.py smoke --preset release --resize --resolution 1920x1080 --usb --timeout 120
@@ -445,7 +445,7 @@ jobs:
       - name: Review automation with USB and PIC in Release
         run: python3 tools/scenectl.py smoke --preset release --automation --usb --pic --tsc-clock
 
-      - name: Verify Alt+Tab, button focus, taskbar, Start, multi-instance clients and capacity recovery
+      - name: Verify Win shortcuts, Show Desktop, Alt+Tab, taskbar capture, Start and multi-instance recovery
         run: python3 tools/scenectl.py smoke --windows
 
       - name: Check the window stack with two CPUs and local scheduling

@@ -44,6 +44,26 @@ static bool keyboard_checks(void) {
             return false;
         }
     }
+    /* A GUI modifier at either end of the HID modifier byte must persist
+     * through release of the other one. The Menu usage never repeats. */
+    const uint8_t both[8] = {0x88, 0, 0x65}, right[8] = {0x80, 0, 0x65};
+    const enum scene_key_code super[] = {SCENE_KEY_LEFT_SUPER, SCENE_KEY_RIGHT_SUPER,
+        SCENE_KEY_MENU, SCENE_KEY_LEFT_SUPER, SCENE_KEY_RIGHT_SUPER, SCENE_KEY_MENU};
+    if (!hid_keyboard_decode(&keys, both, 8, 1000000000)) {
+        return false;
+    }
+    hid_keyboard_tick(&keys, 1600000000);
+    if (!hid_keyboard_decode(&keys, right, 8, 1700000000) ||
+            !hid_keyboard_decode(&keys, release, 8, 1800000000)) {
+        return false;
+    }
+    for (unsigned i = 0; i < 6; ++i) {
+        if (!scene_input_pop(&event) || event.type != SCENE_INPUT_EVENT_KEY ||
+                event.key.pressed != (i < 3) || event.key.repeat || event.key.code != super[i] ||
+                event.key.modifiers != (i < 4 ? SCENE_KEY_MODIFIER_SUPER : 0)) {
+            return false;
+        }
+    }
     return !scene_input_pending();
 }
 

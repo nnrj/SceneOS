@@ -15,6 +15,9 @@ uint8_t key_modifiers(const struct key_state *state) {
     if (down[SCENE_KEY_RIGHT_ALT] && !down[SCENE_KEY_LEFT_ALT]) {
         value |= SCENE_KEY_MODIFIER_ALTGR;
     }
+    if (down[SCENE_KEY_LEFT_SUPER] || down[SCENE_KEY_RIGHT_SUPER]) {
+        value |= SCENE_KEY_MODIFIER_SUPER;
+    }
     if (state->locks & LED_CAPS) {
         value |= SCENE_KEY_MODIFIER_CAPS_LOCK;
     }

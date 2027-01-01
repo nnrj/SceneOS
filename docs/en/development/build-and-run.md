@@ -210,17 +210,28 @@ close. M moves and S sizes with arrows. Hold Ctrl for fine steps, Enter to
 accept or Esc to cancel. Fixed clients disable sizing commands. The wheel
 and Page Up/Down scroll Terminal. Up/Down recalls history and the draft.
 
+Snap Terminal using Win+Left/Right or drag its title to a side. Win+Up or
+dragging to the top maximizes. Win+Down restores, then minimizes. Use the
+mouse and window menu if the host intercepts the Win key.
+
 `python tools/scenectl.py smoke --resize --resolution 1920x1080 --usb` checks
 these controls, shell output reflow and a DPI change while maximized.
 Omit resolution and USB for default PS/2 coverage. With PNG support look for
-`desktop-<width>x<height>-window-menu.png` and `desktop-<width>x<height>-maximized.png`
-in `build/<preset>/`.
+`desktop-<width>x<height>-window-menu.png`, `desktop-<width>x<height>-maximized.png`
+and `desktop-<width>x<height>-snap.png` in `build/<preset>/`.
+The ordinary resize test allows 120 seconds.
 
-Click Start or press Ctrl+Esc or F1, use the arrows and Enter to open another instance.
+Win+E opens Files and Win+I opens Settings. Win+D and the far-right strip
+toggle Show Desktop. Win+Tab keeps the picker open. Win+Space changes layouts.
+Win+number selects a task by position. Hold Shift to request a new instance.
+Release outside a taskbar or Start menu button to cancel.
+
+Click Start or press Win, Ctrl+Esc or F1, use the arrows and Enter to open another instance.
 Type `5+5` in Calculator and click equals to see 10. Use Tab and Shift+Tab
 to focus a button and Space to press it.
 Alt+F4 closes a window. Press Esc at an Input lost warning.
-`python tools/scenectl.py smoke --windows` checks Alt+Tab, focus, cancellation,
+`python tools/scenectl.py smoke --windows` checks both Win keys, Show Desktop,
+Alt+Tab, focus, cancellation,
 taskbar buttons, Start, arithmetic and error
 recovery, independent instances, rejection of a ninth window and running a new
 shell after all clients exit. It drives the ordinary build using PS/2 and
