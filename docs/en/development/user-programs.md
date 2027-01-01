@@ -318,6 +318,15 @@ reclaimed. Retry with `--shell --cpus 4 --accel whpx --timeout 45` or `--accel k
 `--shell` checks prompts in a multiline pipe session, failed-command cleanup,
 reader exit, 8193 bytes over 4096-byte pipes, redirected contents and statuses.
 
+## Application buttons
+
+Counter, Calculator and Settings share a button implementation. Hover outlines
+a button and holding it darkens the face. Release on the same button to act.
+Release over another control or window, or press Esc to cancel. Tab and
+Shift+Tab move focus. Counter uses Space or Enter on the focused button and
+defaults to increment. Calculator uses Space for the focused button and keeps
+Enter for evaluation. In Settings use arrows to choose and Enter to apply.
+
 ## Settings
 
 Press Win+I or F1, Up, Enter to open **Settings**. Opening it again returns to the same

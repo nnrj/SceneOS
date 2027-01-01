@@ -139,6 +139,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
     elif windows:
         (directory / "desktop-windows.png").unlink(missing_ok=True)
         (directory / "desktop-alt-tab.png").unlink(missing_ok=True)
+        (directory / "desktop-controls.png").unlink(missing_ok=True)
     else:
         preview.unlink(missing_ok=True)
         composition.unlink(missing_ok=True)
@@ -1029,6 +1030,16 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         open_settings()
         expect("initial Settings state", lambda f:
                text_at(f, 242, 468, "Sessio", 2, 0x496374, 0xF8FAFB))
+        move(548, 269)
+        expect("Settings option hover", lambda f: pixel(f, 532, 261) == 0xE0F3F0)
+        send("mouse_button 1")
+        expect("pressed Night still pending", lambda f:
+               pixel(f, 532, 261) == 0xB7DEDB and text_at(f, 242, 468, "Sessio", 2, 0x496374, 0xF8FAFB))
+        move(512, 384)
+        send("mouse_button 0")
+        expect("Settings release outside leaves state clean", lambda f:
+               text_at(f, 242, 468, "Sessio", 2, 0x496374, 0xF8FAFB)
+               and pixel(f, 532, 261) == 0xE4EDF2)
         keys("right down right down left left down right down left ret")
         expect("night theme, Pinyin and 125 percent scale", lambda f: night(f) and
                text(f, 717, 578, "PIN", 125, 0xEAF3F3, 0x183448) and
@@ -1665,6 +1676,28 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         expect("Win+Tab keeps window picker visible", lambda f: pixel(f, 515, 360) == 0x7FE5C4)
         keys("esc meta_l-2")
         expect("Win+2 switches to Counter", lambda f: active(f, 2, 1) and digit(f, "0"))
+        move(897, 442)
+        expect("Counter hover highlights only the button", lambda f: pixel(f, 848, 429) == 0x147881)
+        send("mouse_button 1")
+        expect("held increment waits for release", lambda f:
+               digit(f, "0") and pixel(f, 848, 429) == 0x0B4C55)
+        move(774, 442)
+        send("mouse_button 0")
+        expect("release over Reset cancels increment", lambda f:
+               digit(f, "0") and pixel(f, 848, 429) == 0xB64428)
+        move(897, 442)
+        send("mouse_button 1")
+        keys("esc")
+        send("mouse_button 0")
+        move(705, 621)
+        expect("Esc cancelled the button without a click", lambda f:
+               digit(f, "0") and pixel(f, 848, 429) == 0xB64428)
+        keys("shift-tab spc")
+        expect("Counter keyboard focus activates +1", lambda f:
+               digit(f, "1") and pixel(f, 860, 461) == 0xFFFFFF)
+        keys("tab ret")
+        expect("Counter keyboard focus activates Reset", lambda f:
+               digit(f, "0") and pixel(f, 763, 461) == 0x136A68)
         keys("meta_l-down")
         expect("Win+Down minimizes a fixed window", lambda f: active(f, 2, 0) and not digit(f, "0"))
         keys("meta_l-d")
@@ -1767,6 +1800,19 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
             expect("transparent corner, shadow and opaque calculator", lambda f:
                    pixel(f, 352, 152) == TERM and pixel(f, 351, 254) == TERM and
                    0x031C34 < pixel(f, 356, 254) < TERM and pixel(f, 420, 245) == 0xEDF2F5)
+        move(476, 414)
+        expect("Calculator hover", lambda f: pixel(f, 453, 398) == 0xE0F3F0)
+        send("mouse_button 1")
+        expect("Calculator defers input until release", lambda f:
+               calculator("0")(f) and pixel(f, 453, 398) == 0xB7DEDB)
+        try:
+            send("screendump desktop-controls.png -f png")
+        except ValueError as error:
+            print(f"Optional preview unavailable: {error}")
+        move(772, 442)
+        send("mouse_button 0")
+        expect("Calculator release over Counter cancels", lambda f:
+               calculator("0")(f) and active(f, 3, 2) and pixel(f, 453, 398) == 0xFFFFFF)
         keys("5 shift-equal 5 ret")
         expect("calculation using keyboard", calculator("10"))
         keys("slash 1 0")

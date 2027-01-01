@@ -113,7 +113,7 @@ INPUT 的截止时间为 0 时轮询，`UINT64_MAX` 表示无限等待。按键�
 焦点、主题、标题栏按钮反馈和输入溢出状态改变时重新生成装饰。内存紧张时可释放这些缓存。
 各条显示路径按相同的窗口叠放顺序进行命中测试。
 
-桌面按焦点发送 KEY。左键按下产生客户区 CLICK 或开始标题栏拖动。最小化和关闭
+桌面按焦点发送 KEY。默认左键按下产生客户区 CLICK 或开始标题栏拖动。最小化和关闭
 按钮在同一进程的同一按钮上松开才生效，移出松开、Esc 或输入缺口取消操作。非拖动时的滚轮或
 非左键变化以 WINDOW_POINTER 发给指针下的客户区，不切换焦点。其 pointer 载荷与
 文本共用空间，含 wheel、horizontal、buttons 和 changed。计数器向上、向右滚或按下
@@ -202,6 +202,15 @@ Files 接收组合文本，在改名等对话框中按字素簇编辑，保留�
 KEY 的 x 携带修饰键位图，Ctrl+A 的 key 为 1。通过 WINDOW_CLIPBOARD（位 1）
 订阅复制和粘贴。见 [快捷键](../development/user-programs.md)。
 
+- WINDOW_CONTROLS（512）由 REGISTER 选择，与 WINDOW_SELECTABLE 及
+  WINDOW_DRAG_SOURCE 互斥。原 WINDOW_CLICK 仍服务未登记的客户区。
+  WINDOW_CONTROL（34）以 key 区分移动 1、按下 2、松开 3 和取消 4。
+  x、y 是客户区逻辑像素，拖出时均为 UINT32_MAX。仅指针下的可见客户区收悬停，
+  按下后由原 PID 捕获直到松开或取消。焦点变化、键盘操作、输入缺口与 DPI 切换取消捕获。
+  只合并相邻移动，临近队列上限丢弃可选移动，保留结束操作的位置。
+- `user/include/buttons.h` 让应用用相同矩形绘制和命中。控件索引从零开始，
+  命中测试对禁用项和空白返回 -1。仅在原控件上松开才返回动作，Tab 与 Shift+Tab
+  在组内循环。设置单选组的 Tab 停在行上，左右键跳过不可用选项。
 - WINDOW_ZOOMABLE（256）在 REGISTER 时声明。WINDOW_ZOOM（33）的 key 为
   0 复位、1 放大、2 缩小。Ctrl 加等号、减号、0（含小键盘对应键）发给焦点窗口，
   Ctrl 加滚轮发给指针下的客户区。Alt 和 AltGr 组合不触发。未登记的窗口保留原事件。

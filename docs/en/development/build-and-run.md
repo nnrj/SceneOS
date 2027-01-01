@@ -231,12 +231,12 @@ Type `5+5` in Calculator and click equals to see 10. Use Tab and Shift+Tab
 to focus a button and Space to press it.
 Alt+F4 closes a window. Press Esc at an Input lost warning.
 `python tools/scenectl.py smoke --windows` checks both Win keys, Show Desktop,
-Alt+Tab, focus, cancellation,
+Alt+Tab, focus, cancellation, Counter and Calculator button capture,
 taskbar buttons, Start, arithmetic and error
 recovery, independent instances, rejection of a ninth window and running a new
 shell after all clients exit. It drives the ordinary build using PS/2 and
 checks pixels with a 75-second default timeout. With PNG support it saves
-`build/<preset>/desktop-windows.png` and `desktop-alt-tab.png`. Use `--programs` to check invalid
+`build/<preset>/desktop-windows.png`, `desktop-alt-tab.png` and `desktop-controls.png`. Use `--programs` to check invalid
 registration, legacy OPEN, ordered overflow and close, and rejection of
 incomplete edits. `--thread-wait` checks the position of the input gap.
 

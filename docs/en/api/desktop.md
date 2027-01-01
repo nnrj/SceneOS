@@ -151,7 +151,7 @@ Focus, theme, caption feedback and overflow changes rebuild the affected decorat
 can be discarded under memory pressure. Input and hit testing use the same
 stacking order regardless of the rendering path.
 
-The desktop routes KEY by focus. Left presses produce a client CLICK or begin a title drag.
+The desktop routes KEY by focus. By default left presses produce a client CLICK or begin a title drag.
 Minimize and close take effect on release over the original button and process.
 Release outside, Esc or an input gap cancels the press. Off-drag wheel and non-left button changes produce WINDOW_POINTER
 for the client under the cursor without switching focus. Its pointer payload
@@ -271,6 +271,18 @@ See the [file manager](../development/user-programs.md).
 KEY carries the modifier mask in x. Ctrl+A uses key 1. Subscribe with
 WINDOW_CLIPBOARD (bit 1). See [shortcuts](../development/user-programs.md).
 
+- REGISTER with WINDOW_CONTROLS (512) for button tracking. It excludes
+  WINDOW_SELECTABLE and WINDOW_DRAG_SOURCE. Other clients keep their old
+  click path. WINDOW_CONTROL (34) key is move 1, down 2, up 3 or cancel 4.
+  Positions are logical client pixels, both UINT32_MAX outside the client.
+  Only the hit client receives hover. A press captures its PID until release
+  or cancellation by focus change, keyboard input, input loss or a DPI change.
+  Only consecutive moves coalesce. Optional motion yields queue space to release.
+- `user/include/buttons.h` uses the same half-open bounds to draw and test
+  a control. Resolve enabled targets to zero-based indices and empty or
+  disabled areas to -1. Only a release on the original button activates it.
+  Tab and Shift+Tab wrap within the group. Settings tabs by row and uses
+  arrows to skip unavailable options.
 - Request WINDOW_ZOOMABLE (256) at REGISTER. WINDOW_ZOOM (33) key 0 resets,
   1 zooms in and 2 zooms out. Ctrl with =, minus or 0 (including keypad
   equivalents) targets focus. Ctrl+wheel targets the client under the pointer.

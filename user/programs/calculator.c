@@ -1,4 +1,5 @@
 #include <arithmetic.h>
+#include <buttons.h>
 #include <clipboard.h>
 #include <scene/keys.h>
 
@@ -8,7 +9,10 @@
 #define INK style(0xff152e40U, 0xfff2f9ffU)
 
 static const char keys[] = "C()/789*456-123+0.<=";
-static int selected = -1;
+static struct buttons controls;
+static struct button_rect area(unsigned i) {
+    return (struct button_rect){14U + (i % 4U) * 69U, 92U + (i / 4U) * 52U, 64, 46};
+}
 static char input[96];
 static char previous[sizeof(input)];
 static size_t used;
@@ -20,19 +24,14 @@ static void paint(int all) {
     if (all) {
         window_fill(0, 0, WIDTH, HEIGHT, PAPER);
         for (unsigned i = 0; i < sizeof(keys) - 1U; ++i) {
-            const unsigned x = 14U + (i % 4U) * 69U;
-            const unsigned y = 92U + (i / 4U) * 52U;
+            const struct button_rect rect = area(i);
             const char caption[] = {keys[i], 0};
             const int op = i % 4U == 3U || i < 4U;
             const uint32_t bg = keys[i] == '=' ? 0xff176b70U :
                 keys[i] == 'C' ? style(0xffffded0U, 0xff6a3840) :
                 op ? style(0xffd3e3ebU, 0xff38536d) : style(0xffffffffU, 0xff22384f);
-            window_fill(x, y, 64, 46, bg);
-            if (selected == (int)i) {
-                window_fill(x + 6, y + 40, 52, 3,
-                    keys[i] == '=' ? 0xffffffffU : style(0xff136a68, 0xff7fe5c4));
-            }
-            window_text(x + 25, y + 12, caption, 3, keys[i] == '=' ? 0xffffffffU : INK);
+            button_face(&controls, (int)i, rect, bg, keys[i] == '=');
+            window_text(rect.x + 25, rect.y + 12, caption, 3, keys[i] == '=' ? 0xffffffffU : INK);
         }
     }
     window_fill(0, 0, WIDTH, 90, PAPER);
@@ -108,7 +107,7 @@ static int paste(void) {
 }
 
 int main(void) {
-    if (window_register(WIDTH, HEIGHT, WINDOW_CLIPBOARD | WINDOW_THEMED) < 0) {
+    if (window_register(WIDTH, HEIGHT, WINDOW_CLIPBOARD | WINDOW_THEMED | WINDOW_CONTROLS) < 0) {
         puts("Open Calculator from Start.");
         return 1;
     }
@@ -136,33 +135,39 @@ int main(void) {
                 error = result > 0 && paste() ? 0 : 2;
                 paint(0);
             }
+        } else if (event.operation == WINDOW_CONTROL) {
+            int redraw, hit = -1;
+            for (unsigned i = 0; i < sizeof(keys) - 1U; ++i) {
+                if (button_contains(area(i), event.x, event.y)) {
+                    hit = (int)i;
+                    break;
+                }
+            }
+            const int action = button_update(&controls, event.key, hit, &redraw);
+            if (action >= 0) {
+                (void)enter((uint8_t)keys[action]);
+            }
+            if (redraw) {
+                paint(1);
+            }
         } else if (event.operation == WINDOW_INPUT_LOST) {
+            controls = (struct buttons){0};
             key = 27;
         } else if (event.operation == WINDOW_KEY) {
             key = event.key;
             if (key == '\t') {
                 const int n = (int)sizeof(keys) - 1;
                 const int back = (event.x & SCENE_KEY_MODIFIER_SHIFT) != 0;
-                if (selected < 0 && back) {
-                    selected = 0;
-                }
-                selected = (selected + (back ? n - 1 : 1)) % n;
+                controls.focus = button_tab(controls.focus - 1, n, back) + 1;
                 paint(1);
                 continue;
             }
-            if (key == ' ' && selected >= 0) {
-                key = (uint8_t)keys[selected];
-            }
-        } else if (event.operation == WINDOW_CLICK && event.x >= 14U && event.y >= 92U) {
-            const uint32_t x = event.x - 14U;
-            const uint32_t y = event.y - 92U;
-            if (x < 276U && y < 260U && x % 69U < 64U && y % 52U < 46U) {
-                selected = (int)(y / 52U * 4U + x / 69U);
-                key = (uint8_t)keys[selected];
+            if (key == ' ' && controls.focus) {
+                key = (uint8_t)keys[controls.focus - 1];
             }
         }
         if (key && enter(key)) {
-            paint(event.operation == WINDOW_CLICK);
+            paint(event.operation == WINDOW_INPUT_LOST);
         }
     }
 }

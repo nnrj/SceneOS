@@ -2135,10 +2135,23 @@ python tools/scenectl.py smoke --mouse --timeout 10
   `--desktop --usb`、`--programs --virgl`。人工核对了 1024×768 左贴边截图。
   对照新增的 HID 用途和键码更新了原有只读表长度、偏移的逐项验证，未增加自举范围。
 
+## M5.5 应用按钮与输入反馈
+
+- 计数器、计算器、设置已共用 `buttons.h`，按下跟随指针，松开时仍命中原按钮才执行。
+  Tab 与 Shift+Tab 切换焦点，空格或回车激活。桌面按 PID 捕获，失焦、输入丢失、
+  缩放或键盘操作均可取消。显式注册 `WINDOW_CONTROLS`，原点击、选择和拖放协议保留。
+- 本地通过 Dev `--desktop --usb`、`--programs --virgl`，Release `--windows --virgl --usb`、
+  `--display-mode --resolution 1920x1080 --usb`、`--settings`、`--clipboard`、
+  `--drag-drop`。核对了 `desktop-controls.png` 中按住计算器数字键的状态。
+- 在 `3f98657` 的完整 `--toolchain --virtio-disk --timeout 750` 回归中，机内链接的内核
+  与 88 项启动归档通过 TSC、HPET、COM1、TCP、PS/2、USB 与 virtio-gpu 启动测试。
+  新控件提交另在隔离测试盘用机内编译器和静态链接器构建计数器，再用该 ELF 通过
+  普通 Dev `--windows`。未在控件改动后重复完整自举，未扩展自举范围。
+
 ## 建议下一步
 
 按 M5.5 顺序从 P0 接续。以 `smoke --desktop` 的普通键鼠桌面和拼音截图为基线。
-接续应用内部可复用控件与其余常用操作。早期记录
+接续文件管理器的双击、快捷键、导航与常用控件。早期记录
 中的“继续机内构建”属于已暂停的旧计划。
 
 每个阶段都应同步：实现、自动化 QEMU 验收、CI、中英文项目/开发/API 文档。

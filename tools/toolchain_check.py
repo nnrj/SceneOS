@@ -663,7 +663,7 @@ def user_sdk() -> dict[str, bytes]:
         "cc -c /share/sdk/src/memory.c /data/umem.o",
         "cc -a /share/sdk/src/memory.asm /data/umema.o",
     ]
-    for header in ("path_tool.h", "transfer_tool.h", "copy.h", "net.h", "clipboard.h", "window.h"):
+    for header in ("path_tool.h", "transfer_tool.h", "copy.h", "net.h", "clipboard.h", "window.h", "buttons.h"):
         result[f"share/sdk/kernel/include/{header}"] = (ROOT / "include" / header).read_bytes()
     for path in ("desktop/exit.h", "network/protocol.h", "network/wire.h", "network/stack.h", "network/tcp.h"):
         result[f"share/sdk/src/{path}"] = (ROOT / path).read_bytes()

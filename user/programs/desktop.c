@@ -113,8 +113,9 @@ static int caption_button(int x, const struct window *w) {
 static void hover_caption(void) {
     int id = -1, button = 0;
     hover_edge = 0;
-    if (drag < 0 && !menu && !system_active() && !selection_active() && !switcher_active() && !review_active() &&
-            !ime.length && !codepoint_active() && !drag_badge(pointer_x, pointer_y)) {
+    if (!control_active() && drag < 0 && !menu && !system_active() && !selection_active() &&
+            !switcher_active() && !review_active() && !ime.length && !codepoint_active() &&
+            !drag_badge(pointer_x, pointer_y)) {
         for (int i = window_count - 1; i >= 0; --i) {
             const int slot = stacking[i];
             const struct window *w = &windows[slot];
@@ -510,6 +511,11 @@ static void route_pointer(const struct scene_event *event) {
             }
         }
         if (!press) {
+            if (w->controls && y >= TITLE && !resize_edge(w, x, y)) {
+                control_hover(id, x, y - TITLE);
+            } else {
+                control_cancel();
+            }
             return;
         }
         if (id != focus) {
@@ -522,6 +528,8 @@ static void route_pointer(const struct scene_event *event) {
             cancel_drag();
             if (w->selectable) {
                 selection_begin(id, x, y - TITLE);
+            } else if (w->controls) {
+                control_begin(id, x, y - TITLE);
             } else if (enqueue(id, WINDOW_CLICK, 0, x, y - TITLE)) {
                 drag_arm(id, x, y - TITLE);
             }
@@ -537,6 +545,7 @@ static void route_pointer(const struct scene_event *event) {
         }
         return;
     }
+    control_cancel();
 }
 
 static uint32_t edit_action(uint32_t code, uint32_t modifiers) {
@@ -577,9 +586,10 @@ static void keyboard(const struct scene_raw_event *raw) {
     const bool pressed = (raw->flags & SCENE_RAW_PRESSED) != 0;
     if (pressed) {
         const int cancelling = code == SCENE_KEY_ESCAPE &&
-            (captured_pid || drag >= 0 || selection_active() || launcher_capture() ||
+            (captured_pid || drag >= 0 || selection_active() || control_active() || launcher_capture() ||
                 drag_badge(pointer_x, pointer_y));
         launcher_cancel();
+        control_cancel();
         selection_cancel();
         cancel_drag();
         cancel_capture();
@@ -759,6 +769,7 @@ static void input(const struct scene_raw_event *raw) {
     const struct scene_event *event = &raw->event;
     if (raw->flags & SCENE_RAW_GAP) {
         held_modifiers = solo_super = 0;
+        control_cancel();
         launcher_cancel();
         cancel_capture();
         selection_cancel();
@@ -831,7 +842,7 @@ static void input(const struct scene_raw_event *raw) {
         cursor_damage(1);
         return;
     }
-    if (selection_pointer(event)) {
+    if (control_pointer(event) || selection_pointer(event)) {
         hover_caption();
         cursor_damage(1);
         return;
@@ -842,8 +853,12 @@ static void input(const struct scene_raw_event *raw) {
     }
     if (drag >= 0) {
         move_drag((event->buttons & SCENE_BUTTON_LEFT) != 0);
-    } else if (!launcher_pointer(event, held_modifiers) &&
-            (event->changed || event->wheel || event->horizontal)) {
+    } else if (launcher_pointer(event, held_modifiers)) {
+        control_cancel();
+    } else {
+        if (event->changed & event->buttons) {
+            control_cancel();
+        }
         route_pointer(event);
     }
     hover_caption();

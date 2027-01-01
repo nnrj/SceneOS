@@ -1,4 +1,5 @@
 #include <preferences.h>
+#include <buttons.h>
 
 #define INK style(0xff142e40, 0xfff2f9ff)
 #define MUTED style(0xff496374, 0xffbbd4e5)
@@ -18,6 +19,15 @@ static const int counts[] = {2, 3, 4, 2, 3};
 static uint32_t spacing(int row) {
     return row == 2 ? 100U : 134U;
 }
+static struct buttons controls;
+static struct button_rect area(int row, int i) {
+    if (row == ROWS) {
+        return (struct button_rect){20U + (uint32_t)i * 182U, 318, 172, 36};
+    }
+    const unsigned step = spacing(row);
+    return (struct button_rect){164U + (uint32_t)i * step, 62U + (uint32_t)row * 42U, step - 8U, 34};
+}
+
 static int choice[ROWS];
 static int selected;
 static int button = 1;
@@ -42,22 +52,24 @@ static void paint(void) {
         }
         window_text(20, y + 10U, rows[row], 2, selected == row ? ACCENT : INK);
         for (int i = 0; i < counts[row]; ++i) {
-            const uint32_t x = 164U + (uint32_t)i * spacing(row);
-            const uint32_t width = spacing(row) - 8U;
+            const struct button_rect rect = area(row, i);
             const int on = choice[row] == i;
             const char *s = labels[row][i];
-            window_fill(x, y, width, 34, on ? 0xff136a68 : style(0xffe4edf2, 0xff273c54));
+            button_face(&controls, row * 4 + i, rect,
+                on ? 0xff136a68 : style(0xffe4edf2, 0xff273c54), on);
             const uint32_t color = !enabled(row, i) ? style(0xff94a5ae, 0xff687e93) :
                 on ? 0xffffffff : INK;
-            window_text(x + width / 2U - (uint32_t)strlen(s) * 6U, y + 10U, s, 2, color);
+            window_text(rect.x + rect.width / 2U - (uint32_t)strlen(s) * 6U, y + 10U, s, 2, color);
         }
     }
     window_text(20, 278, message, 2, error ? style(0xffae3c20, 0xffffb699) : MUTED);
     window_fill(0, 305, SETTINGS_WIDTH, 1, style(0xffd3e4e8, 0xff3c536b));
     for (int i = 0; i < BUTTONS; ++i) {
-        const uint32_t x = 20U + (uint32_t)i * 182U;
+        const struct button_rect rect = area(ROWS, i);
+        const uint32_t x = rect.x;
         const int save = i == 2;
-        window_fill(x, 318, 172, 36, save ? 0xff136a68 : style(0xffdce8ee, 0xff32475f));
+        button_face(&controls, ROWS * 4 + i, rect, save ? 0xff136a68 :
+            style(0xffdce8ee, 0xff32475f), save);
         window_text(x + 86U - (uint32_t)strlen(actions[i]) * 6U, 329, actions[i], 2,
             save ? 0xffffffff : INK);
         if (selected == ROWS && i == button) {
@@ -117,23 +129,27 @@ static void action(int i) {
     message = "Applying settings";
 }
 
-static void click(uint32_t x, uint32_t y) {
-    if (x >= 20 && y >= 318 && y < 354 && (x - 20U) % 182U < 172) {
-        const int i = (int)((x - 20U) / 182U);
-        if (i < BUTTONS) {
-            selected = ROWS;
-            button = i;
-            action(i);
+static int hit(uint32_t x, uint32_t y) {
+    for (int row = 0; row <= ROWS; ++row) {
+        const int count = row == ROWS ? BUTTONS : counts[row];
+        for (int i = 0; i < count; ++i) {
+            if (enabled(row, i) && button_contains(area(row, i), x, y)) {
+                return row * 4 + i;
+            }
         }
-    } else if (x >= 164 && y >= 62 && (y - 62U) % 42U < 34) {
-        const int row = (int)((y - 62U) / 42U);
-        const int i = (int)((x - 164U) / spacing(row));
-        if (row < ROWS && (x - 164U) % spacing(row) < spacing(row) - 8U &&
-                i < counts[row] && enabled(row, i)) {
-            selected = row;
-            choice[row] = i;
-            update();
-        }
+    }
+    return -1;
+}
+
+static void click(int index) {
+    const int i = index % 4;
+    selected = index / 4;
+    if (selected == ROWS) {
+        button = i;
+        action(i);
+    } else {
+        choice[selected] = i;
+        update();
     }
 }
 
@@ -141,7 +157,7 @@ static void key(uint32_t code, uint32_t modifiers) {
     if (code == '\t') {
         const int pos = selected == ROWS ? ROWS + button : selected;
         const int count = ROWS + BUTTONS;
-        const int next = (pos + (modifiers & SCENE_KEY_MODIFIER_SHIFT ? count - 1 : 1)) % count;
+        const int next = button_tab(pos, count, (modifiers & SCENE_KEY_MODIFIER_SHIFT) != 0);
         selected = next < ROWS ? next : ROWS;
         if (selected == ROWS) {
             button = next - ROWS;
@@ -169,7 +185,7 @@ static void key(uint32_t code, uint32_t modifiers) {
 }
 
 int main(void) {
-    if (window_register(SETTINGS_WIDTH, SETTINGS_HEIGHT, WINDOW_THEMED) < 0) {
+    if (window_register(SETTINGS_WIDTH, SETTINGS_HEIGHT, WINDOW_THEMED | WINDOW_CONTROLS) < 0) {
         puts("Open Settings from Start.");
         return 1;
     }
@@ -190,10 +206,21 @@ int main(void) {
         if (event.operation == WINDOW_SETTINGS_STATE) {
             state(&event);
         } else if (event.operation == WINDOW_INPUT_LOST) {
+            controls = (struct buttons){0};
             version = 0;
             window_control(WINDOW_SETTINGS_GET);
-        } else if (event.operation == WINDOW_CLICK && version) {
-            click(event.x, event.y);
+        } else if (event.operation == WINDOW_CONTROL) {
+            int redraw;
+            const int index = button_update(&controls, event.key,
+                version ? hit(event.x, event.y) : -1, &redraw);
+            if (!redraw) {
+                continue;
+            }
+            /* Row selection and the action underline already show focus. */
+            controls.focus = 0;
+            if (index >= 0) {
+                click(index);
+            }
         } else if (event.operation == WINDOW_KEY && version) {
             key(event.key, event.x);
         } else if (event.operation != WINDOW_THEME) {

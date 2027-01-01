@@ -36,6 +36,7 @@ int history_open(void) {
         return 0;
     }
     cancel_composition();
+    control_cancel();
     selection_cancel();
     drag_cancel();
     cancel_drag();
@@ -90,6 +91,7 @@ static void answer(const struct review_message *m, struct review_reply *reply, u
             return;
         }
         cancel_composition();
+        control_cancel();
         selection_cancel();
         drag_cancel();
         cancel_drag();

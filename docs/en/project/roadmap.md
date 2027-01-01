@@ -198,6 +198,9 @@ and may benefit from acceleration.
   - Terminal reflows graphemes, retains hard breaks and supports wheel and page
     scrolling, 32 history entries and draft restoration. Mouse selection and context
     menus work in the edit and scrollback. Verify with `--clipboard` and `--bidi`.
+  - Counter, Calculator and Settings use shared button drawing, hit testing,
+    capture, release cancellation and keyboard navigation. Verify with
+    `--windows` and `--settings`. Files, text fields and lists remain open.
 - P2 appearance and applications. Unify icons, hierarchy, light and dark colours,
   spacing and motion. Reopen files saved in the text editor, observe live
   processes and resource changes in the system monitor, and open, zoom and

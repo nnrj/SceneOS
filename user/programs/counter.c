@@ -1,4 +1,9 @@
 #include <clipboard.h>
+#include <buttons.h>
+#include <scene/keys.h>
+
+static struct buttons controls;
+static const struct button_rect areas[] = {{22, 124, 94, 48}, {126, 124, 116, 48}};
 
 static struct transfer incoming;
 
@@ -22,19 +27,20 @@ static void paint(unsigned value, int error) {
         window_text(90, 20, "CLICKS", 2, style(0xff466071, 0xffbbd4e5));
     }
     window_text(132U - (uint32_t)strlen(number) * 18U, 53, number, 6, style(0xff162f45, 0xfff2f9ff));
-    window_fill(22, 124, 94, 48, style(0xffdee4df, 0xff32475f));
-    window_fill(126, 124, 116, 48, 0xffb64428);
+    button_face(&controls, 0, areas[0], style(0xffdee4df, 0xff32475f), 0);
+    button_face(&controls, 1, areas[1], 0xffb64428, 1);
     window_text(40, 141, "Reset", 2, style(0xff213c50, 0xfff2f9ff));
     window_text(160, 141, "+ 1", 2, 0xffffffff);
     window_control(WINDOW_COMMIT);
 }
 
 int main(void) {
-    if (window_register(COUNTER_W, COUNTER_H, WINDOW_CLIPBOARD | WINDOW_THEMED) < 0) {
+    if (window_register(COUNTER_W, COUNTER_H, WINDOW_CLIPBOARD | WINDOW_THEMED | WINDOW_CONTROLS) < 0) {
         puts("Open Counter from the taskbar.");
         return 1;
     }
     unsigned count = 0;
+    int error = 0;
     paint(count, 0);
     for (;;) {
         struct window_packet event;
@@ -49,7 +55,7 @@ int main(void) {
             return 0;
         }
         if (event.operation == WINDOW_THEME) {
-            paint(count, 0);
+            paint(count, error);
             continue;
         }
         if (event.operation == WINDOW_COPY) {
@@ -61,7 +67,7 @@ int main(void) {
             if (!result) {
                 continue;
             }
-            int error = result < 0 || incoming.total > 4;
+            error = result < 0 || incoming.total > 4;
             unsigned value = 0;
             for (uint32_t i = 0; !error && i < incoming.total; ++i) {
                 const unsigned ch = (uint8_t)incoming.text[i];
@@ -73,14 +79,20 @@ int main(void) {
             }
             paint(count, error);
             continue;
-        } else if (event.operation == WINDOW_CLICK && event.y >= 124 && event.y < 172) {
-            if (event.x >= 126 && event.x < 242) {
-                count = (count + 1U) % 10000U;
-            } else if (event.x >= 22 && event.x < 116) {
-                count = 0;
-            } else {
+        } else if (event.operation == WINDOW_CONTROL) {
+            int redraw;
+            const int hit = button_contains(areas[0], event.x, event.y) ? 0 :
+                button_contains(areas[1], event.x, event.y) ? 1 : -1;
+            const int action = button_update(&controls, event.key, hit, &redraw);
+            if (action < 0) {
+                if (redraw) {
+                    paint(count, error);
+                }
                 continue;
             }
+            count = action ? (count + 1U) % 10000U : 0;
+        } else if (event.operation == WINDOW_INPUT_LOST) {
+            controls = (struct buttons){0};
         } else if (event.operation == WINDOW_POINTER) {
             const uint32_t pressed = event.pointer.changed & event.pointer.buttons;
             const int64_t step = (int64_t)event.pointer.wheel + event.pointer.horizontal +
@@ -89,11 +101,15 @@ int main(void) {
                 continue;
             }
             count = (unsigned)((count + step % 10000 + 10000) % 10000);
+        } else if (event.operation == WINDOW_KEY && event.key == '\t') {
+            controls.focus = 1 + button_tab(controls.focus - 1, 2,
+                (event.x & SCENE_KEY_MODIFIER_SHIFT) != 0);
         } else if (event.operation == WINDOW_KEY && (event.key == ' ' || event.key == '\n')) {
-            count = (count + 1U) % 10000U;
+            count = controls.focus == 1 ? 0 : (count + 1U) % 10000U;
         } else {
             continue;
         }
-        paint(count, 0);
+        error = 0;
+        paint(count, error);
     }
 }

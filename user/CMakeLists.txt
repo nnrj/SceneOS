@@ -78,7 +78,7 @@ scene_user_program(cp)
 target_sources(scene-user-cp PRIVATE libc/copy.c)
 scene_user_program(mv)
 scene_user_program(desktop)
-target_sources(scene-user-desktop PRIVATE desktop/windows.c desktop/geometry.c desktop/system_menu.c desktop/selection.c
+target_sources(scene-user-desktop PRIVATE desktop/windows.c desktop/geometry.c desktop/system_menu.c desktop/selection.c desktop/controls.c
     desktop/launcher.c desktop/review.c
     desktop/clipboard.c desktop/drag.c desktop/preferences.c desktop/output.c desktop/layers.c
     desktop/switcher.c desktop/codepoint.c graphics/draw.c graphics/outline.c graphics/cells.c

@@ -14,7 +14,9 @@ taskbar to launch a fresh session. Click **Start** or press **Win**, **Ctrl+Esc*
 Files, Calculator, Settings or another instance. In **Files**, choose a directory or
 file and press Enter to open it. Use Ctrl+Shift+C to copy the selected path,
 and Ctrl+V to insert it in Terminal. Drag a file onto a folder to copy or move it. See [file controls](docs/en/development/user-programs.md#file-manager).
-Tab and Shift+Tab move between controls. Alt+F4 closes the focused window. See [Quick start](#quick-start).
+Tab and Shift+Tab move between controls. Try Space to activate a focused
+button. In Counter, Calculator or Settings release on the same button to
+activate it, or drag off it to cancel. Alt+F4 closes the focused window. See [Quick start](#quick-start).
 
 Win+E opens Files and Win+I opens Settings. Win+D or the far-right taskbar
 strip hides and restores the visible windows. Win+1 and Win+2 target the

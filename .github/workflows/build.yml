@@ -445,7 +445,7 @@ jobs:
       - name: Review automation with USB and PIC in Release
         run: python3 tools/scenectl.py smoke --preset release --automation --usb --pic --tsc-clock
 
-      - name: Verify Win shortcuts, Show Desktop, Alt+Tab, taskbar capture, Start and multi-instance recovery
+      - name: Verify Win shortcuts, Show Desktop, Alt+Tab, button capture and multi-instance recovery
         run: python3 tools/scenectl.py smoke --windows
 
       - name: Check the window stack with two CPUs and local scheduling
@@ -552,6 +552,9 @@ jobs:
             build/dev/desktop-1600x900.png
             build/dev/desktop-1920x1080.png
             build/dev/desktop-*-150.png
+            build/dev/desktop-*-zoom.png
+            build/dev/desktop-*-snap.png
+            build/dev/desktop-controls.png
             build/dev/desktop-clicked.png
             build/dev/desktop-pinyin.png
             build/dev/desktop-phrases.png
