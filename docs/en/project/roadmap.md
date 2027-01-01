@@ -3,6 +3,10 @@
 This roadmap defines order, not dates. Every milestone requires automated,
 observable completion criteria.
 
+**M5.5 desktop usability** takes priority from baseline `2946cd9`. Keep the
+existing native builds and regression tests. Further self-hosting work is on
+hold. Outstanding M6 and longer-term work remains on this roadmap.
+
 ## M0: reproducible bootstrap (complete)
 
 - C17 and NASM x86-64 freestanding project.
@@ -152,6 +156,36 @@ observable completion criteria.
 - Session text clipboard, Terminal selection, cross-window paste and long Unicode paths. (initial version complete, `smoke --clipboard` and `--programs`)
 - File drops, cross-window copy and move review, quoted terminal arguments and file clipboard. (initial version complete, `smoke --drag-drop`)
 - Settings, logical DPI scaling that fits the display, day/night themes, input preferences and persistence. (initial version complete, `smoke --settings`)
+
+## M5.5: everyday desktop usability (in progress)
+
+Exercise the ordinary QEMU boot with both GUI and CLI as first-class interfaces.
+Follow familiar Windows interactions. Daily tasks must work with software display
+and may benefit from acceleration.
+
+- P0 text and display. Use clear greyscale glyphs and shared size metrics for
+  mixed Chinese, Latin and numbers. Align IME, selection, caret and wrapping.
+  Keep 1024×768 and exercise 1366×768, 1600×900 and 1920×1080. Test physical
+  resolution and UI scaling independently, with layout, drawing, clipping
+  and pointer hit tests at the target DPI.
+- P0 windows and input. Use Alt+Tab in recency order and Tab within controls.
+  Test system shortcuts, taskbar activation and minimization, caption buttons,
+  double-click maximize and restore, and edge resizing. Verify hover, press,
+  cancel on release outside, keyboard focus, occlusion and application exit.
+- P1 workflows. Adapt terminal rows and columns to the window. Add scrollback,
+  command history, mouse selection and clipboard operations. Share widgets and
+  keyboard navigation across desktop icons, context menus, Start, taskbar,
+  Files and Settings. Exercise creation, copy, move, rename, deletion
+  confirmation and persistence across reboot.
+- P2 appearance and applications. Unify icons, hierarchy, light and dark colours,
+  spacing and motion. Reopen files saved in the text editor, observe live
+  processes and resource changes in the system monitor, and open, zoom and
+  switch images in the viewer. Exercise invalid inputs and recovery.
+
+Retain existing regressions at every stage. Add keyboard and pointer automation,
+screenshot review and relevant performance and compatibility checks. Update CI,
+bilingual development and API docs, and the handoff. Fix kernel issues that
+affect usability. Additional native builds and media creation can wait.
 
 ## M6 and beyond
 
