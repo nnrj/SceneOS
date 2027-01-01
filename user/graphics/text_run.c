@@ -49,7 +49,7 @@ static void layout(struct text_run *run, struct bidi_line *line) {
     contextual_forms(run);
 }
 
-static void highlight(const struct text_run *run, const struct bidi_line *line) {
+static void highlight(const struct text_run *run, const struct bidi_line *line, struct font_metrics f) {
     for (unsigned i = 0; i < line->count;) {
         const struct run_item *item = &run->items[line->order[i++]];
         if (item->selected) {
@@ -57,18 +57,27 @@ static void highlight(const struct text_run *run, const struct bidi_line *line) 
             while (i < line->count && run->items[line->order[i]].selected) {
                 span += run->items[line->order[i++]].cells;
             }
-            window_fill(run->x + item->column * 12U, run->y, span * 12U, 18, 0xff275573);
+            window_fill(run->x + item->column * f.advance, run->y, span * f.advance, f.height + 2U, 0xff275573);
         }
     }
 }
 
-static void send_glyph(const struct text_run *run, const struct run_item *item) {
-    struct window_packet packet = {.operation = WINDOW_GLYPH,
-        .x = run->x + item->column * 12U, .y = run->y, .width = item->shaped,
-        .height = item->joins, .key = item->length, .color = run->color};
+static void send_glyph(const struct text_run *run, const struct run_item *item, struct font_metrics f) {
+    const int sized = f.height != FONT_DEFAULT;
+    struct window_packet packet = {.operation = sized ? WINDOW_GLYPH_SIZE : WINDOW_GLYPH,
+        .x = run->x + item->column * f.advance, .y = run->y, .width = item->shaped,
+        .height = item->joins | (sized ? f.height << 8 : 0), .key = item->length, .color = run->color};
     _Static_assert(sizeof(item->text) <= sizeof(packet.text), "Glyph message too small");
     memcpy(packet.text, item->text, item->length * sizeof(*item->text));
     window_send(&packet);
+}
+
+static void send_text(const struct text_run *run, unsigned x, const char *text, struct font_metrics f) {
+    if (f.height == FONT_DEFAULT) {
+        window_text(x, run->y, text, 2, run->color);
+    } else {
+        window_text_size(x, run->y, text, f.height, run->color);
+    }
 }
 
 /* Layout precedes packetization. Arabic forms use positioned glyphs and
@@ -79,7 +88,8 @@ void run_flush(struct text_run *run) {
     }
     struct bidi_line line;
     layout(run, &line);
-    highlight(run, &line);
+    const struct font_metrics f = font_metrics(run->font_height);
+    highlight(run, &line, f);
     char text[96];
     size_t used = 0;
     unsigned x = run->x;
@@ -95,14 +105,14 @@ void run_flush(struct text_run *run) {
         }
         if (used && (item->shaped || used + n >= sizeof(text))) {
             text[used] = 0;
-            window_text(x, run->y, text, 2, run->color);
+            send_text(run, x, text, f);
             used = 0;
         }
         if (item->shaped) {
-            send_glyph(run, item);
+            send_glyph(run, item, f);
         } else {
             if (!used) {
-                x = run->x + item->column * 12U;
+                x = run->x + item->column * f.advance;
             }
             memcpy(text + used, bytes, n);
             used += n;
@@ -110,7 +120,7 @@ void run_flush(struct text_run *run) {
     }
     if (used) {
         text[used] = 0;
-        window_text(x, run->y, text, 2, run->color);
+        send_text(run, x, text, f);
     }
 }
 

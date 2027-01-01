@@ -40,7 +40,7 @@ struct window {
     uint64_t pid;
     int open, ready, minimized, accepts_text, clipboard, closing;
     int drag_source, drop_target, paste_file;
-    int themed, selectable;
+    int themed, selectable, zoomable;
     uint32_t theme;
     uint32_t settings_version, settings_status;
     struct window_packet events[QUEUE];

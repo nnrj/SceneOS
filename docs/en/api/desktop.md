@@ -257,6 +257,16 @@ See the [file manager](../development/user-programs.md).
 KEY carries the modifier mask in x. Ctrl+A uses key 1. Subscribe with
 WINDOW_CLIPBOARD (bit 1). See [shortcuts](../development/user-programs.md).
 
+- Request WINDOW_ZOOMABLE (256) at REGISTER. WINDOW_ZOOM (33) key 0 resets,
+  1 zooms in and 2 zooms out. Ctrl with =, minus or 0 (including keypad
+  equivalents) targets focus. Ctrl+wheel targets the client under the pointer.
+  Alt and AltGr combinations and clients without this flag keep existing routing.
+- WINDOW_TEXT_SIZE (31) takes an even logical height from 14 to 28 in width.
+  WINDOW_GLYPH_SIZE (32) stores it in height shifted left eight bits. Only the
+  two join flags are allowed in the low byte. Advance is floor(3 × height / 4).
+  Line spacing is height + 4. Each edge rounds separately in client space.
+  Invalid sizes are discarded. A zero `text_run.font_height` uses the old
+  16 px TEXT and GLYPH path. Packet size stays at 124 bytes.
 - WINDOW_SELECTABLE (128) requires WINDOW_CLIPBOARD and excludes WINDOW_DRAG_SOURCE.
   Left-button tracking uses WINDOW_SELECT (29). key is 1 for press, 2 for motion,
   3 for release or 4 for cancel. Logical x and y are clipped to the client.

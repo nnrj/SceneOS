@@ -346,6 +346,11 @@ status briefly shows Copied, No copy, Empty or Cleared.
 - Copy with Ctrl+Shift+C or Ctrl+Insert. Paste with Ctrl+V, Ctrl+Shift+V or
   Shift+Insert. Ctrl+Shift+Delete clears the clipboard. It lasts until the
   next copy, clear or desktop exit and stays separate from the host clipboard.
+- Press Ctrl with = or + to enlarge Terminal text, or Ctrl with - to reduce it.
+  Ctrl+wheel over the client also works. Ctrl+0 restores 16 logical pixels.
+  The range is 14 to 28 in steps of two. Non-default sizes appear at the
+  lower right. Each new Terminal starts at 16. Zoom reflows the original
+  text and keeps the scrollback anchor and selection.
 - In Terminal click to position the edit caret. Drag to select edits, output
   or scrollback. Double-click groups adjacent characters of the same class.
   Triple-click selects a line. Shift with Left, Right, Home or End selects input.

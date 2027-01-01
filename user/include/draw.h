@@ -39,11 +39,13 @@ int font_init(void);
 int outline_init(void);
 const uint8_t *outline_mask(uint32_t scalar, int width, int height);
 struct window_packet;
+/* Returns the damaged logical height, or zero for a rejected packet. */
 int positioned_glyph(struct surface s, const struct window_packet *p);
 
 void box(struct surface s, int x, int y, int w, int h, uint32_t color);
 void round_box(struct surface s, int x, int y, int w, int h, int radius, uint32_t color);
 void label(struct surface s, int x, int y, const char *text, int scale, uint32_t color);
+void sized_label(struct surface s, int x, int y, const char *text, int height, uint32_t color);
 void wallpaper(struct surface s);
 void pointer(struct surface s, int x, int y);
 

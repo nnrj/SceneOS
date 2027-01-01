@@ -5,7 +5,7 @@
 
 #define MIN_WIDTH 468U
 #define MIN_HEIGHT 154U
-_Static_assert((1920U - 36U) / 12U <= RUN_CAP, "A whole terminal row must fit");
+_Static_assert((1920U - 36U) / FONT_ADVANCE(FONT_MIN) <= RUN_CAP, "A whole terminal row must fit");
 #define BG style(0xff102536U, 0xff091524U)
 #define TEXT 0xffe3edf0U
 #define MINT style(0xff79e1c2U, 0xff93e4ffU)
@@ -30,7 +30,8 @@ static uint64_t oldest, past, scroll_start;
 static struct grapheme output_state;
 static uint32_t output_color = TEXT;
 static unsigned client_width = TERMINAL_W, client_height = TERMINAL_H;
-static unsigned columns = 48, rows = 17;
+static struct font_metrics font;
+static unsigned columns, rows;
 static unsigned last_row, row, column, changed, view;
 static int scrolling, reflow, clear_frame;
 static uint32_t edit[LINE_BYTES];
@@ -109,7 +110,7 @@ static void map_item(struct hit_row *hits, const struct run_item *item, unsigned
 }
 
 static unsigned hit_gap(const struct hit_row *hits, unsigned x) {
-    const unsigned half = x / 6U;
+    const unsigned half = x * 2U / font.advance;
     return hits->gap[half < hits->used ? half : hits->used];
 }
 
@@ -140,10 +141,10 @@ static void expand_edit(unsigned x, int whole) {
         cursor = length;
         return;
     }
-    if (x / 6U >= edit_hits.used) {
+    if (x * 2U / font.advance >= edit_hits.used) {
         return;
     }
-    anchor = edit_hits.offset[x / 6U];
+    anchor = edit_hits.offset[x * 2U / font.advance];
     cursor = anchor + grapheme_next(edit + anchor, length - anchor);
     const int category = word_class(edit[anchor]);
     size_t start = 0;
@@ -162,10 +163,10 @@ static void expand_edit(unsigned x, int whole) {
 
 static void expand_output(unsigned x, unsigned y, int whole) {
     const struct display_row *line = &layout[view + y];
-    if (!line->count || (!whole && x / 6U >= output_hits[y].used)) {
+    if (!line->count || (!whole && x * 2U / font.advance >= output_hits[y].used)) {
         return;
     }
-    mark = line->start + (whole ? 0 : output_hits[y].offset[x / 6U]);
+    mark = line->start + (whole ? 0 : output_hits[y].offset[x * 2U / font.advance]);
     point = mark + 1U;
     const int category = word_class(at(mark)->values[0]);
     while (mark > oldest && at(mark - 1U)->count &&
@@ -188,7 +189,7 @@ static int select_text(const struct window_packet *event) {
         return 0;
     }
     const unsigned x = event->x < 18U ? 0 : event->x - 18U;
-    unsigned y = event->y < 14U ? 0 : (event->y - 14U) / 20U;
+    unsigned y = event->y < 14U ? 0 : (event->y - 14U) / font.line;
     if (y > row) {
         y = row;
     }
@@ -286,13 +287,16 @@ static void arrange(void) {
     layout[0] = (struct display_row){oldest, 0};
     for (uint64_t index = oldest; index < past; ++index) {
         const struct output_cluster *c = at(index);
-        if (!c->count || column + c->cells > columns) {
+        /* A cluster wider than the entire row gets one replacement cell.
+         * Leave the source intact for copying or reflow at a smaller size. */
+        const unsigned width = c->cells > columns ? 1U : c->cells;
+        if (!c->count || column + width > columns) {
             layout[++last_row] = (struct display_row){index + !c->count, 0};
             column = 0;
         }
         if (c->count) {
             ++layout[last_row].count;
-            column += c->cells;
+            column += width;
         }
     }
     if (column == columns && length) {
@@ -338,11 +342,12 @@ static void paint_line(unsigned i) {
         return;
     }
     const uint32_t color = at(line->start)->color;
-    struct text_run run = {.x = 18, .y = 14U + i * 20U,
+    struct text_run run = {.font_height = font.height, .x = 18, .y = 14U + i * font.line,
         .color = (color == 0xff79e1c2U || color == 0xff93e4ffU) ? MINT : color};
     for (unsigned j = 0; j < line->count; ++j) {
         const struct output_cluster *cluster = at(line->start + j);
-        run_add(&run, cluster->values, cluster->count, cluster->cells);
+        run_add(&run, cluster->values, cluster->cells > columns ? 0 : cluster->count,
+            cluster->cells);
         run.items[j].selected = line->start + j >= selected_start() && line->start + j < selected_end();
     }
     run_flush(&run);
@@ -353,16 +358,18 @@ static void paint_line(unsigned i) {
 
 static void paint_edit(void) {
     static uint8_t widths[LINE_BYTES];
+    static uint8_t replacement[LINE_BYTES];
     const unsigned available = columns - column;
     size_t start = 0;
     unsigned left = 0;
     for (size_t i = 0; i < length;) {
         const size_t n = grapheme_next(edit + i, length - i);
         const unsigned span = cluster_width(edit + i, n);
-        widths[i] = (uint8_t)span;
+        replacement[i] = span > available;
+        widths[i] = replacement[i] ? 1 : (uint8_t)span;
         memset(widths + i + 1, 0, n - 1);
         if (i < cursor) {
-            left += span;
+            left += widths[i];
         }
         i += n;
     }
@@ -377,9 +384,9 @@ static void paint_edit(void) {
     while (end < length && visible + widths[end] <= available) {
         visible += widths[end++];
     }
-    edit_origin = column * 12U;
+    edit_origin = column * font.advance;
     unsigned offsets[RUN_CAP + 1U];
-    struct text_run run = {.x = 18U + edit_origin, .y = 14U + row * 20U, .color = MINT};
+    struct text_run run = {.font_height = font.height, .x = 18U + edit_origin, .y = 14U + row * font.line, .color = MINT};
     unsigned gap = 0;
     for (size_t i = start; i < end;) {
         size_t next = i + 1;
@@ -387,7 +394,7 @@ static void paint_edit(void) {
             ++next;
         }
         offsets[run.count] = (unsigned)i;
-        run_add(&run, edit + i, next - i, widths[i]);
+        run_add(&run, edit + i, replacement[i] ? 0 : next - i, widths[i]);
         run.items[run.count - 1U].selected = (i >= first_selected() && i < past_selected()) ||
             (past + i >= selected_start() && past + i < selected_end());
         gap += i < cursor;
@@ -401,7 +408,8 @@ static void paint_edit(void) {
         map_item(&edit_hits, &run.items[j], offsets[j], offsets[j + 1U]);
     }
     left = run_caret(&run, gap);
-    window_fill(18U + (column + left) * 12U, 30U + row * 20U, 10, 2, MINT);
+    window_fill(18U + (column + left) * font.advance, 14U + font.height + row * font.line,
+        font.advance - 2U, 2, MINT);
 }
 
 static void paint(void) {
@@ -414,8 +422,8 @@ static void paint(void) {
         window_fill(0, 0, client_width, client_height, BG);
         clear_frame = 0;
     } else {
-        const unsigned top = 14U + changed * 20U;
-        window_fill(0, top, client_width, (row - changed + 1U) * 20U, BG);
+        const unsigned top = 14U + changed * font.line;
+        window_fill(0, top, client_width, (row - changed + 1U) * font.line, BG);
     }
     for (unsigned i = changed; i <= row; ++i) {
         paint_line(i);
@@ -438,6 +446,13 @@ static void paint(void) {
             window_text(18, client_height - 18U, "Input rejected. Esc to clear line.", 2, 0xffffb699);
         }
         warning_visible = rejected;
+    }
+    if (!rejected && font.height != FONT_DEFAULT) {
+        char size[] = "00 px";
+        size[0] = (char)('0' + font.height / 10U);
+        size[1] = (char)('0' + font.height % 10U);
+        window_fill(client_width - 88U, client_height - 19U, 70, 19, BG);
+        window_text(client_width - 80U, client_height - 18U, size, 2, 0xff97b9cb);
     }
     window_control(WINDOW_COMMIT);
     changed = row;
@@ -702,21 +717,35 @@ static int drop_path(const char *path) {
     return insert_text(word, sizeof(word));
 }
 
+static void set_font(unsigned height) {
+    font = font_metrics(height);
+    columns = (client_width - 36U) / font.advance;
+    rows = (client_height - 34U) / font.line;
+    if (!rows || rows > MAX_ROWS || columns < 20U || columns > RUN_CAP) {
+        _Exit(5);
+    }
+    selecting = 0;
+    clear_frame = reflow = 1;
+}
+
 static int edit_event(const struct window_packet *event) {
     if (event->operation == WINDOW_SELECT) {
         return select_text(event);
     }
+    if (event->operation == WINDOW_ZOOM) {
+        const unsigned height = event->key == WINDOW_ZOOM_IN ? font.height + FONT_STEP :
+            event->key == WINDOW_ZOOM_OUT ? font.height - FONT_STEP : FONT_DEFAULT;
+        if (!font_valid(height) || height == font.height) {
+            return 0;
+        }
+        set_font(height);
+        return 1;
+    }
     if (event->operation == WINDOW_RESIZE) {
-        selecting = 0;
         client_width = event->width;
         client_height = event->height;
-        columns = (client_width - 36U) / 12U;
-        rows = (client_height - 34U) / 20U;
-        if (!rows || rows > MAX_ROWS || columns < 32U || columns > RUN_CAP) {
-            _Exit(5);
-        }
+        set_font(font.height);
         window_resize_ack(event);
-        clear_frame = reflow = 1;
         return 1;
     }
     if (event->operation == WINDOW_THEME) {
@@ -953,7 +982,7 @@ static int start_shell(void) {
 
 int main(void) {
     if (window_register_min(TERMINAL_W, TERMINAL_H, WINDOW_ACCEPT_TEXT | WINDOW_CLIPBOARD |
-            WINDOW_DROP_TARGET | WINDOW_THEMED | WINDOW_RESIZABLE | WINDOW_SELECTABLE,
+            WINDOW_DROP_TARGET | WINDOW_THEMED | WINDOW_RESIZABLE | WINDOW_SELECTABLE | WINDOW_ZOOMABLE,
             MIN_WIDTH, MIN_HEIGHT) < 0) {
         puts("Open Terminal from the taskbar.");
         return 1;
@@ -961,6 +990,7 @@ int main(void) {
     if (!cells_init()) {
         return 1;
     }
+    set_font(FONT_DEFAULT);
 #if defined(SCENEOS_PROGRAM_SELF_TEST)
     if (!edit_test()) {
         return 4;

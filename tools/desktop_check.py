@@ -468,6 +468,42 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
                text_at(f, tx + 24, ty + 60, "$", 2, 0xE3EDF0, TERM, stride=width), "Desktop ready")
         keys("e c h o spc shift-h i f9 n i h a o spc spc f9 ret")
         expect("mixed text at native resolution", mixed)
+        def zoomed(frame, size, dpi=100):
+            advance = size * 3 // 4
+            columns = (616 - 36) // advance
+            row = 4 + (len("Type help for commands. Try ls /bin") - 1) // columns
+            y = 14 + row * (size + 4)
+            start = pos(terminal_y, dpi) + pos(38, dpi)
+            lx = 18
+            for char, cells in zip("Hi你好", (1, 1, 2, 2)):
+                x = pos(margin, dpi) + pos(lx, dpi)
+                h = pos(y + size, dpi) - pos(y, dpi)
+                w = pos(lx + cells * advance, dpi) - pos(lx, dpi)
+                for j, expected in enumerate(outline_check.scanlines(char, w, h, 0xE3EDF0, TERM)):
+                    offset = ((start + pos(y, dpi) + j) * width + x) * 3
+                    if frame[offset:offset + len(expected)] != expected:
+                        return False
+                lx += cells * advance
+            caret = start + pos(y + size + 4 + size, dpi)
+            return pixel(frame, pos(margin, dpi) + pos(18 + 4 * advance, dpi), caret, width) == 0x79E1C2
+
+        terminal_y = height // 7
+        keys("ctrl-minus ctrl-minus")
+        expect("minimum terminal font and caret", lambda f: zoomed(f, 14))
+        keys("ctrl-equal ctrl-shift-equal")
+        expect("Ctrl+= and Ctrl++ resized the terminal", lambda f: zoomed(f, 18))
+        move(tx + 380, ty + 239)
+        monitor.key("ctrl", True)
+        time.sleep(0.08)
+        monitor.wheel("up")
+        expect("Ctrl+wheel over client", lambda f: zoomed(f, 20))
+        monitor.wheel("down")
+        monitor.key("ctrl", False)
+        expect("reverse wheel zoom", lambda f: zoomed(f, 18))
+        keys("ctrl-equal " * 6)
+        expect("maximum size reflowed scrollback", lambda f: zoomed(f, 28))
+        keys("ctrl-0")
+        expect("Ctrl+0 restored default cell geometry", lambda f: mixed(f) and zoomed(f, 16))
         move(cx + 184, cy + 186)
         click()
         expect("counter incremented on the right", lambda f: counter(f, "1"))
@@ -488,7 +524,6 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
 
         # A DPI-only change must refresh already committed clients. Check
         # outline coverage at the target pixel size, independent of theme.
-        terminal_y = height // 7
         for dpi, before, after in ((125, "1", "2"), (150, "2", "3")):
             logical_w, logical_h = width * 100 // dpi, height * 100 // dpi
             terminal_y = min(terminal_y, logical_h - 474)
@@ -530,6 +565,22 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
                     send(f"screendump {native_preview.name} -f png")
                 except ValueError as error:
                     print(f"Optional preview unavailable: {error}")
+
+            move(pos(margin + 170, dpi), pos(terminal_y + 20, dpi), dpi)
+            click()
+            keys("ctrl-equal")
+            expect(f"18 px mixed text with native {dpi}% cell edges", lambda f: zoomed(f, 18, dpi))
+            if dpi == 150:
+                try:
+                    send(f"screendump desktop-{width}x{height}-zoom.png -f png")
+                except ValueError as error:
+                    print(f"Optional preview unavailable: {error}")
+            keys("ctrl-0")
+            expect(f"reset at {dpi}%", lambda f: zoomed(f, 16, dpi))
+            # Give Counter its old stacking position before the next scale
+            # change. At 1024x768 the enlarged Terminal covers that window.
+            keys("alt-tab")
+            expect(f"return to Counter at {dpi}%", lambda f: native(f, after))
 
     def usb_reconnect():
         def await_line(marker, count):
@@ -579,11 +630,12 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         mint, ink, selected = 0x79E1C2, 0x142E40, 0xD8F2EB
         paper, selection = 0xF8FAFB, 0x275573
 
-        def shape(frame, x, y, codes, color=mint, bg=TERM):
+        def shape(frame, x, y, codes, color=mint, bg=TERM, size=16):
             for code in codes:
-                width = 24 if 0xFEF5 <= code <= 0xFEFC else 12
-                for row in range(16):
-                    bits = plane[code * 32 + row]
+                width = size * 3 // 4 * (2 if 0xFEF5 <= code <= 0xFEFC else 1)
+                for row in range(size):
+                    source_row = ((row + 1) * 16 - 1) // size
+                    bits = plane[code * 32 + source_row]
                     for col in range(width):
                         src = ((col + 1) * 8 - 1) // width
                         expected = color if bits & (128 >> src) else bg
@@ -606,6 +658,17 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         keys("s b l")
         expect("joined salam with lam-alef", lambda f:
                shape(f, 172, 221, salam) and pixel(f, 172, 237) == mint)
+        keys("ctrl-equal")
+        expect("scaled lam-alef and RTL caret", lambda f:
+               shape(f, 181, 227, salam, size=18) and pixel(f, 181, 245) == mint)
+        move(232, 234)
+        send("mouse_button 1")
+        move(181, 234)
+        send("mouse_button 0")
+        move(580, 432)
+        expect("odd cell width selection", lambda f: shape(f, 181, 227, salam, mint, selection, 18))
+        keys("ctrl-0")
+        expect("reset kept Arabic selection", lambda f: shape(f, 172, 221, salam, mint, selection))
         move(219, 228)
         send("mouse_button 1")
         move(172, 228)

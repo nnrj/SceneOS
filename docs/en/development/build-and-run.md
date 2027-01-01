@@ -116,6 +116,10 @@ at the lower right. It then changes only the scale. Compare existing mixed
 text, digits and taskbar pixels at 125% and 150%, and click adjacent columns
 on either side of the button edge. With PNG support the test saves
 `build/<preset>/desktop-<width>x<height>.png` and `desktop-<width>x<height>-150.png`.
+Zoom with Ctrl and the keyboard or wheel. The test compares mixed glyph
+pixels, wrap and caret positions, including 18 px at 125% and 150%.
+See `desktop-<width>x<height>-zoom.png` for the latter. `--bidi` checks
+the joined Arabic selection through zoom and reset.
 The full `--desktop` sequence still runs at 1024×768.
 
 ## Serial rescue mode

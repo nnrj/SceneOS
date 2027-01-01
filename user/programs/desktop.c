@@ -1,4 +1,5 @@
 #include <draw.h>
+#include <font.h>
 #include <pinyin.h>
 #include <preferences.h>
 #include <unicode.h>
@@ -404,8 +405,15 @@ static void receive(void) {
                 p.text[sizeof(p.text) - 1U] = 0;
                 label(stage, (int)p.x, (int)p.y, p.text, (int)p.width, p.color);
                 damage(w, (int)p.y, 8 * (int)p.width);
-            } else if (p.operation == WINDOW_GLYPH && positioned_glyph(stage, &p)) {
-                damage(w, (int)p.y, 16);
+            } else if (p.operation == WINDOW_TEXT_SIZE && font_valid(p.width)) {
+                p.text[sizeof(p.text) - 1U] = 0;
+                sized_label(stage, (int)p.x, (int)p.y, p.text, (int)p.width, p.color);
+                damage(w, (int)p.y, (int)p.width);
+            } else if (p.operation == WINDOW_GLYPH || p.operation == WINDOW_GLYPH_SIZE) {
+                const int height = positioned_glyph(stage, &p);
+                if (height) {
+                    damage(w, (int)p.y, height);
+                }
             }
         }
     }
@@ -442,6 +450,15 @@ static void commit_pinyin(const char *out) {
         _Static_assert(IME_OUTPUT <= sizeof(packet->text), "Pinyin commit too large");
         memcpy(packet->text, out, strlen(out) + 1U);
     }
+}
+
+/* Pointer events do not carry keyboard state. Drop the cached modifiers
+ * after an input gap so a lost Ctrl release cannot latch wheel zoom. */
+static uint32_t held_modifiers;
+
+static int zoom_modifier(uint32_t modifiers) {
+    return (modifiers & (SCENE_KEY_MODIFIER_CONTROL | SCENE_KEY_MODIFIER_ALT |
+        SCENE_KEY_MODIFIER_ALTGR)) == SCENE_KEY_MODIFIER_CONTROL;
 }
 
 static void route_pointer(const struct scene_event *event) {
@@ -492,6 +509,11 @@ static void route_pointer(const struct scene_event *event) {
         if (y >= TITLE && w->selectable &&
                 (event->changed & event->buttons & SCENE_BUTTON_RIGHT)) {
             text_menu_open(id, mx, my);
+            return;
+        }
+        if (y >= TITLE && w->zoomable && event->wheel && !event->changed &&
+                zoom_modifier(held_modifiers)) {
+            enqueue(id, WINDOW_ZOOM, event->wheel > 0 ? WINDOW_ZOOM_IN : WINDOW_ZOOM_OUT, 0, 0);
             return;
         }
         if (y >= TITLE && (event->wheel || event->horizontal ||
@@ -642,6 +664,20 @@ static void keyboard(const struct scene_raw_event *raw) {
         }
         return;
     }
+    if (w->zoomable && zoom_modifier(modifiers)) {
+        if (code == SCENE_KEY_EQUAL || code == SCENE_KEY_KP_ADD) {
+            enqueue(focus, WINDOW_ZOOM, WINDOW_ZOOM_IN, 0, 0);
+            return;
+        }
+        if (code == SCENE_KEY_MINUS || code == SCENE_KEY_KP_SUBTRACT) {
+            enqueue(focus, WINDOW_ZOOM, WINDOW_ZOOM_OUT, 0, 0);
+            return;
+        }
+        if (code == SCENE_KEY_0 || code == SCENE_KEY_KP_0) {
+            enqueue(focus, WINDOW_ZOOM, WINDOW_ZOOM_RESET, 0, 0);
+            return;
+        }
+    }
     if (clipboard_key(code, modifiers, repeat)) {
         return;
     }
@@ -705,6 +741,7 @@ static void keyboard(const struct scene_raw_event *raw) {
 static void input(const struct scene_raw_event *raw) {
     const struct scene_event *event = &raw->event;
     if (raw->flags & SCENE_RAW_GAP) {
+        held_modifiers = 0;
         cancel_capture();
         selection_cancel();
         system_cancel();
@@ -725,6 +762,7 @@ static void input(const struct scene_raw_event *raw) {
         return;
     }
     if (event->type == SCENE_EVENT_KEYCODE) {
+        held_modifiers = event->modifiers;
         if (review_active()) {
             review_input(raw);
         } else {
@@ -842,6 +880,20 @@ static int glyph_test(void) {
     if (positioned_glyph(canvas, &p)) {
         return 0;
     }
+    p.operation = WINDOW_GLYPH_SIZE;
+    p.height = 18U << 8 | 3U;
+    if (positioned_glyph(canvas, &p) != 18 || pixels[24 * 16 + 1]) {
+        return 0;
+    }
+    p.height = 18U << 8 | 4U;
+    if (positioned_glyph(canvas, &p)) {
+        return 0;
+    }
+    p.height = UINT32_MAX & ~255U;
+    if (positioned_glyph(canvas, &p)) {
+        return 0;
+    }
+    p.operation = WINDOW_GLYPH;
     p.height = 0;
     p.x = UINT32_MAX;
     return !positioned_glyph(canvas, &p);

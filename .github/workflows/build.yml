@@ -418,7 +418,7 @@ jobs:
       - name: Verify serial fallback without VGA or PS/2 in Release
         run: python3 tools/scenectl.py smoke --preset release --headless --pic --tsc-clock
 
-      - name: Verify scanouts, native DPI mixed text and single-pixel button boundaries
+      - name: Verify scanouts, terminal keyboard and wheel zoom, native DPI and button boundaries
         run: |
           python3 tools/scenectl.py smoke --display-mode --usb
           python3 tools/scenectl.py smoke --display-mode --resolution 1366x768 --usb

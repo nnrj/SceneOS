@@ -192,6 +192,13 @@ Files 接收组合文本，在改名等对话框中按字素簇编辑，保留�
 KEY 的 x 携带修饰键位图，Ctrl+A 的 key 为 1。通过 WINDOW_CLIPBOARD（位 1）
 订阅复制和粘贴。见 [快捷键](../development/user-programs.md)。
 
+- WINDOW_ZOOMABLE（256）在 REGISTER 时声明。WINDOW_ZOOM（33）的 key 为
+  0 复位、1 放大、2 缩小。Ctrl 加等号、减号、0（含小键盘对应键）发给焦点窗口，
+  Ctrl 加滚轮发给指针下的客户区。Alt 和 AltGr 组合不触发。未登记的窗口保留原事件。
+- WINDOW_TEXT_SIZE（31）的 width 是 14 至 28 的偶数逻辑高度。WINDOW_GLYPH_SIZE（32）
+  将相同高度放在 height 的第 8 位起，低字节仅允许原有两个连接位。单格宽度取高度的
+  3/4 向下取整，行距为高度加 4。按客户区内各边界独立取整。非法值不绘制。
+  `text_run.font_height` 为零时仍按原 TEXT 和 GLYPH 绘制 16 像素。消息仍为 124 字节。
 - WINDOW_SELECTABLE（128）要求 WINDOW_CLIPBOARD，与 WINDOW_DRAG_SOURCE 互斥。
   桌面将左键操作发送为 WINDOW_SELECT（29）。key 依次定义为按下 1、移动 2、松开 3、
   取消 4。x、y 为裁剪到客户区的逻辑坐标。按下时 width 为连续点击次数（1 至 3）。

@@ -169,8 +169,11 @@ and may benefit from acceleration.
   resolution and UI scaling independently, with layout, drawing, clipping
   and pointer hit tests at the target DPI.
   - Implemented 22,348 outlines, greyscale coverage, caching and bitmap fallback.
-    Exercise with `--desktop`, `--phrases` and `--codepoints`. Independent font size
-    management remains open.
+    Exercise with `--desktop`, `--phrases` and `--codepoints`.
+  - Terminal uses shared metrics for 14–28 logical pixel sizes, independent
+    of desktop scaling. Use `--display-mode` and `--bidi` for mixed text,
+    wrapping, bidirectional selection and caret positions. Other controls
+    still need their own sizing policies.
   - Verified native drawing, mixed text, clicks and edge clipping in QEMU at
     100%, 125% and 150% for all four physical sizes.
     Run `smoke --display-mode --resolution 1600x900` to check a mode.

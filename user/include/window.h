@@ -14,7 +14,8 @@ enum window_operation {
     WINDOW_DRAG_REQUEST, WINDOW_DRAG_DATA, WINDOW_DROP, WINDOW_DROP_DATA,
     WINDOW_FILE_DATA, WINDOW_THEME, WINDOW_SETTINGS_GET, WINDOW_SETTINGS_SET,
     WINDOW_SETTINGS_SAVE, WINDOW_SETTINGS_STATE, WINDOW_GLYPH,
-    WINDOW_RESIZE, WINDOW_RESIZE_ACK, WINDOW_SELECT, WINDOW_COPY_SKIP
+    WINDOW_RESIZE, WINDOW_RESIZE_ACK, WINDOW_SELECT, WINDOW_COPY_SKIP,
+    WINDOW_TEXT_SIZE, WINDOW_GLYPH_SIZE, WINDOW_ZOOM
 };
 
 struct window_packet {
@@ -46,6 +47,10 @@ _Static_assert(sizeof(struct window_packet) == 124U, "Window wire size changed")
 #define WINDOW_THEMED 32U
 #define WINDOW_RESIZABLE 64U
 #define WINDOW_SELECTABLE 128U
+#define WINDOW_ZOOMABLE 256U
+#define WINDOW_ZOOM_RESET 0U
+#define WINDOW_ZOOM_IN 1U
+#define WINDOW_ZOOM_OUT 2U
 #define WINDOW_SELECT_START 1U
 #define WINDOW_SELECT_UPDATE 2U
 #define WINDOW_SELECT_END 3U
@@ -77,10 +82,10 @@ static inline void window_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, u
     window_send(&packet);
 }
 
-static inline void window_text(uint32_t x, uint32_t y, const char *text, uint32_t scale,
-    uint32_t color) {
-    struct window_packet packet = {.operation = WINDOW_TEXT, .x = x, .y = y,
-        .width = scale, .color = color};
+static inline void window_send_text(uint32_t operation, uint32_t x, uint32_t y, const char *text,
+    uint32_t size, uint32_t color) {
+    struct window_packet packet = {.operation = operation, .x = x, .y = y,
+        .width = size, .color = color};
     size_t n = strlen(text);
     if (n >= sizeof(packet.text)) {
         n = sizeof(packet.text) - 1;
@@ -91,6 +96,16 @@ static inline void window_text(uint32_t x, uint32_t y, const char *text, uint32_
     }
     memcpy(packet.text, text, n);
     window_send(&packet);
+}
+
+static inline void window_text(uint32_t x, uint32_t y, const char *text, uint32_t scale,
+    uint32_t color) {
+    window_send_text(WINDOW_TEXT, x, y, text, scale, color);
+}
+
+static inline void window_text_size(uint32_t x, uint32_t y, const char *text, uint32_t height,
+    uint32_t color) {
+    window_send_text(WINDOW_TEXT_SIZE, x, y, text, height, color);
 }
 
 static inline void window_control(uint32_t operation) {

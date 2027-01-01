@@ -160,7 +160,7 @@ static int allocate_window(int id, struct window *w, uint32_t width,
         height > (uint32_t)(screen.height - TITLE - BAR - 6) ||
         (flags & ~(WINDOW_ACCEPT_TEXT | WINDOW_CLIPBOARD | WINDOW_DRAG_SOURCE |
                    WINDOW_DROP_TARGET | WINDOW_PASTE_FILE | WINDOW_THEMED | WINDOW_RESIZABLE |
-                   WINDOW_SELECTABLE)) ||
+                   WINDOW_SELECTABLE | WINDOW_ZOOMABLE)) ||
         ((flags & WINDOW_SELECTABLE) && (!(flags & WINDOW_CLIPBOARD) || (flags & WINDOW_DRAG_SOURCE))) ||
         ((flags & WINDOW_PASTE_FILE) && !(flags & WINDOW_CLIPBOARD))) {
         return SCENE_EINVAL;
@@ -183,6 +183,7 @@ static int allocate_window(int id, struct window *w, uint32_t width,
     w->paste_file = (flags & WINDOW_PASTE_FILE) != 0;
     w->themed = (flags & WINDOW_THEMED) != 0;
     w->selectable = (flags & WINDOW_SELECTABLE) != 0;
+    w->zoomable = (flags & WINDOW_ZOOMABLE) != 0;
     w->theme = window_theme;
     w->pending_top = 0;
     w->pending_end = (int)height;
@@ -205,7 +206,7 @@ void register_window(int id, const struct window_packet *p) {
     if (p->operation == WINDOW_OPEN) {
         const struct application *app = &applications[w->app];
         if (!w->open && !w->closing) {
-            if ((p->key & (WINDOW_RESIZABLE | WINDOW_SELECTABLE)) ||
+            if ((p->key & (WINDOW_RESIZABLE | WINDOW_SELECTABLE | WINDOW_ZOOMABLE)) ||
                     allocate_window(id, w, app->legacy_width, app->legacy_height, p->key)) {
                 request_close(id);
             } else if (w->overflow) {

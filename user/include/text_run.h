@@ -3,6 +3,7 @@
 
 #include <bidi.h>
 #include <cells.h>
+#include <font.h>
 #include <unicode.h>
 #include <window.h>
 
@@ -19,7 +20,7 @@ struct run_item {
 };
 
 struct text_run {
-    unsigned x, y;
+    unsigned x, y, font_height;
     uint32_t color;
     enum paragraph_direction direction;
     unsigned count;

@@ -1,4 +1,5 @@
 #include <draw.h>
+#include <font.h>
 #include <window.h>
 #include <cells.h>
 #include <unicode.h>
@@ -87,12 +88,11 @@ void round_box(struct surface s, int x, int y, int w, int h, int radius, uint32_
     }
 }
 
-static void bitmap(struct surface s, int x, int y, uint32_t scalar, int scale, uint32_t color) {
+static void bitmap(struct surface s, int x, int y, uint32_t scalar, int lines, uint32_t color) {
     const int cells = (int)cell_width(scalar);
-    const int step = scale == 1 ? 2 : 1;
-    const int dot = scale > 1 ? scale / 2 : 1;
-    const int left = x + cells * (3 * scale - (4 * dot) / step);
-    const int top = y + 4 * scale - (8 * dot) / step;
+    const int width = cells * lines / 2;
+    const int left = x + (cells * (int)FONT_ADVANCE(lines) - width) / 2;
+    const int stroke = lines >= 16 ? lines / 16 : 1;
     static const uint8_t empty[32] = {0};
     const int slot = scalar > 0xffffU ? extra_glyph(scalar) : -1;
     const uint8_t *rows = scalar <= 0xffffU ? plane[scalar] : slot >= 0 ? extra[slot] : empty;
@@ -100,34 +100,36 @@ static void bitmap(struct surface s, int x, int y, uint32_t scalar, int scale, u
     for (int row = 0; row < 16; ++row) {
         for (int bit = 0; bit < cells * 8; ++bit) {
             if (rows[row * cells + bit / 8] & (0x80U >> (bit % 8))) {
-                box(s, left + (bit / step) * dot, top + (row / step) * dot, dot, dot, color);
+                const int x0 = bit * lines / 16, y0 = row * lines / 16;
+                const int w = (bit + 1) * lines / 16 - x0;
+                const int h = (row + 1) * lines / 16 - y0;
+                box(s, left + x0, y + y0, w ? w : 1, h ? h : 1, color);
                 ink = 1;
             }
         }
     }
     if (!ink && scalar != 0x3000U && scalar != 0xa0U && scalar != 0x200bU) {
-        box(s, left, top, 8 * cells * dot / step, dot, color);
-        box(s, left, top + (16 / step - 1) * dot, 8 * cells * dot / step, dot, color);
-        box(s, left, top, dot, 16 * dot / step, color);
-        box(s, left + (8 * cells / step - 1) * dot, top, dot, 16 * dot / step, color);
+        box(s, left, y, width, stroke, color);
+        box(s, left, y + lines - stroke, width, stroke, color);
+        box(s, left, y, stroke, lines, color);
+        box(s, left + width - stroke, y, stroke, lines, color);
     }
 }
 
-static void glyph_at(struct surface s, int x, int y, uint32_t scalar, int scale, uint32_t color) {
+static void glyph_at(struct surface s, int x, int y, uint32_t scalar, int lines, uint32_t color) {
     if (scalar <= 32 || scalar == 0xa0 || scalar == 0x3000 || scalar == 0x200b) {
         return;
     }
-    const int advance = 6 * scale * (int)cell_width(scalar);
-    const int lines = 8 * scale;
+    const int advance = (int)FONT_ADVANCE(lines) * (int)cell_width(scalar);
     if (pixel_x(s, x) >= s.stride || pixel_y(s, y) >= s.rows ||
             pixel_x(s, x + advance) <= 0 || pixel_y(s, y + lines) <= 0) {
         return;
     }
     const int width = scaled(x + advance, s.scale) - scaled(x, s.scale);
-    const int height = scaled(lines, s.scale);
+    const int height = scaled(y + lines, s.scale) - scaled(y, s.scale);
     const uint8_t *mask = outline_mask(scalar, width, height);
     if (!mask) {
-        bitmap(s, x, y, scalar, scale, color);
+        bitmap(s, x, y, scalar, lines, color);
         return;
     }
     x = pixel_x(s, x);
@@ -150,7 +152,11 @@ static void glyph_at(struct surface s, int x, int y, uint32_t scalar, int scale,
  * cells. The baseline reaches both edges, including at packet breaks.
  * A lam-alef occupies two independently editable cell positions. */
 int positioned_glyph(struct surface s, const struct window_packet *p) {
-    if (p->width < 1 || p->width > 2 || p->height > 3 || !p->key || p->key > CLUSTER_LIMIT ||
+    const int sized = p->operation == WINDOW_GLYPH_SIZE;
+    const unsigned lines = sized ? p->height >> 8 : FONT_DEFAULT;
+    const unsigned joins = sized ? p->height & 255U : p->height;
+    if (!font_valid(lines) || p->width < 1 || p->width > 2 || joins > 3 ||
+            !p->key || p->key > CLUSTER_LIMIT ||
             p->x >= (uint32_t)s.width || p->y >= (uint32_t)s.height) {
         return 0;
     }
@@ -172,44 +178,51 @@ int positioned_glyph(struct surface s, const struct window_packet *p) {
     }
     const int x = (int)p->x, y = (int)p->y;
     if (glyph) {
-        const int width = 12 * (int)p->width;
+        const int width = (int)(FONT_ADVANCE(lines) * p->width);
         for (int row = 0; row < 16; ++row) {
             uint8_t bits = plane[glyph][row];
             if (row == 10) {
-                if (p->height & 1U) {
+                if (joins & 1U) {
                     bits |= 1;
                 }
-                if (p->height & 2U) {
+                if (joins & 2U) {
                     bits |= 128;
                 }
             }
             for (int col = 0; col < 8; ++col) {
                 if (bits & (128U >> col)) {
                     const int left = col * width / 8;
-                    box(s, x + left, y + row, (col + 1) * width / 8 - left, 1, p->color);
+                    const int top = row * (int)lines / 16;
+                    const int h = (row + 1) * (int)lines / 16 - top;
+                    box(s, x + left, y + top, (col + 1) * width / 8 - left, h ? h : 1, p->color);
                 }
             }
         }
     }
     for (unsigned i = 1; i < p->key; ++i) {
         if (values[i] != 0x200c && values[i] != 0x200d) {
-            glyph_at(s, x, y, values[i], 2, p->color);
+            glyph_at(s, x, y, values[i], (int)lines, p->color);
         }
     }
-    return 1;
+    return (int)lines;
 }
 
 static int draw_cluster(struct surface s, int x, int y, const uint32_t *text, size_t n,
-        int scale, uint32_t color) {
+        int lines, uint32_t color) {
+    const int advance = (int)FONT_ADVANCE(lines);
     struct glyphs run;
     const unsigned cells = shape_cluster(&run, text, n);
     for (size_t i = 0; i < run.count; ++i) {
-        glyph_at(s, x + 6 * scale * run.column[i], y, run.value[i], scale, color);
+        glyph_at(s, x + advance * run.column[i], y, run.value[i], lines, color);
     }
-    return 6 * scale * (int)cells;
+    return advance * (int)cells;
 }
 
 void label(struct surface s, int x, int y, const char *text, int scale, uint32_t color) {
+    sized_label(s, x, y, text, scale * 8, color);
+}
+
+void sized_label(struct surface s, int x, int y, const char *text, int lines, uint32_t color) {
     struct scene_utf8_stream stream = {0};
     struct grapheme state = {0};
     uint32_t cluster[CLUSTER_LIMIT], scalars[2];
@@ -220,7 +233,7 @@ void label(struct surface s, int x, int y, const char *text, int scale, uint32_t
             scene_utf8_finish(&stream, scalars);
         for (size_t i = 0; i < count; ++i) {
             if (grapheme_step(&state, scalars[i]) && n) {
-                x += draw_cluster(s, x, y, cluster, n, scale, color);
+                x += draw_cluster(s, x, y, cluster, n, lines, color);
                 n = 0;
             }
             if (n < CLUSTER_LIMIT) {
@@ -233,7 +246,7 @@ void label(struct surface s, int x, int y, const char *text, int scale, uint32_t
         }
     }
     if (n) {
-        (void)draw_cluster(s, x, y, cluster, n, scale, color);
+        (void)draw_cluster(s, x, y, cluster, n, lines, color);
     }
 }
 
