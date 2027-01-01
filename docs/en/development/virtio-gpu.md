@@ -22,7 +22,7 @@ a frame. PCI enumeration alone does not establish which output is in use.
   polling fallback.
 - Following [Virtio 1.2 section 5.7](https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html),
   query display information, create a B8G8R8X8 resource and bind it to scanout 0.
-  Accept a preferred size between 640×480 and 1280×800 at startup, otherwise
+  Accept a preferred size between 640×480 and 1920×1080 at startup, otherwise
   use 1024×768. Acknowledge host display changes on later presentations
   while keeping the guest geometry fixed. The control page and pixels occupy
   a dedicated kernel DMA allocation. Apps use the existing
@@ -78,7 +78,7 @@ commands. At 1024×768 the serial marker `VirGL rendered logical width` reports
 1024, 819 or 682. A GLSL version alone only confirms capability discovery.
 
 - Keep standard VGA and add `virtio-gpu-gl-pci` in slot 8. With `video=virgl`,
-  require the firmware buffer at VGA BAR0 in BGRX order, up to 1280×800.
+  require the firmware buffer at VGA BAR0 in BGRX order, up to 1920×1080.
   Check the VIRGL feature, 308-byte v1 capabilities, GLSL 130 or higher,
   triangle support, RGBA8 sampling and rendering. VGA survives a failed probe.
 - Use the [VirGL command format](https://android.googlesource.com/platform/external/virglrenderer/+/68429e8e1106d0861d9f9f180583bd8381b8bf96/src/virgl_protocol.h) for a private context, two textures

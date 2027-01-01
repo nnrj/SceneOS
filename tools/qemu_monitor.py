@@ -88,10 +88,10 @@ class Monitor:
         self._request("device_add", {"driver": "usb-" + kind, "bus": "xhci.0",
                                      "id": name, "port": str(port)})
 
-    def absolute(self, x, y):
+    def absolute(self, x, y, width=1024, height=768):
         self._request("input-send-event", {"events": [
-            {"type": "abs", "data": {"axis": "x", "value": round(x * 32767 / 1023)}},
-            {"type": "abs", "data": {"axis": "y", "value": round(y * 32767 / 767)}}
+            {"type": "abs", "data": {"axis": "x", "value": round(x * 32767 / (width - 1))}},
+            {"type": "abs", "data": {"axis": "y", "value": round(y * 32767 / (height - 1))}}
         ]})
 
     def button(self, name, down):

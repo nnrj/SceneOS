@@ -171,6 +171,8 @@ and may benefit from acceleration.
   - Implemented 22,348 outlines, greyscale coverage, caching and bitmap fallback.
     Exercise with `--desktop`, `--phrases` and `--codepoints`. Font size management
     and native DPI drawing remain open.
+  - Verified all four physical sizes with mixed text, clicks and edge clipping in QEMU.
+    Run `smoke --display-mode --resolution 1600x900` to check a mode.
 - P0 windows and input. Use Alt+Tab in recency order and Tab within controls.
   Test system shortcuts, taskbar activation and minimization, caption buttons,
   double-click maximize and restore, and edge resizing. Verify hover, press,

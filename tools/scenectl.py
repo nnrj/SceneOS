@@ -665,6 +665,10 @@ def prepare_boot_tree(arguments: argparse.Namespace) -> tuple[Path, Path]:
         print(f"Guest-built newc archive matched {len(programs)} files, {len(archive)} bytes")
     (image_root / "boot" / "initramfs.cpio").write_bytes(archive)
     config = (ROOT / "boot" / "limine.conf").read_bytes()
+    config, count = re.subn(rb"(?m)^resolution: [0-9]+x[0-9]+x32",
+                            f"resolution: {arguments.resolution}x32".encode("ascii"), config)
+    if count != 1:
+        raise SceneCtlError("expected one 32-bit resolution in boot/limine.conf")
     options = [word for flag, word in (("console", "console"), ("pci_ports", "pci=ports"),
                                        ("usb", "input=usb"), ("audio", "audio=hda"),
                                        ("virtio_gpu", "video=virtio"), ("virgl", "video=virgl"))
@@ -770,14 +774,19 @@ def usb_options(usb: str | None) -> list[str]:
             "-device", f"usb-{usb},bus=xhci.0,port=2,id=pointer"]
 
 
-def gpu_options(enabled: bool, fallback: str | None = None, virgl: bool = False) -> list[str]:
+def gpu_options(enabled: bool, resolution: str, fallback: str | None = None, virgl: bool = False) -> list[str]:
+    width, height = resolution.split("x")
+    vga = [] if resolution == "1024x768" else [
+        "-global", f"VGA.xres={width}", "-global", f"VGA.yres={height}"]
     if not (enabled or virgl):
-        return []
+        return ["-vga", "std", *vga] if vga else []
     device = "virtio-gpu-gl-pci" if virgl else "virtio-gpu-pci"
-    device += ",id=scenevideo,addr=8.0,xres=1024,yres=768,disable-legacy=on"
+    device += f",id=scenevideo,addr=8.0,xres={width},yres={height},disable-legacy=on"
     if fallback == "memory":
         device += ",max_hostmem=1048576"
-    return ["-vga", "std" if virgl or fallback == "firmware" else "none", "-device", device]
+    if virgl or fallback == "firmware":
+        return ["-vga", "std", *vga, "-device", device]
+    return ["-vga", "none", "-device", device]
 
 
 def launch_qemu(command: list[str], virgl: bool) -> None:
@@ -787,12 +796,12 @@ def launch_qemu(command: list[str], virgl: bool) -> None:
         run(command + (["-display", "gtk,gl=on"] if virgl else []))
 
 
-def run_qemu_iso(emulator: str, image: Path, cpus: int, console: bool, disk: str,
+def run_qemu_iso(emulator: str, image: Path, cpus: int, console: bool, disk: str, resolution: str,
                  usb: str | None, audio: str | None, net: str | None, gpu: bool, virgl: bool) -> None:
     launch_qemu([
         emulator,
         "-machine", "q35,i8042=off" if usb else "q35",
-        *gpu_options(gpu, virgl=virgl),
+        *gpu_options(gpu, resolution, virgl=virgl),
         *usb_options(usb),
         *audio_options(audio),
         *net_options(net),
@@ -808,12 +817,12 @@ def run_qemu_iso(emulator: str, image: Path, cpus: int, console: bool, disk: str
     ], virgl)
 
 
-def run_qemu_directory(emulator: str, image_root: Path, cpus: int, console: bool, disk: str,
+def run_qemu_directory(emulator: str, image_root: Path, cpus: int, console: bool, disk: str, resolution: str,
                        usb: str | None, audio: str | None, net: str | None, gpu: bool, virgl: bool) -> None:
     launch_qemu([
         emulator,
         "-machine", "q35,i8042=off" if usb else "q35",
-        *gpu_options(gpu, virgl=virgl),
+        *gpu_options(gpu, resolution, virgl=virgl),
         *usb_options(usb),
         *audio_options(audio),
         *net_options(net),
@@ -829,7 +838,20 @@ def run_qemu_directory(emulator: str, image_root: Path, cpus: int, console: bool
     ], virgl)
 
 
+def select_qemu_display(arguments: argparse.Namespace) -> None:
+    # Standard VGA rounds the visible width to a multiple of eight even
+    # when GOP reports a 1366-pixel framebuffer. Use an exact 2D scanout.
+    if arguments.resolution == "1366x768" and not arguments.console:
+        if arguments.virgl:
+            raise SceneCtlError("QEMU VGA clips 1366x768 with --virgl, use 1600x900 or omit --virgl")
+        if not arguments.virtio_gpu:
+            print("Using virtio-gpu for an exact 1366x768 scanout.")
+            arguments.virtio_gpu = True
+
+
 def command_run(arguments: argparse.Namespace) -> None:
+    if arguments.emulator == "qemu":
+        select_qemu_display(arguments)
     if (arguments.virtio_gpu or arguments.virgl) and arguments.emulator != "qemu":
         raise SceneCtlError("GPU output requires QEMU")
     if arguments.net and arguments.emulator != "qemu":
@@ -852,12 +874,12 @@ def command_run(arguments: argparse.Namespace) -> None:
             _, image_root = prepare_boot_tree(arguments)
             print("Using QEMU UEFI virtual FAT media (no ISO tool required).")
             run_qemu_directory(emulator, image_root, arguments.cpus, arguments.console,
-                               arguments.disk, arguments.usb, arguments.audio, arguments.net,
+                               arguments.disk, arguments.resolution, arguments.usb, arguments.audio, arguments.net,
                                arguments.virtio_gpu, arguments.virgl)
         else:
             image = command_image(arguments)
             run_qemu_iso(emulator, image, arguments.cpus, arguments.console,
-                         arguments.disk, arguments.usb, arguments.audio, arguments.net,
+                         arguments.disk, arguments.resolution, arguments.usb, arguments.audio, arguments.net,
                          arguments.virtio_gpu, arguments.virgl)
         return
 
@@ -894,6 +916,8 @@ def command_run(arguments: argparse.Namespace) -> None:
 
 
 def add_device_arguments(command: argparse.ArgumentParser) -> None:
+    command.add_argument("--resolution", choices=("1024x768", "1366x768", "1600x900", "1920x1080"),
+                         default="1024x768", help="request a desktop mode at boot (default: 1024x768)")
     video = command.add_mutually_exclusive_group()
     video.add_argument("--virtio-gpu", action="store_true", help="use a non-VGA virtio-gpu 2D scanout")
     video.add_argument("--virgl", action="store_true", help="render the desktop with VirGL on a second GPU")
@@ -945,10 +969,14 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         raise SceneCtlError("--toolchain-virgl requires --toolchain")
     console = arguments.console or arguments.headless
     gpu_loss = arguments.gpu_fallback == "loss" and not arguments.virgl
-    desktop_test = (arguments.desktop or arguments.windows or arguments.file_manager
+    select_qemu_display(arguments)
+    width, height = map(int, arguments.resolution.split("x"))
+    desktop_test = (arguments.display_mode or arguments.desktop or arguments.windows or arguments.file_manager
                     or arguments.clipboard or arguments.drag_drop or arguments.settings
                     or arguments.codepoints or arguments.phrases or arguments.bidi or arguments.automation
                     or (arguments.virgl and arguments.programs))
+    if arguments.resolution != "1024x768" and not arguments.display_mode:
+        raise SceneCtlError("use smoke --display-mode with --resolution for a non-default mode")
     if arguments.network:
         arguments.net = arguments.net or "virtio"
     if arguments.virgl and (console or not desktop_test or arguments.gpu_fallback not in (None, "loss")):
@@ -1022,7 +1050,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         emulator,
         "-machine", machine,
         *gpu_options(arguments.virtio_gpu and (not arguments.headless or arguments.gpu_fallback == "memory"),
-                     arguments.gpu_fallback, arguments.virgl),
+                     arguments.resolution, arguments.gpu_fallback, arguments.virgl),
         *usb_options(arguments.usb),
         *net_options(arguments.net, "socket,connect=127.0.0.1:{port}" if arguments.network else
                      "user,restrict=on", short_reads=arguments.network),
@@ -1104,7 +1132,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         pci_check.verify(command, serial_log, arguments.timeout)
     elif desktop_test:
         desktop_check.verify(command, serial_log, arguments.timeout, windows=arguments.windows,
-                             programs=arguments.programs,
+                             programs=arguments.programs, mode=(width, height) if arguments.display_mode else None,
                              file_manager=arguments.file_manager, clipboard=arguments.clipboard,
                              drag_drop=arguments.drag_drop, settings=arguments.settings,
                              reboot=getattr(arguments, "reboot", False), codepoints=arguments.codepoints,
@@ -1459,6 +1487,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                 else:
                     expected += ("Desktop ready", "Desktop bitmap font ready",
                                  "Desktop outline font ready", "Desktop pinyin index ready")
+    if arguments.display_mode and not arguments.virtio_gpu:
+        expected += (f"Framebuffer width: {width}", f"Framebuffer height: {height}")
     if gpu:
         resets = output.count("virtio-gpu: reset recovered,")
         if resets != int(reset_gpu) or output.count("Desktop ready") > 1:
@@ -1480,12 +1510,12 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             expected += ("virtio-gpu: non-VGA device absent",)
         else:
             expected += ("virtio-gpu: polling ready" if arguments.pic else "virtio-gpu: MSI-X ready",
-                         "virtio-gpu: scanout width 1024", "virtio-gpu: scanout height 768",
+                         f"virtio-gpu: scanout width {width}", f"virtio-gpu: scanout height {height}",
                          "virtio-gpu: VirGL composed layers 5" if arguments.virgl else
                          "virtio-gpu: partial transfer and flush complete")
             if arguments.virgl:
-                expected += ("Framebuffer width: 1024", "virtio-gpu: VirGL GLSL ",
-                             "virtio-gpu: VirGL rendered logical width 1024")
+                expected += (f"Framebuffer width: {width}", "virtio-gpu: VirGL GLSL ",
+                             f"virtio-gpu: VirGL rendered logical width {width}")
                 if not arguments.programs:
                     expected += ("virtio-gpu: partial VirGL draw and readback complete",)
                 if arguments.windows:
@@ -2340,6 +2370,8 @@ def parser() -> argparse.ArgumentParser:
                              help="verify mixed direction text, Arabic typing, selection and file paths")
     fault_tests.add_argument("--automation", action="store_true",
                              help="review aid requests on the desktop and verify files and window launch")
+    fault_tests.add_argument("--display-mode", action="store_true",
+                             help="verify the requested scanout, desktop layout and pointer coordinates")
     fault_tests.add_argument("--windows", action="store_true",
                              help="drive Start, overlapping clients and Calculator through PS/2")
     fault_tests.add_argument(

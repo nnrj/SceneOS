@@ -22,6 +22,11 @@ Use `.\run.ps1 --usb` for an xHCI keyboard and absolute tablet, or
 `.\run.ps1 --usb mouse` for relative motion. The ordinary boot keeps PS/2.
 [USB checks](docs/en/development/usb.md) include live removal and reconnection.
 
+To select the physical resolution at boot, use `.\run.ps1 --resolution 1600x900 --usb`.
+Other choices are `1024x768` (default), `1366x768` and `1920x1080`.
+QEMU uses virtio-gpu 2D automatically at 1366×768 to keep all columns visible.
+For VirGL use one of the other three modes.
+
 Use `.\run.ps1 --virtio-gpu` to run the desktop on a non-VGA
 [virtio-gpu 2D display](docs/en/development/virtio-gpu.md). Ordinary boot
 keeps the firmware framebuffer. Use `.\run.ps1 --virgl` for off-screen rendering

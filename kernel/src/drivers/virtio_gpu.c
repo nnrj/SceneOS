@@ -21,9 +21,9 @@
 #define FENCE 1U
 #define DISPLAY_EVENT 1U
 #define MAX_OUTPUTS 16U
-#define MAX_WIDTH 1280U
-#define MAX_HEIGHT 800U
-#define PIXEL_BYTES (MAX_WIDTH * MAX_HEIGHT * 4U)
+#define MAX_WIDTH 1920U
+#define MAX_HEIGHT 1080U
+#define MAX_SCANOUT_BYTES (MAX_WIDTH * MAX_HEIGHT * 4U)
 
 enum {
     DISPLAY_INFO = 0x100, CREATE = 0x101, SCANOUT = 0x103, FLUSH = 0x104,
@@ -290,7 +290,7 @@ static bool resource(uint32_t id, struct rect mode) {
     }
     struct request attach = {.header.type = ATTACH, .attach = {
         .id = id, .entries = 1, .bytes = mode.width * mode.height * 4U,
-        .bus = pci.dma.bus + SCENE_PAGE_SIZE + (id == VIRGL_TARGET ? PIXEL_BYTES : 0)
+        .bus = pci.dma.bus + SCENE_PAGE_SIZE + (id == VIRGL_TARGET ? mode.width * mode.height * 4U : 0)
     }};
     return submit(&attach, sizeof(struct header) + sizeof(attach.attach));
 }
@@ -390,7 +390,7 @@ static bool depth_test(uint32_t w, uint32_t h) {
             return false;
         }
     }
-    volatile uint32_t *row = (volatile uint32_t *)(fb.address + PIXEL_BYTES + (h / 2U) * fb.pitch);
+    volatile uint32_t *row = (volatile uint32_t *)(fb.address + fb.pitch * fb.height + (h / 2U) * fb.pitch);
     const uint32_t x = w / 2U, y = w * 5U / 8U;
     row[x] = row[y] = 0;
     if (!texture_transfer((struct rect){x, h / 2U, y - x + 1U, 1}, true)) {
@@ -421,7 +421,7 @@ static int64_t draw(const struct scene_blit *layers, uint32_t count,
     const struct scene_blit base = layers[0];
     const struct rect dst = scale(&base, width, height);
     const volatile uint32_t *pixels = (const volatile uint32_t *)fb.address;
-    volatile uint32_t *readback = (volatile uint32_t *)(fb.address + PIXEL_BYTES);
+    volatile uint32_t *readback = (volatile uint32_t *)(fb.address + fb.pitch * fb.height);
     struct probe points[SCENE_LAYER_MAX + 2U] = {
         {.x = base.x, .y = base.y},
         {.x = base.x + base.width - 1U, .y = base.y + base.height - 1U}
@@ -577,7 +577,8 @@ const struct scene_framebuffer *scene_virtio_gpu_start(const struct scene_frameb
         const size_t heap = scene_heap_allocated_bytes();
         const size_t tables = scene_paging_owned_table_count();
         const uint64_t pages = scene_physical_free_pages();
-        const size_t bytes = PIXEL_BYTES * (output ? 2U : 1U);
+        /* Only the 2D path must allocate before discovering the output size. */
+        const size_t bytes = output ? output->width * output->height * 8U : MAX_SCANOUT_BYTES;
         if (virtio_begin(&pci, f, output ? VIRGL : 0, 0, 16,
                 1U + (bytes + SCENE_PAGE_SIZE - 1U) / SCENE_PAGE_SIZE) && configure(false)) {
             scene_log_line(pci.msix ? "virtio-gpu: MSI-X ready" : "virtio-gpu: polling ready");

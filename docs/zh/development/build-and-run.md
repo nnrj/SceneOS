@@ -93,6 +93,24 @@ python tools/scenectl.py build --preset release --fresh
 GitHub Actions 会在临时 Linux runner 中安装工具、构建 ISO，并通过 QEMU 串口
 执行启动冒烟测试。该 CI 环境与物理开发机隔离。
 
+## 桌面分辨率
+
+```powershell
+.\run.ps1 --resolution 1600x900 --usb
+python tools/scenectl.py smoke --display-mode --resolution 1366x768 --usb
+python tools/scenectl.py smoke --display-mode --resolution 1920x1080
+```
+
+保留默认 1024×768。启动时可选 1366×768、1600×900、1920×1080。
+`--resolution` 同时设置引导配置和 QEMU 显示设备，和设置里的缩放比例独立。
+QEMU 标准 VGA 在固件报告 1366 时实际只显示 1360 列，因此脚本对这一档自动使用
+virtio-gpu 2D。VirGL 依赖标准 VGA，选择其余三档之一。单独制镜像时该参数只请求
+引导模式，实际尺寸仍取决于固件和设备。运行中调整宿主窗口不会改动来宾分辨率。
+
+`--display-mode` 读取实际输出尺寸，验证混排命令行、右侧计数器、底部开始菜单、
+右下角指针裁剪和移走后的恢复。可用时保存 `build/<preset>/desktop-<宽>x<高>.png`。
+原有 `--desktop` 仍按 1024×768 跑完整流程。
+
 ## 串口救援模式
 
 ```powershell

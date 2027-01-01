@@ -1,4 +1,4 @@
-"""Drive the 1024x768 desktop through PS/2 or USB and read back the scanout."""
+"""Drive the desktop through PS/2 or USB and read back the scanout."""
 
 from __future__ import annotations
 
@@ -23,17 +23,17 @@ FAILURES = ("Desktop unavailable", "Desktop process failed", "Desktop client abn
             "virtio-gpu: initialization failed", "virtio-gpu: presentation failed")
 
 
-def pixel(frame: bytes, x: int, y: int) -> int:
-    offset = (y * 1024 + x) * 3
+def pixel(frame: bytes, x: int, y: int, stride=1024) -> int:
+    offset = (y * stride + x) * 3
     return int.from_bytes(frame[offset:offset + 3], "big")
 
 
-def text_at(frame, x, y, text, scale, ink, paper, *, cells=1, skip=0):
+def text_at(frame, x, y, text, scale, ink, paper, *, cells=1, skip=0, stride=1024):
     width = cells * 6 * scale
     for char in text:
         rows = outline_check.scanlines(char, width, 8 * scale, ink, paper)
         for row, expected in enumerate(rows):
-            start = ((y + row) * 1024 + x) * 3
+            start = ((y + row) * stride + x) * 3
             if frame[start + 3 * skip:start + len(expected)] != expected[3 * skip:]:
                 return False
         x += width
@@ -51,8 +51,8 @@ def digit(frame, value, dx=0, dy=0):
     return text_at(frame, 828 + dx, 347 + dy, value, 6, 0x162F45, PAPER)
 
 
-def pointer(frame, x, y):
-    return pixel(frame, x, y) == 0x091520 and pixel(frame, x + 1, y + 2) == 0xFFFFFF
+def pointer(frame, x, y, stride=1024):
+    return pixel(frame, x, y, stride) == 0x091520 and pixel(frame, x + 1, y + 2, stride) == 0xFFFFFF
 
 
 def check_local_display(monitor, check):
@@ -93,17 +93,21 @@ def check_local_display(monitor, check):
 
 
 def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = False,
-           programs: bool = False,
+           programs: bool = False, mode: tuple[int, int] | None = None,
            file_manager: bool = False, clipboard: bool = False, drag_drop: bool = False,
            settings: bool = False, reboot: bool = False, codepoints: bool = False,
            phrases: bool = False, bidi: bool = False, usb: str | None = None,
            automation: bool = False, gpu: bool = False, firmware: bool = False,
            reset_gpu: bool = False, virgl: bool = False, lose_renderer: bool = False) -> None:
+    width, height = mode or (1024, 768)
     directory = serial.parent
     dump = directory / "desktop-check.ppm"
     preview = directory / "desktop-clicked.png"
     composition = directory / "desktop-pinyin.png"
-    if automation:
+    if mode:
+        preview = directory / f"desktop-{width}x{height}.png"
+        preview.unlink(missing_ok=True)
+    elif automation:
         (directory / "desktop-review.png").unlink(missing_ok=True)
     elif bidi:
         (directory / "desktop-bidi.png").unlink(missing_ok=True)
@@ -174,6 +178,8 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         for marker in ("[PANIC]", "[EXCEPTION]", *FAILURES):
             if marker in log:
                 raise ValueError(f"desktop failed during {stage}: {marker}")
+        if mode and "SceneOS serial console" in log:
+            raise ValueError(f"firmware did not provide {width}x{height}, see {serial}")
         if usb and ("USB input controller failed" in log or "USB unsupported or failed port" in log):
             raise ValueError(f"USB failure during {stage}, see {serial}")
         if time.monotonic() >= deadline or process.poll() is not None:
@@ -200,12 +206,20 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
                 if dump.is_file():
                     parts = dump.read_bytes().split(b"\n", 3)
                     if len(parts) == 4:
-                        if parts[:3] != [b"P6", b"1024 768", b"255"]:
+                        if parts[:3] != [b"P6", f"{width} {height}".encode("ascii"), b"255"]:
                             raise ValueError(f"unexpected QEMU screen mode: {parts[:3]}")
-                        if len(parts[3]) == 1024 * 768 * 3:
+                        row = width * 3
+                        padded = (row + 3) & ~3
+                        if len(parts[3]) == row * height:
+                            frame = parts[3]
+                            break
+                        # Some QEMU builds include pixman's row padding in P6
+                        # even though the PPM header gives the visible width.
+                        if len(parts[3]) == padded * height:
+                            frame = b"".join(parts[3][i:i + row] for i in range(0, padded * height, padded))
                             break
                 time.sleep(0.03)
-            if predicate(parts[3]):
+            if predicate(frame):
                 print(f"Desktop verified: {stage} ({timeout + time.monotonic() - deadline:.1f}s)", flush=True)
                 return
             time.sleep(0.08)
@@ -218,12 +232,12 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         expect(f"keyboard layout {name}", lambda f: text_at(
             f, 922, 732, name, 2, 0xEAF3F3, 0x183448))
 
-    x, y = 512, 384
+    x, y = width // 2, height // 2
 
     def move(tx, ty):
         nonlocal x, y
         if usb == "tablet":
-            monitor.absolute(tx, ty)
+            monitor.absolute(tx, ty, width, height)
             x, y = tx, ty
         while (x, y) != (tx, ty):
             dx = max(-85, min(85, tx - x))
@@ -231,11 +245,50 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
             send(f"mouse_move {dx} {dy}")
             x += dx
             y += dy
-        expect(f"pointer at {x},{y}", lambda f: pointer(f, x, y))
+        expect(f"pointer at {x},{y}", lambda f: pointer(f, x, y, width))
 
     def click():
         send("mouse_button 1")
         send("mouse_button 0")
+
+    def mode_checks():
+        margin = width // 22
+        tx, ty = margin + 18, height // 7 + 52
+        cx, cy = width - margin - 264, height // 3
+
+        def counter(f, digit):
+            return text_at(f, cx + 114, cy + 91, digit, 6, 0x162F45, PAPER, stride=width)
+
+        def panel(f):
+            return (text_at(f, 54, height - 36, "Start", 2, 0xF2F9FA, 0x133145, stride=width)
+                    and text_at(f, width - 102, height - 36, "US", 2, 0xEAF3F3, 0x183448, stride=width))
+
+        def mixed(f):
+            return (text_at(f, tx, ty + 80, "Hi", 2, 0xE3EDF0, TERM, stride=width) and
+                    text_at(f, tx + 24, ty + 80, "你好", 2, 0xE3EDF0, TERM, cells=2, stride=width))
+
+        expect(f"{width}x{height} desktop, terminal, taskbar and counter", lambda f:
+               pointer(f, x, y, width) and counter(f, "0") and panel(f) and
+               text_at(f, tx + 24, ty + 60, "$", 2, 0xE3EDF0, TERM, stride=width), "Desktop ready")
+        keys("e c h o spc shift-h i f9 n i h a o spc spc f9 ret")
+        expect("mixed text at native resolution", mixed)
+        move(cx + 184, cy + 186)
+        click()
+        expect("counter incremented on the right", lambda f: counter(f, "1"))
+        move(width - 2, height - 3)
+        move(48, height - 24)
+        click()
+        expect("Start opened at the bottom", lambda f:
+               text_at(f, 54, height - 36, "Start", 2, 0xF2F9FA, 0x295064, stride=width))
+        keys("esc")
+        move(width // 2, height - 105)
+        expect("Start dismissed and clipped pointer restored", lambda f:
+               mixed(f) and panel(f) and counter(f, "1") and
+               pixel(f, width - 2, height - 3, width) != 0x091520)
+        try:
+            send(f"screendump {preview.name} -f png")
+        except ValueError as error:
+            print(f"Optional preview unavailable: {error}")
 
     def usb_reconnect():
         def await_line(marker, count):
@@ -1303,6 +1356,9 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         if usb:
             while "USB input online" not in check("USB input"):
                 time.sleep(0.05)
+        if mode:
+            mode_checks()
+            return
         if settings and reboot:
             settings_checks()
             return

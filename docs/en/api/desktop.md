@@ -164,7 +164,7 @@ nonblocking child collection and short input deadlines to avoid waiting on a
 blocked client. Terminal closes input, drains output and reaps the shell before
 exiting. The taskbar can launch a fresh instance after collection.
 
-The desktop supports 640×480 through 1280×800, using the top left on larger
+The desktop supports 640×480 through 1920×1080, using the top left on larger
 screens. The default is 1024×768. Eight slots include starting and exiting
 clients. Start, Ctrl+Esc or F1 opens another instance. Alt+F4 closes the active
 window. Clicking its taskbar button minimizes it. Click again to restore.

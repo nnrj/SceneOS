@@ -2,8 +2,8 @@
 #include "exit.h"
 #include <preferences.h>
 
-#define MAX_W 1280
-#define MAX_H 800
+#define MAX_W 1920
+#define MAX_H 1080
 #define BAND 64
 
 static int width, height;

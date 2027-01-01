@@ -94,6 +94,27 @@ GitHub Actions installs tools in an ephemeral Linux runner, builds the ISO, and
 checks boot progress through the QEMU serial console. This CI environment is
 isolated from physical development machines.
 
+## Desktop resolution
+
+```powershell
+.\run.ps1 --resolution 1600x900 --usb
+python tools/scenectl.py smoke --display-mode --resolution 1366x768 --usb
+python tools/scenectl.py smoke --display-mode --resolution 1920x1080
+```
+
+The default remains 1024×768. Select 1366×768, 1600×900 or 1920×1080 at boot.
+`--resolution` sets both the boot configuration and the QEMU display device.
+UI scaling in Settings is independent. QEMU standard VGA shows only 1360 columns
+when firmware reports 1366, so the launcher uses virtio-gpu 2D for that size.
+VirGL needs standard VGA and supports the other three choices. For a standalone
+image the boot mode is a request subject to hardware and firmware support.
+Resizing the host window leaves the guest resolution unchanged.
+
+`--display-mode` verifies the actual scanout dimensions, mixed shell text, the
+counter at the right, Start at the bottom and pointer clipping and restoration
+at the lower right. It saves `build/<preset>/desktop-<width>x<height>.png`
+when available. The full `--desktop` sequence still runs at 1024×768.
+
 ## Serial rescue mode
 
 ```powershell

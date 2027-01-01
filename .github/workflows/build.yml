@@ -418,6 +418,14 @@ jobs:
       - name: Verify serial fallback without VGA or PS/2 in Release
         run: python3 tools/scenectl.py smoke --preset release --headless --pic --tsc-clock
 
+      - name: Verify physical desktop modes, pointer edges and mixed text
+        run: |
+          python3 tools/scenectl.py smoke --display-mode --resolution 1366x768 --usb
+          python3 tools/scenectl.py smoke --display-mode --resolution 1600x900
+          python3 tools/scenectl.py smoke --display-mode --resolution 1920x1080 --usb
+          python3 tools/scenectl.py smoke --preset release --display-mode --resolution 1920x1080 --virtio-gpu --cpus 4
+          xvfb-run -a python3 tools/scenectl.py smoke --preset release --display-mode --resolution 1600x900 --virgl --usb
+
       - name: Verify Pinyin file paths, desktop transfers, pointer and process reaping
         run: python3 tools/scenectl.py smoke --desktop
 
@@ -531,6 +539,9 @@ jobs:
           path: |
             build/dev/sceneos.iso
             build/dev/serial.log
+            build/dev/desktop-1366x768.png
+            build/dev/desktop-1600x900.png
+            build/dev/desktop-1920x1080.png
             build/dev/desktop-clicked.png
             build/dev/desktop-pinyin.png
             build/dev/desktop-phrases.png

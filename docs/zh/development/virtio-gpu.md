@@ -16,7 +16,7 @@
   设备使用现代 PCI 传输、直接 DMA、两个分离式队列，优先等 MSI-X，兼容轮询。
 - 依据 [Virtio 1.2 第 5.7 节](https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html)，
   读取输出信息，给输出 0 创建并绑定 B8G8R8X8 资源。启动时接受
-  640×480 至 1280×800 范围内的首选宽高，其余使用 1024×768。宿主变更
+  640×480 至 1920×1080 范围内的首选宽高，其余使用 1024×768。宿主变更
   在后续刷新时确认，保持来宾桌面尺寸。控制页和像素页使用单独的内核 DMA
   分配。应用通过原有 [PRESENT](../api/desktop.md) 提交，不接触物理地址。
 - 桌面合成后，所有行复制任务结束，BSP 才按目标行距和偏移传输脏矩形并刷新。
@@ -60,7 +60,7 @@ python tools/scenectl.py smoke --desktop --gpu-fallback loss
 说明完成了能力查询，不能证明已经绘制画面。
 
 - 保留标准 VGA，在槽位 8 添加 `virtio-gpu-gl-pci`。仅当 `video=virgl`、
-  VGA BAR0 与固件帧缓冲地址匹配、位序为 BGRX 且尺寸不超过 1280×800 时尝试。
+  VGA BAR0 与固件帧缓冲地址匹配、位序为 BGRX 且尺寸不超过 1920×1080 时尝试。
   驱动要求 VIRGL 特性、308 字节的 v1 能力集、GLSL 至少 130、三角形和
   RGBA8 采样及渲染支持。初始化失败仍可使用原来的 VGA。
 - 按 [VirGL 命令格式](https://android.googlesource.com/platform/external/virglrenderer/+/68429e8e1106d0861d9f9f180583bd8381b8bf96/src/virgl_protocol.h) 创建独立上下文、两个纹理和一个顶点缓冲。
