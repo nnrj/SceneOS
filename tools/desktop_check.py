@@ -98,7 +98,7 @@ def check_local_display(monitor, check):
 
 
 def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = False,
-           programs: bool = False, mode: tuple[int, int] | None = None,
+           programs: bool = False, resize: bool = False, mode: tuple[int, int] | None = None,
            file_manager: bool = False, clipboard: bool = False, drag_drop: bool = False,
            settings: bool = False, reboot: bool = False, codepoints: bool = False,
            phrases: bool = False, bidi: bool = False, usb: str | None = None,
@@ -109,7 +109,10 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
     dump = directory / "desktop-check.ppm"
     preview = directory / "desktop-clicked.png"
     composition = directory / "desktop-pinyin.png"
-    if mode:
+    if resize:
+        for part in ("maximized", "window-menu"):
+            (directory / f"desktop-{width}x{height}-{part}.png").unlink(missing_ok=True)
+    elif mode:
         preview = directory / f"desktop-{width}x{height}.png"
         native_preview = directory / f"desktop-{width}x{height}-150.png"
         preview.unlink(missing_ok=True)
@@ -241,7 +244,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
 
     x, y = width // 2, height // 2
 
-    def move(tx, ty, dpi=100):
+    def move(tx, ty, dpi=100, *, sizing=False):
         nonlocal x, y
         if usb == "tablet":
             monitor.absolute(tx, ty, width, height)
@@ -252,11 +255,196 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
             send(f"mouse_move {dx} {dy}")
             x += dx
             y += dy
-        expect(f"pointer at {x},{y}", lambda f: pointer(f, x, y, width, dpi))
+        if sizing:
+            expect(f"resize cursor at {x},{y}", lambda f:
+                   pixel(f, x, y, width) == 0xFFFFFF and pixel(f, x - 8, y - 8, width) == 0xFFFFFF)
+        else:
+            expect(f"pointer at {x},{y}", lambda f: pointer(f, x, y, width, dpi))
 
     def click():
         send("mouse_button 1")
         send("mouse_button 0")
+
+    def resize_checks():
+        sx, sy = width // 22, height // 7
+
+        def title(f, left=sx, top=sy, scale=100):
+            return text_at(f, pos(left, scale) + pos(18, scale),
+                           pos(top, scale) + pos(38, scale) + pos(14, scale),
+                           "SceneOS", 2, 0x79E1C2, TERM, stride=width, dpi=scale)
+
+        def shell(f, row, left=sx, top=sy):
+            return (text_at(f, left + 42, top + 52 + row * 20, "$", 2, 0xE3EDF0, TERM, stride=width)
+                    and pixel(f, left + 66, top + 68 + row * 20, width) == 0x79E1C2)
+
+        def label_at(f, row, col, text, left=sx, top=sy):
+            return text_at(f, left + 18 + 12 * col, top + 52 + 20 * row,
+                           text, 2, 0xE3EDF0, TERM, stride=width)
+
+        def maximum(f):
+            return (title(f, 2, 2) and pixel(f, width - 9, height - 68, width) == TERM
+                    and pixel(f, width // 2, height - 40, width) != TERM)
+
+        def corner(dx, dy):
+            move(sx + 614, sy + 410, sizing=True)
+            send("mouse_button 1")
+            move(sx + 614 + dx, sy + 410 + dy, sizing=True)
+            expect("resize outline with the original client still visible", lambda f:
+                   pixel(f, sx + 615 + dx, sy + 144, width) == 0x70F1CF and
+                   pixel(f, sx + 620, sy + 144, width) != TERM and title(f))
+
+        expect("Terminal opened at its preferred size", lambda f: title(f) and shell(f, 3),
+               "Desktop ready")
+        keys("alt-spc")
+        expect("Alt+Space opens window controls", lambda f:
+               text_at(f, sx + 16, sy + 38 + 49, "Move", 2, 0x102B40, 0xD1E8EF, stride=width))
+        keys("down ret right down")
+        expect("keyboard sizing draws the new boundary", lambda f:
+               title(f) and pixel(f, sx + 623, sy + 144, width) == 0x70F1CF)
+        keys("esc")
+        expect("keyboard sizing cancelled", lambda f:
+               title(f) and pixel(f, sx + 623, sy + 144, width) != 0x70F1CF)
+        keys("alt-spc m right down ret")
+        expect("keyboard move applied", lambda f: title(f, sx + 8, sy + 8))
+        keys("alt-spc m left up ret")
+        expect("keyboard move restored", title)
+        keys("alt-spc s right ret")
+        expect("keyboard size applied", lambda f:
+               title(f) and pixel(f, sx + 620, sy + 144, width) == TERM)
+        keys("alt-spc s right left left ret")
+        expect("keyboard size reversed along the same edge", lambda f:
+               title(f) and pixel(f, sx + 620, sy + 144, width) != TERM)
+        move(sx + 162, sy + 20)
+        monitor.button("right", True)
+        monitor.button("right", False)
+        expect("title right-click offered Maximize", lambda f:
+               text_at(f, sx + 178, sy + 171, "Maximize", 2, 0x102B40, 0xF3F8F9, stride=width))
+        move(sx + 212, sy + 182)
+        expect("Maximize menu item hover", lambda f:
+               pixel(f, sx + 175, sy + 181, width) == 0xD1E8EF)
+        try:
+            send(f"screendump desktop-{width}x{height}-window-menu.png -f png")
+        except ValueError as error:
+            print(f"Optional preview unavailable: {error}")
+        click()
+        expect("window menu maximized the active client", maximum)
+        keys("alt-spc r")
+        expect("Alt+Space then R restored Terminal", lambda f: title(f) and shell(f, 3))
+        keys("alt-spc n")
+        expect("Alt+Space then N minimized Terminal", lambda f: not title(f))
+        keys("alt-spc x")
+        cx, cy = width - sx - 264, height // 3
+        expect("fixed-size Counter disabled Maximize", lambda f:
+               text_at(f, cx + 16, cy + 189, "Maximize", 2, 0x829399, 0xF3F8F9, stride=width))
+        keys("esc alt-tab")
+        expect("focus and content restored without leaking menu keys", lambda f: title(f) and shell(f, 3))
+        keys("e c h o spc " + "a " * 50 + "e n d ret")
+        expect("long command and output both wrapped", lambda f:
+               label_at(f, 6, 0, "aaend") and shell(f, 7))
+        corner(180, 96)
+        keys("esc")
+        send("mouse_button 0")
+        expect("Esc discarded edge drag", lambda f:
+               label_at(f, 6, 0, "aaend") and shell(f, 7) and
+               pixel(f, sx + 795, sy + 144, width) != 0x70F1CF)
+        corner(180, 96)
+        send("mouse_button 0")
+        expect("wider rows rejoined soft wraps and retained hard breaks", lambda f:
+               label_at(f, 4, 50, "end") and shell(f, 5) and
+               pixel(f, sx + 790, sy + 426, width) == TERM)
+        move(sx + 734, sy + 20)
+        expect("Maximize hover", lambda f: pixel(f, sx + 718, sy + 20, width) == 0xC6DFE6)
+        send("mouse_button 1")
+        expect("Maximize held", lambda f: pixel(f, sx + 718, sy + 20, width) == 0xA7C7D2)
+        move(sx + 680, sy + 20)
+        send("mouse_button 0")
+        expect("release outside Maximize cancelled", lambda f: shell(f, 5))
+        move(sx + 734, sy + 20)
+        click()
+        expect("maximized within the work area", lambda f: maximum(f) and shell(f, 5, 2, 2))
+        keys("ret " * 13 + "e c h o spc 7 3 ret")
+        expect("expanded Terminal kept more than seventeen rows", lambda f:
+               maximum(f) and shell(f, 20, 2, 2) and label_at(f, 4, 50, "end", 2, 2) and
+               label_at(f, 19, 0, "73", 2, 2))
+        try:
+            send(f"screendump desktop-{width}x{height}-maximized.png -f png")
+        except ValueError as error:
+            print(f"Optional preview unavailable: {error}")
+        move(width - 64, 21)
+        click()
+        expect("Restore returned to the custom size", lambda f:
+               title(f) and shell(f, 20) and label_at(f, 19, 0, "73") and
+               pixel(f, sx + 790, sy + 498, width) == TERM)
+        move(sx + 200, sy + 20)
+        click()
+        click()
+        expect("double-click title maximized", maximum)
+        move(200, 21)
+        click()
+        click()
+        expect("double-click restored position and content", lambda f:
+               title(f) and shell(f, 20) and label_at(f, 19, 0, "73") and
+               pixel(f, sx + 790, sy + 498, width) == TERM)
+        move(sx - 1, sy - 1, sizing=True)
+        send("mouse_button 1")
+        move(sx + 11, sy + 11, sizing=True)
+        send("mouse_button 0")
+        expect("top left outer frame resized with opposite corner anchored", lambda f:
+               title(f, sx + 12, sy + 12) and shell(f, 20, sx + 12, sy + 12) and
+               pixel(f, sx + 790, sy + 506, width) == TERM and
+               pixel(f, sx + 790, sy + 510, width) != TERM)
+        move(sx + 13, sy + 13, sizing=True)
+        send("mouse_button 1")
+        move(sx + 1, sy + 1, sizing=True)
+        send("mouse_button 0")
+        expect("upper corner restored", lambda f: title(f) and shell(f, 20))
+        move(sx + 794, sy + 506, sizing=True)
+        send("mouse_button 1")
+        move(sx + 614, sy + 410, sizing=True)
+        send("mouse_button 0")
+        expect("shrinking follows the newest prompt", lambda f: shell(f, 16) and not title(f))
+        move(sx + 350, sy + 204)
+        keys("pgup")
+        expect("Page Up shows retained history and scroll marker", lambda f:
+               title(f) and label_at(f, 6, 0, "aaend") and
+               pixel(f, sx + 605, sy + 54, width) == 0x79E1C2)
+        monitor.wheel("down")
+        expect("wheel advanced three rows", lambda f: label_at(f, 3, 0, "aaend"))
+        monitor.wheel("up")
+        expect("wheel returned to oldest line", title)
+        keys("pgdn")
+        expect("Page Down follows the live shell", lambda f: shell(f, 16))
+        keys("pgup e c h o spc 4 2 ret")
+        expect("typing from scrollback returns to live output", lambda f:
+               label_at(f, 15, 0, "42") and shell(f, 16))
+        keys("e c h o spc 1 3 left up up")
+        expect("second most recent nonempty command recalled", lambda f:
+               text_at(f, sx + 66, sy + 372, "echo 73", 2, 0x79E1C2, TERM, stride=width)
+               and pixel(f, sx + 150, sy + 388, width) == 0x79E1C2)
+        keys("down")
+        expect("newest history entry preserved", lambda f:
+               text_at(f, sx + 66, sy + 372, "echo 42", 2, 0x79E1C2, TERM, stride=width))
+        keys("down 2 ret")
+        expect("restored the draft at the original insertion point", lambda f:
+               label_at(f, 15, 0, "123") and shell(f, 16))
+        keys("alt-spc x")
+        expect("Alt+Space then X maximized Terminal", maximum)
+        keys("f1 up ret")
+        expect("Settings opened above maximized Terminal", lambda f:
+               text_at(f, (width - 580) // 2 + 20, (height - 464) // 2 + 316, "Sessio",
+                       2, 0x496374, 0xF8FAFB, stride=width))
+        keys("down right ret alt-f4")
+        expect("maximized Terminal adapted to 125% DPI", lambda f:
+               pixel(f, width - 12, height - 86, width) == TERM and
+               text_at(f, pos(2, 125) + pos(44, 125), pos(2, 125) + pos(12, 125),
+                       "Terminal", 2, 0x152E40, 0xF1F7F4, stride=width, dpi=125))
+        move(pos(180, 125), pos(20, 125), 125)
+        send("mouse_button 1")
+        move(pos(280, 125), pos(90, 125), 125)
+        send("mouse_button 0")
+        expect("dragged out of maximized state at 125%", lambda f:
+               pixel(f, width - 12, height - 86, width) != TERM and
+               pixel(f, pos(280, 125), pos(120, 125), width) == TERM)
 
     def mode_checks():
         margin = width // 22
@@ -1403,6 +1591,9 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         if usb:
             while "USB input online" not in check("USB input"):
                 time.sleep(0.05)
+        if resize:
+            resize_checks()
+            return
         if mode:
             mode_checks()
             return

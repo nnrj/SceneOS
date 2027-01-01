@@ -6,9 +6,12 @@
 #include <unicode.h>
 #include <window.h>
 
-/* Terminal and Files have at most 48 cells per visible row. Keep original
- * clusters together until after contextual shaping and visual placement. */
+/* The widest native Terminal row fits in one BiDi paragraph. */
+#ifdef SCENE_TERMINAL
+#define RUN_CAP BIDI_CAP
+#else
 #define RUN_CAP 48U
+#endif
 struct run_item {
     uint32_t text[CLUSTER_LIMIT];
     unsigned length, cells, column;

@@ -98,7 +98,7 @@ int switcher_key(uint32_t code, uint32_t modifiers, int repeat, int pressed) {
                 step(reverse ? -1 : 1);
             }
             menu = 0;
-            drag = -1;
+            cancel_drag();
             cancel_composition();
             redraw = 1;
         }

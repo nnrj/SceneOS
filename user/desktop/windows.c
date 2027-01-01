@@ -72,7 +72,7 @@ void activate(int id) {
 void minimize(int id) {
     windows[id].minimized = 1;
     if (drag == id) {
-        drag = -1;
+        cancel_drag();
     }
     if (focus == id) {
         restore_focus();
@@ -155,21 +155,17 @@ static int allocate_window(int id, struct window *w, uint32_t width,
     if (width < 192 || height < 64 || width > (uint32_t)(screen.width - 4) ||
         height > (uint32_t)(screen.height - TITLE - BAR - 6) ||
         (flags & ~(WINDOW_ACCEPT_TEXT | WINDOW_CLIPBOARD | WINDOW_DRAG_SOURCE |
-                   WINDOW_DROP_TARGET | WINDOW_PASTE_FILE | WINDOW_THEMED)) ||
+                   WINDOW_DROP_TARGET | WINDOW_PASTE_FILE | WINDOW_THEMED | WINDOW_RESIZABLE)) ||
         ((flags & WINDOW_PASTE_FILE) && !(flags & WINDOW_CLIPBOARD))) {
         return SCENE_EINVAL;
     }
     struct surface client = canvas_at(0, (int)width, (int)height, screen.scale);
     const size_t area = (size_t)client.stride * (size_t)client.rows;
-    uint32_t *buffer = scene_map(area * 2U * sizeof(*buffer));
+    uint32_t *buffer = client_buffer(area);
     if (!buffer) {
-        /* Optional composition caches never take priority over a client. */
-        release_layers();
-        buffer = scene_map(area * 2U * sizeof(*buffer));
-        if (!buffer) {
-            return SCENE_ENOMEM;
-        }
+        return SCENE_ENOMEM;
     }
+    w->capacity = area;
     client.pixels = buffer;
     w->client = client;
     w->staging = buffer + area;
@@ -202,7 +198,8 @@ void register_window(int id, const struct window_packet *p) {
     if (p->operation == WINDOW_OPEN) {
         const struct application *app = &applications[w->app];
         if (!w->open && !w->closing) {
-            if (allocate_window(id, w, app->legacy_width, app->legacy_height, p->key)) {
+            if ((p->key & WINDOW_RESIZABLE) ||
+                    allocate_window(id, w, app->legacy_width, app->legacy_height, p->key)) {
                 request_close(id);
             } else if (w->overflow) {
                 append(w, WINDOW_INPUT_LOST);
@@ -213,8 +210,16 @@ void register_window(int id, const struct window_packet *p) {
     if (w->closing || w->count >= EVENT_LIMIT) {
         return;
     }
-    const int error = p->x != WINDOW_PROTOCOL || p->y || p->color ? SCENE_EINVAL :
+    const int resizable = (p->key & WINDOW_RESIZABLE) != 0;
+    const int invalid = resizable ?
+        p->y < 192 || p->color < 64 || p->y > p->width || p->color > p->height :
+        p->y || p->color;
+    const int error = p->x != WINDOW_PROTOCOL || invalid ? SCENE_EINVAL :
         allocate_window(id, w, p->width, p->height, p->key);
+    if (!error && resizable) {
+        w->min_width = (int)p->y;
+        w->min_height = (int)p->color;
+    }
     struct window_packet *reply = append(w, WINDOW_REGISTERED);
     reply->x = WINDOW_PROTOCOL;
     reply->key = (uint32_t)error;
@@ -223,6 +228,27 @@ void register_window(int id, const struct window_packet *p) {
     reply->height = (uint32_t)w->client.height;
     if (!error && w->overflow) {
         append(w, WINDOW_INPUT_LOST);
+    }
+}
+
+/* Caller preflights queue space before changing any dimensions. Include
+ * minimized windows so a restored client never gets stale input geometry. */
+void notify_resize(struct window *w) {
+    if (!++w->generation) {
+        ++w->generation;
+    }
+    struct window_packet *p = append(w, WINDOW_RESIZE);
+    p->width = (uint32_t)w->client.width;
+    p->height = (uint32_t)w->client.height;
+    p->key = w->awaiting = w->generation;
+    w->pending_top = w->client.height;
+    w->pending_end = 0;
+}
+
+void resize_ack(struct window *w, const struct window_packet *p) {
+    if (p->operation == WINDOW_RESIZE_ACK && p->key == w->awaiting &&
+            p->width == (uint32_t)w->client.width && p->height == (uint32_t)w->client.height) {
+        w->awaiting = 0;
     }
 }
 
@@ -285,7 +311,8 @@ void service(int id) {
     struct scene_exit_status status;
     if (scene_call(SCENE_SYS_TRY_WAIT, w->pid, (uintptr_t)&status, 0, 0) > 0) {
         if (w->open) {
-            positions[w->app] = (struct position){1, w->x, w->y};
+            positions[w->app] = (struct position){1, w->maximized ? w->restore.x : w->x,
+                w->maximized ? w->restore.y : w->y};
             if (scene_unmap(w->client.pixels) < 0 ||
                 (w->layer.pixels && scene_unmap(w->layer.pixels) < 0)) {
                 _Exit(9);
@@ -293,7 +320,7 @@ void service(int id) {
         }
         remove_from_stack(id);
         if (drag == id) {
-            drag = -1;
+            cancel_drag();
         }
         if (focus == id) {
             restore_focus();
@@ -308,6 +335,7 @@ void service(int id) {
             puts(report);
         }
         *w = (struct window){0};
+        restore_caches();
         return;
     }
     if (w->ready && !w->closing && w->themed && w->theme != window_theme &&
@@ -357,6 +385,50 @@ int windows_test(void) {
     if (!registration_reply(p, SCENE_EINVAL) || w->open || w->staging || w->client.pixels) {
         return 0;
     }
+    p.key = WINDOW_RESIZABLE;
+    p.y = 193;
+    p.color = 64;
+    if (!registration_reply(p, SCENE_EINVAL)) {
+        return 0;
+    }
+    p.y = 192;
+    if (!registration_reply(p, 0) || w->min_width != 192 || w->min_height != 64) {
+        return 0;
+    }
+    w->ready = 1;
+    w->client.pixels[0] = 0xff123456U;
+    w->staging[0] = 0xff654321U;
+    if (!resize_window(0, (struct bounds){2, 2, 240, 80}) || w->count != 1 ||
+        w->client.pixels[0] != 0xff123456U || w->staging[0] != 0xff123456U) {
+        return 0;
+    }
+    struct window_packet ack = w->events[w->head];
+    if (ack.operation != WINDOW_RESIZE || ack.width != 240 || ack.height != 80 || !ack.key ||
+        !resize_window(0, (struct bounds){-1, -1, 1, 1}) || w->count != 2 ||
+        w->client.width != 192 || w->client.height != 64 || w->x != 2 || w->y != 2) {
+        return 0;
+    }
+    ack.operation = WINDOW_RESIZE_ACK;
+    resize_ack(w, &ack);
+    if (!w->awaiting) {
+        return 0;
+    }
+    ack = w->events[(w->head + 1) % QUEUE];
+    ack.operation = WINDOW_RESIZE_ACK;
+    ++ack.width;
+    resize_ack(w, &ack);
+    if (!w->awaiting) {
+        return 0;
+    }
+    --ack.width;
+    resize_ack(w, &ack);
+    w->count = EVENT_LIMIT;
+    if (w->awaiting || resize_window(0, (struct bounds){4, 4, 256, 80}) ||
+        w->x != 2 || w->client.width != 192 || scene_unmap(w->client.pixels) < 0) {
+        return 0;
+    }
+    *w = (struct window){.pid = 23, .head = QUEUE - 3};
+    p.y = p.color = 0;
     p.key = WINDOW_ACCEPT_TEXT;
     window_input_lost(0);
     if (w->count || !registration_reply(p, 0) || !w->open || !w->accepts_text ||

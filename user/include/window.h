@@ -13,7 +13,8 @@ enum window_operation {
     WINDOW_COPY, WINDOW_CLIPBOARD_DATA, WINDOW_PASTE,
     WINDOW_DRAG_REQUEST, WINDOW_DRAG_DATA, WINDOW_DROP, WINDOW_DROP_DATA,
     WINDOW_FILE_DATA, WINDOW_THEME, WINDOW_SETTINGS_GET, WINDOW_SETTINGS_SET,
-    WINDOW_SETTINGS_SAVE, WINDOW_SETTINGS_STATE, WINDOW_GLYPH
+    WINDOW_SETTINGS_SAVE, WINDOW_SETTINGS_STATE, WINDOW_GLYPH,
+    WINDOW_RESIZE, WINDOW_RESIZE_ACK
 };
 
 struct window_packet {
@@ -43,6 +44,7 @@ _Static_assert(sizeof(struct window_packet) == 124U, "Window wire size changed")
 #define WINDOW_DROP_TARGET 8U
 #define WINDOW_PASTE_FILE 16U
 #define WINDOW_THEMED 32U
+#define WINDOW_RESIZABLE 64U
 #define WINDOW_PROTOCOL 1U
 
 extern uint32_t window_theme;
@@ -116,13 +118,14 @@ static inline int window_event(struct window_packet *packet, uint64_t deadline) 
 
 /* A fresh client has no outstanding drawing or application messages.
  * Wait for allocation before spawning helpers or sending a first frame. */
-static inline int window_register(uint32_t width, uint32_t height, uint32_t flags) {
+static inline int window_register_min(uint32_t width, uint32_t height, uint32_t flags,
+        uint32_t min_width, uint32_t min_height) {
     const int64_t desktop = scene_call(SCENE_SYS_WINDOW_PARENT, 0, 0, 0, 0);
     if (desktop <= 0) {
         return -SCENE_EACCES;
     }
     struct window_packet packet = {.operation = WINDOW_REGISTER, .x = WINDOW_PROTOCOL,
-        .width = width, .height = height, .key = flags};
+        .width = width, .height = height, .key = flags, .y = min_width, .color = min_height};
     const uint64_t deadline = now_ns() + UINT64_C(5000000000);
     if (send_message((uint64_t)desktop, &packet, sizeof(packet), deadline) != sizeof(packet) ||
         window_event(&packet, deadline) != 1 || packet.operation != WINDOW_REGISTERED ||
@@ -134,6 +137,17 @@ static inline int window_register(uint32_t width, uint32_t height, uint32_t flag
         window_theme = packet.color;
     }
     return -(int)packet.key;
+}
+
+static inline int window_register(uint32_t width, uint32_t height, uint32_t flags) {
+    return window_register_min(width, height, flags, 0, 0);
+}
+
+/* Acknowledge in drawing order. The desktop ignores earlier-size frames. */
+static inline void window_resize_ack(const struct window_packet *request) {
+    struct window_packet reply = {.operation = WINDOW_RESIZE_ACK, .key = request->key,
+        .width = request->width, .height = request->height};
+    window_send(&reply);
 }
 
 #endif

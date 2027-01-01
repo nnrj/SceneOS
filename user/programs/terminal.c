@@ -3,30 +3,46 @@
 #include <text_run.h>
 #include <scene/utf8.h>
 
-#define ROWS 17U
-#define COLS 48U
-_Static_assert(COLS <= RUN_CAP, "A whole terminal row must fit");
+#define MIN_WIDTH 468U
+#define MIN_HEIGHT 154U
+_Static_assert((1920U - 36U) / 12U <= RUN_CAP, "A whole terminal row must fit");
 #define BG style(0xff102536U, 0xff091524U)
 #define TEXT 0xffe3edf0U
 #define MINT style(0xff79e1c2U, 0xff93e4ffU)
 #define LINE_BYTES 4096U
 
 /* Original scalars stay in edit and history, even when display uses NFC. */
+/* Store complete graphemes and explicit breaks, never the wrapping for
+ * one particular window size. The ring is bounded even for endless pipes. */
+#define TRANSCRIPT 16384U
 struct output_cluster {
     uint32_t values[CLUSTER_LIMIT];
     unsigned count, cells;
+    uint32_t color;
 };
-static struct output_cluster lines[ROWS][COLS];
+struct display_row {
+    uint64_t start;
+    unsigned count;
+};
+static struct output_cluster transcript[TRANSCRIPT];
+static struct display_row layout[TRANSCRIPT + 2U];
+static uint64_t oldest, past, scroll_start;
 static struct grapheme output_state;
-static unsigned line_length[ROWS];
-static uint32_t line_color[ROWS];
-static unsigned row;
-static unsigned column;
-static unsigned changed;
+static uint32_t output_color = TEXT;
+static unsigned client_width = TERMINAL_W, client_height = TERMINAL_H;
+static unsigned columns = 48, rows = 17;
+static unsigned last_row, row, column, changed, view;
+static int scrolling, reflow, clear_frame;
 static uint32_t edit[LINE_BYTES];
-static uint32_t history[LINE_BYTES];
-static size_t history_size;
-static size_t history_bytes;
+/* History belongs to this Terminal process. Retain the unsubmitted edit
+ * separately so Down past the newest command restores text and selection. */
+#define HISTORY 32U
+struct saved_line {
+    uint32_t text[LINE_BYTES];
+    size_t length, bytes, cursor, anchor;
+};
+static struct saved_line history[HISTORY], draft;
+static unsigned history_next, history_size, recalled;
 static size_t length;
 static size_t cursor;
 static size_t anchor;
@@ -51,19 +67,23 @@ static int output;
 static uint64_t shell;
 static struct scene_utf8_stream decoder;
 
-static void newline(void) {
-    if (row + 1U == ROWS) {
-        memmove(lines, lines + 1, sizeof(lines) - sizeof(lines[0]));
-        memmove(line_length, line_length + 1, sizeof(line_length) - sizeof(line_length[0]));
-        memmove(line_color, line_color + 1, sizeof(line_color) - sizeof(line_color[0]));
-        changed = 0;
-    } else {
-        ++row;
+static struct output_cluster *at(uint64_t index) {
+    return &transcript[index % TRANSCRIPT];
+}
+
+static void record(struct output_cluster c) {
+    if (past - oldest == TRANSCRIPT) {
+        ++oldest;
+        clear_frame = 1;
     }
+    *at(past++) = c;
+    reflow = 1;
+}
+
+static void newline(void) {
+    record((struct output_cluster){0});
     output_state = (struct grapheme){0};
-    line_length[row] = 0;
-    line_color[row] = TEXT;
-    column = 0;
+    output_color = TEXT;
 }
 
 /* Preserve the last cluster across reads, including after a full row.
@@ -73,10 +93,12 @@ static void append(uint32_t scalar) {
         newline();
     } else if (scalar != '\r') {
         const uint32_t c = scalar >= 32 && scalar != 127 ? scalar : SCENE_UTF8_INVALID;
-        struct output_cluster current = {0};
-        if (!grapheme_step(&output_state, c) && line_length[row]) {
-            current = lines[row][--line_length[row]];
-            column -= current.cells;
+        struct output_cluster current = {.color = output_color};
+        if (!grapheme_step(&output_state, c) && past > oldest && at(past - 1U)->count) {
+            current = *at(--past);
+            if (changed) {
+                --changed;
+            }
         }
         if (current.count < CLUSTER_LIMIT) {
             current.values[current.count++] = c;
@@ -84,28 +106,80 @@ static void append(uint32_t scalar) {
             current.count = CLUSTER_LIMIT + 1U;
         }
         current.cells = cluster_width(current.values, current.count);
-        if (column + current.cells > COLS) {
-            const struct grapheme saved = output_state;
-            newline();
-            output_state = saved;
-        }
-        lines[row][line_length[row]++] = current;
-        column += current.cells;
+        record(current);
     }
 }
 
 static void banner(const char *text, uint32_t color) {
-    line_color[row] = color;
+    output_color = color;
     while (*text != 0) {
         append((uint8_t)*text++);
     }
     newline();
 }
 
+/* Break rows once per batch of pipe data. A position in the transcript
+ * remains stable while reading older output or changing the window size. */
+static void arrange(void) {
+    const unsigned previous = view;
+    last_row = column = 0;
+    layout[0] = (struct display_row){oldest, 0};
+    for (uint64_t index = oldest; index < past; ++index) {
+        const struct output_cluster *c = at(index);
+        if (!c->count || column + c->cells > columns) {
+            layout[++last_row] = (struct display_row){index + !c->count, 0};
+            column = 0;
+        }
+        if (c->count) {
+            ++layout[last_row].count;
+            column += c->cells;
+        }
+    }
+    if (column == columns && length) {
+        layout[++last_row] = (struct display_row){past, 0};
+        column = 0;
+    }
+    view = last_row + 1U > rows ? last_row + 1U - rows : 0;
+    if (scrolling) {
+        while (view && layout[view].start > scroll_start) {
+            --view;
+        }
+        scrolling = view + rows <= last_row;
+    }
+    if (previous != view || row > last_row - view) {
+        clear_frame = 1;
+    }
+    row = scrolling ? rows - 1U : last_row - view;
+    reflow = 0;
+}
+
+static int scroll_rows(int distance) {
+    if (reflow) {
+        arrange();
+    }
+    const unsigned bottom = last_row + 1U > rows ? last_row + 1U - rows : 0;
+    const int target = (int)view - distance;
+    const unsigned next = target < 0 ? 0 : target > (int)bottom ? bottom : (unsigned)target;
+    if (next == view) {
+        return 0;
+    }
+    view = next;
+    scrolling = view < bottom;
+    scroll_start = layout[view].start;
+    clear_frame = 1;
+    return 1;
+}
+
 static void paint_line(unsigned i) {
-    struct text_run run = {.x = 18, .y = 14U + i * 20U, .color = line_color[i]};
-    for (unsigned j = 0; j < line_length[i]; ++j) {
-        const struct output_cluster *cluster = &lines[i][j];
+    const struct display_row *line = &layout[view + i];
+    if (!line->count) {
+        return;
+    }
+    const uint32_t color = at(line->start)->color;
+    struct text_run run = {.x = 18, .y = 14U + i * 20U,
+        .color = (color == 0xff79e1c2U || color == 0xff93e4ffU) ? MINT : color};
+    for (unsigned j = 0; j < line->count; ++j) {
+        const struct output_cluster *cluster = at(line->start + j);
         run_add(&run, cluster->values, cluster->count, cluster->cells);
     }
     run_flush(&run);
@@ -113,16 +187,16 @@ static void paint_line(unsigned i) {
 
 static void paint_edit(void) {
     static uint8_t widths[LINE_BYTES];
-    const unsigned available = COLS - column;
+    const unsigned available = columns - column;
     size_t start = 0;
     unsigned left = 0;
     for (size_t i = 0; i < length;) {
         const size_t n = grapheme_next(edit + i, length - i);
-        const unsigned width = cluster_width(edit + i, n);
-        widths[i] = (uint8_t)width;
+        const unsigned span = cluster_width(edit + i, n);
+        widths[i] = (uint8_t)span;
         memset(widths + i + 1, 0, n - 1);
         if (i < cursor) {
-            left += width;
+            left += span;
         }
         i += n;
     }
@@ -155,19 +229,37 @@ static void paint_edit(void) {
 }
 
 static void paint(void) {
-    if (column == COLS && length) {
-        newline();
+    if (reflow || (column == columns && length) ||
+            (!length && last_row && layout[last_row].start == past && past && at(past - 1U)->count)) {
+        arrange();
     }
-    const unsigned top = 14U + changed * 20U;
-    window_fill(0, top, TERMINAL_W, (row - changed + 1U) * 20U, BG);
+    if (clear_frame) {
+        changed = warning_visible = 0;
+        window_fill(0, 0, client_width, client_height, BG);
+        clear_frame = 0;
+    } else {
+        const unsigned top = 14U + changed * 20U;
+        window_fill(0, top, client_width, (row - changed + 1U) * 20U, BG);
+    }
     for (unsigned i = changed; i <= row; ++i) {
         paint_line(i);
     }
-    paint_edit();
+    if (scrolling) {
+        const unsigned rail = client_height - 28U;
+        unsigned thumb = rail * rows / (last_row + 1U);
+        if (thumb < 18U) {
+            thumb = 18U;
+        }
+        const unsigned y = (rail - thumb) * view / (last_row + 1U - rows);
+        window_fill(client_width - 12U, 14, 4, rail, 0xff274354);
+        window_fill(client_width - 12U, 14U + y, 4, thumb, MINT);
+    } else {
+        paint_edit();
+    }
     if (rejected != warning_visible) {
-        window_fill(0, TERMINAL_H - 19U, TERMINAL_W, 19, BG);
+        window_fill(0, client_height - 19U, client_width, 19, BG);
         if (rejected) {
-            window_text(18, TERMINAL_H - 18U, "Input rejected. Esc to clear line.", 2, 0xffffb699);
+            window_text(18, client_height - 18U, "Input rejected. Esc to clear line.", 2, 0xffffb699);
         }
         warning_visible = rejected;
     }
@@ -211,6 +303,48 @@ static void copy_edit(const struct window_packet *event) {
     clipboard_reply(event, rejected ? 0 : text);
 }
 
+static void save_line(struct saved_line *line) {
+    memcpy(line->text, edit, length * sizeof(*edit));
+    line->length = length;
+    line->bytes = line_bytes;
+    line->cursor = cursor;
+    line->anchor = anchor;
+}
+
+static void remember(void) {
+    recalled = 0;
+    if (length) {
+        save_line(&history[history_next]);
+        history_next = (history_next + 1U) % HISTORY;
+        if (history_size < HISTORY) {
+            ++history_size;
+        }
+    }
+}
+
+static void recall(int older) {
+    if (older) {
+        if (recalled == history_size) {
+            return;
+        }
+        if (!recalled) {
+            save_line(&draft);
+        }
+        ++recalled;
+    } else if (recalled) {
+        --recalled;
+    } else {
+        return;
+    }
+    const struct saved_line *line = recalled ?
+        &history[(history_next + HISTORY - recalled) % HISTORY] : &draft;
+    length = line->length;
+    line_bytes = line->bytes;
+    cursor = recalled ? length : line->cursor;
+    anchor = recalled ? length : line->anchor;
+    memcpy(edit, line->text, length * sizeof(*edit));
+}
+
 static void edit_key(uint32_t key, int extend) {
     if (rejected && key != 27 && key != 3) {
         return;
@@ -237,11 +371,7 @@ static void edit_key(uint32_t key, int extend) {
         return;
     }
     if (key == '\n') {
-        if (length != 0) {
-            memcpy(history, edit, length * sizeof(*edit));
-            history_size = length;
-            history_bytes = line_bytes;
-        }
+        remember();
         for (size_t i = 0; i < length; ++i) {
             append(edit[i]);
             queued += scene_text_input_encode_utf8(edit[i], command + queued,
@@ -258,11 +388,11 @@ static void edit_key(uint32_t key, int extend) {
         anchor = key == '\b' ? grapheme_previous(edit, cursor) :
             cursor + grapheme_next(edit + cursor, length - cursor);
         remove_selection();
-    } else if (key == SCENE_SPECIAL_UP) {
-        cursor = length = history_size;
-        line_bytes = history_bytes;
-        memcpy(edit, history, length * sizeof(*edit));
-    } else if (key == 3 || key == 27 || key == SCENE_SPECIAL_DOWN) {
+    } else if (key == SCENE_SPECIAL_UP || key == SCENE_SPECIAL_DOWN) {
+        recall(key == SCENE_SPECIAL_UP);
+        return;
+    } else if (key == 3 || key == 27) {
+        recalled = 0;
         length = cursor = line_bytes = 0;
         rejected = 0;
     } else if (key >= 32 && key != 127) {
@@ -364,16 +494,33 @@ static int drop_path(const char *path) {
 }
 
 static int edit_event(const struct window_packet *event) {
-    if (event->operation == WINDOW_THEME) {
-        changed = 0;
-        warning_visible = 0;
-        for (unsigned i = 0; i <= row; ++i) {
-            if (line_color[i] == 0xff79e1c2U || line_color[i] == 0xff93e4ffU) {
-                line_color[i] = MINT;
-            }
-        }
-        window_fill(0, 0, TERMINAL_W, TERMINAL_H, BG);
+    if (event->operation == WINDOW_RESIZE) {
+        client_width = event->width;
+        client_height = event->height;
+        columns = (client_width - 36U) / 12U;
+        rows = (client_height - 34U) / 20U;
+        window_resize_ack(event);
+        clear_frame = reflow = 1;
         return 1;
+    }
+    if (event->operation == WINDOW_THEME) {
+        clear_frame = 1;
+        return 1;
+    }
+    if (event->operation == WINDOW_POINTER && event->pointer.wheel) {
+        const int wheel = event->pointer.wheel;
+        return scroll_rows(wheel > 32 ? 96 : wheel < -32 ? -96 : 3 * wheel);
+    }
+    if (event->operation == WINDOW_KEY &&
+            (event->key == SCENE_SPECIAL_PAGE_UP || event->key == SCENE_SPECIAL_PAGE_DOWN)) {
+        const int page = (int)rows - 1;
+        return scroll_rows(event->key == SCENE_SPECIAL_PAGE_UP ? page : -page);
+    }
+    if (scrolling && (event->operation == WINDOW_KEY || event->operation == WINDOW_INSERT ||
+            event->operation == WINDOW_PASTE || event->operation == WINDOW_DROP ||
+            event->operation == WINDOW_INPUT_LOST)) {
+        scrolling = 0;
+        clear_frame = reflow = 1;
     }
     if (event->operation == WINDOW_INPUT_LOST) {
         incoming.used = 0;
@@ -478,21 +625,60 @@ static int edit_test(void) {
     if (line_bytes || length || cursor || anchor) {
         return 0;
     }
-    for (unsigned i = 0; i < COLS - 2; ++i) {
+    for (uint32_t i = 0; i < HISTORY + 2U; ++i) {
+        edit_key(0x4e00U + i, 0);
+        remember();
+        edit_key(27, 0);
+    }
+    edit_key('a', 0);
+    edit_key('b', 0);
+    edit_key(SCENE_SPECIAL_LEFT, 1);
+    for (unsigned i = 0; i <= HISTORY; ++i) {
+        recall(1);
+    }
+    if (history_size != HISTORY || length != 1 || line_bytes != 3 || edit[0] != 0x4e02U) {
+        return 0;
+    }
+    for (unsigned i = 0; i < HISTORY; ++i) {
+        recall(0);
+    }
+    if (recalled || selected_bytes() != 1 || length != 2 || cursor != 1 || anchor != 2 ||
+            edit[0] != 'a' || edit[1] != 'b') {
+        return 0;
+    }
+    history_size = history_next = 0;
+    edit_key(27, 0);
+    for (unsigned i = 0; i < columns - 2; ++i) {
         append('a');
     }
     append(0x1f680);
     append(0x200d);
-    if (column != COLS || row) {
+    arrange();
+    if (column != columns || row) {
         return 0;
     }
     append(0x1f680);
-    if (column != 4 || row != 1 || line_length[0] != COLS - 2U ||
-        line_length[1] != 1 || lines[1][0].count != 3) {
+    arrange();
+    if (column != 4 || row != 1 || layout[0].count != columns - 2U ||
+        layout[1].count != 1 || at(layout[1].start)->count != 3) {
         return 0;
     }
-    row = column = 0;
-    line_length[0] = 0;
+    columns = 80;
+    arrange();
+    if (column != 50 || row || layout[0].count != 47) {
+        return 0;
+    }
+    for (unsigned i = 0; i < TRANSCRIPT; ++i) {
+        newline();
+    }
+    arrange();
+    if (last_row != TRANSCRIPT || oldest != 47 || !scroll_rows(6) || !scrolling ||
+            !scroll_rows(-6) || scrolling) {
+        return 0;
+    }
+    oldest = past = 0;
+    columns = 48;
+    arrange();
     output_state = (struct grapheme){0};
     return 1;
 }
@@ -518,8 +704,8 @@ static int start_shell(void) {
 }
 
 int main(void) {
-    if (window_register(TERMINAL_W, TERMINAL_H,
-            WINDOW_ACCEPT_TEXT | WINDOW_CLIPBOARD | WINDOW_DROP_TARGET | WINDOW_THEMED) < 0) {
+    if (window_register_min(TERMINAL_W, TERMINAL_H, WINDOW_ACCEPT_TEXT | WINDOW_CLIPBOARD |
+            WINDOW_DROP_TARGET | WINDOW_THEMED | WINDOW_RESIZABLE, MIN_WIDTH, MIN_HEIGHT) < 0) {
         puts("Open Terminal from the taskbar.");
         return 1;
     }
@@ -535,7 +721,7 @@ int main(void) {
     if (start_shell() != 0) {
         return 1;
     }
-    window_fill(0, 0, TERMINAL_W, TERMINAL_H, BG);
+    clear_frame = 1;
     banner("SceneOS  /  Shell", MINT);
     banner("Type help for commands. Try ls /bin", 0xffa7c3d2);
     newline();
@@ -596,9 +782,9 @@ int main(void) {
             flags = pollfd(output);
         }
         if ((flags & (int)(SCENE_POLL_HUP | SCENE_POLL_READ)) == (int)SCENE_POLL_HUP) {
-            uint32_t last[2];
-            if (scene_utf8_finish(&decoder, last) != 0) {
-                append(last[0]);
+            uint32_t tail[2];
+            if (scene_utf8_finish(&decoder, tail) != 0) {
+                append(tail[0]);
                 paint();
             }
             struct scene_exit_status status;

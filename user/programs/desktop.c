@@ -6,9 +6,8 @@
 #include <scene/utf8.h>
 #include "../desktop/windows.h"
 
-int drag = -1;
 int redraw;
-static int drag_x, drag_y;
+static int hover_edge;
 static int dirty = -1;
 static int dirty_top, dirty_end;
 static int ready;
@@ -28,7 +27,25 @@ void cancel_composition(void) {
     }
 }
 
+static int cursor_inset(void) {
+    return (resizing() || hover_edge) ? scaled(13, screen.scale) : 0;
+}
+
+int cursor_left(void) {
+    return clamp(pointer_x - cursor_inset(), 0, screen.stride - 1);
+}
+
+int cursor_top(void) {
+    return clamp(pointer_y - cursor_inset(), 0, screen.rows - 1);
+}
+
 static void draw_cursor(struct surface overlay) {
+    if (resizing() || hover_edge) {
+        overlay.ox = pointer_x - cursor_left() - cursor_inset();
+        overlay.oy = pointer_y - cursor_top() - cursor_inset();
+        resize_cursor(overlay, resizing() ? resizing() : hover_edge);
+        return;
+    }
     pointer(overlay, 0, 0);
     const int badge = drag_badge(pointer_x, pointer_y);
     if (badge) {
@@ -44,19 +61,20 @@ static void software_frame(void);
 static void cursor_damage(int show) {
     uint32_t cursor[CURSOR_PIXELS];
     struct surface overlay = canvas_at(cursor, CURSOR_SIDE, CURSOR_SIDE, screen.scale);
-    const int w = clamp(screen.stride - pointer_x, 0, overlay.stride);
-    const int h = clamp(screen.rows - pointer_y, 0, overlay.rows);
+    const int left = cursor_left(), top = cursor_top();
+    const int w = clamp(screen.stride - left, 0, overlay.stride);
+    const int h = clamp(screen.rows - top, 0, overlay.rows);
     if (showing_layers) {
         if (redraw) {
             return;
         }
         memset(cursor, 0, sizeof(cursor));
     } else if (!show) {
-        present(screen, pointer_x, pointer_y, w, h, pointer_x, pointer_y);
+        present(screen, left, top, w, h, left, top);
         return;
     } else {
         for (int j = 0; j < h; ++j) {
-            memcpy(cursor + j * overlay.stride, screen.pixels + (pointer_y + j) * screen.stride + pointer_x,
+            memcpy(cursor + j * overlay.stride, screen.pixels + (top + j) * screen.stride + left,
                 (size_t)w * sizeof(uint32_t));
         }
     }
@@ -64,39 +82,50 @@ static void cursor_damage(int show) {
         draw_cursor(overlay);
     }
     if (showing_layers) {
-        if (!compose_layers(pointer_x, pointer_y, w, h, panel_y, show ? &overlay : 0)) {
+        if (!compose_layers(left, top, w, h, panel_y, show ? &overlay : 0)) {
             software_frame();
             if (show) {
                 cursor_damage(1);
             }
         }
     } else {
-        present(overlay, 0, 0, w, h, pointer_x, pointer_y);
+        present(overlay, 0, 0, w, h, left, top);
     }
 }
 
-enum { CAPTION_MIN = 1, CAPTION_CLOSE = 2, CAPTION_PRESSED = 4 };
+enum { CAPTION_MIN = 1, CAPTION_CLOSE = 2, CAPTION_MAX = 4, CAPTION_PRESSED = 8 };
 static int hover_id = -1, hover_button;
 static uint64_t captured_pid;
 static int captured_button;
 
-static int caption_button(int x, int width) {
-    return x >= width - 42 ? CAPTION_CLOSE : x >= width - 82 ? CAPTION_MIN : 0;
+static int caption_button(int x, const struct window *w) {
+    const int right = w->client.width - x;
+    if (right <= 42) {
+        return CAPTION_CLOSE;
+    }
+    if (right <= 82) {
+        return w->min_width ? CAPTION_MAX : CAPTION_MIN;
+    }
+    return w->min_width && right <= 122 ? CAPTION_MIN : 0;
 }
 
 static void hover_caption(void) {
     int id = -1, button = 0;
-    if (drag < 0 && !menu && !switcher_active() && !review_active() &&
+    hover_edge = 0;
+    if (drag < 0 && !menu && !system_active() && !switcher_active() && !review_active() &&
             !ime.length && !codepoint_active() && !drag_badge(pointer_x, pointer_y)) {
         for (int i = window_count - 1; i >= 0; --i) {
             const int slot = stacking[i];
             const struct window *w = &windows[slot];
             int x, y;
-            if (!w->ready || w->minimized || !window_hit(w, pointer_x, pointer_y, &x, &y)) {
+            if (!w->ready || w->minimized || !frame_hit(w, &x, &y)) {
                 continue;
             }
-            if (y < TITLE) {
-                button = caption_button(x, w->client.width);
+            if (!captured_pid) {
+                hover_edge = resize_edge(w, x, y);
+            }
+            if (y < TITLE && !resize_edge(w, x, y)) {
+                button = caption_button(x, w);
                 if (button && (!captured_pid ||
                         (captured_pid == w->pid && button == captured_button))) {
                     id = slot;
@@ -141,7 +170,8 @@ void draw_window(struct surface dst, int id, int x, int y) {
     round_box(dst, x + 13, y + 10, 19, 18, 4, app->color);
     label(dst, x + 17, y + 15, app->icon, 1, 0xffffffff);
     const char *name = win->overflow ? (w >= 242 ? "Input lost   Esc" : "Lost  Esc") : app->name;
-    const int full = (size_t)(w - 130) >= strlen(name) * 12U;
+    const int extra = win->min_width ? 40 : 0;
+    const int full = (size_t)(w - 130 - extra) >= strlen(name) * 12U;
     label(dst, x + 44, y + (full ? 12 : 15), name, full ? 2 : 1,
         win->overflow ? style(0xffaa3416, 0xffffb699) : style(0xff152e40, 0xffeaf3f3));
     const int state = caption_state(id);
@@ -149,11 +179,26 @@ void draw_window(struct surface dst, int id, int x, int y) {
     const uint32_t ink = style(0xff365161, 0xffc6d7e7);
     if (state & CAPTION_CLOSE) {
         round_box(dst, x + w - 42, y, 42, TITLE, 6, pressed ? 0xffad2034 : 0xffd02d42);
-    } else if (state & CAPTION_MIN) {
-        round_box(dst, x + w - 82, y, 40, TITLE, 5,
+    } else if (state & (CAPTION_MIN | CAPTION_MAX)) {
+        round_box(dst, x + w - 82 - ((state & CAPTION_MIN) ? extra : 0), y, 40, TITLE, 5,
             pressed ? style(0xffa7c7d2, 0xff5a768f) : style(0xffc6dfe6, 0xff405d78));
     }
-    box(dst, x + w - 68, y + 22, 14, 2, ink);
+    box(dst, x + w - 68 - extra, y + 22, 14, 2, ink);
+    if (win->min_width) {
+        const int left = x + w - 69;
+        const int size = win->maximized ? 11 : 14;
+        const int top = y + (win->maximized ? 15 : 12);
+        if (win->maximized) {
+            box(dst, left + 3, top - 3, size, 2, ink);
+            box(dst, left + size + 1, top - 3, 2, size, ink);
+            box(dst, left + 3, top - 2, 2, 3, ink);
+            box(dst, left + size, top + size - 5, 2, 2, ink);
+        }
+        box(dst, left, top, size, 2, ink);
+        box(dst, left, top + size - 2, size, 2, ink);
+        box(dst, left, top, 2, size, ink);
+        box(dst, left + size - 2, top, 2, size, ink);
+    }
     const uint32_t cross = state & CAPTION_CLOSE ? 0xffffffff : ink;
     for (int i = 0; i < 12; ++i) {
         box(dst, x + w - 28 + i, y + 13 + i, 2, 2, cross);
@@ -189,6 +234,8 @@ static void panel(void) {
     pinyin_panel(&ime, screen, y - 8);
     codepoint_panel();
     switcher_panel();
+    resize_outline();
+    system_panel();
 }
 
 static void software_frame(void) {
@@ -229,7 +276,7 @@ static int layered_frame(void) {
     } else {
         /* In layered mode screen holds only the transparent desktop UI.
          * Never include stale rows from a dismissed menu or review. */
-        panel_y = menu || ime.length || codepoint_active() || switcher_active()
+        panel_y = resizing() || system_active() || menu || ime.length || codepoint_active() || switcher_active()
             ? 0 : pixel_y(screen, screen.height - BAR);
         memset(screen.pixels + panel_y * screen.stride, 0,
             (size_t)(screen.rows - panel_y) * (size_t)screen.stride * sizeof(uint32_t));
@@ -247,6 +294,7 @@ static int layered_frame(void) {
 static void compose(void) {
     if (review_active()) {
         switcher_cancel();
+        system_cancel();
         showing_layers = 0;
         review_paint();
         present(screen, 0, 0, screen.stride, screen.rows, 0, 0);
@@ -263,7 +311,7 @@ static void compose(void) {
         ime_damage(&x, &y, &w, &h);
         pinyin_panel(&ime, screen, screen.height - BAR - 8);
         present(screen, x, y, w, h, x, y);
-    } else if (!redraw && !menu && !switcher_active() && !ime.length && !codepoint_active() &&
+    } else if (!redraw && !resizing() && !system_active() && !menu && !switcher_active() && !ime.length && !codepoint_active() &&
         dirty == focus && dirty >= 0 && !windows[dirty].minimized) {
         struct window *w = &windows[dirty];
         copy_client(screen, w->x, w->y, w, dirty_top, dirty_end);
@@ -342,6 +390,8 @@ static void receive(void) {
             clipboard_receive(message.sender, &p);
         } else if (p.operation == WINDOW_DRAG_DATA) {
             drag_receive(message.sender, &p);
+        } else if (w->awaiting) {
+            resize_ack(w, &p);
         } else if (w->open && p.operation == WINDOW_COMMIT) {
             commit(w, id);
         } else if (w->open && p.x < (uint32_t)w->client.width && p.y < (uint32_t)w->client.height) {
@@ -428,8 +478,12 @@ static void route_pointer(const struct scene_event *event) {
         const int id = stacking[i];
         struct window *w = &windows[id];
         int x, y;
-        if (!w->ready || w->minimized || !window_hit(w, pointer_x, pointer_y, &x, &y)) {
+        if (!w->ready || w->minimized || !frame_hit(w, &x, &y)) {
             continue;
+        }
+        if (y < TITLE && (event->changed & event->buttons & SCENE_BUTTON_RIGHT)) {
+            system_open(id, mx, my);
+            return;
         }
         if (y >= TITLE && (event->wheel || event->horizontal ||
             (event->changed & ~SCENE_BUTTON_LEFT))) {
@@ -447,18 +501,23 @@ static void route_pointer(const struct scene_event *event) {
         if (id != focus) {
             activate(id);
         }
-        if (y >= TITLE) {
+        const int edge = resize_edge(w, x, y);
+        if (edge) {
+            begin_drag(id, edge);
+        } else if (y >= TITLE) {
+            cancel_drag();
             if (enqueue(id, WINDOW_CLICK, 0, x, y - TITLE)) {
                 drag_arm(id, x, y - TITLE);
             }
-        } else if (caption_button(x, w->client.width)) {
+        } else if (x >= 8 && x < 38) {
+            system_open(id, w->x, w->y + TITLE);
+        } else if (caption_button(x, w)) {
+            cancel_drag();
             captured_pid = w->pid;
-            captured_button = caption_button(x, w->client.width);
+            captured_button = caption_button(x, w);
             redraw = 1;
         } else {
-            drag = id;
-            drag_x = mx - w->x;
-            drag_y = my - w->y;
+            begin_drag(id, 0);
         }
         return;
     }
@@ -501,14 +560,22 @@ static void keyboard(const struct scene_raw_event *raw) {
     const bool repeat = (raw->flags & SCENE_RAW_REPEAT) != 0;
     const bool pressed = (raw->flags & SCENE_RAW_PRESSED) != 0;
     if (pressed) {
-        const int cancel_drag = code == SCENE_KEY_ESCAPE && (captured_pid || drag_badge(pointer_x, pointer_y));
+        const int cancelling = code == SCENE_KEY_ESCAPE &&
+            (captured_pid || drag >= 0 || drag_badge(pointer_x, pointer_y));
+        cancel_drag();
         cancel_capture();
         drag_cancel();
-        if (cancel_drag) {
+        if (cancelling) {
             return;
         }
     }
     if (switcher_key(code, modifiers, repeat, pressed) || !pressed) {
+        if (switcher_active()) {
+            system_cancel();
+        }
+        return;
+    }
+    if (system_key(code, modifiers, repeat)) {
         return;
     }
     if (!repeat && code == SCENE_KEY_F10 && history_open()) {
@@ -627,13 +694,14 @@ static void input(const struct scene_raw_event *raw) {
     const struct scene_event *event = &raw->event;
     if (raw->flags & SCENE_RAW_GAP) {
         cancel_capture();
+        system_cancel();
         switcher_cancel();
         if (review_active()) {
             review_input(raw);
         }
         cancel_composition();
         drag_cancel();
-        drag = -1;
+        cancel_drag();
         window_input_lost(focus);
         if (menu) {
             menu = 0;
@@ -668,6 +736,11 @@ static void input(const struct scene_raw_event *raw) {
         switcher_pointer(event);
         return;
     }
+    if (system_active()) {
+        system_pointer(event);
+        cursor_damage(1);
+        return;
+    }
     if (captured_pid) {
         hover_caption();
         if (!(event->buttons & SCENE_BUTTON_LEFT)) {
@@ -676,6 +749,8 @@ static void input(const struct scene_raw_event *raw) {
             if (id >= 0 && (event->changed & SCENE_BUTTON_LEFT)) {
                 if (captured_button == CAPTION_CLOSE) {
                     request_close(id);
+                } else if (captured_button == CAPTION_MAX) {
+                    toggle_maximize(id);
                 } else {
                     minimize(id);
                 }
@@ -688,16 +763,9 @@ static void input(const struct scene_raw_event *raw) {
         cursor_damage(1);
         return;
     }
-    if (drag >= 0 && (event->buttons & SCENE_BUTTON_LEFT) != 0) {
-        struct window *w = &windows[drag];
-        w->x = clamp(mx - drag_x, 2, screen.width - w->client.width - 2);
-        w->y = clamp(my - drag_y, 2, screen.height - BAR - TITLE - w->client.height - 4);
-        redraw = 1;
-    }
-    if ((event->buttons & SCENE_BUTTON_LEFT) == 0) {
-        drag = -1;
-    }
-    if (drag < 0 && (event->changed || event->wheel || event->horizontal)) {
+    if (drag >= 0) {
+        move_drag((event->buttons & SCENE_BUTTON_LEFT) != 0);
+    } else if (event->changed || event->wheel || event->horizontal) {
         route_pointer(event);
     }
     hover_caption();

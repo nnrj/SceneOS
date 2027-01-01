@@ -180,12 +180,17 @@ and may benefit from acceleration.
   cancel on release outside, keyboard focus, occlusion and application exit.
   - Implemented Alt+Tab, F7, Ctrl+Esc, taskbar activation and minimization,
     caption press and cancel, and Tab navigation in Calculator and Settings.
-    Check with `--windows`. Resizing and further interactions remain open.
+    Check with `--windows`.
+  - `--resize` covers Terminal corner drags, maximize and restore, title double-click,
+    right-click and Alt+Space menus, keyboard move and size. Clients opt in.
+    The other four applications retain fixed dimensions.
 - P1 workflows. Adapt terminal rows and columns to the window. Add scrollback,
   command history, mouse selection and clipboard operations. Share widgets and
   keyboard navigation across desktop icons, context menus, Start, taskbar,
   Files and Settings. Exercise creation, copy, move, rename, deletion
   confirmation and persistence across reboot.
+  - Terminal reflows graphemes, retains hard breaks and supports wheel and page
+    scrolling, 32 history entries and draft restoration. Mouse selection remains open.
 - P2 appearance and applications. Unify icons, hierarchy, light and dark colours,
   spacing and motion. Reopen files saved in the text editor, observe live
   processes and resource changes in the system monitor, and open, zoom and

@@ -16,6 +16,12 @@ file and press Enter to open it. Use Ctrl+Shift+C to copy the selected path,
 and Ctrl+V to insert it in Terminal. Drag a file onto a folder to copy or move it. See [file controls](docs/en/development/user-programs.md#file-manager).
 Tab and Shift+Tab move between controls. Alt+F4 closes the focused window. See [Quick start](#quick-start).
 
+Resize **Terminal** from its edges or corners. Double-click its title to maximize
+or restore it. Right-click a title bar or press Alt+Space for window commands.
+Use the wheel or Page Up/Down to read earlier output. Up/Down recalls commands
+and returns to the draft. Run `python tools/scenectl.py smoke --resize --usb`
+to exercise these controls.
+
 Run `lspci` in Terminal or on COM1 to inspect the PCI hardware detected at boot.
 See [PCI discovery and QMP checks](docs/en/development/pci.md).
 Use `.\run.ps1 --usb` for an xHCI keyboard and absolute tablet, or

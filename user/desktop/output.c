@@ -22,8 +22,9 @@ int output_fits(uint32_t scale) {
         return 0;
     }
     for (int i = 0; i < WINDOWS; ++i) {
-        if (windows[i].open && (windows[i].client.width > w - 4 ||
-                windows[i].client.height > h - TITLE - BAR - 6)) {
+        const struct window *win = &windows[i];
+        if (win->open && ((win->min_width ? win->min_width : win->client.width) > w - 4 ||
+                (win->min_height ? win->min_height : win->client.height) > h - TITLE - BAR - 6)) {
             return 0;
         }
     }
@@ -81,29 +82,175 @@ static void migrate(struct surface dst, struct surface src) {
     }
 }
 
+static void drop_background(void) {
+    if (background && scene_unmap(background) < 0) {
+        _Exit(9);
+    }
+    background = 0;
+    redraw = 1;
+}
+
+static void cache_background(void) {
+    if (!background) {
+        background = scene_map((size_t)width * (size_t)height * sizeof(uint32_t));
+    }
+    if (background) {
+        wallpaper(background_surface());
+    }
+}
+
+void restore_caches(void) {
+    if (!background) {
+        cache_background();
+    }
+    if (layered) {
+        discard_layers();
+    }
+}
+
+uint32_t *client_buffer(size_t area) {
+    const size_t bytes = area * 2U * sizeof(uint32_t);
+    uint32_t *p = scene_map(bytes);
+    if (!p) {
+        discard_layers();
+        p = scene_map(bytes);
+    }
+    if (!p && background) {
+        drop_background();
+        p = scene_map(bytes);
+    }
+    return p;
+}
+
+/* Large windows leave too little room for a second full-screen allocation
+ * under the per-process budget. Reserve room for further drags up to the
+ * work area, falling back to the requested size when necessary. */
+static void reserve(struct surface *s, size_t *capacity) {
+    const size_t area = (size_t)s->stride * (size_t)s->rows;
+    const size_t largest = (size_t)(width - 4) * (size_t)(height - TITLE - BAR - 6);
+    *capacity = area;
+    if (area > largest / 2U && area < largest) {
+        s->pixels = client_buffer(largest);
+        if (s->pixels) {
+            *capacity = largest;
+            return;
+        }
+    }
+    s->pixels = client_buffer(area);
+}
+
+/* A new size starts with the committed image cropped to its upper left,
+ * never pending commands from the previous geometry. Copy in safe row
+ * order when reusing the same backing allocation. */
+static void install(struct window *w, struct surface dst, size_t capacity) {
+    const struct surface src = w->client;
+    const uint32_t paper = src.pixels[0];
+    const int rows = src.rows < dst.rows ? src.rows : dst.rows;
+    const int cols = src.stride < dst.stride ? src.stride : dst.stride;
+    for (int i = 0; i < rows; ++i) {
+        const int y = dst.stride > src.stride ? rows - 1 - i : i;
+        memmove(dst.pixels + y * dst.stride, src.pixels + y * src.stride,
+            (size_t)cols * sizeof(uint32_t));
+    }
+    if (dst.pixels != src.pixels && scene_unmap(src.pixels) < 0) {
+        _Exit(9);
+    }
+    struct surface pixels = native_surface(dst);
+    box(pixels, cols, 0, dst.stride - cols, rows, paper);
+    box(pixels, 0, rows, dst.stride, dst.rows - rows, paper);
+    w->client = dst;
+    w->capacity = capacity;
+    w->staging = dst.pixels + capacity;
+    memcpy(w->staging, dst.pixels, (size_t)dst.rows * (size_t)dst.stride * sizeof(uint32_t));
+    notify_resize(w);
+}
+
+int resize_window(int id, struct bounds target) {
+    struct window *w = &windows[id];
+    if (!w->min_width || !w->ready || w->closing || w->overflow || w->count >= EVENT_LIMIT) {
+        return 0;
+    }
+    target.width = clamp(target.width, w->min_width, screen.width - 4);
+    target.height = clamp(target.height, w->min_height, screen.height - TITLE - BAR - 6);
+    if (w->client.width != target.width || w->client.height != target.height) {
+        struct surface dst = canvas_at(0, target.width, target.height, screen.scale);
+        const size_t area = (size_t)dst.stride * (size_t)dst.rows;
+        size_t capacity = w->capacity;
+        discard_layers();
+        if (area > capacity || area < capacity / 2U) {
+            reserve(&dst, &capacity);
+        }
+        if (!dst.pixels) {
+            if (area > w->capacity) {
+                return 0;
+            }
+            dst.pixels = w->client.pixels;
+            capacity = w->capacity;
+        }
+        install(w, dst, capacity);
+        if (!background) {
+            cache_background();
+        }
+    }
+    w->x = clamp(target.x, 2, screen.width - target.width - 2);
+    w->y = clamp(target.y, 2, screen.height - BAR - TITLE - target.height - 4);
+    redraw = 1;
+    return 1;
+}
+
 static int resize_clients(int scale) {
+    const int max_w = width * 100 / scale - 4;
+    const int max_h = height * 100 / scale - TITLE - BAR - 6;
     struct surface next[WINDOWS] = {0};
+    size_t capacities[WINDOWS] = {0};
+    int error = 0;
     discard_layers();
     for (int i = 0; i < WINDOWS; ++i) {
         const struct window *w = &windows[i];
         if (!w->open) {
             continue;
         }
-        next[i] = canvas_at(0, w->client.width, w->client.height, scale);
+        const int sw = w->maximized ? max_w : clamp(w->client.width, 0, max_w);
+        const int sh = w->maximized ? max_h : clamp(w->client.height, 0, max_h);
+        next[i] = canvas_at(0, sw, sh, scale);
         const size_t area = (size_t)next[i].stride * (size_t)next[i].rows;
-        next[i].pixels = scene_map(area * 2U * sizeof(uint32_t));
-        if (!next[i].pixels) {
-            for (int j = 0; j < i; ++j) {
-                if (next[j].pixels && scene_unmap(next[j].pixels) < 0) {
-                    _Exit(9);
-                }
+        if (w->min_width && w->ready && !w->closing) {
+            if (w->count >= EVENT_LIMIT || w->overflow) {
+                error = SCENE_EBUSY;
+                break;
             }
-            return SCENE_ENOMEM;
+            if (area <= w->capacity) {
+                next[i].pixels = w->client.pixels;
+                capacities[i] = w->capacity;
+            } else {
+                reserve(&next[i], &capacities[i]);
+            }
+        } else {
+            if (sw != w->client.width || sh != w->client.height) {
+                error = SCENE_EBUSY;
+                break;
+            }
+            next[i].pixels = client_buffer(area);
         }
+        if (!next[i].pixels) {
+            error = SCENE_ENOMEM;
+            break;
+        }
+    }
+    if (error) {
+        for (int i = 0; i < WINDOWS; ++i) {
+            if (next[i].pixels && next[i].pixels != windows[i].client.pixels &&
+                    scene_unmap(next[i].pixels) < 0) {
+                _Exit(9);
+            }
+        }
+        return error;
     }
     for (int i = 0; i < WINDOWS; ++i) {
         struct window *w = &windows[i];
-        if (w->open) {
+        if (capacities[i]) {
+            install(w, next[i], capacities[i]);
+        } else if (w->open) {
             struct surface src = w->client, dst = next[i];
             migrate(dst, src);
             src.pixels = w->staging;
@@ -114,10 +261,11 @@ static int resize_clients(int scale) {
             }
             w->client = next[i];
             w->staging = dst.pixels;
-            /* Invalidate the last delivered theme even if only DPI changed. */
-            if (w->themed) {
-                w->theme = UINT32_MAX;
-            }
+            w->capacity = (size_t)dst.stride * (size_t)dst.rows;
+        }
+        /* Invalidate the last delivered theme even if only DPI changed. */
+        if (w->open && w->themed) {
+            w->theme = UINT32_MAX;
         }
     }
     return 0;
@@ -130,8 +278,11 @@ int output_change(uint32_t scale, uint32_t theme) {
     if (screen.scale == (int)scale && window_theme == theme) {
         return 0;
     }
-    if (screen.scale != (int)scale && resize_clients((int)scale)) {
-        return SCENE_ENOMEM;
+    if (screen.scale != (int)scale) {
+        const int error = resize_clients((int)scale);
+        if (error) {
+            return error;
+        }
     }
     window_theme = theme;
     screen.scale = (int)scale;
@@ -147,9 +298,9 @@ int output_change(uint32_t scale, uint32_t theme) {
             w->y = clamp(w->y, 2, screen.height - BAR - TITLE - w->client.height - 4);
         }
     }
-    drag = -1;
+    cancel_drag();
     drag_cancel();
-    wallpaper(background_surface());
+    cache_background();
     redraw = 1;
     return 0;
 }
@@ -158,11 +309,10 @@ int output_init(int w, int h) {
     width = clamp(w, 640, MAX_W);
     height = clamp(h, 480, MAX_H);
     const size_t area = (size_t)width * (size_t)height;
-    screen.pixels = scene_map(area * 2U * sizeof(*screen.pixels));
+    screen.pixels = scene_map(area * sizeof(*screen.pixels));
     if (!screen.pixels) {
         return 0;
     }
-    background = screen.pixels + area;
     x100 = width / 2 * 100;
     y100 = height / 2 * 100;
     return !output_change(100, 0);
@@ -173,6 +323,10 @@ struct surface background_surface(void) {
 }
 
 void paint_background(void) {
+    if (!background) {
+        wallpaper(native_surface(screen));
+        return;
+    }
     memcpy(screen.pixels, background,
         (size_t)width * (size_t)height * sizeof(*screen.pixels));
 }
@@ -199,6 +353,8 @@ static int pressure_test(void) {
     if (!output_fits(125)) {
         return 1;
     }
+    /* Take the optional wallpaper out of the available slot count. */
+    drop_background();
     void *slots[SCENE_REGION_COUNT];
     uint32_t *old[2];
     for (int i = 0; i < 2; ++i) {

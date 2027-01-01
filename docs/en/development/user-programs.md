@@ -227,11 +227,14 @@ times, type S, B, L for سلام, then Enter and F8 to restore US. B inserts two
 letters. Arrow keys move in logical order, including between those letters.
 Deletion, clipboard and file names use the original characters.
 Terminal edits extended
-grapheme clusters, sends up to 4095 UTF-8 bytes plus newline and recalls the previous
-command. Each program argument accepts up to 1023 bytes plus terminator.
+grapheme clusters and sends up to 4095 UTF-8 bytes plus newline. Each program argument accepts up to 1023 bytes plus terminator.
 Use Left, Right, Home, End,
-Backspace and Delete for editing, Up to recall the previous command and
-Esc, Down or Ctrl+C to clear the edit line. Ctrl+C does not signal programs
+Backspace and Delete for editing. Up and Down browse the last 32 nonempty
+commands in this session. Down past the newest entry restores the draft,
+selection and caret. The wheel scrolls three lines per notch. Page Up and
+Page Down keep one line of overlap. Typing returns to live output. The terminal
+retains up to 16,384 graphemes and line breaks combined and rewraps on resize.
+Use Esc or Ctrl+C to clear the edit line. Ctrl+C does not signal programs
 yet. Ctrl+D closes session input. Overlong input blocks Enter until Esc clears
 the line. Launch graphical clients from Start or F1. Typing `counter`,
 `calculator` or `terminal` directly prints a hint. Calculator supports decimal

@@ -20,12 +20,20 @@ struct application {
     uint32_t legacy_width, legacy_height;
 };
 
+struct bounds {
+    int x, y, width, height;
+};
+
 struct window {
     struct surface client;
     struct surface layer;
     int layer_focus, layer_overflow, layer_caption;
     uint32_t layer_theme;
     uint32_t *staging;
+    size_t capacity;
+    int min_width, min_height, maximized;
+    struct bounds restore;
+    uint32_t generation, awaiting;
     int pending_top, pending_end;
     int app;
     int x, y;
@@ -57,12 +65,35 @@ void preferences_sync(int id);
 int output_init(int width, int height);
 int output_change(uint32_t scale, uint32_t theme);
 int output_fits(uint32_t scale);
+uint32_t *client_buffer(size_t area);
+int resize_window(int id, struct bounds target);
+void notify_resize(struct window *w);
+void toggle_maximize(int id);
+int resize_edge(const struct window *w, int x, int y);
+void begin_drag(int id, int edge);
+void move_drag(int held);
+void cancel_drag(void);
+int resizing(void);
+void resize_outline(void);
+void paint_outline(struct bounds frame);
+int system_active(void);
+void system_cancel(void);
+void system_open(int id, int x, int y);
+int system_key(uint32_t code, uint32_t modifiers, int repeat);
+void system_pointer(const struct scene_event *e);
+void system_panel(void);
+void resize_cursor(struct surface dst, int edges);
+int cursor_left(void);
+int cursor_top(void);
 void output_pointer(int dx, int dy, uint32_t speed);
 void output_absolute(int x, int y);
 #define CURSOR_SIDE 32
 #define CURSOR_PIXELS (48 * 48)
 extern int pointer_x, pointer_y;
 int window_hit(const struct window *w, int px, int py, int *x, int *y);
+int frame_hit(const struct window *w, int *x, int *y);
+void restore_caches(void);
+void resize_ack(struct window *w, const struct window_packet *p);
 void present(struct surface src, int x, int y, int w, int h, int dest_x, int dest_y);
 void discard_layers(void);
 void paint_background(void);

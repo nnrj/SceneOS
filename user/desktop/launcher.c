@@ -124,7 +124,7 @@ void paint_launcher(int y) {
 
 static void toggle(void) {
     cancel_composition();
-    drag = -1;
+    cancel_drag();
     selected = 0;
     failure = 0;
     menu = !menu;

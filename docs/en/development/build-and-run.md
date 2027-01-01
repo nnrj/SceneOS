@@ -198,6 +198,20 @@ shortcut, use F7. Like Ctrl+Alt+Tab it keeps the picker open. Use arrows and
 Enter, click a preview or press Esc to cancel. Type `exit` to close the shell and terminal.
 See [user programs](user-programs.md) for more commands.
 
+Drag Terminal by an edge or corner to resize. Double-click its title or
+use the middle caption button to maximize or restore. Drag the maximized title
+down to restore and move. Alt+Space, an app icon click or a title right-click
+opens the window menu. Use X to maximize, R to restore, N to minimize or C to
+close. M moves and S sizes with arrows. Hold Ctrl for fine steps, Enter to
+accept or Esc to cancel. Fixed clients disable sizing commands. The wheel
+and Page Up/Down scroll Terminal. Up/Down recalls history and the draft.
+
+`python tools/scenectl.py smoke --resize --resolution 1920x1080 --usb` checks
+these controls, shell output reflow and a DPI change while maximized.
+Omit resolution and USB for default PS/2 coverage. With PNG support look for
+`desktop-<width>x<height>-window-menu.png` and `desktop-<width>x<height>-maximized.png`
+in `build/<preset>/`.
+
 Click Start or press Ctrl+Esc or F1, use the arrows and Enter to open another instance.
 Type `5+5` in Calculator and click equals to see 10. Use Tab and Shift+Tab
 to focus a button and Space to press it.

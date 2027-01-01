@@ -37,7 +37,7 @@ int history_open(void) {
     }
     cancel_composition();
     drag_cancel();
-    drag = -1;
+    cancel_drag();
     menu = 0;
     browsing = 1;
     return 1;
@@ -90,7 +90,7 @@ static void answer(const struct review_message *m, struct review_reply *reply, u
         }
         cancel_composition();
         drag_cancel();
-        drag = -1;
+        cancel_drag();
         menu = 0;
         review = *m;
         choice = REVIEW_PENDING;

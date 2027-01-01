@@ -427,6 +427,12 @@ jobs:
           python3 tools/scenectl.py smoke --preset release --display-mode --resolution 1920x1080 --virtio-gpu --cpus 4
           xvfb-run -a python3 tools/scenectl.py smoke --preset release --display-mode --resolution 1600x900 --virgl --usb
 
+      - name: Verify window menus, resizing, Terminal reflow, scrollback and history
+        run: |
+          python3 tools/scenectl.py smoke --resize --timeout 120
+          python3 tools/scenectl.py smoke --preset release --resize --resolution 1920x1080 --usb --timeout 120
+          xvfb-run -a python3 tools/scenectl.py smoke --preset release --resize --resolution 1600x900 --virgl --usb --timeout 200
+
       - name: Verify Pinyin file paths, desktop transfers, pointer and process reaping
         run: python3 tools/scenectl.py smoke --desktop
 

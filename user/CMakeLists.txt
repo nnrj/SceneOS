@@ -78,12 +78,14 @@ scene_user_program(cp)
 target_sources(scene-user-cp PRIVATE libc/copy.c)
 scene_user_program(mv)
 scene_user_program(desktop)
-target_sources(scene-user-desktop PRIVATE desktop/windows.c desktop/launcher.c desktop/review.c
+target_sources(scene-user-desktop PRIVATE desktop/windows.c desktop/geometry.c desktop/system_menu.c
+    desktop/launcher.c desktop/review.c
     desktop/clipboard.c desktop/drag.c desktop/preferences.c desktop/output.c desktop/layers.c
     desktop/switcher.c desktop/codepoint.c graphics/draw.c graphics/outline.c graphics/cells.c
     graphics/pinyin.c graphics/phrases.c
     ../common/text/keymap.c)
 scene_user_program(terminal)
+target_compile_definitions(scene-user-terminal PRIVATE SCENE_TERMINAL=1)
 target_sources(scene-user-terminal PRIVATE graphics/cells.c graphics/text_run.c graphics/joining.c graphics/bidi.c)
 scene_user_program(counter)
 scene_user_program(calculator)

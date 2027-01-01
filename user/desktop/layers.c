@@ -9,6 +9,7 @@
  * frames include their shadows, with transparent pixels outside the shape. */
 _Static_assert(WINDOWS + 3 <= SCENE_LAYER_MAX, "wallpaper, clients, panel and pointer");
 int layered;
+static int suspended;
 
 void release_layers(void) {
     layered = 0;
@@ -16,6 +17,7 @@ void release_layers(void) {
 }
 
 void discard_layers(void) {
+    suspended = 0;
     redraw = 1;
     for (int i = 0; i < WINDOWS; ++i) {
         struct window *w = &windows[i];
@@ -72,7 +74,8 @@ static int prepare(int id) {
 
 int layer_preview(int id, struct scene_blit *image) {
     if (!prepare(id)) {
-        release_layers();
+        discard_layers();
+        suspended = 1;
         return 0;
     }
     const struct window *w = &windows[id];
@@ -108,6 +111,9 @@ static void append(struct batch *b, struct surface source, int x, int y) {
 
 int compose_layers(int x, int y, int width, int height, int panel_y, const struct surface *cursor) {
     struct batch b = {.left = x, .top = y, .right = x + width, .bottom = y + height};
+    if (suspended || !background_surface().pixels) {
+        return 0;
+    }
     append(&b, background_surface(), 0, 0);
     for (int i = 0; i < window_count; ++i) {
         const int id = stacking[i];
@@ -116,7 +122,8 @@ int compose_layers(int x, int y, int width, int height, int panel_y, const struc
             continue;
         }
         if (!prepare(id)) {
-            release_layers();
+            discard_layers();
+            suspended = 1;
             return 0;
         }
         append(&b, win->layer, pixel_x(screen, win->x) - pixel_x(win->layer, LEFT),
@@ -126,7 +133,7 @@ int compose_layers(int x, int y, int width, int height, int panel_y, const struc
         screen.rows - panel_y, 100);
     append(&b, bar, 0, panel_y);
     if (cursor) {
-        append(&b, *cursor, pointer_x, pointer_y);
+        append(&b, *cursor, cursor_left(), cursor_top());
     }
     const int64_t status = scene_call(SCENE_SYS_COMPOSE, (uintptr_t)b.layers, b.count,
         (uint32_t)screen.stride, (uint32_t)screen.rows);

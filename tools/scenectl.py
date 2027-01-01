@@ -971,12 +971,12 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     gpu_loss = arguments.gpu_fallback == "loss" and not arguments.virgl
     select_qemu_display(arguments)
     width, height = map(int, arguments.resolution.split("x"))
-    desktop_test = (arguments.display_mode or arguments.desktop or arguments.windows or arguments.file_manager
+    desktop_test = (arguments.display_mode or arguments.resize or arguments.desktop or arguments.windows or arguments.file_manager
                     or arguments.clipboard or arguments.drag_drop or arguments.settings
                     or arguments.codepoints or arguments.phrases or arguments.bidi or arguments.automation
                     or (arguments.virgl and arguments.programs))
-    if arguments.resolution != "1024x768" and not arguments.display_mode:
-        raise SceneCtlError("use smoke --display-mode with --resolution for a non-default mode")
+    if arguments.resolution != "1024x768" and not (arguments.display_mode or arguments.resize):
+        raise SceneCtlError("use smoke --display-mode or --resize with --resolution for a non-default mode")
     if arguments.network:
         arguments.net = arguments.net or "virtio"
     if arguments.virgl and (console or not desktop_test or arguments.gpu_fallback not in (None, "loss")):
@@ -1132,7 +1132,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         pci_check.verify(command, serial_log, arguments.timeout)
     elif desktop_test:
         desktop_check.verify(command, serial_log, arguments.timeout, windows=arguments.windows,
-                             programs=arguments.programs, mode=(width, height) if arguments.display_mode else None,
+                             programs=arguments.programs, resize=arguments.resize,
+                             mode=(width, height) if arguments.display_mode or arguments.resize else None,
                              file_manager=arguments.file_manager, clipboard=arguments.clipboard,
                              drag_drop=arguments.drag_drop, settings=arguments.settings,
                              reboot=getattr(arguments, "reboot", False), codepoints=arguments.codepoints,
@@ -1487,7 +1488,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                 else:
                     expected += ("Desktop ready", "Desktop bitmap font ready",
                                  "Desktop outline font ready", "Desktop pinyin index ready")
-    if arguments.display_mode and not arguments.virtio_gpu:
+    if (arguments.display_mode or arguments.resize) and not arguments.virtio_gpu:
         expected += (f"Framebuffer width: {width}", f"Framebuffer height: {height}")
     if gpu:
         resets = output.count("virtio-gpu: reset recovered,")
@@ -1527,7 +1528,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                     expected += ("virtio-gpu: VirGL near and far depth verified",
                                  "virtio-gpu: VirGL rendered logical width 819",
                                  "virtio-gpu: VirGL rendered logical width 682")
-                if ((arguments.settings or arguments.display_mode) and
+                if ((arguments.settings or arguments.display_mode or arguments.resize) and
                         re.findall(r"VirGL rendered logical width (\d+)", output) != [str(width)]):
                     raise SceneCtlError(f"expected native DPI composition across scale changes, see {serial_log}")
                 if ("command timeout" in output or "readback mismatch" in output or
@@ -2373,6 +2374,8 @@ def parser() -> argparse.ArgumentParser:
                              help="review aid requests on the desktop and verify files and window launch")
     fault_tests.add_argument("--display-mode", action="store_true",
                              help="verify the requested scanout, desktop layout and pointer coordinates")
+    fault_tests.add_argument("--resize", action="store_true",
+                             help="resize, maximize and restore Terminal and verify transcript reflow")
     fault_tests.add_argument("--windows", action="store_true",
                              help="drive Start, overlapping clients and Calculator through PS/2")
     fault_tests.add_argument(

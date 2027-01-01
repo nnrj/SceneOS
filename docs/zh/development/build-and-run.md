@@ -179,6 +179,17 @@ QEMU 串口应输出 `SceneOS kernel bootstrap`、GDT/TSS/IDT、bootloader、内
 单击选择。Ctrl+Alt+Tab 也可保持面板打开，Esc 取消。
 输入 `exit` 可结束 Shell 和终端。更多命令见[用户程序](user-programs.md)。
 
+终端可拖动四条边和四角调整大小。双击标题栏或按中间按钮最大化和还原。
+从最大化标题栏向下拖可恢复原大小并移动。按 Alt+空格、单击窗口图标或右键标题栏打开窗口菜单。
+X 最大化，R 还原，N 最小化，C 关闭。M 移动，S 调整大小，用方向键操作，
+按住 Ctrl 微调，Enter 确认，Esc 取消。固定尺寸的窗口会禁用大小相关命令。
+终端内用滚轮或 Page Up、Page Down 回看，上下键浏览命令历史并返回草稿。
+
+`python tools/scenectl.py smoke --resize --resolution 1920x1080 --usb` 验证这些操作、
+真实 Shell 输出重排和最大化时切换 DPI。也可省略分辨率及 USB 在默认 PS/2 下测试。
+支持 PNG 时截图在 `build/<preset>/desktop-<宽>x<高>-window-menu.png` 及同目录的
+`desktop-<宽>x<高>-maximized.png`。
+
 点击 Start 或按 Ctrl+Esc、F1，上下选择后回车可再开一个应用。试用 Calculator 输入 `5+5`，
 点击等号得 10，用 Tab 和 Shift+Tab 在按钮间移动，用空格触发，按 Alt+F4 关闭。标题提示 Input lost 时按 Esc。
 `python tools/scenectl.py smoke --windows` 通过普通构建的 PS/2 键鼠与屏幕像素验证

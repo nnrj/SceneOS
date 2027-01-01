@@ -120,9 +120,12 @@ sends REGISTER (10) and waits for REGISTERED (11) within one five-second
 deadline. Register before drawing or launching helpers. Missing permission
 returns `-EACCES`. Transport errors and timeouts return `-EIO`.
 
-- Set x to protocol version 1, y and color to zero. Use the text, clipboard, drop and theme
-  flags below in key. Minimum width and height are 192×64 pixels. The maxima
-  are desktop width minus 4 and desktop height minus 102.
+- Set x to protocol version 1 and key to the requested flags. Logical dimensions
+  range from 192×64 to the desktop width minus 4 and height minus 102.
+  Fixed clients set y and color to zero. Resizable clients use
+  `window_register_min(width, height, flags, min_width, min_height)` with
+  WINDOW_RESIZABLE (64) in flags. The minimum width in y and height in color
+  must fit the initial client. Legacy OPEN rejects this flag.
 - The reply contains the version in x and the allocated dimensions. The wrapper
   negates key, zero for success or a positive errno. EINVAL covers geometry,
   flags and version, EBUSY duplicate requests and ENOMEM allocation failure.
@@ -138,8 +141,9 @@ modulates the foreground alpha. Bitmap fallback keeps the same cell widths.
 Drawing goes to staging buffers. COMMIT publishes changed
 rows to the compositor. A separate pointer overlay restores its previous
 region from the underlying layers or software image. Moving, switching or closing windows triggers
-recomposition. The compositor and wallpaper share one resolution-sized
-[anonymous allocation](process.md). Each window has a separate allocation
+recomposition. The screen and wallpaper cache use separate
+[anonymous allocations](process.md) under the same 32 MiB process limit.
+If caches do not fit, the desktop paints the background and composites in software. Each window has a separate allocation
 for its front and staging pixels, released on launch failure or client
 collection. Clients have no direct access. With VirGL the desktop caches an additional
 decorated surface per visible window. Client commits update only committed rows.
@@ -178,11 +182,28 @@ owner cancels it. Right Alt remains AltGr. F6 keeps its separate spatial preview
 Outside menus and composition, plain Tab reaches the client as WINDOW_KEY with
 `key=9` and modifiers in `x`. Calculator and Settings support focus in both directions.
 
+### Resizable windows
+
+- The work area stops above the taskbar. Dragging a border or corner previews
+  the outline until release. Maximize preserves a separate restore rectangle.
+  Alt+Space, a title right-click or a click on the app icon opens a window menu.
+  Fixed clients disable sizing commands. Focus changes, input gaps and exit
+  dismiss the menu and pending commands.
+- The desktop checks event space and double buffering first. On failure the
+  original size remains. Reuse sufficient storage or allocate a replacement,
+  keep the overlapping committed pixels and discard unfinished drawing.
+- WINDOW_RESIZE (27) carries the new logical width, height and a nonzero
+  serial in key. Update layout and call `window_resize_ack` before drawing.
+  WINDOW_RESIZE_ACK (28) echoes these three fields. The desktop ignores drawing
+  and commits until the PID, latest serial and dimensions match. Repaint and
+  commit a complete frame. Close, settings and clipboard traffic still works.
+  Successive changes can produce several notifications.
+
 ## Scale, themes and settings
 
 Client sizes, drawing commands and pointer events use logical pixels. Divide
 each physical extent by the scale factor and round down. At least 640×480 and
-all open windows with borders must fit. Desktop, layers, clients and pointer
+all fixed sizes or client minima with borders must fit. Desktop, layers, clients and pointer
 are drawn on physical pixel grids. Round half-open edges up relative to each
 origin and invert the same transform for clicks. The last screen cell absorbs
 any remainder. Keep the pointer hotspot at the physical sample. Speed applies
@@ -190,9 +211,10 @@ only to relative motion with fractional carry.
 
 At 125% and 150% regular single-cell outlines rasterize at 15×20 and 18×24.
 Changing scale cancels drags, clamps windows and discards decoration caches.
-Allocate replacement buffers for all clients first. On ENOMEM retain the
-previous settings and contents. On success transfer committed and staged
-images separately and request a full repaint from themed clients. Legacy
+Check queues and prepare storage before installing any changes. EBUSY or
+ENOMEM preserves settings and content. Maximized windows fill the new work
+area. Resizable clients receive RESIZE. Fixed clients transfer committed and
+staged images separately. Themed clients repaint on notification. Legacy
 clients keep the transferred image until they draw again at the new scale.
 
 - WINDOW_THEMED (32) opts into the current theme in REGISTERED.color and
@@ -281,7 +303,7 @@ bytes. The code point panel commits one scalar. Terminal validates a full
 record before replacing the selection, rejecting truncation, U+FFFD, controls
 and overflow. Cursor, wrapping and rendering share `shape_cluster`. Arabic
 lam-alef keys send two ordinary letters in a single WINDOW_INSERT.
-`run_add` collects up to 48 graphemes. `run_flush` lays out a visible row
+`run_add` collects up to 48 graphemes in Files or 192 in Terminal. `run_flush` lays out a visible row
 before splitting messages. One logical selection can span several highlights.
 `run_caret` returns the column for a logical gap. TEXT carries whole graphemes.
 WINDOW_GLYPH (26) paints Arabic forms at x,y. width is one or two cells.
