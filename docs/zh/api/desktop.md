@@ -192,7 +192,14 @@ Files 接收组合文本，在改名等对话框中按字素簇编辑，保留�
 KEY 的 x 携带修饰键位图，Ctrl+A 的 key 为 1。通过 WINDOW_CLIPBOARD（位 1）
 订阅复制和粘贴。见 [快捷键](../development/user-programs.md)。
 
-- 桌面按用户操作向焦点窗口发 WINDOW_COPY（13），key 为非零令牌。开始新复制会清除旧值。
+- WINDOW_SELECTABLE（128）要求 WINDOW_CLIPBOARD，与 WINDOW_DRAG_SOURCE 互斥。
+  桌面将左键操作发送为 WINDOW_SELECT（29）。key 依次定义为按下 1、移动 2、松开 3、
+  取消 4。x、y 为裁剪到客户区的逻辑坐标。按下时 width 为连续点击次数（1 至 3）。
+  拖动绑定原窗口 PID，连续移动只保留最后一条。焦点变化或输入中断时取消。
+  终端按实际绘制的字素和方向定位，复制保留逻辑顺序，跨行时硬换行变为空格。
+- 桌面按用户操作向焦点窗口发 WINDOW_COPY（13），key 为非零令牌。显式复制清除旧值。
+  对可选区窗口，Ctrl+C 发 x=1 的条件复制。无选区时用相同 key 回复 WINDOW_COPY_SKIP（30）
+  即可保留既有剪贴板。该回复只在首个数据片到来之前有效。其他复制的 x 为零。
   客户端用 `clipboard_reply` 回送 WINDOW_CLIPBOARD_DATA（14），空内容表示拒绝。
   桌面核对来源 PID、令牌和 2 秒截止时间。应用不能主动读取剪贴板。
 - 复制应答与 WINDOW_PASTE（15）共用分片格式。key 为令牌，width 为总字节数，

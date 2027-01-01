@@ -19,7 +19,9 @@ Tab and Shift+Tab move between controls. Alt+F4 closes the focused window. See [
 Resize **Terminal** from its edges or corners. Double-click its title to maximize
 or restore it. Right-click a title bar or press Alt+Space for window commands.
 Use the wheel or Page Up/Down to read earlier output. Up/Down recalls commands
-and returns to the draft. Run `python tools/scenectl.py smoke --resize --usb`
+and returns to the draft. Drag across output or the edit line and press Ctrl+C
+to copy. Right-click or press Shift+F10 for Copy, Paste and Select all.
+Run `python tools/scenectl.py smoke --resize --usb`
 to exercise these controls.
 
 Run `lspci` in Terminal or on COM1 to inspect the PCI hardware detected at boot.

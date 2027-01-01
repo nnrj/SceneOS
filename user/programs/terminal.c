@@ -67,11 +67,171 @@ static int output;
 static uint64_t shell;
 static struct scene_utf8_stream decoder;
 
+/* Map the visual cells of each committed row to original logical gaps.
+ * A run item can span several cells or point in the opposite direction.
+ * The edit uses scalar offsets, the transcript uses absolute ring indices. */
+#define MAX_ROWS 64U
+struct hit_row {
+    unsigned used;
+    uint16_t gap[RUN_CAP * 2U + 1U], offset[RUN_CAP * 2U];
+};
+static struct hit_row output_hits[MAX_ROWS], edit_hits;
+static int tracking_edit, selecting;
+static uint64_t mark, point;
+static unsigned edit_origin;
+static uint64_t selected_start(void) {
+    return mark < point ? mark : point;
+}
+
+static uint64_t selected_end(void) {
+    return mark < point ? point : mark;
+}
+
+static void clear_selection(void) {
+    selecting = 0;
+    if (point != mark) {
+        clear_frame = 1;
+    }
+    mark = point = 0;
+}
+
+static void map_item(struct hit_row *hits, const struct run_item *item, unsigned before, unsigned after) {
+    const unsigned col = item->column * 2U, span = item->cells * 2U;
+    for (unsigned i = 0; i < span; ++i) {
+        const int forward = (i >= item->cells) != ((item->level & 1U) != 0);
+        hits->offset[col + i] = (uint16_t)before;
+        hits->gap[col + i] = (uint16_t)(forward ? after : before);
+    }
+    if (col + span > hits->used) {
+        hits->used = col + span;
+        hits->gap[hits->used] = (uint16_t)((item->level & 1U) ? before : after);
+    }
+}
+
+static unsigned hit_gap(const struct hit_row *hits, unsigned x) {
+    const unsigned half = x / 6U;
+    return hits->gap[half < hits->used ? half : hits->used];
+}
+
 static struct output_cluster *at(uint64_t index) {
     return &transcript[index % TRANSCRIPT];
 }
 
+/* Word selection uses shell token characters, spaces and punctuation.
+ * Expand across a visual wrap, stopping at an explicit line break. */
+static int word_class(uint32_t c) {
+    if (c == ' ' || c == 0x3000 || c == 0xa0) {
+        return 0;
+    }
+    if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+            (c >= '0' && c <= '9') || c == '_') {
+        return 1;
+    }
+    if (c < 128 || (c >= 0x2000 && c <= 0x206f) || (c >= 0x3001 && c <= 0x303f) ||
+            (c >= 0xff01 && c <= 0xff0f) || (c >= 0xff1a && c <= 0xff20)) {
+        return 2;
+    }
+    return 3;
+}
+
+static void expand_edit(unsigned x, int whole) {
+    if (whole) {
+        anchor = 0;
+        cursor = length;
+        return;
+    }
+    if (x / 6U >= edit_hits.used) {
+        return;
+    }
+    anchor = edit_hits.offset[x / 6U];
+    cursor = anchor + grapheme_next(edit + anchor, length - anchor);
+    const int category = word_class(edit[anchor]);
+    size_t start = 0;
+    for (size_t i = 0; i < anchor;) {
+        const size_t next = i + grapheme_next(edit + i, length - i);
+        if (word_class(edit[i]) != category) {
+            start = next;
+        }
+        i = next;
+    }
+    anchor = start;
+    while (cursor < length && word_class(edit[cursor]) == category) {
+        cursor += grapheme_next(edit + cursor, length - cursor);
+    }
+}
+
+static void expand_output(unsigned x, unsigned y, int whole) {
+    const struct display_row *line = &layout[view + y];
+    if (!line->count || (!whole && x / 6U >= output_hits[y].used)) {
+        return;
+    }
+    mark = line->start + (whole ? 0 : output_hits[y].offset[x / 6U]);
+    point = mark + 1U;
+    const int category = word_class(at(mark)->values[0]);
+    while (mark > oldest && at(mark - 1U)->count &&
+            (whole || word_class(at(mark - 1U)->values[0]) == category)) {
+        --mark;
+    }
+    while (point < past && at(point)->count &&
+            (whole || word_class(at(point)->values[0]) == category)) {
+        ++point;
+    }
+}
+
+static int select_text(const struct window_packet *event) {
+    if (event->key == WINDOW_SELECT_CANCEL) {
+        if (selecting) {
+            clear_selection();
+            anchor = cursor;
+            return 1;
+        }
+        return 0;
+    }
+    const unsigned x = event->x < 18U ? 0 : event->x - 18U;
+    unsigned y = event->y < 14U ? 0 : (event->y - 14U) / 20U;
+    if (y > row) {
+        y = row;
+    }
+    const int on_edit = !scrolling && y == row && x >= edit_origin;
+    if (event->key == WINDOW_SELECT_START) {
+        clear_selection();
+        selecting = 1;
+        tracking_edit = on_edit;
+        anchor = cursor;
+    } else if (!selecting) {
+        return 0;
+    }
+    if (tracking_edit) {
+        cursor = y < row || x < edit_origin ? 0 : hit_gap(&edit_hits, x - edit_origin);
+        if (event->key == WINDOW_SELECT_START) {
+            anchor = cursor;
+        }
+    } else {
+        point = on_edit ? past + hit_gap(&edit_hits, x - edit_origin) :
+            layout[view + y].start + hit_gap(&output_hits[y], x);
+        if (event->key == WINDOW_SELECT_START) {
+            mark = point;
+        }
+        clear_frame = 1;
+    }
+    if (event->key == WINDOW_SELECT_START && (event->width == 2 || event->width == 3)) {
+        if (tracking_edit) {
+            expand_edit(x - edit_origin, event->width == 3);
+        } else {
+            expand_output(x, y, event->width == 3);
+        }
+        selecting = 0;
+    }
+    if (event->key == WINDOW_SELECT_END) {
+        selecting = 0;
+    }
+    return 1;
+}
+
 static void record(struct output_cluster c) {
+    if (selected_end() > past || (point != mark && selected_start() <= oldest && past - oldest == TRANSCRIPT)) {
+        clear_selection();
+    }
     if (past - oldest == TRANSCRIPT) {
         ++oldest;
         clear_frame = 1;
@@ -172,6 +332,8 @@ static int scroll_rows(int distance) {
 
 static void paint_line(unsigned i) {
     const struct display_row *line = &layout[view + i];
+    output_hits[i].used = 0;
+    output_hits[i].gap[0] = 0;
     if (!line->count) {
         return;
     }
@@ -181,8 +343,12 @@ static void paint_line(unsigned i) {
     for (unsigned j = 0; j < line->count; ++j) {
         const struct output_cluster *cluster = at(line->start + j);
         run_add(&run, cluster->values, cluster->count, cluster->cells);
+        run.items[j].selected = line->start + j >= selected_start() && line->start + j < selected_end();
     }
     run_flush(&run);
+    for (unsigned j = 0; j < run.count; ++j) {
+        map_item(&output_hits[i], &run.items[j], j, j + 1U);
+    }
 }
 
 static void paint_edit(void) {
@@ -211,19 +377,29 @@ static void paint_edit(void) {
     while (end < length && visible + widths[end] <= available) {
         visible += widths[end++];
     }
-    struct text_run run = {.x = 18U + column * 12U, .y = 14U + row * 20U, .color = MINT};
+    edit_origin = column * 12U;
+    unsigned offsets[RUN_CAP + 1U];
+    struct text_run run = {.x = 18U + edit_origin, .y = 14U + row * 20U, .color = MINT};
     unsigned gap = 0;
     for (size_t i = start; i < end;) {
         size_t next = i + 1;
         while (next < end && !widths[next]) {
             ++next;
         }
+        offsets[run.count] = (unsigned)i;
         run_add(&run, edit + i, next - i, widths[i]);
-        run.items[run.count - 1U].selected = i >= first_selected() && i < past_selected();
+        run.items[run.count - 1U].selected = (i >= first_selected() && i < past_selected()) ||
+            (past + i >= selected_start() && past + i < selected_end());
         gap += i < cursor;
         i = next;
     }
     run_flush(&run);
+    edit_hits.used = 0;
+    edit_hits.gap[0] = (uint16_t)start;
+    offsets[run.count] = (unsigned)end;
+    for (unsigned j = 0; j < run.count; ++j) {
+        map_item(&edit_hits, &run.items[j], offsets[j], offsets[j + 1U]);
+    }
     left = run_caret(&run, gap);
     window_fill(18U + (column + left) * 12U, 30U + row * 20U, 10, 2, MINT);
 }
@@ -291,8 +467,41 @@ static void remove_selection(void) {
     }
 }
 
+/* The session clipboard accepts a single printable UTF-8 line. Preserve
+ * soft wraps verbatim. Separate physical command lines with a space so a
+ * paste can never submit input. Reject the whole copy on overflow. */
+static int selected_output(char *text) {
+    size_t bytes = 0;
+    const uint64_t end = selected_end();
+    if (selected_start() < oldest || end > past + length) {
+        return 0;
+    }
+    for (uint64_t index = selected_start(); index < end; ++index) {
+        const struct output_cluster *c = index < past ? at(index) : 0;
+        if (c && c->count > CLUSTER_LIMIT) {
+            return 0;
+        }
+        const unsigned n = c && c->count ? c->count : 1;
+        for (unsigned j = 0; j < n; ++j) {
+            const uint32_t scalar = !c ? edit[index - past] : c->count ? c->values[j] : ' ';
+            const size_t size = scene_text_input_encode_utf8(scalar, (uint8_t *)text + bytes,
+                LINE_BYTES - bytes - 1U);
+            if (!size) {
+                return 0;
+            }
+            bytes += size;
+        }
+    }
+    text[bytes] = 0;
+    return bytes != 0;
+}
+
 static void copy_edit(const struct window_packet *event) {
     char text[LINE_BYTES];
+    if (point != mark) {
+        clipboard_reply(event, selected_output(text) ? text : 0);
+        return;
+    }
     size_t bytes = 0;
     const size_t end = cursor == anchor ? length : past_selected();
     for (size_t i = cursor == anchor ? 0 : first_selected(); i < end; ++i) {
@@ -494,11 +703,18 @@ static int drop_path(const char *path) {
 }
 
 static int edit_event(const struct window_packet *event) {
+    if (event->operation == WINDOW_SELECT) {
+        return select_text(event);
+    }
     if (event->operation == WINDOW_RESIZE) {
+        selecting = 0;
         client_width = event->width;
         client_height = event->height;
         columns = (client_width - 36U) / 12U;
         rows = (client_height - 34U) / 20U;
+        if (!rows || rows > MAX_ROWS || columns < 32U || columns > RUN_CAP) {
+            _Exit(5);
+        }
         window_resize_ack(event);
         clear_frame = reflow = 1;
         return 1;
@@ -516,11 +732,35 @@ static int edit_event(const struct window_packet *event) {
         const int page = (int)rows - 1;
         return scroll_rows(event->key == SCENE_SPECIAL_PAGE_UP ? page : -page);
     }
-    if (scrolling && (event->operation == WINDOW_KEY || event->operation == WINDOW_INSERT ||
+    if (event->operation == WINDOW_COPY) {
+        if (event->x && cursor == anchor && point == mark) {
+            struct window_packet skip = {.operation = WINDOW_COPY_SKIP, .key = event->key};
+            window_send(&skip);
+            edit_key(3, 0);
+            scrolling = 0;
+            clear_frame = reflow = 1;
+            return 1;
+        }
+        copy_edit(event);
+        if (event->x) {
+            clear_selection();
+            anchor = cursor;
+            return 1;
+        }
+        return 0;
+    }
+    if (event->operation == WINDOW_KEY && event->key == 27 && point != mark) {
+        clear_selection();
+        return 1;
+    }
+    if (event->operation == WINDOW_KEY || event->operation == WINDOW_INSERT ||
             event->operation == WINDOW_PASTE || event->operation == WINDOW_DROP ||
-            event->operation == WINDOW_INPUT_LOST)) {
-        scrolling = 0;
-        clear_frame = reflow = 1;
+            event->operation == WINDOW_INPUT_LOST) {
+        clear_selection();
+        if (scrolling) {
+            scrolling = 0;
+            clear_frame = reflow = 1;
+        }
     }
     if (event->operation == WINDOW_INPUT_LOST) {
         incoming.used = 0;
@@ -533,9 +773,6 @@ static int edit_event(const struct window_packet *event) {
         }
         rejected = rejected || result < 0 || fs_revision() != dropped.revision ||
             !drop_path(dropped.path.text);
-    } else if (event->operation == WINDOW_COPY) {
-        copy_edit(event);
-        return 0;
     } else if (event->operation == WINDOW_PASTE) {
         const int result = transfer_append(&incoming, event);
         if (!result) {
@@ -676,6 +913,17 @@ static int edit_test(void) {
             !scroll_rows(-6) || scrolling) {
         return 0;
     }
+    static char check[LINE_BYTES];
+    mark = oldest;
+    point = oldest + CLIPBOARD_LIMIT;
+    if (!selected_output(check) || strlen(check) != CLIPBOARD_LIMIT) {
+        return 0;
+    }
+    ++point;
+    if (selected_output(check)) {
+        return 0;
+    }
+    clear_selection();
     oldest = past = 0;
     columns = 48;
     arrange();
@@ -705,7 +953,8 @@ static int start_shell(void) {
 
 int main(void) {
     if (window_register_min(TERMINAL_W, TERMINAL_H, WINDOW_ACCEPT_TEXT | WINDOW_CLIPBOARD |
-            WINDOW_DROP_TARGET | WINDOW_THEMED | WINDOW_RESIZABLE, MIN_WIDTH, MIN_HEIGHT) < 0) {
+            WINDOW_DROP_TARGET | WINDOW_THEMED | WINDOW_RESIZABLE | WINDOW_SELECTABLE,
+            MIN_WIDTH, MIN_HEIGHT) < 0) {
         puts("Open Terminal from the taskbar.");
         return 1;
     }

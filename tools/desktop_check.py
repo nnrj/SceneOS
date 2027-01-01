@@ -132,6 +132,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         (directory / "desktop-drag.png").unlink(missing_ok=True)
     elif clipboard:
         (directory / "desktop-clipboard.png").unlink(missing_ok=True)
+        (directory / "desktop-selection.png").unlink(missing_ok=True)
     elif file_manager:
         (directory / "desktop-files.png").unlink(missing_ok=True)
     elif windows:
@@ -605,6 +606,14 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         keys("s b l")
         expect("joined salam with lam-alef", lambda f:
                shape(f, 172, 221, salam) and pixel(f, 172, 237) == mint)
+        move(219, 228)
+        send("mouse_button 1")
+        move(172, 228)
+        send("mouse_button 0")
+        move(580, 432)
+        expect("mouse selected Arabic in visual order", lambda f: shape(f, 172, 221, salam, mint, selection))
+        keys("ctrl-c esc f8 e c h o spc ctrl-v f8 f8 f8")
+        expect("mouse copied logical Arabic characters", lambda f: shape(f, 172, 221, salam))
         keys("left left")
         expect("caret inside lam-alef", lambda f: pixel(f, 196, 237) == mint)
         keys("delete")
@@ -1143,6 +1152,124 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
             send("screendump desktop-clipboard.png -f png")
         except ValueError as error:
             print(f"Optional preview unavailable: {error}")
+
+        # Select physical cells in shell output. Soft wraps have no separator,
+        # hard breaks must become a single space and never an Enter.
+        def drag_text(x1, y1, x2, y2):
+            move(x1, y1)
+            send("mouse_button 1")
+            move(x2, y2)
+            send("mouse_button 0")
+            move(608, 450)
+
+        def right_menu(x0, y0, item):
+            move(x0, y0)
+            monitor.button("right", True)
+            monitor.button("right", False)
+            expect("Terminal context menu", lambda f:
+                   text_at(f, x0 + 16, y0 + 49, "Paste", 2, 0x102B40, 0xF3F8F9))
+            move(x0 + 164, y0 + 22 + item * 34)
+            click()
+            move(608, 450)
+
+        keys("esc e c h o spc f9 n i h a o spc spc f9 1 2 3 ret")
+        expect("mixed output before mouse copy", lambda f: prompt(f, 9)
+               and han_at(f, 64, 321, "你好", white) and text_at(f, 112, 321, "123", 2, white, TERM))
+        drag_text(131, 328, 71, 328)
+        expect("reverse drag selected entire wide glyphs", lambda f:
+               han_at(f, 64, 321, "你好", white, selected)
+               and text_at(f, 112, 321, "12", 2, white, selected)
+               and text_at(f, 136, 321, "3", 2, white, TERM))
+        try:
+            send("screendump desktop-selection.png -f png")
+        except ValueError as error:
+            print(f"Optional preview unavailable: {error}")
+        right_menu(91, 328, 0)
+        right_menu(175, 348, 1)
+        expect("right-click paste leaves the command editable", lambda f:
+               han_at(f, 112, 341, "你好", mint) and text_at(f, 160, 341, "12", 2, mint, TERM)
+               and pixel(f, 184, 357) == mint)
+        drag_text(113, 348, 156, 348)
+        expect("mouse selection in editable line", lambda f: han_at(f, 112, 341, "你好", mint, selected))
+        keys("3")
+        expect("typed text replaced only selected clusters", lambda f:
+               text_at(f, 112, 341, "312", 2, mint, TERM) and pixel(f, 124, 357) == mint)
+        move(136, 348)
+        click()
+        move(600, 440)
+        keys("0")
+        expect("click positioned insertion caret", lambda f: text_at(f, 112, 341, "3102", 2, mint, TERM))
+        keys("shift-f10 a")
+        expect("Shift+F10 then A selected the whole edit", lambda f:
+               text_at(f, 112, 341, "3102", 2, mint, selected))
+        keys("ctrl-c ctrl-v")
+        expect("Ctrl+C copied the selection", lambda f:
+               text_at(f, 112, 341, "31023102", 2, mint, TERM))
+        keys("ctrl-c ctrl-v")
+        expect("Ctrl+C without a selection preserved the clipboard", lambda f:
+               text_at(f, 112, 341, "3102", 2, mint, TERM) and pixel(f, 160, 357) == mint)
+        keys("esc e c h o spc a b ret e c h o spc c d ret")
+        expect("multiple output lines", lambda f: prompt(f, 13)
+               and text_at(f, 64, 361, "ab", 2, white, TERM) and text_at(f, 64, 401, "cd", 2, white, TERM))
+        drag_text(65, 367, 88, 408)
+        expect("cross-line transcript selection", lambda f:
+               text_at(f, 64, 361, "ab", 2, white, selected)
+               and text_at(f, 64, 401, "cd", 2, white, selected))
+        keys("ctrl-c ctrl-v")
+        expect("line breaks flattened without execution", lambda f:
+               text_at(f, 112, 421, "ab / $ echo cd cd", 2, mint, TERM)
+               and pixel(f, 316, 437) == mint)
+        keys("esc e c h o spc " + "x " * 46 + "a b c d ret")
+        expect("output wrapped after ab", lambda f:
+               prompt(f, 16) and text_at(f, 616, 441, "ab", 2, white, TERM)
+               and text_at(f, 64, 461, "cd", 2, white, TERM))
+        drag_text(617, 447, 88, 468)
+        keys("ctrl-c ctrl-v")
+        expect("soft wraps copied without spaces", lambda f:
+               text_at(f, 112, 481, "abcd", 2, mint, TERM) and pixel(f, 160, 497) == mint)
+        keys("esc e c h o spc e ctrl-shift-u 3 0 1 ret ret")
+        expect("decomposed input reached the shell", lambda f: prompt(f, 16)
+               and text_at(f, 64, 461, "é", 2, white, TERM))
+        drag_text(64, 469, 76, 469)
+        keys("ctrl-c e c h o spc ctrl-v spc shift-backslash spc w c spc minus c ret")
+        expect("mouse copy preserved the original combining sequence", lambda f:
+               prompt(f, 16) and text_at(f, 64, 461, "4", 2, white, TERM))
+        keys("pgup")
+        expect("oldest output in scrollback", lambda f: text_at(f, 64, 161, "SceneOS", 2, mint, TERM))
+        drag_text(65, 168, 147, 168)
+        expect("selection in scrollback", lambda f: text_at(f, 64, 161, "SceneOS", 2, mint, selected))
+        keys("ctrl-c ctrl-v")
+        expect("copied history into the live edit", lambda f: text_at(f, 112, 481, "SceneOS", 2, mint, TERM))
+
+        keys("spc t e s t")
+        move(223, 488)
+        click()
+        click()
+        move(560, 412)
+        expect("double-click selected a word", lambda f:
+               text_at(f, 112, 481, "SceneOS ", 2, mint, TERM)
+               and text_at(f, 208, 481, "test", 2, mint, selected))
+        move(154, 488)
+        click()
+        click()
+        click()
+        move(564, 420)
+        expect("triple-click selected the edit line", lambda f:
+               text_at(f, 112, 481, "SceneOS test", 2, mint, selected))
+        move(113, 488)
+        send("mouse_button 1")
+        move(330, 490)
+        keys("esc")
+        send("mouse_button 0")
+        expect("Esc cancelled selection without clearing the draft", lambda f:
+               text_at(f, 112, 481, "SceneOS test", 2, mint, TERM))
+        move(113, 488)
+        send("mouse_button 1")
+        move(792, 441)
+        move(824, 490)
+        send("mouse_button 0")
+        expect("selection captured outside the Terminal without clicking Counter", lambda f:
+               text_at(f, 112, 481, "SceneOS test", 2, mint, selected) and digit(f, "7"))
 
     def file_checks():
         ink, paper, selected = 0x142E40, 0xF8FAFB, 0xD8F2EB

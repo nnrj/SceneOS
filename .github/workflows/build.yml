@@ -463,11 +463,13 @@ jobs:
       - name: Check Files under local preemption and parallel display copies
         run: python3 tools/scenectl.py smoke --file-manager --cpus 2 --lapic-scheduler
 
-      - name: Verify desktop clipboard, Unicode selection and persisted path
-        run: python3 tools/scenectl.py smoke --clipboard
+      - name: Verify desktop clipboard, pointer selection, Unicode and persisted paths
+        run: |
+          python3 tools/scenectl.py smoke --clipboard --timeout 145
+          python3 tools/scenectl.py smoke --clipboard --usb --timeout 145
 
       - name: Verify clipboard in Release through PIC
-        run: python3 tools/scenectl.py smoke --preset release --clipboard --pic --tsc-clock
+        run: python3 tools/scenectl.py smoke --preset release --clipboard --pic --tsc-clock --timeout 145
 
       - name: Verify file drops, clipboard publication and quoted terminal arguments
         run: python3 tools/scenectl.py smoke --drag-drop
@@ -559,6 +561,9 @@ jobs:
             build/dev/desktop-review.png
             build/dev/desktop-files.png
             build/dev/desktop-clipboard.png
+            build/dev/desktop-selection.png
+            build/dev/desktop-*-window-menu.png
+            build/dev/desktop-*-maximized.png
             build/dev/desktop-drag.png
             build/dev/desktop-settings.png
             build/dev/desktop-unicode.png

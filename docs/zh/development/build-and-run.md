@@ -206,9 +206,11 @@ Alt+Tab、焦点、按钮取消和任务栏、Start、计算器和错误恢复�
 分页和删除预览、编辑字节上限、别名与继承的稳定读描述符。复制测试在最后一次写后由
 子进程替换同名目录，核对发布失败、两目录均为空、暂存已清理、重新复制的 1301 字节一致。
 
-`python tools/scenectl.py smoke --clipboard` 在 75 秒内用 PS/2 和画面检查选区、
+`python tools/scenectl.py smoke --clipboard --timeout 145` 用 PS/2 和画面检查选区、
 四个程序互传、退出后粘贴及清空。95 个 a 后的汉字跨消息拆分，宿主核对 FAT32 文件名，
-虚拟机内 wc 核对绝对路径和换行共 108 字节。可选截图为 `build/<preset>/desktop-clipboard.png`。
+虚拟机内 wc 核对绝对路径和换行共 108 字节。还会拖选中英文、跨行输出、组合字符和历史，
+用右键菜单与 Ctrl+C 复制并验证原始字节，检查双击、三击和跨窗口释放。另可加 `--usb`。
+可选截图为 `build/<preset>/desktop-clipboard.png` 和同目录 `desktop-selection.png`。
 `--programs` 检查最大长度、越界字段、错误来源和令牌、重复包、队列不足和超时。
 
 `python tools/scenectl.py smoke --drag-drop` 通过真实指针、按键和屏幕检查取消、

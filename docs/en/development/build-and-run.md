@@ -238,11 +238,15 @@ the target directory after the last write. The test requires rejected
 publication, both directories empty, staging discarded and a fresh 1301-byte
 copy matching the source.
 
-`python tools/scenectl.py smoke --clipboard` uses PS/2 and pixel checks for
-selections, all four clients, paste after exit and clearing within 75 seconds.
+`python tools/scenectl.py smoke --clipboard --timeout 145` uses PS/2 and pixel checks for
+selections, transfers across four clients, paste after exit and clearing. Add `--usb`
+to use the tablet. Drag across mixed text, wrapped output, combining characters
+and scrollback. Check menus, Ctrl+C, double and triple clicks and capture outside
+Terminal.
 A Han character after 95 ASCII letters crosses a record boundary. The host
 verifies the FAT32 name and guest wc counts 108 bytes for the path and newline.
-Optional preview at `build/<preset>/desktop-clipboard.png`. `--programs`
+Optional captures include `build/<preset>/desktop-clipboard.png` and
+`desktop-selection.png` in the same directory. `--programs`
 checks maximum length, invalid fields, sender and token mismatch, duplicates,
 queue pressure and timeout.
 

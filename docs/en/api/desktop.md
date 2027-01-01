@@ -257,8 +257,18 @@ See the [file manager](../development/user-programs.md).
 KEY carries the modifier mask in x. Ctrl+A uses key 1. Subscribe with
 WINDOW_CLIPBOARD (bit 1). See [shortcuts](../development/user-programs.md).
 
-- A copy gesture clears the old value and sends WINDOW_COPY (13) to the
-  focused window with a nonzero token in key. Reply with `clipboard_reply`
+- WINDOW_SELECTABLE (128) requires WINDOW_CLIPBOARD and excludes WINDOW_DRAG_SOURCE.
+  Left-button tracking uses WINDOW_SELECT (29). key is 1 for press, 2 for motion,
+  3 for release or 4 for cancel. Logical x and y are clipped to the client.
+  On press, width counts consecutive clicks from 1 to 3. Capture follows the
+  original PID and coalesces adjacent moves. Focus changes or input gaps cancel it.
+  Terminal uses painted grapheme positions and direction. Copy preserves logical
+  order, replacing explicit line breaks with spaces.
+- A copy gesture sends WINDOW_COPY (13) to the focused window with a nonzero
+  token in key. An explicit copy clears the old value. For selectable clients
+  Ctrl+C sets x to 1 for conditional copy. Without a selection, reply with
+  WINDOW_COPY_SKIP (30) and the same key before sending any data to retain the
+  old clipboard. Other copy requests use x equal to zero. Reply with `clipboard_reply`
   using WINDOW_CLIPBOARD_DATA (14). Empty content declines the request.
   The desktop checks sender PID, token and a two-second deadline. There is
   no client-initiated read.

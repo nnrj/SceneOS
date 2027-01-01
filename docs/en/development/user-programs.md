@@ -234,7 +234,7 @@ commands in this session. Down past the newest entry restores the draft,
 selection and caret. The wheel scrolls three lines per notch. Page Up and
 Page Down keep one line of overlap. Typing returns to live output. The terminal
 retains up to 16,384 graphemes and line breaks combined and rewraps on resize.
-Use Esc or Ctrl+C to clear the edit line. Ctrl+C does not signal programs
+Use Esc or Ctrl+C with no selection to clear the edit line. Ctrl+C does not signal programs
 yet. Ctrl+D closes session input. Overlong input blocks Enter until Esc clears
 the line. Launch graphical clients from Start or F1. Typing `counter`,
 `calculator` or `terminal` directly prints a hint. Calculator supports decimal
@@ -346,9 +346,14 @@ status briefly shows Copied, No copy, Empty or Cleared.
 - Copy with Ctrl+Shift+C or Ctrl+Insert. Paste with Ctrl+V, Ctrl+Shift+V or
   Shift+Insert. Ctrl+Shift+Delete clears the clipboard. It lasts until the
   next copy, clear or desktop exit and stays separate from the host clipboard.
-- In Terminal hold Shift with Left, Right, Home or End to select part of the
-  input line. Copy defaults to the entire edit. Typing or pasting replaces
-  a selection. Ctrl+C clears the line. Only Enter submits to the shell.
+- In Terminal click to position the edit caret. Drag to select edits, output
+  or scrollback. Double-click groups adjacent characters of the same class.
+  Triple-click selects a line. Shift with Left, Right, Home or End selects input.
+  Right-click or press Shift+F10 for Copy, Paste or Select all input. Ctrl+C
+  copies and deselects a selection. With none it clears the edit and keeps
+  the clipboard. Ctrl+Shift+C defaults to copying the entire edit. Typing or
+  pasting replaces selected input. Only Enter submits to the shell. Copies
+  join soft wraps, replace line breaks with spaces and reject totals over 4095 bytes.
 - Files copies the absolute path of the selection or the current directory
   when empty. Dialogs copy the edit and paste at the cursor. Ctrl+C clears
   the field. Quote paths with spaces or shell metacharacters before execution.

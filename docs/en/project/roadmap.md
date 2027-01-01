@@ -190,7 +190,8 @@ and may benefit from acceleration.
   Files and Settings. Exercise creation, copy, move, rename, deletion
   confirmation and persistence across reboot.
   - Terminal reflows graphemes, retains hard breaks and supports wheel and page
-    scrolling, 32 history entries and draft restoration. Mouse selection remains open.
+    scrolling, 32 history entries and draft restoration. Mouse selection and context
+    menus work in the edit and scrollback. Verify with `--clipboard` and `--bidi`.
 - P2 appearance and applications. Unify icons, hierarchy, light and dark colours,
   spacing and motion. Reopen files saved in the text editor, observe live
   processes and resource changes in the system monitor, and open, zoom and

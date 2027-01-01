@@ -2,9 +2,10 @@
 #include <clipboard.h>
 #include <scene/keys.h>
 
-/* Only shortcut handling can start a transaction or choose its target.
+/* Only a shortcut or a desktop menu can start a transaction or choose its target.
  * Never retain a window slot across dispatches, as it can be recycled. */
 static struct transfer clip;
+static int optional;
 static uint32_t serial;
 static uint64_t source, waiting, deadline;
 static int available;
@@ -48,6 +49,7 @@ static void paste(int id) {
 }
 
 static void finish(int success) {
+    optional = 0;
     available = success;
     source = 0;
     if (!success) {
@@ -74,6 +76,26 @@ void clipboard_receive(uint64_t sender, const struct window_packet *p) {
         finish(0);
         return;
     }
+    /* Plain Ctrl+C in a terminal can clear an unselected edit instead of
+     * copying. Only this request may leave the previous clipboard intact. */
+    if (p->operation == WINDOW_COPY_SKIP && optional && !clip.used) {
+        source = 0;
+        optional = 0;
+        if (waiting && focus >= 0 && windows[focus].pid == waiting) {
+            paste(focus);
+        }
+        waiting = 0;
+        return;
+    }
+    if (p->operation == WINDOW_COPY_SKIP) {
+        finish(0);
+        return;
+    }
+    if (optional) {
+        available = 0;
+        clip = (struct transfer){0};
+        optional = 0;
+    }
     const int is_file = p->operation == WINDOW_FILE_DATA;
     const uint64_t version = ((uint64_t)p->y << 32U) | p->color;
     const int id = window_from_pid(sender);
@@ -94,7 +116,7 @@ void clipboard_receive(uint64_t sender, const struct window_packet *p) {
 }
 
 int clipboard_waiting(void) {
-    return waiting != 0;
+    return waiting != 0 || (optional && source != 0);
 }
 
 void clipboard_service(void) {
@@ -118,8 +140,9 @@ int clipboard_key(uint32_t code, uint32_t modifiers, int repeat) {
         return 0;
     }
     const struct window *w = &windows[focus];
-    const int copy = ctrl && (code == SCENE_KEY_INSERT ||
-        (code == SCENE_KEY_C && (shift || !w->accepts_text)));
+    const int conditional = ctrl && !shift && code == SCENE_KEY_C && w->selectable;
+    const int copy = conditional || (ctrl && (code == SCENE_KEY_INSERT ||
+        (code == SCENE_KEY_C && (shift || !w->accepts_text))));
     const int insert = (ctrl && code == SCENE_KEY_V) ||
         (!ctrl && shift && code == SCENE_KEY_INSERT);
     const int clear = ctrl && shift && code == SCENE_KEY_DELETE;
@@ -131,18 +154,23 @@ int clipboard_key(uint32_t code, uint32_t modifiers, int repeat) {
     }
     cancel_composition();
     if (clear || copy) {
-        clip = (struct transfer){0};
-        file = 0;
-        revision = 0;
+        /* Keep a completed value until the client decides whether this
+         * Ctrl+C is a copy. Never expose an earlier partial transaction. */
+        if (!conditional || source) {
+            clip = (struct transfer){0};
+            file = 0;
+            revision = 0;
+            available = 0;
+        }
+        optional = conditional;
         source = 0;
-        available = 0;
         if (clear) {
             notify("Cleared");
         } else {
             if (!++serial) {
                 ++serial;
             }
-            if (enqueue(focus, WINDOW_COPY, serial, 0, 0)) {
+            if (enqueue(focus, WINDOW_COPY, serial, conditional, 0)) {
                 deadline = now_ns() + UINT64_C(2000000000);
                 source = w->pid;
             }
@@ -213,6 +241,24 @@ int clipboard_test(void) {
         return 0;
     }
     focus = 0;
+    a->selectable = 1;
+    copy_key();
+    struct window_packet skip = {.key = serial, .operation = WINDOW_COPY_SKIP};
+    clipboard_receive(b->pid, &skip);
+    if (!optional || source != a->pid || !clipboard_waiting()) {
+        return 0;
+    }
+    clipboard_receive(a->pid, &skip);
+    if (clipboard_waiting() || !available || strcmp(clip.text, text)) {
+        return 0;
+    }
+    a->selectable = 0;
+    copy_key();
+    skip.key = serial;
+    clipboard_receive(a->pid, &skip);
+    if (available || source) {
+        return 0;
+    }
     for (int i = 0; i < 9; ++i) {
         copy_key();
         p.key = serial;

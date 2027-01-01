@@ -60,6 +60,7 @@ void activate(int id) {
         return;
     }
     if (focus != id) {
+        selection_cancel();
         cancel_composition();
     }
     remove_from_stack(id);
@@ -70,6 +71,9 @@ void activate(int id) {
 }
 
 void minimize(int id) {
+    if (focus == id) {
+        selection_cancel();
+    }
     windows[id].minimized = 1;
     if (drag == id) {
         cancel_drag();
@@ -155,7 +159,9 @@ static int allocate_window(int id, struct window *w, uint32_t width,
     if (width < 192 || height < 64 || width > (uint32_t)(screen.width - 4) ||
         height > (uint32_t)(screen.height - TITLE - BAR - 6) ||
         (flags & ~(WINDOW_ACCEPT_TEXT | WINDOW_CLIPBOARD | WINDOW_DRAG_SOURCE |
-                   WINDOW_DROP_TARGET | WINDOW_PASTE_FILE | WINDOW_THEMED | WINDOW_RESIZABLE)) ||
+                   WINDOW_DROP_TARGET | WINDOW_PASTE_FILE | WINDOW_THEMED | WINDOW_RESIZABLE |
+                   WINDOW_SELECTABLE)) ||
+        ((flags & WINDOW_SELECTABLE) && (!(flags & WINDOW_CLIPBOARD) || (flags & WINDOW_DRAG_SOURCE))) ||
         ((flags & WINDOW_PASTE_FILE) && !(flags & WINDOW_CLIPBOARD))) {
         return SCENE_EINVAL;
     }
@@ -176,6 +182,7 @@ static int allocate_window(int id, struct window *w, uint32_t width,
     w->drop_target = (flags & WINDOW_DROP_TARGET) != 0;
     w->paste_file = (flags & WINDOW_PASTE_FILE) != 0;
     w->themed = (flags & WINDOW_THEMED) != 0;
+    w->selectable = (flags & WINDOW_SELECTABLE) != 0;
     w->theme = window_theme;
     w->pending_top = 0;
     w->pending_end = (int)height;
@@ -198,7 +205,7 @@ void register_window(int id, const struct window_packet *p) {
     if (p->operation == WINDOW_OPEN) {
         const struct application *app = &applications[w->app];
         if (!w->open && !w->closing) {
-            if ((p->key & WINDOW_RESIZABLE) ||
+            if ((p->key & (WINDOW_RESIZABLE | WINDOW_SELECTABLE)) ||
                     allocate_window(id, w, app->legacy_width, app->legacy_height, p->key)) {
                 request_close(id);
             } else if (w->overflow) {
@@ -267,6 +274,7 @@ void window_input_lost(int id) {
         append(w, WINDOW_INPUT_LOST);
     }
     if (focus == id) {
+        selection_cancel();
         cancel_composition();
     }
     redraw = 1;
@@ -323,6 +331,7 @@ void service(int id) {
             cancel_drag();
         }
         if (focus == id) {
+            selection_cancel();
             restore_focus();
         }
         redraw = 1;
@@ -383,6 +392,14 @@ int windows_test(void) {
     p.width = 192;
     p.key = ~WINDOW_ACCEPT_TEXT;
     if (!registration_reply(p, SCENE_EINVAL) || w->open || w->staging || w->client.pixels) {
+        return 0;
+    }
+    p.key = WINDOW_SELECTABLE;
+    if (!registration_reply(p, SCENE_EINVAL)) {
+        return 0;
+    }
+    p.key |= WINDOW_DRAG_SOURCE | WINDOW_CLIPBOARD;
+    if (!registration_reply(p, SCENE_EINVAL)) {
         return 0;
     }
     p.key = WINDOW_RESIZABLE;

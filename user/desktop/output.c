@@ -299,6 +299,7 @@ int output_change(uint32_t scale, uint32_t theme) {
         }
     }
     cancel_drag();
+    selection_cancel();
     drag_cancel();
     cache_background();
     redraw = 1;

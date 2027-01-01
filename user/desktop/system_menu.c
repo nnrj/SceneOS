@@ -4,7 +4,11 @@
 /* Standard window commands belong to the desktop. Keep the PID as well
  * as the slot so that an exit and relaunch cannot inherit a pending click. */
 enum { RESTORE, MOVE, SIZE, MINIMIZE, MAXIMIZE, CLOSE, ITEMS };
-enum { WIDTH = 220, ENTRY = 34, PAD = 6, HEIGHT = ITEMS * ENTRY + 2 * PAD };
+enum { WIDTH = 220, ENTRY = 34, PAD = 6 };
+enum { COPY, PASTE, SELECT_ALL, EDIT_ITEMS };
+static const char *const edits[EDIT_ITEMS] = {"Copy", "Paste", "Select all"};
+static const uint32_t edit_keys[EDIT_ITEMS] = {SCENE_KEY_C, SCENE_KEY_V, SCENE_KEY_A};
+static int text_menu, count, height;
 static const char *const names[ITEMS] = {
     "Restore", "Move", "Size", "Minimize", "Maximize", "Close"
 };
@@ -33,6 +37,9 @@ int system_active(void) {
 }
 
 static int enabled(int item) {
+    if (text_menu) {
+        return item >= 0 && item < EDIT_ITEMS;
+    }
     const struct window *w = &windows[slot];
     switch (item) {
         case RESTORE: return w->maximized;
@@ -43,7 +50,7 @@ static int enabled(int item) {
     }
 }
 
-void system_open(int id, int x, int y) {
+static void open_menu(int id, int x, int y, int text) {
     const struct window *w = &windows[id];
     if (w->closing || !w->ready || w->minimized) {
         return;
@@ -54,16 +61,38 @@ void system_open(int id, int x, int y) {
     activate(id);
     owner = w->pid;
     slot = id;
-    selected = w->maximized ? RESTORE : MOVE;
+    text_menu = text;
+    count = text_menu ? EDIT_ITEMS : ITEMS;
+    height = count * ENTRY + 2 * PAD;
+    selected = text_menu ? COPY : w->maximized ? RESTORE : MOVE;
     adjusting = 0;
     pressed = -1;
     left = clamp(x, 2, screen.width - WIDTH - 2);
-    top = clamp(y, 2, screen.height - BAR - HEIGHT - 2);
+    top = clamp(y, 2, screen.height - BAR - height - 2);
     redraw = 1;
+}
+
+void system_open(int id, int x, int y) {
+    open_menu(id, x, y, 0);
+}
+
+void text_menu_open(int id, int x, int y) {
+    open_menu(id, x, y, 1);
 }
 
 static void invoke(int item) {
     if (!enabled(item)) {
+        return;
+    }
+    if (text_menu) {
+        system_cancel();
+        if (item == SELECT_ALL) {
+            enqueue(slot, WINDOW_KEY, 1, SCENE_KEY_MODIFIER_CONTROL, 0);
+        } else {
+            const uint32_t mods = SCENE_KEY_MODIFIER_CONTROL |
+                (item == COPY ? SCENE_KEY_MODIFIER_SHIFT : 0);
+            clipboard_key(edit_keys[item], mods, 0);
+        }
         return;
     }
     if (item == SIZE || item == MOVE) {
@@ -132,6 +161,13 @@ int system_key(uint32_t code, uint32_t modifiers, int repeat) {
     const int alt = (modifiers & (SCENE_KEY_MODIFIER_ALT | SCENE_KEY_MODIFIER_ALTGR |
         SCENE_KEY_MODIFIER_CONTROL)) == SCENE_KEY_MODIFIER_ALT;
     if (!system_active()) {
+        if (focus >= 0 && windows[focus].selectable && !menu && code == SCENE_KEY_F10 &&
+                (modifiers & SCENE_KEY_MODIFIER_SHIFT)) {
+            if (!repeat) {
+                text_menu_open(focus, windows[focus].x + 12, windows[focus].y + TITLE);
+            }
+            return 1;
+        }
         if (focus < 0 || menu || code != SCENE_KEY_SPACE || !alt) {
             return 0;
         }
@@ -165,12 +201,12 @@ int system_key(uint32_t code, uint32_t modifiers, int repeat) {
         const int reverse = code == SCENE_KEY_UP ||
             (code == SCENE_KEY_TAB && (modifiers & SCENE_KEY_MODIFIER_SHIFT));
         do {
-            selected = (selected + (reverse ? ITEMS - 1 : 1)) % ITEMS;
+            selected = (selected + (reverse ? count - 1 : 1)) % count;
         } while (!enabled(selected));
         redraw = 1;
     } else if (!repeat) {
-        for (int i = 0; i < ITEMS; ++i) {
-            if (code == shortcuts[i]) {
+        for (int i = 0; i < count; ++i) {
+            if (code == (text_menu ? edit_keys[i] : shortcuts[i])) {
                 invoke(i);
                 break;
             }
@@ -190,7 +226,7 @@ void system_pointer(const struct scene_event *e) {
         return;
     }
     const int inside = mx >= left + PAD && mx < left + WIDTH - PAD &&
-        my >= top + PAD && my < top + HEIGHT - PAD;
+        my >= top + PAD && my < top + height - PAD;
     const int item = inside ? (my - top - PAD) / ENTRY : -1;
     if (selected != item) {
         selected = item;
@@ -224,10 +260,11 @@ void system_panel(void) {
                                 "Move  arrows   Enter OK  Esc cancel", 2, 0xffeffafa);
         return;
     }
-    round_box(screen, left - 3, top, WIDTH + 6, HEIGHT + 6, 10, 0x44051930);
-    round_box(screen, left, top, WIDTH, HEIGHT, 8, style(0xfff3f8f9, 0xff192e47));
+    round_box(screen, left - 3, top, WIDTH + 6, height + 6, 10, 0x44051930);
+    round_box(screen, left, top, WIDTH, height, 8, style(0xfff3f8f9, 0xff192e47));
+    static const char *const text_hints[EDIT_ITEMS] = {"Ctrl+Ins", "Ctrl+V", "Ctrl+A"};
     static const char *const hints[ITEMS] = {"R", "M", "S", "N", "X", "Alt+F4"};
-    for (int i = 0; i < ITEMS; ++i) {
+    for (int i = 0; i < count; ++i) {
         const int y = top + PAD + i * ENTRY;
         const int active = enabled(i);
         if (selected == i && active) {
@@ -235,7 +272,8 @@ void system_panel(void) {
                 pressed == i ? style(0xffacd4de, 0xff31627a) : style(0xffd1e8ef, 0xff294c67));
         }
         const uint32_t ink = active ? style(0xff102b40, 0xfff2f9fa) : style(0xff829399, 0xff718295);
-        label(screen, left + 16, y + 9, names[i], 2, ink);
-        label(screen, left + WIDTH - 16 - (int)strlen(hints[i]) * 12, y + 9, hints[i], 2, ink);
+        const char *hint = text_menu ? text_hints[i] : hints[i];
+        label(screen, left + 16, y + 9, text_menu ? edits[i] : names[i], 2, ink);
+        label(screen, left + WIDTH - 16 - (int)strlen(hint) * 12, y + 9, hint, 2, ink);
     }
 }

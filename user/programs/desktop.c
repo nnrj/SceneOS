@@ -112,7 +112,7 @@ static int caption_button(int x, const struct window *w) {
 static void hover_caption(void) {
     int id = -1, button = 0;
     hover_edge = 0;
-    if (drag < 0 && !menu && !system_active() && !switcher_active() && !review_active() &&
+    if (drag < 0 && !menu && !system_active() && !selection_active() && !switcher_active() && !review_active() &&
             !ime.length && !codepoint_active() && !drag_badge(pointer_x, pointer_y)) {
         for (int i = window_count - 1; i >= 0; --i) {
             const int slot = stacking[i];
@@ -386,7 +386,8 @@ static void receive(void) {
             register_window(id, &p);
         } else if (p.operation >= WINDOW_SETTINGS_GET && p.operation <= WINDOW_SETTINGS_SAVE) {
             preferences_request(id, &p);
-        } else if (p.operation == WINDOW_CLIPBOARD_DATA || p.operation == WINDOW_FILE_DATA) {
+        } else if (p.operation == WINDOW_CLIPBOARD_DATA || p.operation == WINDOW_FILE_DATA ||
+                p.operation == WINDOW_COPY_SKIP) {
             clipboard_receive(message.sender, &p);
         } else if (p.operation == WINDOW_DRAG_DATA) {
             drag_receive(message.sender, &p);
@@ -481,8 +482,16 @@ static void route_pointer(const struct scene_event *event) {
         if (!w->ready || w->minimized || !frame_hit(w, &x, &y)) {
             continue;
         }
+        if (event->changed & event->buttons & SCENE_BUTTON_RIGHT) {
+            selection_cancel();
+        }
         if (y < TITLE && (event->changed & event->buttons & SCENE_BUTTON_RIGHT)) {
             system_open(id, mx, my);
+            return;
+        }
+        if (y >= TITLE && w->selectable &&
+                (event->changed & event->buttons & SCENE_BUTTON_RIGHT)) {
+            text_menu_open(id, mx, my);
             return;
         }
         if (y >= TITLE && (event->wheel || event->horizontal ||
@@ -506,7 +515,9 @@ static void route_pointer(const struct scene_event *event) {
             begin_drag(id, edge);
         } else if (y >= TITLE) {
             cancel_drag();
-            if (enqueue(id, WINDOW_CLICK, 0, x, y - TITLE)) {
+            if (w->selectable) {
+                selection_begin(id, x, y - TITLE);
+            } else if (enqueue(id, WINDOW_CLICK, 0, x, y - TITLE)) {
                 drag_arm(id, x, y - TITLE);
             }
         } else if (x >= 8 && x < 38) {
@@ -561,7 +572,8 @@ static void keyboard(const struct scene_raw_event *raw) {
     const bool pressed = (raw->flags & SCENE_RAW_PRESSED) != 0;
     if (pressed) {
         const int cancelling = code == SCENE_KEY_ESCAPE &&
-            (captured_pid || drag >= 0 || drag_badge(pointer_x, pointer_y));
+            (captured_pid || drag >= 0 || selection_active() || drag_badge(pointer_x, pointer_y));
+        selection_cancel();
         cancel_drag();
         cancel_capture();
         drag_cancel();
@@ -694,6 +706,7 @@ static void input(const struct scene_raw_event *raw) {
     const struct scene_event *event = &raw->event;
     if (raw->flags & SCENE_RAW_GAP) {
         cancel_capture();
+        selection_cancel();
         system_cancel();
         switcher_cancel();
         if (review_active()) {
@@ -756,6 +769,11 @@ static void input(const struct scene_raw_event *raw) {
                 }
             }
         }
+        cursor_damage(1);
+        return;
+    }
+    if (selection_pointer(event)) {
+        hover_caption();
         cursor_damage(1);
         return;
     }
