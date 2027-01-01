@@ -20,6 +20,10 @@ static void notify(const char *text) {
     redraw = 1;
 }
 
+int clipboard_has_path(void) {
+    return available && file && !source;
+}
+
 const char *clipboard_hint(void) {
     return hint;
 }

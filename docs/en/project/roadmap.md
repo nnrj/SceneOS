@@ -207,7 +207,11 @@ and may benefit from acceleration.
     the list. Paste into a folder still requires review. Check `--clipboard`
     and `--drag-drop` too. Address and name fields share grapheme selection, mouse positioning
     and clipboard handling. Ctrl+L and Alt+D focus the path. F2 preserves file
-    extensions. Lists and context menus need more work.
+    extensions.
+  - File rows, list background and edit fields now have right-click and
+    keyboard menus. Verify disabled read-only commands, explicit deletion and
+    transfer review with `--file-manager`. Desktop icons, background menus
+    and list interaction need more work.
 - P2 appearance and applications. Unify icons, hierarchy, light and dark colours,
   spacing and motion. Reopen files saved in the text editor, observe live
   processes and resource changes in the system monitor, and open, zoom and

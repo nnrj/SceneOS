@@ -8,7 +8,26 @@ enum { WIDTH = 220, ENTRY = 34, PAD = 6 };
 enum { COPY, PASTE, SELECT_ALL, EDIT_ITEMS };
 static const char *const edits[EDIT_ITEMS] = {"Copy", "Paste", "Select all"};
 static const uint32_t edit_keys[EDIT_ITEMS] = {SCENE_KEY_C, SCENE_KEY_V, SCENE_KEY_A};
-static int text_menu, count, height;
+enum menu_kind { CAPTION, TEXT, ROW, FOLDER };
+struct file_command {
+    const char *name, *hint;
+    uint32_t shortcut, action;
+};
+static const struct file_command row_commands[] = {
+    {"Open", "Enter", SCENE_KEY_O, WINDOW_CONTEXT_OPEN},
+    {"Copy", "Ctrl+C", SCENE_KEY_C, WINDOW_COPY},
+    {"Rename", "F2", SCENE_KEY_R, WINDOW_CONTEXT_RENAME},
+    {"Delete", "Del", SCENE_KEY_D, WINDOW_CONTEXT_REMOVE},
+    {"Properties", "Alt+Enter", SCENE_KEY_P, WINDOW_CONTEXT_DETAILS}
+};
+static const struct file_command folder_commands[] = {
+    {"New folder", "Ctrl+Shift+N", SCENE_KEY_N, WINDOW_CONTEXT_NEW},
+    {"Paste", "Ctrl+V", SCENE_KEY_V, WINDOW_PASTE},
+    {"Refresh", "F5", SCENE_KEY_R, WINDOW_CONTEXT_REFRESH}
+};
+static enum menu_kind kind;
+static const struct file_command *commands;
+static int count, height, width, item_y;
 static const char *const names[ITEMS] = {
     "Restore", "Move", "Size", "Minimize", "Maximize", "Close"
 };
@@ -17,7 +36,7 @@ static const uint32_t shortcuts[ITEMS] = {
 };
 static uint64_t owner;
 static int slot, left, top, selected, pressed, adjusting;
-static int horizontal, vertical;
+static int horizontal, vertical, menu_x, menu_y;
 static struct bounds target;
 
 void system_cancel(void) {
@@ -29,7 +48,7 @@ void system_cancel(void) {
 
 int system_active(void) {
     if (owner && (focus != slot || windows[slot].pid != owner ||
-            windows[slot].closing || windows[slot].minimized || menu ||
+            windows[slot].closing || windows[slot].minimized || windows[slot].overflow || menu ||
             switcher_active() || review_active())) {
         system_cancel();
     }
@@ -37,10 +56,23 @@ int system_active(void) {
 }
 
 static int enabled(int item) {
-    if (text_menu) {
-        return item >= 0 && item < EDIT_ITEMS;
+    if (item < 0 || item >= count) {
+        return 0;
+    }
+    if (kind == TEXT) {
+        return 1;
     }
     const struct window *w = &windows[slot];
+    if (commands) {
+        const int writable = (w->context.flags & WINDOW_CONTEXT_WRITABLE) != 0;
+        switch (commands[item].action) {
+            case WINDOW_PASTE: return writable && clipboard_has_path();
+            case WINDOW_CONTEXT_NEW:
+            case WINDOW_CONTEXT_RENAME:
+            case WINDOW_CONTEXT_REMOVE: return writable;
+            default: return 1;
+        }
+    }
     switch (item) {
         case RESTORE: return w->maximized || w->snapped;
         case MOVE: return !w->maximized;
@@ -50,41 +82,91 @@ static int enabled(int item) {
     }
 }
 
-static void open_menu(int id, int x, int y, int text) {
+static void open_menu(int id, int x, int y, enum menu_kind type) {
     const struct window *w = &windows[id];
     if (w->closing || !w->ready || w->minimized) {
         return;
     }
     cancel_composition();
+    control_cancel();
     drag_cancel();
     cancel_drag();
     activate(id);
     owner = w->pid;
     slot = id;
-    text_menu = text;
-    count = text_menu ? EDIT_ITEMS : ITEMS;
+    kind = type;
+    commands = kind == ROW ? row_commands : kind == FOLDER ? folder_commands : 0;
+    width = commands ? 312 : kind == TEXT ? 244 : WIDTH;
+    count = kind == ROW ? (int)(sizeof(row_commands) / sizeof(*row_commands)) :
+        kind == FOLDER ? (int)(sizeof(folder_commands) / sizeof(*folder_commands)) :
+        kind == TEXT ? EDIT_ITEMS : ITEMS;
     height = count * ENTRY + 2 * PAD;
-    selected = text_menu ? COPY : w->maximized ? RESTORE : MOVE;
+    selected = kind == CAPTION ? (w->maximized ? RESTORE : MOVE) : 0;
+    while (selected < count && !enabled(selected)) {
+        ++selected;
+    }
     adjusting = 0;
     pressed = -1;
-    left = clamp(x, 2, screen.width - WIDTH - 2);
+    menu_x = mx;
+    menu_y = my;
+    left = clamp(x, 2, screen.width - width - 2);
     top = clamp(y, 2, screen.height - BAR - height - 2);
     redraw = 1;
 }
 
 void system_open(int id, int x, int y) {
-    open_menu(id, x, y, 0);
+    open_menu(id, x, y, CAPTION);
 }
 
 void text_menu_open(int id, int x, int y) {
-    open_menu(id, x, y, 1);
+    open_menu(id, x, y, TEXT);
+}
+
+/* The target and any command share a client queue. In particular, Copy
+ * cannot race ahead of a right press on an initially unselected row. */
+void item_menu_open(int id, int x, int y) {
+    const struct window *w = &windows[id];
+    const struct window_context *c = &w->context;
+    const int keyboard = x < 0;
+    const int list = (c->flags & WINDOW_CONTEXT_LIST) != 0;
+    const int field = keyboard ? (c->flags & WINDOW_CONTEXT_EDITING) != 0 :
+        (unsigned)x - c->field_x < c->field_width && (unsigned)y - c->field_y < c->field_height;
+    if (keyboard) {
+        x = field ? (int)c->field_x : w->items.x + 8;
+        y = field ? (int)(c->field_y + c->field_height) :
+            w->items.height ? (int)c->selected_y : w->items.y;
+    }
+    const int inside = list && x >= w->items.x && x - w->items.x < w->items.width &&
+        y >= w->items.y && (unsigned)(y - w->items.y) < c->list_height;
+    if ((!inside && !field) || !w->clipboard || !w->paste_file || w->overflow) {
+        return;
+    }
+    const int row = inside && y - w->items.y < w->items.height;
+    const uint32_t target_kind = field ? WINDOW_CONTEXT_FIELD :
+        row ? WINDOW_CONTEXT_ROW : WINDOW_CONTEXT_FOLDER;
+    if (!enqueue(id, WINDOW_CONTEXT, target_kind, x, y)) {
+        return;
+    }
+    item_y = y;
+    open_menu(id, keyboard ? w->x + x : mx, keyboard ? w->y + TITLE + y : my,
+        field ? TEXT : row ? ROW : FOLDER);
 }
 
 static void invoke(int item) {
     if (!enabled(item)) {
         return;
     }
-    if (text_menu) {
+    if (commands) {
+        const uint32_t action = commands[item].action;
+        system_cancel();
+        if (action == WINDOW_COPY || action == WINDOW_PASTE) {
+            clipboard_key(commands[item].shortcut, SCENE_KEY_MODIFIER_CONTROL, 0);
+        } else {
+            enqueue(slot, WINDOW_CONTEXT, action, 0, item_y);
+        }
+        return;
+    }
+    if (kind == TEXT) {
         system_cancel();
         if (item == SELECT_ALL) {
             enqueue(slot, WINDOW_KEY, 1, SCENE_KEY_MODIFIER_CONTROL, 0);
@@ -166,11 +248,15 @@ int system_key(uint32_t code, uint32_t modifiers, int repeat) {
     const int alt = (modifiers & (SCENE_KEY_MODIFIER_ALT | SCENE_KEY_MODIFIER_ALTGR |
         SCENE_KEY_MODIFIER_CONTROL)) == SCENE_KEY_MODIFIER_ALT;
     if (!system_active()) {
-        if (focus >= 0 && windows[focus].selectable && !menu &&
+        if (focus >= 0 && (windows[focus].selectable || windows[focus].item_view) && !menu &&
                 (code == SCENE_KEY_MENU || (code == SCENE_KEY_F10 &&
                 (modifiers & SCENE_KEY_MODIFIER_SHIFT)))) {
             if (!repeat) {
-                text_menu_open(focus, windows[focus].x + 12, windows[focus].y + TITLE);
+                if (windows[focus].item_view) {
+                    item_menu_open(focus, -1, -1);
+                } else {
+                    text_menu_open(focus, windows[focus].x + 12, windows[focus].y + TITLE);
+                }
             }
             return 1;
         }
@@ -191,7 +277,19 @@ int system_key(uint32_t code, uint32_t modifiers, int repeat) {
             (code == SCENE_KEY_ESCAPE && (modifiers & SCENE_KEY_MODIFIER_CONTROL))) {
         system_cancel();
         return 0;
-    } else if (code == SCENE_KEY_ENTER || code == SCENE_KEY_KP_ENTER) {
+    } else if (commands && !repeat && ((kind == ROW && (code == SCENE_KEY_F2 ||
+            code == SCENE_KEY_DELETE || (alt && (code == SCENE_KEY_ENTER || code == SCENE_KEY_KP_ENTER)))) ||
+            (kind == FOLDER && code == SCENE_KEY_F5))) {
+        const uint32_t action = code == SCENE_KEY_F2 ? WINDOW_CONTEXT_RENAME :
+            code == SCENE_KEY_DELETE ? WINDOW_CONTEXT_REMOVE :
+            code == SCENE_KEY_F5 ? WINDOW_CONTEXT_REFRESH : WINDOW_CONTEXT_DETAILS;
+        for (int i = 0; i < count; ++i) {
+            if (commands[i].action == action) {
+                invoke(i);
+                break;
+            }
+        }
+    } else if (code == SCENE_KEY_ENTER || code == SCENE_KEY_KP_ENTER || code == SCENE_KEY_SPACE) {
         if (!repeat) {
             if (adjusting) {
                 finish();
@@ -206,13 +304,18 @@ int system_key(uint32_t code, uint32_t modifiers, int repeat) {
     } else if (code == SCENE_KEY_UP || code == SCENE_KEY_DOWN || code == SCENE_KEY_TAB) {
         const int reverse = code == SCENE_KEY_UP ||
             (code == SCENE_KEY_TAB && (modifiers & SCENE_KEY_MODIFIER_SHIFT));
+        if (selected < 0) {
+            selected = reverse ? 0 : count - 1;
+        }
         do {
             selected = (selected + (reverse ? count - 1 : 1)) % count;
         } while (!enabled(selected));
         redraw = 1;
     } else if (!repeat) {
         for (int i = 0; i < count; ++i) {
-            if (code == (text_menu ? edit_keys[i] : shortcuts[i])) {
+            const uint32_t shortcut = commands ? commands[i].shortcut :
+                kind == TEXT ? edit_keys[i] : shortcuts[i];
+            if (code == shortcut) {
                 invoke(i);
                 break;
             }
@@ -231,7 +334,14 @@ void system_pointer(const struct scene_event *e) {
         }
         return;
     }
-    const int inside = mx >= left + PAD && mx < left + WIDTH - PAD &&
+    /* Tablet reports contain absolute coordinates even on release. Keep
+     * keyboard focus until a real pointer move or a left-button action. */
+    if (mx == menu_x && my == menu_y && !(e->changed & SCENE_BUTTON_LEFT) && !down) {
+        return;
+    }
+    menu_x = mx;
+    menu_y = my;
+    const int inside = mx >= left + PAD && mx < left + width - PAD &&
         my >= top + PAD && my < top + height - PAD;
     const int item = inside ? (my - top - PAD) / ENTRY : -1;
     if (selected != item) {
@@ -266,20 +376,21 @@ void system_panel(void) {
                                 "Move  arrows   Enter OK  Esc cancel", 2, 0xffeffafa);
         return;
     }
-    round_box(screen, left - 3, top, WIDTH + 6, height + 6, 10, 0x44051930);
-    round_box(screen, left, top, WIDTH, height, 8, style(0xfff3f8f9, 0xff192e47));
+    round_box(screen, left - 3, top, width + 6, height + 6, 10, 0x44051930);
+    round_box(screen, left, top, width, height, 8, style(0xfff3f8f9, 0xff192e47));
     static const char *const text_hints[EDIT_ITEMS] = {"Ctrl+Ins", "Ctrl+V", "Ctrl+A"};
     static const char *const hints[ITEMS] = {"R", "M", "S", "N", "X", "Alt+F4"};
     for (int i = 0; i < count; ++i) {
         const int y = top + PAD + i * ENTRY;
         const int active = enabled(i);
         if (selected == i && active) {
-            round_box(screen, left + PAD, y, WIDTH - 2 * PAD, ENTRY, 4,
+            round_box(screen, left + PAD, y, width - 2 * PAD, ENTRY, 4,
                 pressed == i ? style(0xffacd4de, 0xff31627a) : style(0xffd1e8ef, 0xff294c67));
         }
         const uint32_t ink = active ? style(0xff102b40, 0xfff2f9fa) : style(0xff829399, 0xff718295);
-        const char *hint = text_menu ? text_hints[i] : hints[i];
-        label(screen, left + 16, y + 9, text_menu ? edits[i] : names[i], 2, ink);
-        label(screen, left + WIDTH - 16 - (int)strlen(hint) * 12, y + 9, hint, 2, ink);
+        const char *hint = commands ? commands[i].hint : kind == TEXT ? text_hints[i] : hints[i];
+        const char *name = commands ? commands[i].name : kind == TEXT ? edits[i] : names[i];
+        label(screen, left + 16, y + 9, name, 2, ink);
+        label(screen, left + width - 16 - (int)strlen(hint) * 12, y + 9, hint, 2, ink);
     }
 }

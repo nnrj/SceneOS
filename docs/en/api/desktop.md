@@ -292,6 +292,15 @@ WINDOW_CLIPBOARD (bit 1). See [shortcuts](../development/user-programs.md).
   row in the client too. Outside the list use regular button capture.
   Ctrl+L or Alt+D sends WINDOW_LOCATION (12) in WINDOW_KEY. Ctrl+Shift+N
   sends WINDOW_NEW_FOLDER (14). Alt arrows and Enter retain modifier bits in x.
+- The last argument to `window_commit_items` is a `struct window_context` in
+  the existing 96-byte union. Bits 0, 1 and 2 in flags indicate list, editing
+  and writable directory. list_height includes blank space. selected_y lies
+  inside the selected row. field_x/y/width/height describe the edit region.
+  The desktop validates bounds and binds a fixed popup to the focused PID.
+  WINDOW_CONTEXT (35) first targets a row (1), background (2) or field (3).
+  Follow-up commands are open (4), rename (5), confirm deletion (6),
+  properties (7), new folder (8) and refresh (9). Check the original row y
+  again. Copy and paste always use desktop-initiated clipboard transactions.
 - After layout, `run_map_item` maps visual half-cells to logical gaps using
   the resolved direction. Pass the same logical pixel advance to `run_hit_gap`.
   Files uses UTF-8 byte offsets and Terminal uses scalar or grapheme indices.

@@ -2173,10 +2173,22 @@ python tools/scenectl.py smoke --mouse --timeout 10
   `--display-mode --resolution 1366x768 --usb`，Release USB 的 `--phrases`、
   `--codepoints`、`--bidi` 和 AHCI 文件管理路径。未扩展自举。
 
+## M5.5 文件右键与键盘菜单
+
+- 共用桌面弹出菜单。Files 按帧提交可见列表、选中行和编辑框范围。右击先选中目标行，
+  按菜单键或 Shift+F10 也可访问。行、列表空白和文本框各有可用命令。只读目录禁用修改，
+  无文件剪贴板时禁用目录粘贴。删除和粘贴仍经确认，用户态协议消息仍是 124 字节。
+- 解决两个真实输入问题。文字菜单加宽避免 Select all 和快捷键重叠。比较指针实际坐标，
+  USB 数位板原地松开右键保留首项焦点。已核对 `desktop-file-menu.png`。
+- 通过 Dev 双核 LAPIC 与 USB 相对鼠标 virtio 盘、Release USB 数位板 AHCI 与 PS/2 virtio 盘
+  `--file-manager`。另通过 `--programs`、`--resize`（含 1920×1080 USB）、
+  `--windows --virgl --usb`、USB 拖放、USB 和 PIC/TSC 剪贴板、`--desktop --usb`。
+  包含真实鼠标、Shift+F10、F2、Alt+Enter 和点击外部取消。实体菜单键仍取决于宿主转发。
+
 ## 建议下一步
 
 按 M5.5 顺序从 P0 接续。以 `smoke --desktop` 的普通键鼠桌面和拼音截图为基线。
-接续文件列表、空白处和编辑框的右键命令，保留版本校验与显式确认。早期记录
+接续桌面图标、桌面空白处右键、开始菜单与任务栏，在窗口和已有快捷键回归下验证。早期记录
 中的“继续机内构建”属于已暂停的旧计划。
 
 每个阶段都应同步：实现、自动化 QEMU 验收、CI、中英文项目/开发/API 文档。

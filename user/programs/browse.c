@@ -622,6 +622,34 @@ static void handle(struct browser *b, const struct window_packet *event) {
         act(b, CANCEL);
         return;
     }
+    if (event->operation == WINDOW_CONTEXT) {
+        b->buttons = (struct buttons){0};
+        if (event->key == WINDOW_CONTEXT_FIELD) {
+            if (b->mode == BROWSE && !b->address) {
+                act(b, ADDRESS);
+            }
+        } else if (b->mode == BROWSE) {
+            b->address = 0;
+            report(b, 0, 0);
+            const unsigned index = (event->y - LIST_Y) / ROW_H;
+            if (event->key == WINDOW_CONTEXT_ROW && index < b->count) {
+                b->selected = index;
+            } else if (event->key == WINDOW_CONTEXT_NEW) {
+                act(b, NEW_FOLDER);
+            } else if (event->key == WINDOW_CONTEXT_REFRESH) {
+                act(b, RELOAD);
+            } else if (index < b->count && index == b->selected) {
+                switch (event->key) {
+                    case WINDOW_CONTEXT_OPEN: act(b, OPEN); break;
+                    case WINDOW_CONTEXT_RENAME: act(b, RENAME); break;
+                    case WINDOW_CONTEXT_REMOVE: act(b, REMOVE); break;
+                    case WINDOW_CONTEXT_DETAILS: act(b, DETAILS); break;
+                    default: break;
+                }
+            }
+        }
+        return;
+    }
     if (event->operation == WINDOW_POINTER) {
         if (b->address) {
             return;

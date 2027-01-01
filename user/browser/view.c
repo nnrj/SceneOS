@@ -276,8 +276,18 @@ void paint_browser(struct browser *b) {
     } else if (b->notice && b->mode != REVIEW) {
         show_text(40, 266, b->notice, 44, b->error ? WARN : TEAL);
     }
-    if (b->mode == BROWSE && b->count) {
-        window_commit_items(118, LIST_Y, 488, b->count * ROW_H);
+    if (b->mode == BROWSE || editing(b)) {
+        const int list = b->mode == BROWSE;
+        const struct button_rect r = editor_rect(list);
+        const struct window_context context = {
+            .flags = (list ? WINDOW_CONTEXT_LIST : 0U) |
+                (editing(b) ? WINDOW_CONTEXT_EDITING : 0U) |
+                (list && b->writable ? WINDOW_CONTEXT_WRITABLE : 0U),
+            .list_height = list ? 320U - LIST_Y : 0U,
+            .selected_y = LIST_Y + b->selected * ROW_H + ROW_H / 2U,
+            .field_x = r.x, .field_y = r.y, .field_width = r.width, .field_height = r.height
+        };
+        window_commit_items(118, LIST_Y, 488, list ? b->count * ROW_H : 0U, context);
     } else {
         window_control(WINDOW_COMMIT);
     }

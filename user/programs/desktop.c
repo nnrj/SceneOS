@@ -399,8 +399,16 @@ static void receive(void) {
             if (w->item_view) {
                 const uint32_t width = (uint32_t)w->client.width, height = (uint32_t)w->client.height;
                 w->items = (struct bounds){0};
+                w->context = (struct window_context){0};
                 if (p.x < width && p.y < height && p.width <= width - p.x && p.height <= height - p.y) {
                     w->items = (struct bounds){(int)p.x, (int)p.y, (int)p.width, (int)p.height};
+                    const struct window_context *c = &p.context;
+                    if (c->field_x < width && c->field_width <= width - c->field_x &&
+                            c->field_y < height && c->field_height <= height - c->field_y &&
+                            c->list_height >= p.height && c->list_height <= height - p.y &&
+                            (!p.height || (c->selected_y >= p.y && c->selected_y - p.y < p.height))) {
+                        w->context = *c;
+                    }
                 }
             }
             commit(w, id);
@@ -500,6 +508,11 @@ static void route_pointer(const struct scene_event *event) {
         }
         if (y < TITLE && (event->changed & event->buttons & SCENE_BUTTON_RIGHT)) {
             system_open(id, mx, my);
+            return;
+        }
+        if (y >= TITLE && w->item_view &&
+                (event->changed & event->buttons & SCENE_BUTTON_RIGHT)) {
+            item_menu_open(id, x, y - TITLE);
             return;
         }
         if (y >= TITLE && w->selectable &&

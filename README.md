@@ -15,7 +15,9 @@ Files, Calculator, Settings or another instance. In **Files**, double-click or p
 Enter to open. Use Alt+Left and Alt+Right for history, Alt+Up for the parent,
 Ctrl+Shift+N for a new folder and Alt+Enter for details. Press Ctrl+L or Alt+D
 to type a path. F2 selects the name without its extension. Ctrl+C copies a path from the list.
-Paste with Ctrl+V in Terminal or review a transfer in another folder. Drag a file onto a folder to copy or move it. See [file controls](docs/en/development/user-programs.md#file-manager).
+Paste with Ctrl+V in Terminal or review a transfer in another folder.
+Right-click a row, empty list space or a field for the relevant menu. Press
+Shift+F10 for keyboard access. Drag a file onto a folder to copy or move it. See [file controls](docs/en/development/user-programs.md#file-manager).
 Tab and Shift+Tab move between controls. Try Space to activate a focused
 button. In Files, Counter, Calculator or Settings release on the same button to
 activate it, or drag off it to cancel. Alt+F4 closes the focused window. See [Quick start](#quick-start).

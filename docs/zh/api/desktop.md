@@ -218,6 +218,13 @@ KEY 的 x 携带修饰键位图，Ctrl+A 的 key 为 1。通过 WINDOW_CLIPBOARD
   客户端还要核实同一行。双击不再发起拖放，矩形外走按钮捕获。
   Ctrl+L 或 Alt+D 发送 WINDOW_KEY 的 WINDOW_LOCATION（12），Ctrl+Shift+N 发送
   WINDOW_NEW_FOLDER（14）。Alt 方向键和回车保留 x 中的修饰键。
+- `window_commit_items` 的最后一个参数 `struct window_context` 放在原有 96 字节联合体内。
+  flags 的第 0、1、2 位分别表示有列表、正在编辑、目录可写。list_height 包括空白处，
+  selected_y 指定已选行内的逻辑坐标，field_x/y/width/height 指定编辑区域。
+  桌面校验客户区边界，按焦点 PID 展开固定菜单。WINDOW_CONTEXT（35）先发目标
+  行 1、空白处 2 或编辑框 3，再发打开 4、改名 5、删除确认 6、详情 7、新建目录 8 或刷新 9。
+  行操作带原位置 y，客户端再次核对。复制与粘贴始终由桌面按原剪贴板协议发起。
+  不提供窗口主动读取剪贴板或自定义桌面命令的入口。
 - WINDOW_ZOOMABLE（256）在 REGISTER 时声明。WINDOW_ZOOM（33）的 key 为
   0 复位、1 放大、2 缩小。Ctrl 加等号、减号、0（含小键盘对应键）发给焦点窗口，
   Ctrl 加滚轮发给指针下的客户区。Alt 和 AltGr 组合不触发。未登记的窗口保留原事件。

@@ -395,6 +395,13 @@ as text or hex without executing the file. Info pages through the full name.
 | Copy and move | c copies a regular file. m moves a file or directory. Enter a complete destination such as `/data/备份.txt` or `../notes`. Existing targets are protected |
 | Delete | Del opens confirmation. Y or Delete on screen permanently removes a file or empty directory. Esc cancels |
 
+Right-click a row to select it and open, copy, rename, delete or inspect it.
+Right-click empty list space to create a folder, paste a file or refresh.
+Read-only folders disable changes. Right-click an edit field to copy, paste or
+select all. The Menu key or Shift+F10 opens the menu at the current selection.
+Use Up, Down and Enter. Esc or an outside click dismisses it. Delete still
+asks for confirmation and folder paste shows both paths for review.
+
 Each window keeps up to 16 directory locations. A visit reads the directory
 again and restores the page and selection only for the same filesystem
 revision. A missing destination leaves the current directory in place.

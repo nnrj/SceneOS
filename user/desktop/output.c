@@ -303,6 +303,7 @@ int output_change(uint32_t scale, uint32_t theme) {
         }
     }
     cancel_drag();
+    system_cancel();
     control_cancel();
     selection_cancel();
     drag_cancel();

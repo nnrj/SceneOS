@@ -138,6 +138,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         (directory / "desktop-files.png").unlink(missing_ok=True)
         (directory / "desktop-navigation.png").unlink(missing_ok=True)
         (directory / "desktop-address.png").unlink(missing_ok=True)
+        (directory / "desktop-file-menu.png").unlink(missing_ok=True)
     elif windows:
         (directory / "desktop-windows.png").unlink(missing_ok=True)
         (directory / "desktop-alt-tab.png").unlink(missing_ok=True)
@@ -1430,6 +1431,15 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         def address(f, path):
             return text_at(f, 344, 204, path, 2, ink, 0xFFFFFF)
 
+        def right_click(x, y):
+            move(x, y)
+            monitor.button("right", True)
+            monitor.button("right", False)
+
+        def menu_item(f, x, y, i, text, *, selected=False, disabled=False):
+            return text_at(f, x + 16, y + 15 + i * 34, text, 2, 0x829399 if disabled else 0x102B40,
+                           0xD1E8EF if selected else 0xF3F8F9)
+
         def double_click(i):
             move(457, 294 + i * 37)
             click()
@@ -1486,13 +1496,58 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         keys("delete")
         expect("delete replaces just the selection", lambda f:
                text_at(f, 260, 385, "ta", 2, ink, 0xFFFFFF))
+        right_click(487, 390)
+        expect("name field context menu", lambda f: menu_item(f, 487, 390, 2, "Select all"))
+        keys("a")
+        expect("context selected name", lambda f: text_at(f, 260, 385, "ta", 2, 0xFFFFFF, 0x275573))
+        keys("esc")
+        expect("list ready for folder menu", lambda f: row(f, 0, "1"))
+        right_click(457, 402)
+        expect("empty space menu disables non-file paste", lambda f:
+               menu_item(f, 457, 402, 0, "New folder", selected=True)
+               and menu_item(f, 457, 402, 1, "Paste", disabled=True))
+        keys("n")
+        expect("context New folder", lambda f: text_at(f, 226, 204, "New folder", 2, 0xFFFFFF, 0x16364A))
         keys("esc f x dot t x t ret end f2")
         expect("F2 keeps extension outside selection", lambda f:
                text_at(f, 260, 385, "X", 2, 0xFFFFFF, 0x275573) and
                text_at(f, 272, 385, ".TXT", 2, ink, 0xFFFFFF))
         keys("d o c ret")
         expect("renamed file retained extension", lambda f: row(f, 1, "DOC.TXT"))
-        keys("delete y home")
+        keys("home")
+        expect("selected first row", lambda f: row(f, 0, "1"))
+        right_click(493, 332)
+        expect("right-click targets the second row", lambda f:
+               row(f, 1, "DOC.TXT") and menu_item(f, 493, 332, 0, "Open", selected=True)
+               and menu_item(f, 493, 332, 3, "Delete"))
+        move(609, 422)
+        expect("Rename hover", lambda f: menu_item(f, 493, 332, 2, "Rename", selected=True))
+        try:
+            send("screendump desktop-file-menu.png -f png")
+        except ValueError as error:
+            print(f"Optional preview unavailable: {error}")
+        send("mouse_button 1")
+        move(617, 456)
+        send("mouse_button 0")
+        expect("release on Delete cannot invoke Rename or Delete", lambda f:
+               row(f, 1, "DOC.TXT") and menu_item(f, 493, 332, 3, "Delete", selected=True))
+        keys("esc shift-f10")
+        expect("keyboard context next to selection", lambda f: menu_item(f, 328, 335, 4, "Properties"))
+        keys("f2")
+        expect("context F2 started a stem rename", lambda f:
+               text_at(f, 260, 385, "DOC", 2, 0xFFFFFF, 0x275573))
+        keys("esc")
+        expect("menu command cancelled", lambda f: row(f, 1, "DOC.TXT"))
+        keys("shift-f10 alt-ret")
+        expect("context shows selected file properties", lambda f:
+               text_at(f, 224, 273, "DOC.TXT", 2, ink, paper))
+        keys("esc")
+        right_click(493, 332)
+        move(614, 454)
+        click()
+        expect("context Delete requires confirmation", lambda f:
+               text_at(f, 224, 249, "DOC.TXT", 2, ink, paper))
+        keys("y home")
         expect("temporary text file removed", lambda f: row(f, 0, "1") and pixel(f, 334, 330) == paper)
         move(778, 251)
         expect("hover Delete", lambda f: pixel(f, 746, 240) == 0x318782)
@@ -1556,8 +1611,16 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         expect("new folder dialog", lambda f: pixel(f, 260, 403) == 0x007D76)
         keys("h e l l o ret")
         expect("folder created", lambda f: row(f, 1, "HELLO", 0xFFFFFF))
+        right_click(493, 295)
+        keys("c")
         double_click(1)
         expect("folder double-click", lambda f: address(f, "/data/HELLO"))
+        right_click(504, 389)
+        expect("copied file enables folder Paste", lambda f: menu_item(f, 504, 389, 1, "Paste"))
+        keys("v")
+        expect("context Paste still requires review", lambda f:
+               text_at(f, 296, 296, "/data/HELLO/1", 2, ink, paper))
+        keys("esc")
         keys("alt-right")
         expect("new navigation discarded old forward history", lambda f:
                address(f, "/data/HELLO") and pixel(f, 268, 210) == 0x93AEBC)
@@ -1623,7 +1686,22 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         at(57, 177)
         expect("read-only applications", lambda f: row(f, 0, "abi") and row(f, 1, "ai", 0xFFFFFF)
                and row(f, 2, "aid", 0xFFFFFF) and row(f, 3, "bro", 0xFFFFFF))
-        keys("n")
+        right_click(462, 298)
+        expect("read-only Rename and Delete disabled", lambda f:
+               menu_item(f, 462, 298, 2, "Rename", disabled=True)
+               and menu_item(f, 462, 298, 3, "Delete", disabled=True))
+        keys("d")
+        expect("disabled command kept menu open", lambda f:
+               menu_item(f, 462, 298, 2, "Rename", disabled=True))
+        keys("esc")
+        right_click(493, 434)
+        expect("read-only menu on another row", lambda f:
+               menu_item(f, 493, 434, 2, "Rename", disabled=True))
+        move(694, 393)
+        click()
+        expect("outside click dismisses instead of selecting row", lambda f:
+               pixel(f, 322, 435) == teal and pixel(f, 534, 475) == 0xFFFFFF)
+        keys("home n")
         expect("read-only creation refused", lambda f: status(f, "read", warn))
         keys("right")
         expect("directory next page", lambda f: small(f, 265, 533, "2", 0xFFFFFF, 0x16364A))

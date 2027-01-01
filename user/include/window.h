@@ -15,8 +15,28 @@ enum window_operation {
     WINDOW_FILE_DATA, WINDOW_THEME, WINDOW_SETTINGS_GET, WINDOW_SETTINGS_SET,
     WINDOW_SETTINGS_SAVE, WINDOW_SETTINGS_STATE, WINDOW_GLYPH,
     WINDOW_RESIZE, WINDOW_RESIZE_ACK, WINDOW_SELECT, WINDOW_COPY_SKIP,
-    WINDOW_TEXT_SIZE, WINDOW_GLYPH_SIZE, WINDOW_ZOOM, WINDOW_CONTROL
+    WINDOW_TEXT_SIZE, WINDOW_GLYPH_SIZE, WINDOW_ZOOM, WINDOW_CONTROL, WINDOW_CONTEXT
 };
+
+/* Fixed desktop commands only. A COMMIT can describe an edit field and
+ * the rest of a list below its live rows. No application-supplied menu text. */
+struct window_context {
+    uint32_t flags, list_height, selected_y;
+    uint32_t field_x, field_y, field_width, field_height;
+};
+
+#define WINDOW_CONTEXT_LIST 1U
+#define WINDOW_CONTEXT_EDITING 2U
+#define WINDOW_CONTEXT_WRITABLE 4U
+#define WINDOW_CONTEXT_ROW 1U
+#define WINDOW_CONTEXT_FOLDER 2U
+#define WINDOW_CONTEXT_FIELD 3U
+#define WINDOW_CONTEXT_OPEN 4U
+#define WINDOW_CONTEXT_RENAME 5U
+#define WINDOW_CONTEXT_REMOVE 6U
+#define WINDOW_CONTEXT_DETAILS 7U
+#define WINDOW_CONTEXT_NEW 8U
+#define WINDOW_CONTEXT_REFRESH 9U
 
 struct window_packet {
     uint32_t operation;
@@ -25,6 +45,7 @@ struct window_packet {
     uint32_t key;
     union {
         char text[96];
+        struct window_context context;
         struct {
             int32_t wheel, horizontal;
             uint32_t buttons, changed;
@@ -124,9 +145,10 @@ static inline void window_control(uint32_t operation) {
 
 /* Publish the draggable list together with its frame. Everything else
  * belongs to buttons, including dialogs that cover the entire list. */
-static inline void window_commit_items(uint32_t x, uint32_t y, uint32_t width, uint32_t height) {
+static inline void window_commit_items(uint32_t x, uint32_t y, uint32_t width, uint32_t height,
+        struct window_context context) {
     struct window_packet packet = {.operation = WINDOW_COMMIT, .x = x, .y = y,
-        .width = width, .height = height};
+        .width = width, .height = height, .context = context};
     window_send(&packet);
 }
 
