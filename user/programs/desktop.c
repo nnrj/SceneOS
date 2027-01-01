@@ -113,7 +113,7 @@ static int caption_button(int x, const struct window *w) {
 static void hover_caption(void) {
     int id = -1, button = 0;
     hover_edge = 0;
-    if (!control_active() && drag < 0 && !menu && !system_active() && !selection_active() &&
+    if (!control_active() && !shortcuts_capture() && drag < 0 && !menu && !system_active() && !selection_active() &&
             !switcher_active() && !review_active() && !ime.length && !codepoint_active() &&
             !drag_badge(pointer_x, pointer_y)) {
         for (int i = window_count - 1; i >= 0; --i) {
@@ -169,8 +169,7 @@ void draw_window(struct surface dst, int id, int x, int y) {
     round_box(dst, x, y, w, h + 2, 8, focus == id ?
         style(0xfff1f7f4, 0xff253a52) : style(0xffd9e5e6, 0xff1a2b40));
     const struct application *app = &applications[win->app];
-    round_box(dst, x + 13, y + 10, 19, 18, 4, app->color);
-    label(dst, x + 17, y + 15, app->icon, 1, 0xffffffff);
+    draw_app_icon(dst, win->app, x + 12, y + 8, 22);
     const char *name = win->overflow ? (w >= 242 ? "Input lost   Esc" : "Lost  Esc") : app->name;
     const int extra = win->min_width ? 40 : 0;
     const int full = (size_t)(w - 130 - extra) >= strlen(name) * 12U;
@@ -237,6 +236,7 @@ static void panel(void) {
     codepoint_panel();
     switcher_panel();
     resize_outline();
+    shortcuts_overlay();
     system_panel();
 }
 
@@ -278,7 +278,7 @@ static int layered_frame(void) {
     } else {
         /* In layered mode screen holds only the transparent desktop UI.
          * Never include stale rows from a dismissed menu or review. */
-        panel_y = resizing() || system_active() || menu || ime.length || codepoint_active() || switcher_active()
+        panel_y = resizing() || shortcuts_overlay_visible() || system_active() || menu || ime.length || codepoint_active() || switcher_active()
             ? 0 : pixel_y(screen, screen.height - BAR);
         memset(screen.pixels + panel_y * screen.stride, 0,
             (size_t)(screen.rows - panel_y) * (size_t)screen.stride * sizeof(uint32_t));
@@ -313,7 +313,7 @@ static void compose(void) {
         ime_damage(&x, &y, &w, &h);
         pinyin_panel(&ime, screen, screen.height - BAR - 8);
         present(screen, x, y, w, h, x, y);
-    } else if (!redraw && !resizing() && !system_active() && !menu && !switcher_active() && !ime.length && !codepoint_active() &&
+    } else if (!redraw && !resizing() && !shortcuts_overlay_visible() && !system_active() && !menu && !switcher_active() && !ime.length && !codepoint_active() &&
         dirty == focus && dirty >= 0 && !windows[dirty].minimized) {
         struct window *w = &windows[dirty];
         copy_client(screen, w->x, w->y, w, dirty_top, dirty_end);
@@ -503,6 +503,7 @@ static void route_pointer(const struct scene_event *event) {
         if (!w->ready || w->minimized || !frame_hit(w, &x, &y)) {
             continue;
         }
+        shortcuts_cancel();
         if (event->changed & event->buttons & SCENE_BUTTON_RIGHT) {
             selection_cancel();
         }
@@ -577,6 +578,7 @@ static void route_pointer(const struct scene_event *event) {
         drag_forget_click();
     }
     control_cancel();
+    shortcuts_pointer(event);
 }
 
 static uint32_t edit_action(uint32_t code, uint32_t modifiers) {
@@ -617,9 +619,10 @@ static void keyboard(const struct scene_raw_event *raw) {
     const bool pressed = (raw->flags & SCENE_RAW_PRESSED) != 0;
     if (pressed) {
         const int cancelling = code == SCENE_KEY_ESCAPE &&
-            (captured_pid || drag >= 0 || selection_active() || control_active() || launcher_capture() ||
+            (captured_pid || shortcuts_capture() || drag >= 0 || selection_active() || control_active() || launcher_capture() ||
                 drag_badge(pointer_x, pointer_y));
         launcher_cancel();
+        shortcuts_cancel();
         control_cancel();
         selection_cancel();
         cancel_drag();
@@ -668,6 +671,9 @@ static void keyboard(const struct scene_raw_event *raw) {
         return;
     }
     if (system_key(code, modifiers, repeat)) {
+        return;
+    }
+    if (focus < 0 && !menu && shortcuts_key(code, modifiers, repeat)) {
         return;
     }
     if (!repeat && code == SCENE_KEY_F10 && history_open()) {
@@ -818,6 +824,7 @@ static void input(const struct scene_raw_event *raw) {
         held_modifiers = solo_super = 0;
         control_cancel();
         launcher_cancel();
+        shortcuts_cancel();
         cancel_capture();
         selection_cancel();
         system_cancel();
@@ -903,7 +910,10 @@ static void input(const struct scene_raw_event *raw) {
     }
     if (drag >= 0) {
         move_drag((event->buttons & SCENE_BUTTON_LEFT) != 0);
+    } else if (shortcuts_capture()) {
+        shortcuts_pointer(event);
     } else if (launcher_pointer(event, held_modifiers)) {
+        shortcuts_cancel();
         drag_forget_click();
         control_cancel();
     } else {
@@ -1197,6 +1207,7 @@ int main(void) {
 #endif
     layered = scene_call(SCENE_SYS_COMPOSE, 0, 0, 0, 0) >= WINDOWS + 3;
     preferences_init();
+    shortcuts_init();
     const int terminal = launch(0);
     const int counter = launch(1);
     if (terminal < 0 || counter < 0) {
@@ -1211,9 +1222,11 @@ int main(void) {
         clipboard_service();
         drag_service();
         if (ready) {
+            shortcuts_tick();
             review_service();
             if (review_active()) {
                 launcher_cancel();
+                shortcuts_cancel();
                 solo_super = 0;
             }
             if (captured_pid && (review_active() || window_from_pid(captured_pid) != focus)) {

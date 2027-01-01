@@ -119,8 +119,7 @@ static void start_menu(void) {
         round_box(screen, MENU_X + 10, y, MENU_W - 20, ITEM - 4, 8,
             button_color(ITEM_BASE + i, active ? style(0xff295064, 0xff33506e) :
                 style(0xff18384d, 0xff1a2d42)));
-        round_box(screen, MENU_X + 21, y + 8, 31, 30, 7, app->color);
-        label(screen, MENU_X + 31, y + 19, app->icon, 1, 0xffffffff);
+        draw_app_icon(screen, i, MENU_X + 21, y + 7, 32);
         label(screen, MENU_X + 68, y + 16, app->name, 2, 0xfff0f8fb);
         label(screen, MENU_X + 288, y + 16, "+", 2, app->accent);
     }
@@ -151,18 +150,15 @@ void paint_launcher(int y) {
         const int gap = compact ? 4 : 10;
         round_box(screen, x, y + 9, width - gap, 40, 8, button_color(TASK_BASE + i,
             active ? style(0xff295064, 0xff33506e) : style(0xff183448, 0xff17293e)));
-        if (compact) {
-            label(screen, x + (width - 16) / 2, y + 24, app->icon, 1, app->accent);
-        } else if ((size_t)(width - gap - 16) >= strlen(app->name) * 12U &&
-                   (size_t)(width - gap - 42) < strlen(app->name) * 12U) {
-            label(screen, x + (width - gap - (int)strlen(app->name) * 12) / 2,
-                y + 22, app->name, 2, 0xffeaf3f3);
+        const int space = width - gap;
+        const int chars = (int)strlen(app->name);
+        if (space >= 44 + chars * 10) {
+            const int full = space >= 44 + chars * 12;
+            draw_app_icon(screen, list[i].app, x + 9, y + 17, 24);
+            sized_label(screen, x + 39, y + (full ? 21 : 22), app->name,
+                full ? 16 : 14, 0xffeaf3f3);
         } else {
-            box(screen, x + 13, y + 23, 10, 11, app->accent);
-            const int full = (size_t)(width - 42 - gap) >= strlen(app->name) * 12U;
-            label(screen, x + 34, y + (full ? 22 : 25),
-                (size_t)(width - 38 - gap) >= strlen(app->name) * 6U ? app->name : app->icon,
-                full ? 2 : 1, 0xffeaf3f3);
+            draw_app_icon(screen, list[i].app, x + (space - 26) / 2, y + 16, 26);
         }
         if (id >= 0) {
             const int indicator = clamp(width - 14, 8, 48);
@@ -187,7 +183,7 @@ void launcher_toggle(void) {
     redraw = 1;
 }
 
-static void open_app(int app) {
+void open_app(int app) {
     if (launch(app) < 0) {
         menu = 1;
         failure = window_count == WINDOWS ? "Window limit reached. Close one to continue." :

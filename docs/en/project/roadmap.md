@@ -210,8 +210,10 @@ and may benefit from acceleration.
     extensions.
   - File rows, list background and edit fields now have right-click and
     keyboard menus. Verify disabled read-only commands, explicit deletion and
-    transfer review with `--file-manager`. Desktop icons, background menus
-    and list interaction need more work.
+    transfer review with `--file-manager`.
+  - `--shortcuts` verifies desktop launches, grid moves, keyboard selection, context
+    menus, DPI reflow, persistence and conflicts across boots. Further work
+    includes Start, taskbar and list interaction.
 - P2 appearance and applications. Unify icons, hierarchy, light and dark colours,
   spacing and motion. Reopen files saved in the text editor, observe live
   processes and resource changes in the system monitor, and open, zoom and

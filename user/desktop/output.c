@@ -8,6 +8,11 @@
 static int width, height;
 static int x100, y100;
 static uint32_t *background;
+static int background_dirty;
+
+void invalidate_background(void) {
+    background_dirty = redraw = 1;
+}
 int pointer_x, pointer_y;
 int mx, my;
 struct surface screen;
@@ -94,9 +99,7 @@ static void cache_background(void) {
     if (!background) {
         background = scene_map((size_t)width * (size_t)height * sizeof(uint32_t));
     }
-    if (background) {
-        wallpaper(background_surface());
-    }
+    invalidate_background();
 }
 
 void restore_caches(void) {
@@ -305,6 +308,7 @@ int output_change(uint32_t scale, uint32_t theme) {
     cancel_drag();
     system_cancel();
     control_cancel();
+    shortcuts_leave();
     selection_cancel();
     drag_cancel();
     cache_background();
@@ -326,15 +330,23 @@ int output_init(int w, int h) {
 }
 
 struct surface background_surface(void) {
+    if (background && background_dirty) {
+        struct surface dst = screen;
+        dst.pixels = background;
+        wallpaper(native_surface(dst));
+        shortcuts_draw(dst);
+        background_dirty = 0;
+    }
     return canvas_at(background, width, height, 100);
 }
 
 void paint_background(void) {
     if (!background) {
         wallpaper(native_surface(screen));
+        shortcuts_draw(screen);
         return;
     }
-    memcpy(screen.pixels, background,
+    memcpy(screen.pixels, background_surface().pixels,
         (size_t)width * (size_t)height * sizeof(*screen.pixels));
 }
 

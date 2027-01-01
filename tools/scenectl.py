@@ -971,12 +971,13 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     gpu_loss = arguments.gpu_fallback == "loss" and not arguments.virgl
     select_qemu_display(arguments)
     width, height = map(int, arguments.resolution.split("x"))
-    desktop_test = (arguments.display_mode or arguments.resize or arguments.desktop or arguments.windows or arguments.file_manager
+    mode_test = arguments.display_mode or arguments.resize or arguments.shortcuts
+    desktop_test = (mode_test or arguments.desktop or arguments.windows or arguments.file_manager
                     or arguments.clipboard or arguments.drag_drop or arguments.settings
                     or arguments.codepoints or arguments.phrases or arguments.bidi or arguments.automation
                     or (arguments.virgl and arguments.programs))
-    if arguments.resolution != "1024x768" and not (arguments.display_mode or arguments.resize):
-        raise SceneCtlError("use smoke --display-mode or --resize with --resolution for a non-default mode")
+    if arguments.resolution != "1024x768" and not mode_test:
+        raise SceneCtlError("use smoke --display-mode, --shortcuts or --resize with --resolution for a non-default mode")
     if arguments.network:
         arguments.net = arguments.net or "virtio"
     if arguments.virgl and (console or not desktop_test or arguments.gpu_fallback not in (None, "loss")):
@@ -1027,7 +1028,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             arguments.timeout = 600
         elif arguments.virgl:
             arguments.timeout = 240
-        elif arguments.resize or arguments.file_manager:
+        elif arguments.resize or arguments.file_manager or arguments.shortcuts:
             arguments.timeout = 120
         elif desktop_test:
             arguments.timeout = 75
@@ -1135,7 +1136,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
     elif desktop_test:
         desktop_check.verify(command, serial_log, arguments.timeout, windows=arguments.windows,
                              programs=arguments.programs, resize=arguments.resize,
-                             mode=(width, height) if arguments.display_mode or arguments.resize else None,
+                             shortcuts=arguments.shortcuts, mode=(width, height) if mode_test else None,
                              file_manager=arguments.file_manager, clipboard=arguments.clipboard,
                              drag_drop=arguments.drag_drop, settings=arguments.settings,
                              reboot=getattr(arguments, "reboot", False), codepoints=arguments.codepoints,
@@ -1490,7 +1491,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                 else:
                     expected += ("Desktop ready", "Desktop bitmap font ready",
                                  "Desktop outline font ready", "Desktop pinyin index ready")
-    if (arguments.display_mode or arguments.resize) and not arguments.virtio_gpu:
+    if mode_test and not arguments.virtio_gpu:
         expected += (f"Framebuffer width: {width}", f"Framebuffer height: {height}")
     if gpu:
         resets = output.count("virtio-gpu: reset recovered,")
@@ -1530,7 +1531,7 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                     expected += ("virtio-gpu: VirGL near and far depth verified",
                                  "virtio-gpu: VirGL rendered logical width 819",
                                  "virtio-gpu: VirGL rendered logical width 682")
-                if ((arguments.settings or arguments.display_mode or arguments.resize) and
+                if ((arguments.settings or mode_test) and
                         re.findall(r"VirGL rendered logical width (\d+)", output) != [str(width)]):
                     raise SceneCtlError(f"expected native DPI composition across scale changes, see {serial_log}")
                 if ("command timeout" in output or "readback mismatch" in output or
@@ -1608,6 +1609,20 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             "\U00020000\U00030000e\u0301": "\U00010400\U0001F680\n".encode(),
             "1": "e\u0301\n".encode(),
         })
+    if arguments.shortcuts:
+        if getattr(arguments, "reboot", False):
+            expected += ("Desktop loaded icon layout",)
+            data_disk.verify_volume(data_path, {"ICONS.CFG": b"1\n"})
+        else:
+            expected += ("Desktop reaped browse", "Desktop reaped settings")
+            # Files moved to the last column, second row. All other slots
+            # must keep their original application identities.
+            record = struct.pack("<8s12B", b"SCICON01", 1, 0, 4, 0, 2, 0,
+                                 (width - 16) // 120 - 1, 1, 3, 0, 0, 0)
+            checksum = 2166136261
+            for byte in record:
+                checksum = ((checksum ^ byte) * 16777619) & 0xffffffff
+            data_disk.verify_volume(data_path, {"ICONS.CFG": record + struct.pack("<I", checksum)})
     if arguments.settings:
         expected += ("Desktop reaped settings",)
         if getattr(arguments, "reboot", False):
@@ -2218,14 +2233,15 @@ def command_smoke(arguments: argparse.Namespace) -> None:
         print("Guest-linked kernel and guest newc archive passed TSC/HPET, COM1, TCP, PS/2, USB and virtio-gpu" +
               (", VirGL reset and renderer loss" if arguments.toolchain_virgl else ""))
         return
-    if arguments.packages or arguments.files or arguments.settings:
+    if arguments.packages or arguments.files or arguments.settings or arguments.shortcuts:
         if arguments.packages:
             data_disk.verify_volume(data_path, package_check.expected(
                 build_directory / "bin", getattr(arguments, "reboot", False)))
         if arguments.files:
             data_disk.verify_test_file(data_path)
         if not getattr(arguments, "reboot", False):
-            name = "files" if arguments.files else "packages" if arguments.packages else "settings"
+            name = ("files" if arguments.files else "packages" if arguments.packages else
+                    "shortcuts" if arguments.shortcuts else "settings")
             shutil.copy2(serial_log, build_directory / (name + "-first-boot.log"))
             if arguments.files:
                 data_disk.interrupt_test_file(data_path)
@@ -2378,6 +2394,8 @@ def parser() -> argparse.ArgumentParser:
                              help="verify the requested scanout, desktop layout and pointer coordinates")
     fault_tests.add_argument("--resize", action="store_true",
                              help="snap, resize, maximize and restore Terminal and verify transcript reflow")
+    fault_tests.add_argument("--shortcuts", action="store_true",
+                             help="drive desktop icons, context menus, DPI reflow and saved layouts across boots")
     fault_tests.add_argument("--windows", action="store_true",
                              help="drive Win shortcuts, Start, overlapping clients and Calculator")
     fault_tests.add_argument(

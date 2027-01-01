@@ -98,7 +98,8 @@ def check_local_display(monitor, check):
 
 
 def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = False,
-           programs: bool = False, resize: bool = False, mode: tuple[int, int] | None = None,
+           programs: bool = False, resize: bool = False, shortcuts: bool = False,
+           mode: tuple[int, int] | None = None,
            file_manager: bool = False, clipboard: bool = False, drag_drop: bool = False,
            settings: bool = False, reboot: bool = False, codepoints: bool = False,
            phrases: bool = False, bidi: bool = False, usb: str | None = None,
@@ -109,7 +110,10 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
     dump = directory / "desktop-check.ppm"
     preview = directory / "desktop-clicked.png"
     composition = directory / "desktop-pinyin.png"
-    if resize:
+    if shortcuts and not reboot:
+        for part in ("icons", "icon-menu", "icons-150"):
+            (directory / f"desktop-{width}x{height}-{part}.png").unlink(missing_ok=True)
+    elif resize:
         for part in ("maximized", "window-menu", "snap"):
             (directory / f"desktop-{width}x{height}-{part}.png").unlink(missing_ok=True)
     elif mode:
@@ -270,6 +274,138 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
     def click():
         send("mouse_button 1")
         send("mouse_button 0")
+
+    def shortcut_checks():
+        col = (width - 16) // 120 - 1
+        dest = 68 + 120 * col
+        sx, sy = width // 22, height // 7
+
+        def sample(f, px, py, color, dpi=100):
+            return pixel(f, pos(px, dpi), pos(py, dpi), width) == color
+
+        def folder(f, column=0, row=0, dpi=100):
+            return sample(f, 56 + column * 120, 47 + row * 94, 0xFFBD45, dpi)
+
+        def selected(f, column, row=0, dpi=100):
+            return sample(f, 20 + column * 120, 26 + row * 94, 0x255776, dpi)
+
+        def title(f, left, top, name, dpi=100):
+            return text_at(f, pos(left, dpi) + pos(44, dpi), pos(top, dpi) + pos(12, dpi),
+                           name, 2, 0x152E40, 0xF1F7F4, stride=width, dpi=dpi)
+
+        def notice(f, name):
+            return text_at(f, (width - len(name) * 12) // 2, height - 100, name,
+                           2, 0xEFFAFA, 0x102B40, stride=width)
+
+        def capture(part):
+            try:
+                send(f"screendump desktop-{width}x{height}-{part}.png -f png")
+            except ValueError as error:
+                print(f"Optional preview unavailable: {error}")
+
+        def right_click():
+            monitor.button("right", True)
+            monitor.button("right", False)
+
+        def drag_to(dx, dy):
+            send("mouse_button 1")
+            move(dx, dy)
+            send("mouse_button 0")
+
+        if reboot:
+            expect("restored icon grid and original keyboard focus", lambda f:
+                   folder(f, col, 1) and not folder(f) and title(f, sx, sy, "Terminal"),
+                   "Desktop loaded icon layout")
+            keys("e c h o spc 1 spc shift-dot spc slash d a t a slash i c o n s dot c f g ret")
+            expect("shell replaced layout file", lambda f:
+                   text_at(f, sx + 42, sy + 132, "$", 2, 0xE3EDF0, TERM, stride=width))
+            keys("meta_l-d shift-f10 s")
+            expect("layout conflict retains foreign bytes", lambda f:
+                   notice(f, "Layout file changed. Not saved.") and folder(f, col, 1))
+            return
+
+        expect("icons above unobstructed clients", lambda f: folder(f) and
+               title(f, sx, sy, "Terminal") and sample(f, 185, 26, 0x22A591) and
+               sample(f, 306, 28, 0xE0F4FF) and sample(f, 428, 40, 0x215B93) and
+               sample(f, 548, 40, 0xFFFFFF), "Desktop ready")
+        capture("icons")
+        move(68, 40)
+        click()
+        expect("single click selects Files and defocuses Terminal", lambda f:
+               selected(f, 0) and not title(f, sx, sy, "Terminal"))
+        keys("right")
+        expect("keyboard moves selection to Terminal", lambda f: selected(f, 1) and not selected(f, 0))
+        keys("shift-tab shift-f10")
+        expect("keyboard shortcut menu", lambda f: text_at(f, 84, 70, "Open", 2,
+               0x102B40, 0xD1E8EF, stride=width))
+        keys("esc")
+        drag_to(sx + 122, sy + 150)
+        expect("dropping on a window cancels movement", lambda f: folder(f) and selected(f, 0))
+        move(68, 40)
+        click()
+        click()
+        expect("double click launches Files", lambda f:
+               title(f, (width - 620) // 2, (height - 470) // 2, "Files"))
+        keys("alt-f4")
+        expect("return to Terminal", lambda f: title(f, sx, sy, "Terminal"), "Desktop reaped browse")
+        keys("meta_l-d")
+        expect("Show desktop exposes icons", lambda f: folder(f) and not title(f, sx, sy, "Terminal"))
+        send("mouse_button 1")
+        move(dest, 134)
+        expect("snap preview at empty cell", lambda f: folder(f, col, 1) and folder(f))
+        keys("esc")
+        send("mouse_button 0")
+        expect("Esc cancels icon drag", lambda f: folder(f) and not folder(f, col, 1))
+        move(68, 40)
+        drag_to(188, 40)
+        expect("swap two occupied cells", lambda f: folder(f, 1) and selected(f, 1)
+               and sample(f, 65, 26, 0x22A591))
+        move(190, 228)
+        right_click()
+        expect("desktop context menu", lambda f: text_at(f, 206, 243, "Arrange icons",
+               2, 0x102B40, 0xD1E8EF, stride=width))
+        capture("icon-menu")
+        move(240, 248)
+        click()
+        expect("arrange via pointer release", lambda f: folder(f) and not folder(f, 1))
+        keys("shift-f10 v")
+        expect("hide desktop icons", lambda f: not folder(f))
+        keys("shift-f10 v")
+        expect("show via keyboard", folder)
+        keys("shift-f10 s")
+        expect("save initial layout", lambda f: notice(f, "Layout saved"))
+        move(68, 40)
+        drag_to(dest, 134)
+        move(360, 242)
+        expect("drop committed with clean origin", lambda f:
+               folder(f, col, 1) and not folder(f) and selected(f, col, 1))
+        keys("shift-f10 s")
+        expect("replace saved layout", lambda f: notice(f, "Layout saved"))
+        keys("home right right ret")
+        expect("open Settings from reordered grid", lambda f:
+               title(f, (width - 580) // 2, (height - 464) // 2, "Settings"))
+        for dpi in (125, 150):
+            keys("down right ret" if dpi == 125 else "right ret")
+            w, h = width * 100 // dpi, height * 100 // dpi
+            expect(f"desktop at {dpi}%", lambda f:
+                   text_at(f, pos(w - 102, dpi), pos(h - 36, dpi), "US", 2, 0xEAF3F3, 0x183448,
+                           stride=width, dpi=dpi))
+        keys("alt-f4")
+        expect("offscreen icon reflow without collisions", lambda f: folder(f, dpi=150) and
+               sample(f, 185, 26, 0x22A591, 150), "Desktop reaped settings")
+        move(102, 60, 150)
+        right_click()
+        expect("scaled shortcut context menu", lambda f: text_at(
+            f, pos(84, 150), pos(55, 150), "Open", 2, 0x102B40, 0xD1E8EF, stride=width, dpi=150))
+        capture("icons-150")
+        keys("o")
+        # Relaunch remembers the last normal position, clamped to the new work area.
+        expect("menu opens Files at native DPI", lambda f:
+               title(f, min((width - 620) // 2, w - 622), min((height - 470) // 2, h - 474),
+                     "Files", 150))
+        keys("alt-f4")
+        expect("both Files instances reaped", lambda f: folder(f, dpi=150)
+               and check("reap").count("Desktop reaped browse") == 2)
 
     def resize_checks():
         sx, sy = width // 22, height // 7
@@ -2157,6 +2293,9 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         if usb:
             while "USB input online" not in check("USB input"):
                 time.sleep(0.05)
+        if shortcuts:
+            shortcut_checks()
+            return
         if resize:
             resize_checks()
             return

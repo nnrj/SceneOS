@@ -2185,10 +2185,21 @@ python tools/scenectl.py smoke --mouse --timeout 10
   `--windows --virgl --usb`、USB 拖放、USB 和 PIC/TSC 剪贴板、`--desktop --usb`。
   包含真实鼠标、Shift+F10、F2、Alt+Enter 和点击外部取消。实体菜单键仍取决于宿主转发。
 
+## M5.5 桌面图标与布局
+
+- `user/desktop/icons.c` 给桌面、开始菜单、任务栏、标题栏和切换器提供同源图标。
+  `shortcuts.c` 管选择、双击、拖动换位、键盘、按输出尺寸重排和显式保存。
+  图标进入背景缓存，移动预览用既有面板，右键与 Shift+F10 复用系统菜单。
+- `ICONS.CFG` 和 `SCENE.CFG` 各自校验，复用版本核对和定长写入。布局只在
+  Save layout 时保存，文件内容有变化就拒绝。当前五个快捷方式只对应内置程序。
+- `--shortcuts` 已覆盖四档分辨率、三档缩放、PS/2、USB 平板、virtio-gpu、VirGL 和
+  两次启动，验证真盘字节、双 FAT、冲突保护和截图。另通过 `--desktop`、USB
+  `--windows`、`--settings`、`--resize`、`--file-manager` 和 VirGL `--programs`。
+  Windows 宿主 ANGLE 在 VirGL 下仍打印 `texImage2D 0x501`，本轮截图、合成和回读检查通过。
+
 ## 建议下一步
 
-按 M5.5 顺序从 P0 接续。以 `smoke --desktop` 的普通键鼠桌面和拼音截图为基线。
-接续桌面图标、桌面空白处右键、开始菜单与任务栏，在窗口和已有快捷键回归下验证。早期记录
+继续 M5.5 的开始菜单与任务栏，在窗口和已有快捷键回归下验证。早期记录
 中的“继续机内构建”属于已暂停的旧计划。
 
 每个阶段都应同步：实现、自动化 QEMU 验收、CI、中英文项目/开发/API 文档。

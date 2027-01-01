@@ -22,6 +22,10 @@ Tab and Shift+Tab move between controls. Try Space to activate a focused
 button. In Files, Counter, Calculator or Settings release on the same button to
 activate it, or drag off it to cancel. Alt+F4 closes the focused window. See [Quick start](#quick-start).
 
+Double-click a desktop icon or select it and press Enter. Drag to move or
+swap. Right-click the background to arrange icons, hide them or save the
+layout. See [desktop shortcuts](docs/en/development/user-programs.md#desktop-shortcuts).
+
 Win+E opens Files and Win+I opens Settings. Win+D or the far-right taskbar
 strip hides and restores the visible windows. Win+1 and Win+2 target the
 first two tasks. Hold Shift as well to request a new instance. Snap Terminal

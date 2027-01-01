@@ -12,13 +12,15 @@
 #define PINNED 2
 #define SNAP_LEFT 1
 #define SNAP_RIGHT 2
+#define APP_TERMINAL 0
+#define APP_COUNTER 1
+#define APP_CALCULATOR 2
 #define APP_FILES 3
 #define APP_SETTINGS 4
 
 struct application {
     const char *name;
     const char *path;
-    const char *icon;
     uint32_t color, accent;
     uint32_t legacy_width, legacy_height;
 };
@@ -64,6 +66,10 @@ extern int mx, my;
 extern struct scene_composition composition;
 extern struct pinyin ime;
 void preferences_init(void);
+uint32_t record_checksum(const void *data, size_t size);
+int read_record(const char *path, void *data, size_t size, int64_t revision);
+int save_record(const char *path, const char *staging, const void *next,
+    const void *previous, size_t size);
 void preferences_request(int id, const struct window_packet *p);
 void preferences_input(void);
 void preferences_sync(int id);
@@ -158,6 +164,24 @@ void service(int id);
 struct window_packet *enqueue(int id, uint32_t operation, uint32_t key, int x, int y);
 void register_window(int id, const struct window_packet *request);
 
+void draw_app_icon(struct surface dst, int app, int x, int y, int size);
+void shortcuts_init(void);
+void shortcuts_draw(struct surface dst);
+void shortcuts_overlay(void);
+int shortcuts_overlay_visible(void);
+void shortcuts_tick(void);
+void shortcuts_cancel(void);
+int shortcuts_capture(void);
+void shortcuts_leave(void);
+void shortcuts_pointer(const struct scene_event *event);
+int shortcuts_key(uint32_t code, uint32_t modifiers, int repeat);
+void shortcuts_menu_open(int app, int x, int y);
+void shortcuts_arrange(void);
+void shortcuts_toggle(void);
+int shortcuts_hidden(void);
+void shortcuts_save(void);
+void invalidate_background(void);
+void open_app(int app);
 void paint_launcher(int bar_y);
 void launcher_super(uint32_t code, int shift);
 void launcher_toggle(void);

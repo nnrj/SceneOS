@@ -318,6 +318,21 @@ reclaimed. Retry with `--shell --cpus 4 --accel whpx --timeout 45` or `--accel k
 `--shell` checks prompts in a multiline pipe session, failed-command cleanup,
 reader exit, 8193 bytes over 4096-byte pipes, redirected contents and statuses.
 
+## Desktop shortcuts
+
+Win+D or the far end of the taskbar hides visible windows. Click to select,
+double-click or press Enter to open. Click empty space to focus the desktop.
+Navigate with arrows, Home, End, Tab and Shift+Tab. Drop on an empty cell to
+move or another shortcut to swap. Press Esc or release over the taskbar or a
+window to cancel. Use the taskbar to return to an application.
+
+Right-click a shortcut or the background, or use Menu or Shift+F10 with
+desktop focus. Arrange icons restores the default order. After Hide icons
+use Show icons on the background. Choose Save layout to persist positions
+and visibility to the data disk. Dragging alone leaves the disk unchanged.
+Out-of-range icons temporarily occupy free cells on a smaller workspace.
+Switch back to recover the wider layout or drag to adopt the visible one.
+
 ## Application buttons
 
 Counter, Calculator and Settings share a button implementation. Hover outlines

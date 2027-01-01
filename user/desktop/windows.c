@@ -3,11 +3,11 @@
 /* Only this catalog and the launcher know which applications are installed.
  * Legacy sizes serve the original unversioned OPEN request. */
 const struct application applications[] = {
-    {"Terminal", "/bin/terminal", ">_", 0xff176b70, 0xff62d7bd, TERMINAL_W, TERMINAL_H},
-    {"Counter", "/bin/counter", "+1", 0xffc35332, 0xfffa8c62, COUNTER_W, COUNTER_H},
-    {"Calculator", "/bin/calculator", "=/", 0xff4c5795, 0xffb1baff, 0, 0},
-    [APP_FILES] = {"Files", "/bin/browse", "[]", 0xffad6225, 0xffffcb76, 0, 0},
-    [APP_SETTINGS] = {"Settings", "/bin/settings", "**", 0xff466071, 0xff9fd3ed, 0, 0}
+    {"Terminal", "/bin/terminal", 0xff176b70, 0xff62d7bd, TERMINAL_W, TERMINAL_H},
+    {"Counter", "/bin/counter", 0xffc35332, 0xfffa8c62, COUNTER_W, COUNTER_H},
+    {"Calculator", "/bin/calculator", 0xff4c5795, 0xffb1baff, 0, 0},
+    [APP_FILES] = {"Files", "/bin/browse", 0xffad6225, 0xffffcb76, 0, 0},
+    [APP_SETTINGS] = {"Settings", "/bin/settings", 0xff466071, 0xff9fd3ed, 0, 0}
 };
 #define APP_COUNT (sizeof(applications) / sizeof(applications[0]))
 const int app_count = (int)APP_COUNT;
@@ -64,6 +64,7 @@ void activate(int id) {
     for (int i = 0; i < WINDOWS; ++i) {
         windows[i].shown_before_desktop = 0;
     }
+    shortcuts_leave();
     if (focus != id) {
         drag_forget_click();
         control_cancel();
@@ -95,6 +96,7 @@ void minimize(int id) {
 
 void show_desktop(void) {
     int restore = 0;
+    shortcuts_leave();
     drag_forget_click();
     control_cancel();
     selection_cancel();

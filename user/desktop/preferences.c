@@ -25,15 +25,19 @@ static int valid(const struct preferences *p) {
         p->pinyin <= 1 && (p->speed == 50 || p->speed == 100 || p->speed == 150);
 }
 
+uint32_t record_checksum(const void *data, size_t size) {
+    const uint8_t *bytes = data;
+    uint32_t sum = 2166136261U;
+    for (size_t i = 0; i < size; ++i) {
+        sum = (sum ^ bytes[i]) * 16777619U;
+    }
+    return sum;
+}
+
 static struct record encode(struct preferences p) {
     struct record r = {.values = p};
     memcpy(r.magic, "SCENEUI1", sizeof(r.magic));
-    const uint8_t *bytes = (const uint8_t *)&r;
-    uint32_t sum = 2166136261U;
-    for (size_t i = 0; i < offsetof(struct record, checksum); ++i) {
-        sum = (sum ^ bytes[i]) * 16777619U;
-    }
-    r.checksum = sum;
+    r.checksum = record_checksum(&r, offsetof(struct record, checksum));
     return r;
 }
 
@@ -42,60 +46,70 @@ static int decode(const struct record *r) {
     return valid(&r->values) && !memcmp(r, &expected, sizeof(expected));
 }
 
-static int load(struct record *r, int64_t revision) {
-    const int fd = fs_guarded(revision, SCENE_SYS_OPEN, CONFIG, SCENE_O_STABLE);
+int read_record(const char *path, void *data, size_t size, int64_t revision) {
+    const int fd = fs_guarded(revision, SCENE_SYS_OPEN, path, SCENE_O_STABLE);
     if (fd < 0) {
         return fd;
     }
     char extra;
-    const int ok = read(fd, r, sizeof(*r)) == sizeof(*r) && read(fd, &extra, 1) == 0;
+    const int ok = read(fd, data, size) == (int64_t)size && read(fd, &extra, 1) == 0;
     if (close(fd)) {
         return -SCENE_EIO;
     }
-    return ok && decode(r) ? 0 : -SCENE_EINVAL;
+    return ok ? 0 : -SCENE_EINVAL;
 }
 
-static int store(void) {
-    verified = 0;
+/* Only update a record that still matches the validated bytes we read.
+ * An invalid or foreign file is never taken over by a first save. */
+int save_record(const char *path, const char *staging, const void *next,
+        const void *previous, size_t size) {
+    unsigned char old[64];
+    if (size > sizeof(old)) {
+        return SCENE_EINVAL;
+    }
     const int64_t revision = fs_revision();
     if (revision < 0) {
         return SCENE_EIO;
     }
-    struct record old;
-    const int result = load(&old, revision);
-    if (result != 0 && result != -SCENE_ENOENT) {
+    const int result = read_record(path, old, size, revision);
+    if (result && result != -SCENE_ENOENT) {
         return result == -SCENE_EINVAL ? SCENE_EEXIST : -result;
     }
-    if (exists != (result == 0) || (exists && memcmp(&old, &saved, sizeof(old)))) {
+    if (previous ? result || memcmp(old, previous, size) : !result) {
         return SCENE_EAGAIN;
     }
-    const struct record next = encode(settings);
-    if (exists && !memcmp(&next, &saved, sizeof(next))) {
-        verified = 1;
+    if (previous && !memcmp(next, previous, size)) {
         return 0;
     }
     /* A first save uses no-replace publication. An update is one fixed
      * size WRITE under the FAT journal and never truncates the old file. */
-    const int fd = fs_guarded(revision, SCENE_SYS_OPEN, exists ? CONFIG : STAGING,
-        SCENE_O_TRACK_REVISION | (exists ? SCENE_O_RDWR :
+    const int fd = fs_guarded(revision, SCENE_SYS_OPEN, previous ? path : staging,
+        SCENE_O_TRACK_REVISION | (previous ? SCENE_O_RDWR :
         SCENE_O_CREAT | SCENE_O_WRONLY | SCENE_O_EXCL | SCENE_O_PRIVATE));
     if (fd < 0) {
         return -fd;
     }
-    const int64_t n = write(fd, &next, sizeof(next));
-    int error = n == sizeof(next) ? 0 : n < 0 ? (int)-n : SCENE_EIO;
-    if (exists) {
+    const int64_t n = write(fd, next, size);
+    int error = n == (int64_t)size ? 0 : n < 0 ? (int)-n : SCENE_EIO;
+    if (previous) {
         if (close(fd) && !error) {
             error = SCENE_EIO;
         }
     } else {
         if (!error) {
-            error = -publish(fd, CONFIG);
+            error = -publish(fd, path);
         }
         if (error && publish(fd, 0)) {
             (void)close(fd);
         }
     }
+    return error;
+}
+
+static int store(void) {
+    const struct record next = encode(settings);
+    const int error = save_record(CONFIG, STAGING, &next, exists ? &saved : 0, sizeof(next));
+    verified = 0;
     if (!error) {
         saved = next;
         exists = 1;
@@ -135,8 +149,8 @@ static int apply(struct preferences p) {
 
 void preferences_init(void) {
     const int64_t revision = fs_revision();
-    const int error = revision >= 0 ? load(&saved, revision) : -SCENE_EIO;
-    if (!error) {
+    const int error = revision >= 0 ? read_record(CONFIG, &saved, sizeof(saved), revision) : -SCENE_EIO;
+    if (!error && decode(&saved)) {
         exists = 1;
         verified = 1;
         struct preferences p = saved.values;

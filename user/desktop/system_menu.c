@@ -8,25 +8,35 @@ enum { WIDTH = 220, ENTRY = 34, PAD = 6 };
 enum { COPY, PASTE, SELECT_ALL, EDIT_ITEMS };
 static const char *const edits[EDIT_ITEMS] = {"Copy", "Paste", "Select all"};
 static const uint32_t edit_keys[EDIT_ITEMS] = {SCENE_KEY_C, SCENE_KEY_V, SCENE_KEY_A};
-enum menu_kind { CAPTION, TEXT, ROW, FOLDER };
-struct file_command {
+enum menu_kind { CAPTION, TEXT, ROW, FOLDER, BACKGROUND, SHORTCUT };
+struct menu_command {
     const char *name, *hint;
     uint32_t shortcut, action;
 };
-static const struct file_command row_commands[] = {
+static const struct menu_command row_commands[] = {
     {"Open", "Enter", SCENE_KEY_O, WINDOW_CONTEXT_OPEN},
     {"Copy", "Ctrl+C", SCENE_KEY_C, WINDOW_COPY},
     {"Rename", "F2", SCENE_KEY_R, WINDOW_CONTEXT_RENAME},
     {"Delete", "Del", SCENE_KEY_D, WINDOW_CONTEXT_REMOVE},
     {"Properties", "Alt+Enter", SCENE_KEY_P, WINDOW_CONTEXT_DETAILS}
 };
-static const struct file_command folder_commands[] = {
+static const struct menu_command folder_commands[] = {
     {"New folder", "Ctrl+Shift+N", SCENE_KEY_N, WINDOW_CONTEXT_NEW},
     {"Paste", "Ctrl+V", SCENE_KEY_V, WINDOW_PASTE},
     {"Refresh", "F5", SCENE_KEY_R, WINDOW_CONTEXT_REFRESH}
 };
+enum { RUN_APP, ARRANGE, VISIBILITY, SAVE_LAYOUT, BROWSE, CONFIGURE };
+static const struct menu_command desktop_commands[] = {
+    {"Open", "Enter", SCENE_KEY_O, RUN_APP},
+    {"Arrange icons", "A", SCENE_KEY_A, ARRANGE},
+    {"Hide icons", "V", SCENE_KEY_V, VISIBILITY},
+    {"Save layout", "S", SCENE_KEY_S, SAVE_LAYOUT},
+    {"Files", "Win+E", SCENE_KEY_F, BROWSE},
+    {"Settings", "Win+I", SCENE_KEY_I, CONFIGURE}
+};
+static int shortcut_app;
 static enum menu_kind kind;
-static const struct file_command *commands;
+static const struct menu_command *commands;
 static int count, height, width, item_y;
 static const char *const names[ITEMS] = {
     "Restore", "Move", "Size", "Minimize", "Maximize", "Close"
@@ -47,8 +57,8 @@ void system_cancel(void) {
 }
 
 int system_active(void) {
-    if (owner && (focus != slot || windows[slot].pid != owner ||
-            windows[slot].closing || windows[slot].minimized || windows[slot].overflow || menu ||
+    if (owner && (focus != slot || (slot >= 0 && (windows[slot].pid != owner ||
+            windows[slot].closing || windows[slot].minimized || windows[slot].overflow)) || menu ||
             switcher_active() || review_active())) {
         system_cancel();
     }
@@ -59,7 +69,7 @@ static int enabled(int item) {
     if (item < 0 || item >= count) {
         return 0;
     }
-    if (kind == TEXT) {
+    if (slot < 0 || kind == TEXT) {
         return 1;
     }
     const struct window *w = &windows[slot];
@@ -83,23 +93,39 @@ static int enabled(int item) {
 }
 
 static void open_menu(int id, int x, int y, enum menu_kind type) {
-    const struct window *w = &windows[id];
-    if (w->closing || !w->ready || w->minimized) {
+    const struct window *w = id >= 0 ? &windows[id] : 0;
+    if (w && (w->closing || !w->ready || w->minimized)) {
         return;
     }
     cancel_composition();
     control_cancel();
     drag_cancel();
     cancel_drag();
-    activate(id);
-    owner = w->pid;
+    if (w) {
+        activate(id);
+    }
+    owner = w ? w->pid : UINT64_MAX;
     slot = id;
     kind = type;
-    commands = kind == ROW ? row_commands : kind == FOLDER ? folder_commands : 0;
+    commands = 0;
+    switch (kind) {
+        case ROW:
+            commands = row_commands;
+            count = (int)(sizeof(row_commands) / sizeof(*commands));
+            break;
+        case FOLDER:
+            commands = folder_commands;
+            count = (int)(sizeof(folder_commands) / sizeof(*commands));
+            break;
+        case SHORTCUT: case BACKGROUND:
+            commands = desktop_commands + (kind == BACKGROUND);
+            count = (int)(sizeof(desktop_commands) / sizeof(*commands)) - (kind == BACKGROUND);
+            break;
+        default:
+            count = kind == TEXT ? EDIT_ITEMS : ITEMS;
+            break;
+    }
     width = commands ? 312 : kind == TEXT ? 244 : WIDTH;
-    count = kind == ROW ? (int)(sizeof(row_commands) / sizeof(*row_commands)) :
-        kind == FOLDER ? (int)(sizeof(folder_commands) / sizeof(*folder_commands)) :
-        kind == TEXT ? EDIT_ITEMS : ITEMS;
     height = count * ENTRY + 2 * PAD;
     selected = kind == CAPTION ? (w->maximized ? RESTORE : MOVE) : 0;
     while (selected < count && !enabled(selected)) {
@@ -112,6 +138,11 @@ static void open_menu(int id, int x, int y, enum menu_kind type) {
     left = clamp(x, 2, screen.width - width - 2);
     top = clamp(y, 2, screen.height - BAR - height - 2);
     redraw = 1;
+}
+
+void shortcuts_menu_open(int app, int x, int y) {
+    shortcut_app = app;
+    open_menu(-1, x, y, app < 0 ? BACKGROUND : SHORTCUT);
 }
 
 void system_open(int id, int x, int y) {
@@ -159,7 +190,16 @@ static void invoke(int item) {
     if (commands) {
         const uint32_t action = commands[item].action;
         system_cancel();
-        if (action == WINDOW_COPY || action == WINDOW_PASTE) {
+        if (slot < 0) {
+            switch (action) {
+                case RUN_APP: open_app(shortcut_app); break;
+                case ARRANGE: shortcuts_arrange(); break;
+                case VISIBILITY: shortcuts_toggle(); break;
+                case SAVE_LAYOUT: shortcuts_save(); break;
+                case BROWSE: open_app(APP_FILES); break;
+                case CONFIGURE: open_app(APP_SETTINGS); break;
+            }
+        } else if (action == WINDOW_COPY || action == WINDOW_PASTE) {
             clipboard_key(commands[item].shortcut, SCENE_KEY_MODIFIER_CONTROL, 0);
         } else {
             enqueue(slot, WINDOW_CONTEXT, action, 0, item_y);
@@ -390,6 +430,9 @@ void system_panel(void) {
         const uint32_t ink = active ? style(0xff102b40, 0xfff2f9fa) : style(0xff829399, 0xff718295);
         const char *hint = commands ? commands[i].hint : kind == TEXT ? text_hints[i] : hints[i];
         const char *name = commands ? commands[i].name : kind == TEXT ? edits[i] : names[i];
+        if (slot < 0 && commands[i].action == VISIBILITY && shortcuts_hidden()) {
+            name = "Show icons";
+        }
         label(screen, left + 16, y + 9, name, 2, ink);
         label(screen, left + width - 16 - (int)strlen(hint) * 12, y + 9, hint, 2, ink);
     }

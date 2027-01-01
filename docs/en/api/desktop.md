@@ -213,6 +213,23 @@ Outside menus and composition, plain Tab reaches the client as WINDOW_KEY with
   commit a complete frame. Close, settings and clipboard traffic still works.
   Successive changes can produce several notifications.
 
+## Desktop icons
+
+The desktop owns shortcuts and reuses the application catalog, launcher and
+Settings singleton. Icons paint at native resolution in the background cache
+and hit-test in logical units behind every window. The panel carries drag
+previews. There are no new window messages, layers or syscalls. Activation,
+input loss and DPI changes cancel capture.
+
+`/data/ICONS.CFG` is 24 bytes. ASCII `SCICON01` precedes five zero-based
+column/row byte pairs for Terminal, Counter, Calculator, Files and Settings.
+Offsets 18 and 19 hold the hidden flag and a reserved zero. The final four
+bytes are little-endian FNV-1a over the first 20 bytes. Cells measure 120×94
+logical pixels from (8, 8). Reject duplicates, out-of-range positions, bad
+lengths or checksums. Explicit saves compare the original bytes and guard the
+volume revision. Publish a private `ICONS.TMP` on first save and issue one
+fixed-size write for updates. The `SCENE.CFG` format is unchanged.
+
 ## Scale, themes and settings
 
 Client sizes, drawing commands and pointer events use logical pixels. Divide

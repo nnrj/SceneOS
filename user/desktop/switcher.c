@@ -168,8 +168,7 @@ void switcher_panel(void) {
             round_box(screen, t.x - 3, t.y - 3, t.w + 6, t.h + 6, 10, 0xff7fe5c4);
         }
         round_box(screen, t.x, t.y, t.w, t.h, 7, i == selected ? 0xff295064 : 0xff1a384e);
-        round_box(screen, t.x + 10, t.y + 9, 20, 20, 5, app->color);
-        label(screen, t.x + 14, t.y + 15, app->icon, 1, 0xffffffff);
+        draw_app_icon(screen, win->app, t.x + 10, t.y + 8, 22);
         const int full = (int)strlen(app->name) * 12 <= t.w - 43;
         label(screen, t.x + 37, t.y + (full ? 11 : 15), app->name, full ? 2 : 1, 0xfff2f9fa);
         thumbnail(t, win->client);

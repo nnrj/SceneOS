@@ -445,6 +445,12 @@ jobs:
       - name: Review automation with USB and PIC in Release
         run: python3 tools/scenectl.py smoke --preset release --automation --usb --pic --tsc-clock
 
+      - name: Drive desktop icons, context menus and saved positions across reboots
+        run: python3 tools/scenectl.py smoke --shortcuts
+
+      - name: Test fractional desktop icon reflow with an absolute tablet
+        run: python3 tools/scenectl.py smoke --shortcuts --usb tablet --virtio-gpu --resolution 1366x768
+
       - name: Verify Win shortcuts, Show Desktop, Alt+Tab, button capture and multi-instance recovery
         run: python3 tools/scenectl.py smoke --windows
 
@@ -554,6 +560,8 @@ jobs:
             build/dev/desktop-*-150.png
             build/dev/desktop-*-zoom.png
             build/dev/desktop-*-snap.png
+            build/dev/desktop-*-icons.png
+            build/dev/desktop-*-icon-menu.png
             build/dev/desktop-controls.png
             build/dev/desktop-clicked.png
             build/dev/desktop-pinyin.png

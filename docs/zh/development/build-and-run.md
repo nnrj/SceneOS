@@ -207,6 +207,13 @@ Win+Tab 保留窗口预览，Win+空格切换键盘布局。Win+数字按任务�
 `build/<preset>/desktop-windows.png`、`desktop-alt-tab.png` 和 `desktop-controls.png`。`--programs` 还检查非法注册、旧 OPEN、
 满队列通知与关闭次序、终端拒绝不完整命令。`--thread-wait` 核对溢出位置。
 
+运行 `python tools/scenectl.py smoke --shortcuts` 检查桌面图标和右键菜单。可加
+`--resolution 1366x768 --virtio-gpu --usb tablet`。两次普通启动共用独立测试盘。
+首次验证遮挡、取消、交换、双击、键盘、100% 到 150% 的重排和两次保存。
+宿主检查布局文件、日志及两份 FAT。重启后由终端改写该文件并验证桌面拒绝覆盖。
+带 PNG 支持时截图位于 `build/<preset>/desktop-<宽>x<高>-icons.png`、
+`-icon-menu.png` 和 `-icons-150.png`。
+
 用 Win+E 或 Start 打开 [Files](user-programs.md)，F2 改名，F5 刷新，双击或按回车打开。
 `python tools/scenectl.py smoke --file-manager` 在普通桌面驱动 Files 和终端，默认限时
 120 秒。验证按钮移出取消、双击、导航、目录失效、焦点、地址栏拖选、

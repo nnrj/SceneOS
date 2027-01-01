@@ -240,6 +240,15 @@ checks pixels with a 75-second default timeout. With PNG support it saves
 registration, legacy OPEN, ordered overflow and close, and rejection of
 incomplete edits. `--thread-wait` checks the position of the input gap.
 
+Run `python tools/scenectl.py smoke --shortcuts` for desktop icons and context
+menus. Try `--resolution 1366x768 --virtio-gpu --usb tablet`. Two ordinary boots
+share a disposable volume. The first tests occlusion, cancellation, swaps,
+double-clicks, keyboard selection, 100% through 150% reflow and two saves.
+The host checks the record, journal and both FAT copies. After reboot a
+shell write must prevent a stale save. With PNG support inspect
+`build/<preset>/desktop-<width>x<height>-icons.png`, `-icon-menu.png` and
+`-icons-150.png`.
+
 Open [Files](user-programs.md) with Win+E or from Start. Use F2 to rename,
 F5 to refresh and double-click or press Enter to open. Run `python tools/scenectl.py smoke --file-manager` for a
 120-second ordinary desktop check with disposable media. It checks release
