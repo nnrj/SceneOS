@@ -112,8 +112,11 @@ Resizing the host window leaves the guest resolution unchanged.
 
 `--display-mode` verifies the actual scanout dimensions, mixed shell text, the
 counter at the right, Start at the bottom and pointer clipping and restoration
-at the lower right. It saves `build/<preset>/desktop-<width>x<height>.png`
-when available. The full `--desktop` sequence still runs at 1024×768.
+at the lower right. It then changes only the scale. Compare existing mixed
+text, digits and taskbar pixels at 125% and 150%, and click adjacent columns
+on either side of the button edge. With PNG support the test saves
+`build/<preset>/desktop-<width>x<height>.png` and `desktop-<width>x<height>-150.png`.
+The full `--desktop` sequence still runs at 1024×768.
 
 ## Serial rescue mode
 

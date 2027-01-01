@@ -25,7 +25,10 @@ Use `.\run.ps1 --usb` for an xHCI keyboard and absolute tablet, or
 To select the physical resolution at boot, use `.\run.ps1 --resolution 1600x900 --usb`.
 Other choices are `1024x768` (default), `1366x768` and `1920x1080`.
 QEMU uses virtio-gpu 2D automatically at 1366×768 to keep all columns visible.
-For VirGL use one of the other three modes.
+For VirGL use one of the other three modes. In **Settings** select **Scale**
+and choose **125%** or **150%** for larger controls and text rasterized at
+the target resolution. **Apply** changes this session and **Save** persists
+the choice on the data disk.
 
 Use `.\run.ps1 --virtio-gpu` to run the desktop on a non-VGA
 [virtio-gpu 2D display](docs/en/development/virtio-gpu.md). Ordinary boot

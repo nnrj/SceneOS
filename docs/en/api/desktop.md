@@ -180,16 +180,25 @@ Outside menus and composition, plain Tab reaches the client as WINDOW_KEY with
 
 ## Scale, themes and settings
 
-Window sizes, drawing, damage and hit tests use logical pixels. Each logical
-extent is the physical extent times 100 divided by the scale percentage, rounded
-down. At least 640×480 and all open windows with borders must fit. A change
-clamps positions, cancels drags and preserves client contents. Presentation
-uses nearest-neighbor sampling, rounding both half-open rectangle edges up
-and buffering at most 64 rows on the software path. Speed scales physical motion with fractional carry.
+Client sizes, drawing commands and pointer events use logical pixels. Divide
+each physical extent by the scale factor and round down. At least 640×480 and
+all open windows with borders must fit. Desktop, layers, clients and pointer
+are drawn on physical pixel grids. Round half-open edges up relative to each
+origin and invert the same transform for clicks. The last screen cell absorbs
+any remainder. Keep the pointer hotspot at the physical sample. Speed applies
+only to relative motion with fractional carry.
+
+At 125% and 150% regular single-cell outlines rasterize at 15×20 and 18×24.
+Changing scale cancels drags, clamps windows and discards decoration caches.
+Allocate replacement buffers for all clients first. On ENOMEM retain the
+previous settings and contents. On success transfer committed and staged
+images separately and request a full repaint from themed clients. Legacy
+clients keep the transferred image until they draw again at the new scale.
 
 - WINDOW_THEMED (32) opts into the current theme in REGISTERED.color and
   WINDOW_THEME (21) updates in key, day 0 or night 1. The latest theme is
-  synchronized when queue space is available. Redraw and commit after a change.
+  synchronized when queue space is available, even for a scale-only change.
+  Redraw and commit on every notification.
   Clients without this flag keep their own colors.
 - Only the desktop-launched Settings process receives state and may submit
   changes. Requests require a ready, focused, visible window with working input.

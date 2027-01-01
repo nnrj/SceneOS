@@ -30,7 +30,7 @@ void cancel_composition(void) {
 
 static void draw_cursor(struct surface overlay) {
     pointer(overlay, 0, 0);
-    const int badge = drag_badge(mx, my);
+    const int badge = drag_badge(pointer_x, pointer_y);
     if (badge) {
         round_box(overlay, 14, 14, 18, 18, 4, badge > 0 ? 0xff007d76 : 0xffae3c20);
         label(overlay, 18, 16, badge > 0 ? "+" : "-", 2, 0xffffffff);
@@ -42,21 +42,21 @@ static int panel_y, showing_layers;
 static void software_frame(void);
 
 static void cursor_damage(int show) {
-    uint32_t cursor[32 * 32];
-    const int w = clamp(screen.width - mx, 0, 32);
-    const int h = clamp(screen.height - my, 0, 32);
-    struct surface overlay = {cursor, w, h};
+    uint32_t cursor[CURSOR_PIXELS];
+    struct surface overlay = canvas_at(cursor, CURSOR_SIDE, CURSOR_SIDE, screen.scale);
+    const int w = clamp(screen.stride - pointer_x, 0, overlay.stride);
+    const int h = clamp(screen.rows - pointer_y, 0, overlay.rows);
     if (showing_layers) {
         if (redraw) {
             return;
         }
         memset(cursor, 0, sizeof(cursor));
     } else if (!show) {
-        present(screen, mx, my, w, h, mx, my);
+        present(screen, pointer_x, pointer_y, w, h, pointer_x, pointer_y);
         return;
     } else {
         for (int j = 0; j < h; ++j) {
-            memcpy(cursor + j * w, screen.pixels + (my + j) * screen.width + mx,
+            memcpy(cursor + j * overlay.stride, screen.pixels + (pointer_y + j) * screen.stride + pointer_x,
                 (size_t)w * sizeof(uint32_t));
         }
     }
@@ -64,14 +64,14 @@ static void cursor_damage(int show) {
         draw_cursor(overlay);
     }
     if (showing_layers) {
-        if (!compose_layers(mx, my, w, h, panel_y, show ? &overlay : 0)) {
+        if (!compose_layers(pointer_x, pointer_y, w, h, panel_y, show ? &overlay : 0)) {
             software_frame();
             if (show) {
                 cursor_damage(1);
             }
         }
     } else {
-        present(overlay, 0, 0, w, h, mx, my);
+        present(overlay, 0, 0, w, h, pointer_x, pointer_y);
     }
 }
 
@@ -87,13 +87,12 @@ static int caption_button(int x, int width) {
 static void hover_caption(void) {
     int id = -1, button = 0;
     if (drag < 0 && !menu && !switcher_active() && !review_active() &&
-            !ime.length && !codepoint_active() && !drag_badge(mx, my)) {
+            !ime.length && !codepoint_active() && !drag_badge(pointer_x, pointer_y)) {
         for (int i = window_count - 1; i >= 0; --i) {
             const int slot = stacking[i];
             const struct window *w = &windows[slot];
-            const int x = mx - w->x, y = my - w->y;
-            if (!w->ready || w->minimized || x < 0 || x >= w->client.width ||
-                    y < 0 || y >= TITLE + w->client.height) {
+            int x, y;
+            if (!w->ready || w->minimized || !window_hit(w, pointer_x, pointer_y, &x, &y)) {
                 continue;
             }
             if (y < TITLE) {
@@ -128,6 +127,9 @@ void draw_window(struct surface dst, int id, int x, int y) {
     const struct window *win = &windows[id];
     const int w = win->client.width;
     const int h = win->client.height + TITLE;
+    dst.ox = pixel_x(dst, x);
+    dst.oy = pixel_y(dst, y);
+    x = y = 0;
     for (int i = 10; i > 0; i -= 2) {
         round_box(dst, x - i, y - i + 6, w + 2 * i, h + 2 * i, 9 + i, 0x18031c34);
     }
@@ -200,34 +202,44 @@ static void software_frame(void) {
         }
     }
     panel();
-    present(screen, 0, 0, screen.width, screen.height, 0, 0);
+    present(screen, 0, 0, screen.stride, screen.rows, 0, 0);
+}
+
+static void client_damage(const struct window *win, int *x, int *y, int *w, int *h) {
+    *x = pixel_x(screen, win->x);
+    *y = pixel_y(screen, win->y) + scaled(TITLE, screen.scale) + pixel_y(win->client, dirty_top);
+    *w = win->client.stride;
+    *h = pixel_y(win->client, dirty_end) - pixel_y(win->client, dirty_top);
+}
+
+static void ime_damage(int *x, int *y, int *w, int *h) {
+    const int left = (screen.width - IME_PANEL_WIDTH) / 2;
+    const int top = screen.height - BAR - 8 - IME_PANEL_HEIGHT;
+    *x = pixel_x(screen, left);
+    *y = pixel_y(screen, top);
+    *w = pixel_x(screen, left + IME_PANEL_WIDTH) - *x;
+    *h = pixel_y(screen, top + IME_PANEL_HEIGHT) - *y;
 }
 
 static int layered_frame(void) {
-    int x = 0, y = 0, w = screen.width, h = screen.height;
+    int x = 0, y = 0, w = screen.stride, h = screen.rows;
     if (showing_layers && !redraw && dirty >= 0 && !ime_dirty && !switcher_active() &&
             !windows[dirty].minimized) {
-        const struct window *win = &windows[dirty];
-        x = win->x;
-        y = win->y + TITLE + dirty_top;
-        w = win->client.width;
-        h = dirty_end - dirty_top;
+        client_damage(&windows[dirty], &x, &y, &w, &h);
     } else {
         /* In layered mode screen holds only the transparent desktop UI.
          * Never include stale rows from a dismissed menu or review. */
-        panel_y = menu || ime.length || codepoint_active() || switcher_active() ? 0 : screen.height - BAR;
-        memset(screen.pixels + panel_y * screen.width, 0,
-            (size_t)(screen.height - panel_y) * (size_t)screen.width * sizeof(uint32_t));
+        panel_y = menu || ime.length || codepoint_active() || switcher_active()
+            ? 0 : pixel_y(screen, screen.height - BAR);
+        memset(screen.pixels + panel_y * screen.stride, 0,
+            (size_t)(screen.rows - panel_y) * (size_t)screen.stride * sizeof(uint32_t));
         panel();
         if (showing_layers && !redraw && dirty == -1 && ime_dirty && ime.length) {
-            x = (screen.width - IME_PANEL_WIDTH) / 2;
-            y = screen.height - BAR - 8 - IME_PANEL_HEIGHT;
-            w = IME_PANEL_WIDTH;
-            h = IME_PANEL_HEIGHT;
+            ime_damage(&x, &y, &w, &h);
         }
     }
-    uint32_t pixels[32 * 32] = {0};
-    struct surface cursor = {pixels, 32, 32};
+    uint32_t pixels[CURSOR_PIXELS] = {0};
+    struct surface cursor = canvas_at(pixels, CURSOR_SIDE, CURSOR_SIDE, screen.scale);
     draw_cursor(cursor);
     return compose_layers(x, y, w, h, panel_y, &cursor);
 }
@@ -237,7 +249,7 @@ static void compose(void) {
         switcher_cancel();
         showing_layers = 0;
         review_paint();
-        present(screen, 0, 0, screen.width, screen.height, 0, 0);
+        present(screen, 0, 0, screen.stride, screen.rows, 0, 0);
         review_presented();
     } else if (switcher_active() && switcher_frame()) {
         showing_layers = 0;
@@ -247,16 +259,17 @@ static void compose(void) {
             software_frame();
         }
     } else if (!redraw && dirty == -1 && ime_dirty && ime.length) {
-        const int x = (screen.width - IME_PANEL_WIDTH) / 2;
-        const int y = screen.height - BAR - 8 - IME_PANEL_HEIGHT;
-        pinyin_panel(&ime, screen, y + IME_PANEL_HEIGHT);
-        present(screen, x, y, IME_PANEL_WIDTH, IME_PANEL_HEIGHT, x, y);
+        int x, y, w, h;
+        ime_damage(&x, &y, &w, &h);
+        pinyin_panel(&ime, screen, screen.height - BAR - 8);
+        present(screen, x, y, w, h, x, y);
     } else if (!redraw && !menu && !switcher_active() && !ime.length && !codepoint_active() &&
         dirty == focus && dirty >= 0 && !windows[dirty].minimized) {
         struct window *w = &windows[dirty];
         copy_client(screen, w->x, w->y, w, dirty_top, dirty_end);
-        const int y = w->y + TITLE + dirty_top;
-        present(screen, w->x, y, w->client.width, dirty_end - dirty_top, w->x, y);
+        int x, y, width, height;
+        client_damage(w, &x, &y, &width, &height);
+        present(screen, x, y, width, height, x, y);
     } else {
         software_frame();
     }
@@ -285,9 +298,10 @@ static void commit(struct window *w, int id) {
     if (end <= top) {
         return;
     }
-    const int offset = top * w->client.width;
+    const int row = pixel_y(w->client, top);
+    const int offset = row * w->client.stride;
     memcpy(w->client.pixels + offset, w->staging + offset,
-        (size_t)(end - top) * (size_t)w->client.width * sizeof(uint32_t));
+        (size_t)(pixel_y(w->client, end) - row) * (size_t)w->client.stride * sizeof(uint32_t));
     layer_commit(w, top, end);
     w->pending_top = w->client.height;
     w->pending_end = 0;
@@ -318,7 +332,8 @@ static void receive(void) {
         struct window *w = &windows[id];
         struct window_packet p;
         memcpy(&p, message.bytes, sizeof(p));
-        struct surface stage = {w->staging, w->client.width, w->client.height};
+        struct surface stage = w->client;
+        stage.pixels = w->staging;
         if (p.operation == WINDOW_OPEN || p.operation == WINDOW_REGISTER) {
             register_window(id, &p);
         } else if (p.operation >= WINDOW_SETTINGS_GET && p.operation <= WINDOW_SETTINGS_SAVE) {
@@ -412,10 +427,8 @@ static void route_pointer(const struct scene_event *event) {
     for (int i = window_count - 1; i >= 0; --i) {
         const int id = stacking[i];
         struct window *w = &windows[id];
-        const int x = mx - w->x;
-        const int y = my - w->y;
-        if (!w->ready || w->minimized || x < 0 || y < 0 || x >= w->client.width ||
-            y >= w->client.height + TITLE) {
+        int x, y;
+        if (!w->ready || w->minimized || !window_hit(w, pointer_x, pointer_y, &x, &y)) {
             continue;
         }
         if (y >= TITLE && (event->wheel || event->horizontal ||
@@ -444,8 +457,8 @@ static void route_pointer(const struct scene_event *event) {
             redraw = 1;
         } else {
             drag = id;
-            drag_x = x;
-            drag_y = y;
+            drag_x = mx - w->x;
+            drag_y = my - w->y;
         }
         return;
     }
@@ -488,7 +501,7 @@ static void keyboard(const struct scene_raw_event *raw) {
     const bool repeat = (raw->flags & SCENE_RAW_REPEAT) != 0;
     const bool pressed = (raw->flags & SCENE_RAW_PRESSED) != 0;
     if (pressed) {
-        const int cancel_drag = code == SCENE_KEY_ESCAPE && (captured_pid || drag_badge(mx, my));
+        const int cancel_drag = code == SCENE_KEY_ESCAPE && (captured_pid || drag_badge(pointer_x, pointer_y));
         cancel_capture();
         drag_cancel();
         if (cancel_drag) {
@@ -671,7 +684,7 @@ static void input(const struct scene_raw_event *raw) {
         cursor_damage(1);
         return;
     }
-    if (drag_pointer(mx, my, event)) {
+    if (drag_pointer(pointer_x, pointer_y, event)) {
         cursor_damage(1);
         return;
     }
@@ -694,7 +707,7 @@ static void input(const struct scene_raw_event *raw) {
 #if defined(SCENEOS_PROGRAM_SELF_TEST)
 static int glyph_test(void) {
     uint32_t pixels[2 + 24 * 16] = {0};
-    struct surface canvas = {pixels + 1, 24, 16};
+    struct surface canvas = canvas_at(pixels + 1, 24, 16, 100);
     label(canvas, -4, -3, "A", 2, 0x8099ccff);
     label(canvas, 13, 6, "\xe4\xbd\xa0", 2, 0x8099ccff);
     unsigned shades = 0;
@@ -707,7 +720,8 @@ static int glyph_test(void) {
     }
     if (pixels[0] || pixels[24 * 16 + 1] || shades < 10 ||
             outline_mask(0x110000, 12, 16) || outline_mask('A', 0, 16) ||
-            outline_mask('A', 97, 64) || outline_mask(0x4f60, 96, 65)) {
+            !outline_mask('A', 97, 64) || !outline_mask(0x4f60, 144, 96) ||
+            outline_mask('A', 145, 96) || outline_mask(0x4f60, 144, 97)) {
         return 0;
     }
     memset(pixels, 0, sizeof(pixels));
@@ -854,6 +868,27 @@ int main(void) {
             (capacity == -SCENE_ENODEV ? -SCENE_ENODEV : -SCENE_EFAULT)) {
         return 4;
     }
+    /* The normal desktop now submits native pixels. Keep the legacy
+     * fractional presentation and multi-layer ABI covered on VirGL. */
+    const uint32_t sample[] = {0xff917432, 0xff2f5831, 0xff335544, 0xffe3f2d1};
+    batch[0].pixels = (uintptr_t)sample;
+    batch[1].pixels = (uintptr_t)sample;
+    for (uint32_t percent = 125; percent <= 150; percent += 25) {
+        const uint32_t logical_w = mode.width * 100 / percent;
+        const uint32_t logical_h = mode.height * 100 / percent;
+        batch[0].x = logical_w - 2U;
+        batch[0].y = logical_h - 2U;
+        batch[1].x = logical_w - 1U;
+        batch[1].y = logical_h - 1U;
+        const int64_t result = capacity == -SCENE_ENODEV ? -SCENE_ENODEV : 0;
+        if (scene_call(SCENE_SYS_PRESENT_SCALED, layers, logical_w, logical_h, 0) != result ||
+            scene_call(SCENE_SYS_COMPOSE, layers, 2, logical_w, logical_h) != result) {
+            return 4;
+        }
+    }
+    batch[0].x = batch[0].y = batch[1].x = batch[1].y = 0;
+    batch[0].pixels = (uintptr_t)batch;
+    batch[1].pixels = 0;
     puts("Desktop checked composition bounds and layer faults");
     struct scene_plane planes[3] = {
         {.image = batch[0]},

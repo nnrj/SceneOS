@@ -137,13 +137,15 @@ static struct tile tile_at(int i) {
 }
 
 static void thumbnail(struct tile t, struct surface src) {
-    const int w = clamp((t.h - 52) * src.width / src.height, 1, t.w - 24);
-    const int h = clamp(w * src.height / src.width, 1, t.h - 52);
-    const int left = t.x + (t.w - w) / 2;
-    const int top = t.y + 38 + (t.h - 52 - h) / 2;
+    const int logical_w = clamp((t.h - 52) * src.width / src.height, 1, t.w - 24);
+    const int logical_h = clamp(logical_w * src.height / src.width, 1, t.h - 52);
+    const int left = pixel_x(screen, t.x + (t.w - logical_w) / 2);
+    const int top = pixel_y(screen, t.y + 38 + (t.h - 52 - logical_h) / 2);
+    const int w = scaled(logical_w, screen.scale), h = scaled(logical_h, screen.scale);
+    src = native_surface(src);
     for (int y = 0; y < h; ++y) {
         const uint32_t *line = src.pixels + y * src.height / h * src.width;
-        uint32_t *dst = screen.pixels + (top + y) * screen.width + left;
+        uint32_t *dst = screen.pixels + (top + y) * screen.stride + left;
         for (int x = 0; x < w; ++x) {
             dst[x] = line[x * src.width / w];
         }
@@ -230,8 +232,8 @@ static int preview(int slot, int offset) {
         return 0;
     }
     order[slot] = index;
-    const int64_t wide = (int64_t)screen.height * p->image.width;
-    const int64_t tall = (int64_t)screen.width * p->image.height;
+    const int64_t wide = (int64_t)screen.rows * p->image.width;
+    const int64_t tall = (int64_t)screen.stride * p->image.height;
     if (!offset) {
         const int half = clamp((int)(600 * wide / tall), 1, 520);
         p->left_depth = p->right_depth = 1024;
@@ -294,17 +296,19 @@ static int render(void) {
     }
     backdrop();
     planes[0].image = (struct scene_blit){.pixels = (uintptr_t)screen.pixels,
-        .width = (uint32_t)screen.width, .height = (uint32_t)screen.height,
-        .stride = (uint32_t)screen.width};
-    uint32_t pixels[32 * 32] = {0};
-    pointer((struct surface){pixels, 32, 32}, 0, 0);
+        .width = (uint32_t)screen.stride, .height = (uint32_t)screen.rows,
+        .stride = (uint32_t)screen.stride};
+    uint32_t pixels[CURSOR_PIXELS] = {0};
+    struct surface cursor = canvas_at(pixels, CURSOR_SIDE, CURSOR_SIDE, screen.scale);
+    pointer(cursor, 0, 0);
     planes[count + 1] = (struct scene_plane){.image = {
-        .pixels = (uintptr_t)pixels, .x = (uint32_t)mx, .y = (uint32_t)my, .stride = 32,
-        .width = (uint32_t)clamp(screen.width - mx, 1, 32),
-        .height = (uint32_t)clamp(screen.height - my, 1, 32)
+        .pixels = (uintptr_t)pixels, .x = (uint32_t)pointer_x, .y = (uint32_t)pointer_y,
+        .stride = (uint32_t)cursor.stride,
+        .width = (uint32_t)clamp(screen.stride - pointer_x, 1, cursor.stride),
+        .height = (uint32_t)clamp(screen.rows - pointer_y, 1, cursor.rows)
     }};
     const int64_t status = scene_call(SCENE_SYS_PROJECT, (uintptr_t)planes, (uint32_t)count + 2U,
-        (uint32_t)screen.width, (uint32_t)screen.height);
+        (uint32_t)screen.stride, (uint32_t)screen.rows);
     if (status == -SCENE_ENODEV || status == -SCENE_ENOSYS) {
         if (scene_call(SCENE_SYS_COMPOSE, 0, 0, 0, 0) < WINDOWS + 3) {
             release_layers();

@@ -40,7 +40,7 @@ static uint32_t over(uint32_t dst, uint32_t src, uint32_t a) {
     return result;
 }
 
-void box(struct surface s, int x, int y, int w, int h, uint32_t color) {
+static void fill_pixels(struct surface s, int x, int y, int w, int h, uint32_t color) {
     const int x2 = x + w > s.width ? s.width : x + w;
     const int y2 = y + h > s.height ? s.height : y + h;
     const uint32_t alpha = color >> 24U;
@@ -58,7 +58,22 @@ void box(struct surface s, int x, int y, int w, int h, uint32_t color) {
     }
 }
 
+void box(struct surface s, int x, int y, int w, int h, uint32_t color) {
+    if (s.scale == 100) {
+        fill_pixels(s, s.ox + x, s.oy + y, w, h, color);
+        return;
+    }
+    const int left = pixel_x(s, x), top = pixel_y(s, y);
+    fill_pixels(native_surface(s), left, top, pixel_x(s, x + w) - left, pixel_y(s, y + h) - top, color);
+}
+
 void round_box(struct surface s, int x, int y, int w, int h, int radius, uint32_t color) {
+    w = pixel_x(s, x + w) - pixel_x(s, x);
+    h = pixel_y(s, y + h) - pixel_y(s, y);
+    x = pixel_x(s, x);
+    y = pixel_y(s, y);
+    radius = scaled(radius, s.scale);
+    s = native_surface(s);
     for (int i = 0; i < h; ++i) {
         const int edge = i < h - 1 - i ? i : h - 1 - i;
         int cut = 0;
@@ -68,7 +83,7 @@ void round_box(struct surface s, int x, int y, int w, int h, int radius, uint32_
                 ++cut;
             }
         }
-        box(s, x + cut, y + i, w - 2 * cut, 1, color);
+        fill_pixels(s, x + cut, y + i, w - 2 * cut, 1, color);
     }
 }
 
@@ -102,16 +117,22 @@ static void glyph_at(struct surface s, int x, int y, uint32_t scalar, int scale,
     if (scalar <= 32 || scalar == 0xa0 || scalar == 0x3000 || scalar == 0x200b) {
         return;
     }
-    const int width = 6 * scale * (int)cell_width(scalar);
-    const int height = 8 * scale;
-    if (x >= s.width || y >= s.height || x + width <= 0 || y + height <= 0) {
+    const int advance = 6 * scale * (int)cell_width(scalar);
+    const int lines = 8 * scale;
+    if (pixel_x(s, x) >= s.stride || pixel_y(s, y) >= s.rows ||
+            pixel_x(s, x + advance) <= 0 || pixel_y(s, y + lines) <= 0) {
         return;
     }
+    const int width = scaled(x + advance, s.scale) - scaled(x, s.scale);
+    const int height = scaled(lines, s.scale);
     const uint8_t *mask = outline_mask(scalar, width, height);
     if (!mask) {
         bitmap(s, x, y, scalar, scale, color);
         return;
     }
+    x = pixel_x(s, x);
+    y = pixel_y(s, y);
+    s = native_surface(s);
     const uint32_t opacity = color >> 24;
     for (int j = y < 0 ? -y : 0; j < height && y + j < s.height; ++j) {
         for (int i = x < 0 ? -x : 0; i < width && x + i < s.width; ++i) {

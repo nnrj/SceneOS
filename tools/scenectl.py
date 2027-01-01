@@ -1524,11 +1524,12 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                     if output.count("VirGL near and far depth verified") != 1 + int(reset_gpu):
                         raise SceneCtlError(f"depth verification after renderer restart failed, see {serial_log}")
                 if arguments.programs:
-                    expected += ("virtio-gpu: VirGL near and far depth verified",)
-                if arguments.settings:
-                    expected += ("virtio-gpu: VirGL rendered logical width 682",)
-                    if not getattr(arguments, "reboot", False):
-                        expected += ("virtio-gpu: VirGL rendered logical width 819",)
+                    expected += ("virtio-gpu: VirGL near and far depth verified",
+                                 "virtio-gpu: VirGL rendered logical width 819",
+                                 "virtio-gpu: VirGL rendered logical width 682")
+                if ((arguments.settings or arguments.display_mode) and
+                        re.findall(r"VirGL rendered logical width (\d+)", output) != [str(width)]):
+                    raise SceneCtlError(f"expected native DPI composition across scale changes, see {serial_log}")
                 if ("command timeout" in output or "readback mismatch" in output or
                         output.count("VirGL lost, continuing") != int(lose_renderer) or
                         output.count("virtio-gpu: reset failed, resources remain pinned") != int(lose_renderer)):

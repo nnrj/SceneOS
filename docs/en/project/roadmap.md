@@ -169,9 +169,10 @@ and may benefit from acceleration.
   resolution and UI scaling independently, with layout, drawing, clipping
   and pointer hit tests at the target DPI.
   - Implemented 22,348 outlines, greyscale coverage, caching and bitmap fallback.
-    Exercise with `--desktop`, `--phrases` and `--codepoints`. Font size management
-    and native DPI drawing remain open.
-  - Verified all four physical sizes with mixed text, clicks and edge clipping in QEMU.
+    Exercise with `--desktop`, `--phrases` and `--codepoints`. Independent font size
+    management remains open.
+  - Verified native drawing, mixed text, clicks and edge clipping in QEMU at
+    100%, 125% and 150% for all four physical sizes.
     Run `smoke --display-mode --resolution 1600x900` to check a mode.
 - P0 windows and input. Use Alt+Tab in recency order and Tab within controls.
   Test system shortcuts, taskbar activation and minimization, caption buttons,

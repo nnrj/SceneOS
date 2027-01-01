@@ -56,8 +56,9 @@ python tools/scenectl.py smoke --desktop --gpu-fallback loss
 
 用 `.\run.ps1 --virgl` 启动，可加 `--usb --cpus 4`。按 F1、上、回车打开设置，
 选择 125% 或 150%，应用后移动鼠标、拖窗并运行命令。1024×768 下，串口的
-`VirGL rendered logical width` 依次报告 1024、819、682。只出现 GLSL 版本
-说明完成了能力查询，不能证明已经绘制画面。
+`VirGL rendered logical width` 在三个比例下均保持 1024，桌面直接提交物理像素。
+`--virgl --programs` 另以 819、682 的逻辑宽度验证原有 PRESENT_SCALED 和
+COMPOSE 接口的边缘采样。只出现 GLSL 版本说明完成了能力查询。
 
 - 保留标准 VGA，在槽位 8 添加 `virtio-gpu-gl-pci`。仅当 `video=virgl`、
   VGA BAR0 与固件帧缓冲地址匹配、位序为 BGRX 且尺寸不超过 1920×1080 时尝试。

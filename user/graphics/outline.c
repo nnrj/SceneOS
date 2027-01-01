@@ -9,8 +9,8 @@
 #define CONTROL 0x4000U
 #define END 0x8000U
 #define MAX_POINTS 2400000U
-#define MAX_WIDTH 96
-#define MAX_HEIGHT 64
+#define MAX_WIDTH 144
+#define MAX_HEIGHT 96
 #define SUBROWS 8
 #define CROSSINGS 128
 
@@ -183,15 +183,15 @@ static int rasterize(uint8_t *mask, uint32_t scalar, int w, int h) {
 /* Cache coverage, never colour. Highlighting, dark mode and transparency
  * use the same outlines. Reserve a separate pool for larger display sizes. */
 const uint8_t *outline_mask(uint32_t scalar, int w, int h) {
-    static uint8_t small[512][24 * 16], large[64][MAX_WIDTH * MAX_HEIGHT];
-    static uint32_t keys[512 + 64];
+    static uint8_t small[512][36 * 24], large[32][MAX_WIDTH * MAX_HEIGHT];
+    static uint32_t keys[512 + 32];
     if (!loaded || scalar > 0xffff || offsets[scalar] == offsets[scalar + 1] ||
             w < 1 || w > MAX_WIDTH || h < 1 || h > MAX_HEIGHT) {
         return 0;
     }
     const uint32_t key = scalar | (uint32_t)w << 16 | (uint32_t)h << 24;
     const uint32_t hash = key * 2654435761U;
-    const unsigned i = w * h <= 24 * 16 ? hash >> 23 : 512 + (hash >> 26);
+    const unsigned i = w * h <= 36 * 24 ? hash >> 23 : 512 + (hash >> 27);
     uint8_t *mask = i < 512 ? small[i] : large[i - 512];
     if (keys[i] != key) {
         keys[i] = 0;

@@ -159,7 +159,8 @@ static int allocate_window(int id, struct window *w, uint32_t width,
         ((flags & WINDOW_PASTE_FILE) && !(flags & WINDOW_CLIPBOARD))) {
         return SCENE_EINVAL;
     }
-    const size_t area = (size_t)width * height;
+    struct surface client = canvas_at(0, (int)width, (int)height, screen.scale);
+    const size_t area = (size_t)client.stride * (size_t)client.rows;
     uint32_t *buffer = scene_map(area * 2U * sizeof(*buffer));
     if (!buffer) {
         /* Optional composition caches never take priority over a client. */
@@ -169,7 +170,8 @@ static int allocate_window(int id, struct window *w, uint32_t width,
             return SCENE_ENOMEM;
         }
     }
-    w->client = (struct surface){buffer, (int)width, (int)height};
+    client.pixels = buffer;
+    w->client = client;
     w->staging = buffer + area;
     w->open = 1;
     w->accepts_text = (flags & WINDOW_ACCEPT_TEXT) != 0;
@@ -182,7 +184,8 @@ static int allocate_window(int id, struct window *w, uint32_t width,
     w->pending_top = 0;
     w->pending_end = (int)height;
     place(id, w);
-    struct surface stage = {w->staging, (int)width, (int)height};
+    struct surface stage = w->client;
+    stage.pixels = w->staging;
     box(stage, 0, 0, stage.width, stage.height, 0xff102536);
     return 0;
 }

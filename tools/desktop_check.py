@@ -28,10 +28,10 @@ def pixel(frame: bytes, x: int, y: int, stride=1024) -> int:
     return int.from_bytes(frame[offset:offset + 3], "big")
 
 
-def text_at(frame, x, y, text, scale, ink, paper, *, cells=1, skip=0, stride=1024):
-    width = cells * 6 * scale
+def text_at(frame, x, y, text, scale, ink, paper, *, cells=1, skip=0, stride=1024, dpi=100):
+    width = cells * 6 * scale * dpi // 100
     for char in text:
-        rows = outline_check.scanlines(char, width, 8 * scale, ink, paper)
+        rows = outline_check.scanlines(char, width, 8 * scale * dpi // 100, ink, paper)
         for row, expected in enumerate(rows):
             start = ((y + row) * stride + x) * 3
             if frame[start + 3 * skip:start + len(expected)] != expected[3 * skip:]:
@@ -51,8 +51,13 @@ def digit(frame, value, dx=0, dy=0):
     return text_at(frame, 828 + dx, 347 + dy, value, 6, 0x162F45, PAPER)
 
 
-def pointer(frame, x, y, stride=1024):
-    return pixel(frame, x, y, stride) == 0x091520 and pixel(frame, x + 1, y + 2, stride) == 0xFFFFFF
+def pos(n, dpi):
+    return (n * dpi + 99) // 100
+
+
+def pointer(frame, x, y, stride=1024, dpi=100):
+    return (pixel(frame, x, y, stride) == 0x091520 and
+            pixel(frame, x + pos(1, dpi), y + pos(2, dpi), stride) == 0xFFFFFF)
 
 
 def check_local_display(monitor, check):
@@ -106,7 +111,9 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
     composition = directory / "desktop-pinyin.png"
     if mode:
         preview = directory / f"desktop-{width}x{height}.png"
+        native_preview = directory / f"desktop-{width}x{height}-150.png"
         preview.unlink(missing_ok=True)
+        native_preview.unlink(missing_ok=True)
     elif automation:
         (directory / "desktop-review.png").unlink(missing_ok=True)
     elif bidi:
@@ -234,7 +241,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
 
     x, y = width // 2, height // 2
 
-    def move(tx, ty):
+    def move(tx, ty, dpi=100):
         nonlocal x, y
         if usb == "tablet":
             monitor.absolute(tx, ty, width, height)
@@ -245,7 +252,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
             send(f"mouse_move {dx} {dy}")
             x += dx
             y += dy
-        expect(f"pointer at {x},{y}", lambda f: pointer(f, x, y, width))
+        expect(f"pointer at {x},{y}", lambda f: pointer(f, x, y, width, dpi))
 
     def click():
         send("mouse_button 1")
@@ -289,6 +296,51 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
             send(f"screendump {preview.name} -f png")
         except ValueError as error:
             print(f"Optional preview unavailable: {error}")
+
+        # A DPI-only change must refresh already committed clients. Check
+        # outline coverage at the target pixel size, independent of theme.
+        terminal_y = height // 7
+        for dpi, before, after in ((125, "1", "2"), (150, "2", "3")):
+            logical_w, logical_h = width * 100 // dpi, height * 100 // dpi
+            terminal_y = min(terminal_y, logical_h - 474)
+            cx, cy = min(cx, logical_w - 266), min(cy, logical_h - 300)
+            left = pos(margin, dpi) + pos(18, dpi)
+            top = pos(terminal_y, dpi) + pos(38, dpi) + pos(94, dpi)
+            button_x = pos(cx, dpi) + pos(126, dpi)
+            button_y = pos(cy, dpi) + pos(38, dpi) + pos(124, dpi)
+
+            def native(f, digit):
+                return (text_at(f, left, top, "Hi", 2, 0xE3EDF0, TERM, stride=width, dpi=dpi) and
+                        text_at(f, left + pos(24, dpi), top, "你好", 2, 0xE3EDF0, TERM, cells=2,
+                                stride=width, dpi=dpi) and
+                        text_at(f, pos(cx, dpi) + pos(114, dpi), pos(cy, dpi) + pos(38, dpi) + pos(53, dpi),
+                                digit, 6, 0x162F45, PAPER, stride=width, dpi=dpi))
+
+            keys("f1 up ret")
+            previous = dpi - 25
+            sx = min((width - 580) // 2, width * 100 // previous - 582)
+            sy = min((height - 464) // 2, height * 100 // previous - 468)
+            expect(f"open Settings before {dpi}%", lambda f:
+                   text_at(f, pos(sx, previous) + pos(20, previous),
+                           pos(sy, previous) + pos(38, previous) + pos(278, previous), "Sessio",
+                           2, 0x496374, 0xF8FAFB, stride=width, dpi=previous))
+            keys("down right ret")
+            expect(f"native {dpi}% taskbar", lambda f:
+                   text_at(f, pos(logical_w - 102, dpi), pos(logical_h - 36, dpi),
+                           "US", 2, 0xEAF3F3, 0x183448, stride=width, dpi=dpi))
+            keys("alt-f4")
+            expect(f"native {dpi}% mixed text and counter", lambda f: native(f, before))
+            move(button_x - 1, button_y, dpi)
+            click()
+            move(button_x, button_y, dpi)
+            click()
+            expect(f"exact {dpi}% button boundary", lambda f: native(f, after))
+            move(width // 2, height - pos(76, dpi), dpi)
+            if dpi == 150:
+                try:
+                    send(f"screendump {native_preview.name} -f png")
+                except ValueError as error:
+                    print(f"Optional preview unavailable: {error}")
 
     def usb_reconnect():
         def await_line(marker, count):
@@ -624,22 +676,20 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
                pixel(f, 172, 357) == mint and text_at(f, 172, 341, "    ", 2, mint, TERM))
 
     def settings_checks():
-        def pos(n, scale, extent):
-            logical = extent * 100 // scale
-            return (n * extent + logical - 1) // logical
-
         def sample(f, x, y, scale):
-            return pixel(f, pos(x, scale, 1024), pos(y, scale, 768))
+            return pixel(f, pos(x, scale), pos(y, scale))
 
-        def text(f, x, y, s, scale, ink, bg):
-            for char in s:
-                for row, expected in enumerate(outline_check.scanlines(char, 12, 16, ink, bg)):
-                    for col in range(12):
-                        color = int.from_bytes(expected[col * 3:col * 3 + 3], "big")
-                        if sample(f, x + col, y + row, scale) != color:
-                            return False
-                x += 12
-            return True
+        def text(f, x, y, s, scale, ink, bg, origin=None):
+            # Frames and client canvases each start on a physical pixel.
+            # Check every coverage value at 15x20 / 18x24, including pixels
+            # skipped by the old nearest-neighbour scaling test.
+            if origin:
+                ox, oy = origin
+                x = pos(ox, scale) + pos(x - ox, scale)
+                y = pos(oy, scale) + pos(38, scale) + pos(y - oy - 38, scale)
+            else:
+                x, y = pos(x, scale), pos(y, scale)
+            return text_at(f, x, y, s, 2, ink, bg, dpi=scale)
 
         def open_settings():
             keys("f1 up ret")
@@ -648,10 +698,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
             return pixel(f, 0, 0) == 0x101B38
 
         def moved(f, px, py, scale):
-            lx = px * (102400 // scale) // 1024
-            ly = py * (76800 // scale) // 768
-            return (sample(f, lx, ly, scale) == 0x091520 and
-                    sample(f, lx + 1, ly + 2, scale) == 0xFFFFFF)
+            return pointer(f, px, py, dpi=scale)
 
         if reboot:
             expect("saved theme, scale and German layout", lambda f: night(f) and
@@ -687,7 +734,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         keys("right down right down left left down right down left ret")
         expect("night theme, Pinyin and 125 percent scale", lambda f: night(f) and
                text(f, 717, 578, "PIN", 125, 0xEAF3F3, 0x183448) and
-               text(f, 242, 462, "Sessio", 125, 0xBBD4E5, 0x16263A) and
+               text(f, 242, 462, "Sessio", 125, 0xBBD4E5, 0x16263A, (222, 146)) and
                moved(f, 512, 384, 125))
         if usb == "tablet":
             monitor.absolute(592, 384)
@@ -708,7 +755,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         expect("scaled Save hit test", lambda f: moved(f, px, py, 125))
         click()
         expect("first save by click", lambda f:
-               text(f, 242, 462, "Saved", 125, 0xBBD4E5, 0x16263A))
+               text(f, 242, 462, "Saved", 125, 0xBBD4E5, 0x16263A, (222, 146)))
         try:
             send("screendump desktop-settings.png -f png")
         except ValueError as error:
@@ -753,7 +800,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
                text(f, 64, 170, "5", 150, 0xE3EDF0, 0x091524))
         keys("f1 down down down ret")
         expect("Files registered with the night palette", lambda f:
-               text(f, 196, 162, "SCENE.CF", 150, 0xF2F9FF, 0x285467))
+               text(f, 196, 162, "SCENE.CF", 150, 0xF2F9FF, 0x285467, (31, 21)))
         keys("alt-f4")
         expect("night Files closed", lambda f:
                text(f, 64, 170, "5", 150, 0xE3EDF0, 0x091524), "Desktop reaped browse")

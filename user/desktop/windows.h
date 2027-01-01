@@ -59,7 +59,12 @@ int output_change(uint32_t scale, uint32_t theme);
 int output_fits(uint32_t scale);
 void output_pointer(int dx, int dy, uint32_t speed);
 void output_absolute(int x, int y);
+#define CURSOR_SIDE 32
+#define CURSOR_PIXELS (48 * 48)
+extern int pointer_x, pointer_y;
+int window_hit(const struct window *w, int px, int py, int *x, int *y);
 void present(struct surface src, int x, int y, int w, int h, int dest_x, int dest_y);
+void discard_layers(void);
 void paint_background(void);
 struct surface background_surface(void);
 void release_layers(void);

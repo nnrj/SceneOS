@@ -17,10 +17,8 @@ static int receiver(int x, int y) {
     for (int i = window_count - 1; i >= 0; --i) {
         const int id = stacking[i];
         const struct window *w = &windows[id];
-        const int dx = x - w->x;
-        const int dy = y - w->y;
-        if (w->ready && !w->minimized && dx >= 0 && dx < w->client.width &&
-            dy >= 0 && dy < w->client.height + TITLE) {
+        int dx, dy;
+        if (w->ready && !w->minimized && window_hit(w, x, y, &dx, &dy)) {
             return w->drop_target && !w->closing && !w->overflow && dy >= TITLE ? id : -1;
         }
     }
@@ -87,10 +85,11 @@ void send_drop(int id, const struct transfer *path, uint64_t revision, uint32_t 
 static void deliver(void) {
     const int id = receiver(pending.x, pending.y);
     if (source_id() >= 0 && id >= 0 && pending.target == windows[id].pid) {
-        struct window *w = &windows[id];
-        activate(id);
-        send_drop(id, &pending.path, pending.revision, (uint32_t)(pending.x - w->x),
-            (uint32_t)(pending.y - w->y - TITLE));
+        int x, y;
+        if (window_hit(&windows[id], pending.x, pending.y, &x, &y)) {
+            activate(id);
+            send_drop(id, &pending.path, pending.revision, (uint32_t)x, (uint32_t)(y - TITLE));
+        }
     }
     drag_cancel();
 }
@@ -139,9 +138,9 @@ int drag_pointer(int x, int y, const struct scene_event *event) {
     }
     if (!pending.token) {
         const struct window *w = &windows[id];
-        const int dx = x - w->x - pending.start_x;
-        const int dy = y - w->y - TITLE - pending.start_y;
-        if (dx > -5 && dx < 5 && dy > -5 && dy < 5) {
+        int dx, dy;
+        if (window_hit(w, x, y, &dx, &dy) && dx > pending.start_x - 5 && dx < pending.start_x + 5 &&
+                dy > TITLE + pending.start_y - 5 && dy < TITLE + pending.start_y + 5) {
             if (!(event->buttons & SCENE_BUTTON_LEFT)) {
                 drag_cancel();
             }

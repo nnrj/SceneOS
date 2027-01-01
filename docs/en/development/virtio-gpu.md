@@ -75,7 +75,10 @@ The 2D path uses [QEMU's 2D backend](https://www.qemu.org/docs/master/system/dev
 Run `.\run.ps1 --virgl`, optionally with `--usb --cpus 4`. Press F1, Up, Enter
 to open Settings. Apply 125% or 150%, move the pointer, drag windows and run
 commands. At 1024×768 the serial marker `VirGL rendered logical width` reports
-1024, 819 or 682. A GLSL version alone only confirms capability discovery.
+1024 at every UI scale because the desktop submits native pixels.
+`--virgl --programs` also exercises PRESENT_SCALED and COMPOSE with logical
+widths of 819 and 682 at the bottom right. A GLSL version alone only
+confirms capability discovery.
 
 - Keep standard VGA and add `virtio-gpu-gl-pci` in slot 8. With `video=virgl`,
   require the firmware buffer at VGA BAR0 in BGRX order, up to 1920×1080.

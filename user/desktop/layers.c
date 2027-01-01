@@ -11,10 +11,11 @@ _Static_assert(WINDOWS + 3 <= SCENE_LAYER_MAX, "wallpaper, clients, panel and po
 int layered;
 
 void release_layers(void) {
-    if (!layered) {
-        return;
-    }
     layered = 0;
+    discard_layers();
+}
+
+void discard_layers(void) {
     redraw = 1;
     for (int i = 0; i < WINDOWS; ++i) {
         struct window *w = &windows[i];
@@ -29,9 +30,11 @@ void release_layers(void) {
 
 void copy_client(struct surface dst, int x, int y, const struct window *win, int top, int end) {
     const struct surface src = win->client;
-    for (int row = top; row < end; ++row) {
-        memcpy(dst.pixels + (row + y + TITLE) * dst.width + x,
-            src.pixels + row * src.width, (size_t)src.width * sizeof(uint32_t));
+    const int left = pixel_x(dst, x);
+    const int base = pixel_y(dst, y) + scaled(TITLE, dst.scale);
+    for (int row = pixel_y(src, top); row < pixel_y(src, end); ++row) {
+        memcpy(dst.pixels + (row + base) * dst.stride + left,
+            src.pixels + row * src.stride, (size_t)src.stride * sizeof(uint32_t));
     }
 }
 
@@ -45,9 +48,11 @@ static int prepare(int id) {
     struct window *w = &windows[id];
     const int width = w->client.width + PADDING;
     const int height = w->client.height + TITLE + PADDING;
-    const size_t bytes = (size_t)width * (size_t)height * sizeof(uint32_t);
+    struct surface layer = canvas_at(0, width, height, screen.scale);
+    const size_t bytes = (size_t)layer.stride * (size_t)layer.rows * sizeof(uint32_t);
     if (!w->layer.pixels) {
-        w->layer = (struct surface){scene_map(bytes), width, height};
+        layer.pixels = scene_map(bytes);
+        w->layer = layer;
         if (!w->layer.pixels) {
             return 0;
         }
@@ -72,9 +77,9 @@ int layer_preview(int id, struct scene_blit *image) {
     }
     const struct window *w = &windows[id];
     *image = (struct scene_blit){
-        .pixels = (uintptr_t)(w->layer.pixels + TOP * w->layer.width + LEFT),
-        .width = (uint32_t)w->client.width, .height = (uint32_t)(w->client.height + TITLE),
-        .stride = (uint32_t)w->layer.width
+        .pixels = (uintptr_t)(w->layer.pixels + pixel_y(w->layer, TOP) * w->layer.stride + pixel_x(w->layer, LEFT)),
+        .width = (uint32_t)w->client.stride, .height = (uint32_t)(w->client.rows + scaled(TITLE, screen.scale)),
+        .stride = (uint32_t)w->layer.stride
     };
     return 1;
 }
@@ -86,6 +91,7 @@ struct batch {
 };
 
 static void append(struct batch *b, struct surface source, int x, int y) {
+    source = native_surface(source);
     const int left = b->left > x ? b->left : x;
     const int top = b->top > y ? b->top : y;
     const int right = b->right < x + source.width ? b->right : x + source.width;
@@ -113,15 +119,17 @@ int compose_layers(int x, int y, int width, int height, int panel_y, const struc
             release_layers();
             return 0;
         }
-        append(&b, win->layer, win->x - LEFT, win->y - TOP);
+        append(&b, win->layer, pixel_x(screen, win->x) - pixel_x(win->layer, LEFT),
+            pixel_y(screen, win->y) - pixel_y(win->layer, TOP));
     }
-    struct surface bar = {screen.pixels + panel_y * screen.width, screen.width, screen.height - panel_y};
+    struct surface bar = canvas_at(screen.pixels + panel_y * screen.stride, screen.stride,
+        screen.rows - panel_y, 100);
     append(&b, bar, 0, panel_y);
     if (cursor) {
-        append(&b, *cursor, mx, my);
+        append(&b, *cursor, pointer_x, pointer_y);
     }
     const int64_t status = scene_call(SCENE_SYS_COMPOSE, (uintptr_t)b.layers, b.count,
-        (uint32_t)screen.width, (uint32_t)screen.height);
+        (uint32_t)screen.stride, (uint32_t)screen.rows);
     if (status == -SCENE_ENODEV || status == -SCENE_ENOSYS) {
         release_layers();
         return 0;
