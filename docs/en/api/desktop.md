@@ -132,7 +132,10 @@ returns `-EACCES`. Transport errors and timeouts return `-EIO`.
 
 Coordinates are local and
 drawing is clipped to the client area. TEXT accepts up to 95 UTF-8 bytes at
-scales 1 through 8. Drawing goes to staging buffers. COMMIT publishes changed
+scales 1 through 8. One cell advances by 6 times the scale and occupies
+8 times the scale vertically. Wide glyphs take two cells. Outline coverage
+modulates the foreground alpha. Bitmap fallback keeps the same cell widths.
+Drawing goes to staging buffers. COMMIT publishes changed
 rows to the compositor. A separate pointer overlay restores its previous
 region from the underlying layers or software image. Moving, switching or closing windows triggers
 recomposition. The compositor and wallpaper share one resolution-sized

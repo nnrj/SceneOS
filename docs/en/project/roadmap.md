@@ -168,10 +168,16 @@ and may benefit from acceleration.
   Keep 1024×768 and exercise 1366×768, 1600×900 and 1920×1080. Test physical
   resolution and UI scaling independently, with layout, drawing, clipping
   and pointer hit tests at the target DPI.
+  - Implemented 22,348 outlines, greyscale coverage, caching and bitmap fallback.
+    Exercise with `--desktop`, `--phrases` and `--codepoints`. Font size management
+    and native DPI drawing remain open.
 - P0 windows and input. Use Alt+Tab in recency order and Tab within controls.
   Test system shortcuts, taskbar activation and minimization, caption buttons,
   double-click maximize and restore, and edge resizing. Verify hover, press,
   cancel on release outside, keyboard focus, occlusion and application exit.
+  - Implemented Alt+Tab, F7, Ctrl+Esc, taskbar activation and minimization,
+    caption press and cancel, and Tab navigation in Calculator and Settings.
+    Check with `--windows`. Resizing and further interactions remain open.
 - P1 workflows. Adapt terminal rows and columns to the window. Add scrollback,
   command history, mouse selection and clipboard operations. Share widgets and
   keyboard navigation across desktop icons, context menus, Start, taskbar,

@@ -695,6 +695,22 @@ static void input(const struct scene_raw_event *raw) {
 static int glyph_test(void) {
     uint32_t pixels[2 + 24 * 16] = {0};
     struct surface canvas = {pixels + 1, 24, 16};
+    label(canvas, -4, -3, "A", 2, 0x8099ccff);
+    label(canvas, 13, 6, "\xe4\xbd\xa0", 2, 0x8099ccff);
+    unsigned shades = 0;
+    for (int i = 1; i <= 24 * 16; ++i) {
+        const uint32_t a = pixels[i] >> 24;
+        if (a > 128 || (a && (pixels[i] & 0xffffff) != 0x99ccff)) {
+            return 0;
+        }
+        shades += a > 0 && a < 128;
+    }
+    if (pixels[0] || pixels[24 * 16 + 1] || shades < 10 ||
+            outline_mask(0x110000, 12, 16) || outline_mask('A', 0, 16) ||
+            outline_mask('A', 97, 64) || outline_mask(0x4f60, 96, 65)) {
+        return 0;
+    }
+    memset(pixels, 0, sizeof(pixels));
     struct window_packet p = {.operation = WINDOW_GLYPH, .width = 2, .height = 1,
         .key = 1, .color = 0xff336699};
     const uint32_t values[] = {0xfefc, 0x64e, 0x110000};
@@ -747,6 +763,7 @@ int main(void) {
         return 6;
     }
     puts("Desktop bitmap font ready");
+    puts(outline_init() ? "Desktop outline font ready" : "Desktop using bitmap fallback");
     if (!pinyin_init()) {
         puts("Desktop pinyin data failed");
         return 7;

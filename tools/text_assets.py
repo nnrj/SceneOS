@@ -40,6 +40,10 @@ COMPILED = {
     "unicode.h": "8415660b999e11276adee51fba606b3b04d7baf1ee9b2cd64444ee8651a3d5aa",
     "conform.bin": "4bf82b33f1b0810a6990b3c54eb8d08896f20eadffaec10e9933172604ff7b2f",
 }
+OUTLINES = {
+    "outline.bin": "74e7ccd98ab8725be0083742a5f147e21a73c3b1abd2954c81d7a37076b8a79f",
+    "outline.txt": "eeb3078a81e27c214a64a886d7fcd4cd63d5e6f5d3b1b3d1fe0c80fe6ea9a2a6",
+}
 ASSETS = {
     "words.bin": "26185b76a76380ce9b119c83c608bc169c1cbdbe2093f0c6ad52e8f9458d3f63",
     "words.txt": "176bee70e17cf847b16523ca4dc51ac78d3d546bab32a3f79aca2f4dd8e755df",
@@ -62,6 +66,8 @@ def checked(path: Path, digest: str) -> bytes:
 def resources(test: bool = False) -> dict[str, bytes]:
     checked(DEST / "casefold.h", CASE_OUTPUT)
     result = {f"share/{name}": checked(DEST / name, digest) for name, digest in ASSETS.items()}
+    result.update({f"share/fonts/{name}": checked(DEST / name, digest)
+                   for name, digest in OUTLINES.items()})
     for name, digest in COMPILED.items():
         if name.endswith(".h"):
             checked(DEST / name, digest)

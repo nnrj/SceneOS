@@ -7,6 +7,8 @@ directory states otherwise.
 | --- | --- | --- | --- |
 | Limine protocol header | Boot protocol declarations | 0BSD | Vendored in `third_party/limine/` with provenance and checksum |
 | Limine bootloader | BIOS/UEFI bootloader and host utility | BSD-2-Clause | Downloaded on demand to ignored `.scene-sdk/` |
+| Scene Cell Latin | Fixed-cell Latin, Greek and Cyrillic outlines | [Bitstream Vera license and public domain changes](third_party/text/outline.txt) | Converted subset of DejaVu Sans Mono 2.35 |
+| Scene Cell CJK | Fixed-cell Han, kana and punctuation outlines | [SIL OFL 1.1](third_party/text/outline.txt) | Converted subset of Noto Sans SC 2.004 |
 | Scene Bitmap | Fixed-cell BMP and supplementary glyphs and widths | [SIL OFL 1.1](third_party/text/font.txt) | Converted from GNU Unifont 16.0.04 |
 | Android PinyinIME | Offline Chinese phrases | [Apache-2.0](third_party/text/words.txt) | Converted from AOSP rawdict |
 | Unihan 16.0.0 | Mandarin readings and ranking | [Unicode License v3](third_party/text/unicode.txt) | Converted into a syllable index |
@@ -16,7 +18,26 @@ directory states otherwise.
 Build tools such as CMake, Ninja, LLVM, NASM, QEMU, and xorriso are
 not part of SceneOS and are not redistributed by this repository.
 
-## Desktop text data
+## Desktop outlines
+
+`third_party/text/outline.bin` and its notices in `outline.txt` ship under
+`/share/fonts/`. The resource contains two renamed subsets in a shared
+quadratic outline container. The notices identify each source and license.
+The Latin subset uses single-cell slots. The CJK subset uses double-cell
+slots and the 440 weight instance. Ordinary builds check both SHA-256 hashes
+and require neither Python font packages nor installed fonts.
+
+For an offline rebuild with fontTools 4.54.1, run
+`python tools/outline_font.py --mono PATH_TO_MONO --sans PATH_TO_SANS`.
+Use the unmodified `DejaVuSansMono.ttf` from Matplotlib's
+`mpl-data/fonts/ttf/` and the variable `NotoSansSC-VF.ttf` version
+`2.04;241114210130;non-release`. The script checks the exact input digests
+(`MONO` and `SANS`) and both outputs before writing. It also reads
+`width.bin` and the OFL text from `font.txt`. With no arguments the two font
+inputs are read from `.scene-sdk/downloads/`. Original font files are not
+part of the repository.
+
+## Bitmap, Unicode and input data
 
 The repository and boot archive contain the converted resources together with
 three notices. The MIT license for the conversion tool does not cover these data.

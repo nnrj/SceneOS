@@ -9,78 +9,17 @@ import subprocess
 import time
 
 if __package__:
-    from . import gpu_check, virgl_display
+    from . import gpu_check, outline_check, virgl_display
     from .qemu_monitor import Monitor
 else:
-    import gpu_check, virgl_display
+    import gpu_check, outline_check, virgl_display
     from qemu_monitor import Monitor
 
 
-# Sample the centres of character cells, including the background between strokes.
-GLYPHS = {
-    "(": (2, 4, 8, 8, 8, 4, 2),
-    ")": (8, 4, 2, 2, 2, 4, 8),
-    "v": (0, 0, 17, 17, 17, 10, 4),
-    "g": (0, 0, 15, 17, 15, 1, 14),
-    "h": (16, 16, 30, 17, 17, 17, 17),
-    "u": (0, 0, 17, 17, 17, 17, 15),
-    "c": (0, 0, 15, 16, 16, 16, 15),
-    "A": (14, 17, 17, 31, 17, 17, 17),
-    "B": (30, 17, 17, 30, 17, 17, 30),
-    '"': (10, 10, 10, 0, 0, 0, 0),
-    " ": (0,) * 7,
-    "+": (0, 4, 4, 31, 4, 4, 0),
-    "/": (1, 1, 2, 4, 8, 16, 16),
-    "t": (8, 8, 30, 8, 8, 8, 6),
-    "0": (14, 17, 19, 21, 25, 17, 14),
-    "1": (4, 12, 4, 4, 4, 4, 14),
-    "2": (14, 17, 1, 2, 4, 8, 31),
-    "3": (30, 1, 1, 14, 1, 1, 30),
-    "4": (2, 6, 10, 18, 31, 2, 2),
-    "7": (31, 1, 2, 4, 8, 8, 8),
-    "8": (14, 17, 17, 14, 17, 17, 14),
-    "F": (31, 16, 16, 30, 16, 16, 16),
-    "C": (14, 17, 16, 16, 16, 17, 14),
-    "R": (30, 17, 17, 30, 20, 18, 17),
-    "M": (17, 27, 21, 21, 17, 17, 17),
-    "a": (0, 0, 14, 1, 15, 17, 15),
-    "b": (16, 16, 30, 17, 17, 17, 30),
-    "r": (0, 0, 22, 25, 16, 16, 16),
-    "d": (1, 1, 15, 17, 17, 17, 15),
-    "e": (0, 0, 14, 17, 31, 16, 14),
-    "i": (4, 0, 12, 4, 4, 4, 14),
-    "k": (16, 16, 18, 20, 24, 20, 18),
-    "l": (12, 4, 4, 4, 4, 4, 14),
-    "o": (0, 0, 14, 17, 17, 17, 14),
-    "p": (0, 0, 30, 17, 30, 16, 16),
-    "s": (0, 0, 15, 16, 14, 1, 30),
-    "n": (0, 0, 30, 17, 17, 17, 17),
-    "w": (0, 0, 17, 17, 21, 21, 10),
-    "y": (0, 0, 17, 17, 15, 1, 14),
-    "m": (0, 0, 26, 21, 21, 17, 17),
-    "5": (31, 16, 16, 30, 1, 1, 30),
-    ".": (0, 0, 0, 0, 0, 0, 4),
-    "é": (2, 4, 14, 17, 31, 16, 14),
-    "€": (7, 8, 30, 8, 30, 8, 7),
-    "z": (0, 0, 31, 2, 4, 8, 31),
-    "ü": (10, 0, 17, 17, 17, 17, 15),
-    "P": (30, 17, 17, 30, 16, 16, 16),
-    "U": (17, 17, 17, 17, 17, 17, 14),
-    "S": (15, 16, 16, 14, 1, 1, 30),
-    "I": (14, 4, 4, 4, 4, 4, 14),
-    "N": (17, 25, 25, 21, 19, 19, 17),
-    "T": (31, 4, 4, 4, 4, 4, 4),
-    "D": (30, 17, 17, 17, 17, 17, 30),
-    "H": (17, 17, 17, 31, 17, 17, 17),
-    "E": (31, 16, 16, 30, 16, 16, 31),
-    "L": (16, 16, 16, 16, 16, 16, 31),
-    "O": (14, 17, 17, 17, 17, 17, 14),
-    "$": (4, 15, 20, 14, 5, 30, 4),
-}
 TERM = 0x102536
 PAPER = 0xF8F3E9
 FAILURES = ("Desktop unavailable", "Desktop process failed", "Desktop client abnormal exit",
-            "Desktop font load failed", "Desktop pinyin data failed",
+            "Desktop font load failed", "Desktop using bitmap fallback", "Desktop pinyin data failed",
             "virtio-gpu: initialization failed", "virtio-gpu: presentation failed")
 
 
@@ -89,15 +28,16 @@ def pixel(frame: bytes, x: int, y: int) -> int:
     return int.from_bytes(frame[offset:offset + 3], "big")
 
 
-def text_at(frame, x, y, text, scale, ink, paper):
+def text_at(frame, x, y, text, scale, ink, paper, *, cells=1, skip=0):
+    width = cells * 6 * scale
     for char in text:
-        for row, bits in enumerate(GLYPHS[char]):
-            for col in range(5):
-                expected = ink if bits & (16 >> col) else paper
-                if pixel(frame, x + col * scale + scale // 2,
-                         y + row * scale + scale // 2) != expected:
-                    return False
-        x += 6 * scale
+        rows = outline_check.scanlines(char, width, 8 * scale, ink, paper)
+        for row, expected in enumerate(rows):
+            start = ((y + row) * 1024 + x) * 3
+            if frame[start + 3 * skip:start + len(expected)] != expected[3 * skip:]:
+                return False
+        x += width
+        skip = 0
     return True
 
 
@@ -189,8 +129,13 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
     plane = (Path(__file__).resolve().parents[1] / "third_party/text/plane.bin").read_bytes()
 
     def han_at(frame, x, y, text, ink, paper=TERM):
-        # At scale 2 each wide cell pair contains a centred 16x16 bitmap.
         for char in text:
+            if outline_check.mask(char, 24, 16) is not None:
+                if not text_at(frame, x, y, char, 2, ink, paper, cells=2):
+                    return False
+                x += 24
+                continue
+            # Unifont remains the fallback for Hangul and visible controls.
             offset = ord(char) * 32
             for row in range(16):
                 bits = int.from_bytes(plane[offset:offset + 2], "big")
@@ -635,10 +580,10 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
 
         def text(f, x, y, s, scale, ink, bg):
             for char in s:
-                for row, bits in enumerate(GLYPHS[char]):
-                    for col in range(5):
-                        color = ink if bits & (16 >> col) else bg
-                        if sample(f, x + 2 * col + 1, y + 2 * row + 1, scale) != color:
+                for row, expected in enumerate(outline_check.scanlines(char, 12, 16, ink, bg)):
+                    for col in range(12):
+                        color = int.from_bytes(expected[col * 3:col * 3 + 3], "big")
+                        if sample(f, x + col, y + row, scale) != color:
                             return False
                 x += 12
             return True
@@ -790,13 +735,13 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         drag(469, 294, 915, 365, valid=False)
         # The Files shadow overlaps the first glyph column of Counter.
         expect("Counter ignored drag", lambda f: row(f, 0, "1 2") and
-               pixel(f, 932, 383) == PAPER and pixel(f, 844, 349) == 0x162F45)
+               pixel(f, 932, 383) == PAPER and text_at(f, 828, 347, "0", 6, 0x162F45, PAPER, skip=6))
         drag(469, 294, 112, 407)
         expect("Terminal inserted one quoted word", lambda f:
                text_at(f, 160, 281, '"/data/1 2"', 2, 0x79E1C2, TERM)
                and pixel(f, 292, 297) == 0x79E1C2)
         keys("ret")
-        expect("explicit Enter read dropped path", lambda f: prompt(f, 8) and digit(f, "0", 2)
+        expect("explicit Enter read dropped path", lambda f: prompt(f, 8) and text_at(f, 828, 347, "0", 6, 0x162F45, PAPER, skip=6)
                and text_at(f, 64, 301, "5", 2, 0xE3EDF0, TERM))
         keys("alt-tab")
         expect("Files regained focus", lambda f: row(f, 0, "1 2"))
@@ -1015,20 +960,20 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         monitor.wheel("down")
         expect("wheel moves selection", lambda f: pixel(f, 321, 324) == teal)
         at(56, 219)
-        keys("right down down")
-        expect("SDK folder selected", lambda f: row(f, 2, "sdk"))
+        keys("right down down down")
+        expect("SDK folder selected", lambda f: row(f, 3, "sdk"))
         keys("ret down")
         expect("SDK include folder", lambda f: row(f, 0, "boo", 0xFFFFFF)
                and row(f, 1, "inc") and row(f, 2, "src", 0xFFFFFF))
         keys("ret down down ret")
         expect("nested SDK headers", lambda f: row(f, 0, "abi") and row(f, 1, "mem", 0xFFFFFF))
         at(56, 219)
-        keys("home right right down")
-        expect("width resource selected", lambda f: row(f, 1, "wid"))
+        keys("home right right down down")
+        expect("width resource selected", lambda f: row(f, 2, "wid"))
         keys("c slash d a t a slash 2 ret")
         expect("binary copy from archive", lambda f: status(f, "Copy"))
-        keys("home down down down down")
-        expect("font resource selected", lambda f: row(f, 4, "plan"))
+        keys("home down down down down down")
+        expect("font resource selected", lambda f: row(f, 5, "plan"))
         keys("c slash d a t a slash 3 ret")
         expect("large copy progress", lambda f: pixel(f, 770, 405) == 0xDCDEE6)
         keys("esc")
@@ -1150,6 +1095,9 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
                pixel(f, 0, 0) == 0x0B1B30)
         move(862, 390)
         click()
+        # The pointer covers the bottom right of the 36x48 digit cell.
+        # Move it clear before comparing the entire glyph and background.
+        move(880, 400)
         keys("spc")
         expect("tilted plane activated live Counter", lambda f: digit(f, "1"))
         move(917, 275)
@@ -1257,7 +1205,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         click()
         expect("number button starts fresh", calculator("5"))
         keys("slash 0 ret")
-        expect("division by zero displayed", lambda f: pixel(f, 380, 209) == 0xB64428)
+        expect("division by zero displayed", lambda f: text_at(f, 377, 208, "Check", 2, 0xB64428, 0xEDF2F5))
         keys("backspace 5 ret")
         expect("calculation recovered", calculator("1"))
         keys("f1 down ret")
@@ -1298,7 +1246,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
             expect(f"window {n} active", lambda f: active(f, n, n - 1) and not menu_open(f))
         keys("f1 ret")
         expect("ninth window rejected", lambda f: menu_open(f) and
-               any(pixel(f, x, 673) == 0xFFB699 for x in range(34, 100)))
+               text_at(f, 34, 673, "Window limit", 1, 0xFFB699, 0x102B40))
         keys("esc")
         expect("eight clients retained", lambda f: not menu_open(f) and active(f, 8, 7))
         if endpoint:
@@ -1316,7 +1264,11 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
             if lose_renderer:
                 expect("renderer loss canceled selection and retained focus", lambda f:
                        active(f, 8, 7) and pointer(f, x, y), recovery_marker)
+                # F6 is now unavailable. Plain Shift+Tab stays in the client.
                 keys("f6 shift-tab")
+                expect("no spatial picker after loss", lambda f:
+                       active(f, 8, 7) and pixel(f, 0, 0) != 0x0B1B30)
+                keys("alt-tab")
             else:
                 expect("depth and textures replayed after reset", lambda f:
                        pixel(f, 0, 0) == 0x0B1B30 and pixel(f, 860, 379) == PAPER and
@@ -1354,7 +1306,8 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         if settings and reboot:
             settings_checks()
             return
-        expect("shell prompt, pointer and zero", lambda f: prompt(f, 3)
+        expect("antialiased Latin, shell prompt, pointer and zero", lambda f: prompt(f, 3)
+               and text_at(f, 64, 161, "SceneOS", 2, 0x79E1C2, TERM)
                and pointer(f, x, y) and digit(f, "0"), "Desktop ready")
         if programs:
             return

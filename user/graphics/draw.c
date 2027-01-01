@@ -2,7 +2,6 @@
 #include <window.h>
 #include <cells.h>
 #include <unicode.h>
-#include <scene/keymap.h>
 #include <scene/utf8.h>
 
 /* Read-only font data in the boot archive. Each BMP code point occupies a
@@ -13,53 +12,6 @@ static uint8_t extra[EXTRA_GLYPHS][32];
 int font_init(void) {
     return cells_load(extra) && read_resource("/share/plane.bin", plane, sizeof(plane));
 }
-
-/* Five columns, seven rows, MSB at the left. Lowercase has a five-row body. */
-static const uint8_t glyphs[128][7] = {
-    ['!']={4,4,4,4,4,0,4}, ['"']={10,10,10}, ['#']={10,10,31,10,31,10,10},
-    ['$']={4,15,20,14,5,30,4}, ['%']={25,25,2,4,8,19,19}, ['&']={12,18,20,8,21,18,13},
-    ['\'']={4,4,8}, ['(']={2,4,8,8,8,4,2}, [')']={8,4,2,2,2,4,8},
-    ['*']={0,4,21,14,21,4}, ['+']={0,4,4,31,4,4}, [',']={0,0,0,0,0,4,8},
-    ['-']={0,0,0,31}, ['.']={0,0,0,0,0,0,4}, ['/']={1,1,2,4,8,16,16},
-    ['0']={14,17,19,21,25,17,14}, ['1']={4,12,4,4,4,4,14},
-    ['2']={14,17,1,2,4,8,31}, ['3']={30,1,1,14,1,1,30},
-    ['4']={2,6,10,18,31,2,2}, ['5']={31,16,16,30,1,1,30},
-    ['6']={6,8,16,30,17,17,14}, ['7']={31,1,2,4,8,8,8},
-    ['8']={14,17,17,14,17,17,14}, ['9']={14,17,17,15,1,2,12},
-    [':']={0,0,4,0,0,4}, [';']={0,0,4,0,0,4,8}, ['<']={1,2,4,8,4,2,1},
-    ['=']={0,0,31,0,31}, ['>']={16,8,4,2,4,8,16}, ['?']={14,17,1,2,4,0,4},
-    ['@']={14,17,23,21,23,16,14},
-    ['A']={14,17,17,31,17,17,17}, ['B']={30,17,17,30,17,17,30},
-    ['C']={14,17,16,16,16,17,14}, ['D']={30,17,17,17,17,17,30},
-    ['E']={31,16,16,30,16,16,31}, ['F']={31,16,16,30,16,16,16},
-    ['G']={14,17,16,23,17,17,14}, ['H']={17,17,17,31,17,17,17},
-    ['I']={14,4,4,4,4,4,14}, ['J']={7,2,2,2,2,18,12},
-    ['K']={17,18,20,24,20,18,17}, ['L']={16,16,16,16,16,16,31},
-    ['M']={17,27,21,21,17,17,17}, ['N']={17,25,25,21,19,19,17},
-    ['O']={14,17,17,17,17,17,14}, ['P']={30,17,17,30,16,16,16},
-    ['Q']={14,17,17,17,21,18,13}, ['R']={30,17,17,30,20,18,17},
-    ['S']={15,16,16,14,1,1,30}, ['T']={31,4,4,4,4,4,4},
-    ['U']={17,17,17,17,17,17,14}, ['V']={17,17,17,17,17,10,4},
-    ['W']={17,17,17,21,21,21,10}, ['X']={17,17,10,4,10,17,17},
-    ['Y']={17,17,10,4,4,4,4}, ['Z']={31,1,2,4,8,16,31},
-    ['[']={14,8,8,8,8,8,14}, ['\\']={16,16,8,4,2,1,1}, [']']={14,2,2,2,2,2,14},
-    ['^']={4,10,17}, ['_']={0,0,0,0,0,0,31}, ['`']={8,4},
-    ['a']={0,0,14,1,15,17,15}, ['b']={16,16,30,17,17,17,30},
-    ['c']={0,0,15,16,16,16,15}, ['d']={1,1,15,17,17,17,15},
-    ['e']={0,0,14,17,31,16,14}, ['f']={6,8,8,30,8,8,8},
-    ['g']={0,0,15,17,15,1,14}, ['h']={16,16,30,17,17,17,17},
-    ['i']={4,0,12,4,4,4,14}, ['j']={2,0,6,2,2,18,12},
-    ['k']={16,16,18,20,24,20,18}, ['l']={12,4,4,4,4,4,14},
-    ['m']={0,0,26,21,21,17,17}, ['n']={0,0,30,17,17,17,17},
-    ['o']={0,0,14,17,17,17,14}, ['p']={0,0,30,17,30,16,16},
-    ['q']={0,0,15,17,15,1,1}, ['r']={0,0,22,25,16,16,16},
-    ['s']={0,0,15,16,14,1,30}, ['t']={8,8,30,8,8,8,6},
-    ['u']={0,0,17,17,17,17,15}, ['v']={0,0,17,17,17,10,4},
-    ['w']={0,0,17,17,21,21,10}, ['x']={0,0,17,10,4,10,17},
-    ['y']={0,0,17,17,15,1,14}, ['z']={0,0,31,2,4,8,31},
-    ['{']={2,4,4,8,4,4,2}, ['|']={4,4,4,4,4,4,4}, ['}']={8,4,4,2,4,4,8},
-    ['~']={0,0,8,21,2}
-};
 
 static uint32_t mix(uint32_t dst, uint32_t src, uint32_t a) {
     const uint32_t rb = ((src & 0xff00ffU) * a + (dst & 0xff00ffU) * (256U - a)) >> 8U;
@@ -120,64 +72,6 @@ void round_box(struct surface s, int x, int y, int w, int h, int radius, uint32_
     }
 }
 
-/* Render supported accented Latin letters in the same style as ASCII. */
-static const struct {
-    uint32_t scalar;
-    uint8_t rows[7];
-} symbols[] = {
-    {0xa1,{4,0,4,4,4,4,4}}, {0xa2,{4,15,20,20,20,15,4}},
-    {0xa3,{6,9,8,28,8,8,31}}, {0xa4,{0,17,14,10,14,17}},
-    {0xa5,{17,10,4,31,4,31,4}}, {0xa6,{4,4,4,0,4,4,4}},
-    {0xa7,{14,16,28,18,14,2,28}}, {0xa8,{10}}, {0xa9,{14,17,21,25,21,17,14}},
-    {0xab,{0,5,10,20,10,5}}, {0xac,{0,0,0,31,1,1}},
-    {0xae,{14,17,29,25,21,17,14}}, {0xb0,{4,10,4}},
-    {0xb2,{12,2,4,14}}, {0xb3,{14,4,2,12}}, {0xb4,{2,4}},
-    {0xb5,{0,0,17,17,19,29,16}}, {0xb6,{15,29,29,13,5,5,5}},
-    {0xb9,{4,12,4,14}}, {0xbb,{0,20,10,5,10,20}},
-    {0xbc,{16,16,17,2,5,11,1}}, {0xbd,{16,16,17,2,7,9,7}},
-    {0xbe,{24,8,25,2,5,11,1}}, {0xbf,{4,0,4,8,16,17,14}},
-    {0xc6,{15,20,20,31,20,20,23}}, {0xd0,{28,18,17,29,17,18,28}},
-    {0xd7,{0,17,10,4,10,17}}, {0xd8,{15,19,21,21,21,25,30}},
-    {0xde,{16,30,17,17,30,16,16}}, {0xdf,{12,18,18,22,17,17,22}},
-    {0xe6,{0,0,26,5,15,20,15}}, {0xf0,{10,4,10,1,15,17,14}},
-    {0xf7,{0,4,0,31,0,4}}, {0xf8,{0,0,15,19,21,25,30}},
-    {0xfe,{16,16,30,17,17,30,16}}, {0x1e9e,{14,17,18,22,17,17,22}},
-    {0x2018,{4,8,8}}, {0x2019,{4,4,8}}, {0x20ac,{7,8,30,8,30,8,7}}
-};
-
-static const uint8_t *glyph_for(uint32_t scalar, uint8_t scratch[7]) {
-    if (scalar < 128U) {
-        return glyphs[scalar];
-    }
-    for (size_t i = 0; i < sizeof(symbols) / sizeof(symbols[0]); ++i) {
-        if (symbols[i].scalar == scalar) {
-            return symbols[i].rows;
-        }
-    }
-    uint32_t base;
-    uint32_t accent;
-    if (!scene_latin_parts(scalar, &base, &accent)) {
-        return 0;
-    }
-    const uint8_t *letter = glyphs[base];
-    if (accent == 0xb8) {
-        for (int i = 0; i < 6; ++i) {
-            scratch[i] = letter[i + (i > 3)];
-        }
-        scratch[6] = 8;
-        return scratch;
-    }
-    scratch[0] = accent == 0x27 ? 2 : accent == 0x60 ? 8 : accent == '"' ? 10 :
-        accent == '~' ? 9 : accent == 0xb0 ? 6 : 4;
-    scratch[1] = accent == 0x27 || accent == 0x60 ? 4 : accent == '"' ? 0 :
-        accent == '~' ? 22 : accent == 0xb0 ? 6 : 10;
-    static const int upper_rows[] = {0, 1, 3, 5, 6};
-    for (int i = 0; i < 5; ++i) {
-        scratch[i + 2] = letter[base < 'a' ? upper_rows[i] : i + 2];
-    }
-    return scratch;
-}
-
 static void bitmap(struct surface s, int x, int y, uint32_t scalar, int scale, uint32_t color) {
     const int cells = (int)cell_width(scalar);
     const int step = scale == 1 ? 2 : 1;
@@ -205,16 +99,27 @@ static void bitmap(struct surface s, int x, int y, uint32_t scalar, int scale, u
 }
 
 static void glyph_at(struct surface s, int x, int y, uint32_t scalar, int scale, uint32_t color) {
-    uint8_t scratch[7];
-    const uint8_t *glyph = glyph_for(scalar, scratch);
-    if (glyph == 0) {
+    if (scalar <= 32 || scalar == 0xa0 || scalar == 0x3000 || scalar == 0x200b) {
+        return;
+    }
+    const int width = 6 * scale * (int)cell_width(scalar);
+    const int height = 8 * scale;
+    if (x >= s.width || y >= s.height || x + width <= 0 || y + height <= 0) {
+        return;
+    }
+    const uint8_t *mask = outline_mask(scalar, width, height);
+    if (!mask) {
         bitmap(s, x, y, scalar, scale, color);
         return;
     }
-    for (int row = 0; row < 7; ++row) {
-        for (int bit = 0; bit < 5; ++bit) {
-            if ((glyph[row] & (16U >> bit)) != 0) {
-                box(s, x + bit * scale, y + row * scale, scale, scale, color);
+    const uint32_t opacity = color >> 24;
+    for (int j = y < 0 ? -y : 0; j < height && y + j < s.height; ++j) {
+        for (int i = x < 0 ? -x : 0; i < width && x + i < s.width; ++i) {
+            const uint32_t a = (opacity * mask[j * width + i] + 127) / 255;
+            if (a) {
+                uint32_t *pixel = &s.pixels[(y + j) * s.width + x + i];
+                const uint32_t src = (color & 0xffffffU) | (a << 24);
+                *pixel = a == 255 ? src : over(*pixel, src, a);
             }
         }
     }

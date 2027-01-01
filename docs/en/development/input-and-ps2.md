@@ -59,7 +59,7 @@ its source sequence and repeat flag. Ordinary desktop receives INPUT_RAW and
 composes in user space before routing by focus. Terminal edits graphemes
 and uses [UTF-8](https://www.rfc-editor.org/rfc/rfc3629) for pipes and windows.
 A streaming decoder carries prefixes across reads and replaces malformed or
-truncated input. Built-in glyphs handle ASCII and layout-specific Latin symbols.
+truncated input. The desktop selects outlines when available.
 Other text uses read-only tables with 57,086 BMP bitmaps and 19,572 printing
 glyphs from planes 1–3. Missing supplementary characters occupy one cell and
 display a box. Terminal retains grapheme state across pipe reads and wraps
@@ -67,6 +67,25 @@ clusters as a unit. Files edits, clips and paginates at the same boundaries.
 Rendering uses an NFC copy and overlays remaining nonspacing marks. Clusters
 above 23 scalars or 32 cells display a replacement while retaining boundaries
 and original bytes. Joined pictographs use separate bitmaps.
+
+### Desktop glyphs and greyscale coverage
+
+`user/graphics/outline.c` loads 22,348 outlines from read-only
+`/share/fonts/outline.bin`, including Latin, common Han and kana. SOF1
+uses little-endian point indices. Equal offsets select the fallback. Each point
+uses seven bits per coordinate and two flags for quadratic controls and contour
+ends. The compositor rasterizes at the target cell size with eight subrows per
+pixel and nonzero winding. Only coverage is cached, so themes, selections and
+transparent layers can reuse a glyph. Supplementary planes and joined Arabic
+continue to use the bitmap path.
+
+Run `python tools/text_assets.py` for offline integrity checks and
+`python tools/outline_check.py` for contour boundaries and mixed greyscale
+samples. Ordinary `smoke --desktop` and `--phrases` compare QEMU pixels to an
+independent host evaluation of the curves. Inspect sizes, edges, spacing and
+caret position in `desktop-pinyin.png` and `desktop-phrases.png`.
+See [third-party notes](../../../THIRD_PARTY.md#desktop-outlines) for
+conversion and licenses.
 
 ### Bidirectional text and Arabic joining
 

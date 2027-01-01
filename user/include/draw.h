@@ -10,6 +10,8 @@ struct surface {
 };
 
 int font_init(void);
+int outline_init(void);
+const uint8_t *outline_mask(uint32_t scalar, int width, int height);
 struct window_packet;
 int positioned_glyph(struct surface s, const struct window_packet *p);
 

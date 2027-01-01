@@ -1457,7 +1457,8 @@ def command_smoke(arguments: argparse.Namespace) -> None:
                 if arguments.shell or arguments.toolchain or arguments.packages or arguments.files or arguments.audio or arguments.network:
                     expected += ("Automation service reaped", "Init process reaped")
                 else:
-                    expected += ("Desktop ready", "Desktop bitmap font ready", "Desktop pinyin index ready")
+                    expected += ("Desktop ready", "Desktop bitmap font ready",
+                                 "Desktop outline font ready", "Desktop pinyin index ready")
     if gpu:
         resets = output.count("virtio-gpu: reset recovered,")
         if resets != int(reset_gpu) or output.count("Desktop ready") > 1:
