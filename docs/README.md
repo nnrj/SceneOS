@@ -1,7 +1,9 @@
 # SceneOS documentation
 
-- [中文文档](zh/README.md)
-- [English documentation](en/README.md)
+| 文档 / Docs | 架构 / Architecture | 源码 / Source |
+| --- | --- | --- |
+| [中文文档](zh/README.md) | [系统架构与启动流程](zh/project/architecture.md) | [源码目录与内置应用](zh/development/repository-layout.md) |
+| [English documentation](en/README.md) | [System architecture and boot](en/project/architecture.md) | [Source tree and built-in apps](en/development/repository-layout.md) |
 
 Both language trees use the same top-level classification:
 

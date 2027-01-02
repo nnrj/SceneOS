@@ -5,6 +5,9 @@ environment combines Unix-style command-line semantics, a first-class
 Windows-style desktop experience, and a structured automation interface for
 AI agents.
 
+[系统架构](docs/zh/project/architecture.md) · [源码与内置应用索引](docs/zh/development/repository-layout.md) ·
+[Architecture](docs/en/project/architecture.md) · [Source and app index](docs/en/development/repository-layout.md)
+
 Ordinary QEMU boot opens **Terminal** and **Counter** with a visible mouse
 pointer. Type `echo hello | upper` and press Enter to run two ELF64 programs
 and see `HELLO`. Click **+ 1** or **Reset**, drag the title bars, or press Alt+Tab

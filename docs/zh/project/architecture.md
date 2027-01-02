@@ -1,6 +1,12 @@
 # 系统架构
 
+SceneOS 当前在 x86-64 上运行。模块化单体内核负责进程、内存、文件系统和设备，
+用户态的 `/bin/desktop` 同时承担桌面 Shell、窗口服务和合成。每个图形应用有自己的进程。
+要按功能查代码，见[仓库结构与源码索引](../development/repository-layout.md)。
+
 ## 分层
+
+下图按职责划分，也列出未来可能迁移的服务。当前进程关系见[从开机到桌面](#从开机到桌面)。
 
 ```text
 应用与桌面
@@ -29,6 +35,51 @@
 架构与平台
   └─ arch/x86_64（未来可增加 arch/aarch64）
 ```
+
+## 从开机到桌面
+
+1. [Limine 配置](../../../boot/limine.conf)指定内核和 `initramfs.cpio`。
+   [链接脚本](../../../kernel/linker/x86_64.ld)把入口设为 [kmain](../../../kernel/src/main.c)。
+   `kmain` 调用 [scene_boot_collect](../../../kernel/src/boot/limine_boot.c) 取得内存、
+   CPU、帧缓冲和启动模块信息，再初始化内存管理、中断、时钟、调度和设备。
+2. [scene_program_boot](../../../kernel/src/core/program.c) 挂载[只读启动归档](../../../kernel/src/core/initramfs.c)，
+   初始化 [VFS](../../../kernel/src/fs/vfs.c)，启动 `init` 和 `aid`。启用网络且网卡服务就绪时还启动 `netd`。
+3. [init](../../../user/programs/init.c) 先运行并回收 `echo`，再按启动模式选择桌面或串口。
+   普通桌面启动后，[desktop](../../../user/programs/desktop.c) 读取配置，打开 Terminal 和 Counter，
+   将焦点交给 Terminal。[终端](../../../user/programs/terminal.c) 用两条管道连接独立的 [Shell](../../../user/programs/sh.c)。
+
+下图按父子关系展示桌面模式下的进程，省略已退出的进程。程序名对应 `/bin` 下的可执行文件。
+
+```text
+内核
+├─ init
+│  └─ desktop
+│     ├─ terminal
+│     │  └─ sh
+│     │     └─ 外部命令，例如 ls
+│     ├─ counter
+│     └─ browse / calculator / settings 等按需打开的应用
+├─ aid
+│  └─ intent（本地分类器启动成功时）
+└─ netd（启用网络时）
+```
+
+## 从键盘输入到屏幕显示
+
+按下 **Win+E** 打开文件管理器时，事件会依次经过以下模块。
+
+1. PS/2 或 USB 驱动向[内核输入队列](../../../kernel/src/core/input.c)发布事件。
+   桌面通过[显示和输入接口](../../../kernel/src/graphics/display.c)的 `INPUT_RAW` 取出原始事件。
+2. [desktop.c](../../../user/programs/desktop.c) 的 `keyboard()` 识别组合键，
+   [launcher_super](../../../user/desktop/launcher.c) 处理 Win+E。
+   [windows.c](../../../user/desktop/windows.c) 用 `APP_FILES` 查应用表，启动 `/bin/browse`。
+3. [Files](../../../user/programs/browse.c) 用[窗口协议](../../../user/include/window.h)注册窗口，
+   自己通过 VFS 读取目录，再向桌面发送绘图命令和 `WINDOW_COMMIT`。
+   [窗口消息](../api/desktop.md)走进程邮箱，目录内容由应用管理。
+4. 桌面的 `receive()` 处理消息，`commit()` 发布客户区更新，`compose()` 决定如何合成。
+   [输出模块](../../../user/desktop/output.c)处理缩放和画面提交。启用 [VirGL](../development/virtio-gpu.md) 时，
+   桌面还可以提交[图层](../../../user/desktop/layers.c)给 GPU 合成。
+   屏幕上的鼠标指针由桌面绘制。
 
 ## GUI 与 headless
 
@@ -62,6 +113,8 @@ IPC 服务，而无需同时重写全部调用方。项目不承诺轻松转换�
 
 ## 当前实现状态
 
+### 内存和地址空间
+
 M1 已安装 SceneOS 自有 x86-64 GDT、TSS 和异常 IDT。双重故障、NMI、机器
 检查分别使用独立 IST 栈，诊断异常也可通过专用 IST 栈验证真实切栈。启动适配层将 Limine 内存图
 转换为架构无关的可用物理区，核心内存模块以 4 KiB 页提供早期分配，并保留
@@ -75,6 +128,9 @@ M1 已安装 SceneOS 自有 x86-64 GDT、TSS 和异常 IDT。双重故障、NMI�
 进程记录和普通打开文件使用独立 slab 缓存。管道及其 4 KiB 缓冲区仍走堆。
 多核内存操作通过可嵌套的票号锁串行化。共享映射撤销等待远端 CPU 确认后
 才回收表页。[辅助处理器](../api/cpu.md)也参与大矩形帧缓冲刷新。
+
+### 中断、时钟和输入
+
 M2 已建立 8259A 兼容初始化，并从 ACPI MADT
 发现 Local APIC、IOAPIC 和 IRQ 覆盖关系；默认 Q35 路径把 100 Hz PIT IRQ
 路由到 BSP Local APIC。共享 ACPI 查询层校验 RSDP、XSDT/RSDT 和目标表；核心
@@ -88,8 +144,11 @@ override 将每条已注册 IRQ 路由到 IOAPIC，PIT 也通过相同接口注�
 或 PIT 校准，支持单次/周期触发、停止和待处理中断清理，不占用 legacy IRQ
 注册项；普通启动仍使用 PIT。PIC 回退会关闭固件遗留的 Local APIC，恢复
 8259A 直接交付。可选本地调度模式以周期中断轮转线程，空闲时按最早截止时间
-单次唤醒，停计时由 PIT 接管。跨 CPU 时钟同步、真机电源状态验证和
-IRQ 共享仍待实现。输入核心提供独立于设备的 FIFO，启动线程按积压从 64 项扩至
+单次唤醒，停计时由 PIT 接管。多核使用 HPET 时共用主计数器。回退到 TSC 时，
+[时钟核心](../../../kernel/src/core/clock.c)在启动时测量各核偏移，读取时应用校正。
+真机电源状态验证和 IRQ 共享仍待实现。
+
+输入核心提供独立于设备的 FIFO，启动线程按积压从 64 项扩至
 最多 4,096 项，空闲后回收。IRQ 只取用现有槽位。首版 i8042 驱动
 启用 PS/2 翻译，在 IRQ1 中读取 Set 1 字节，维护按键与修饰键状态，并发布按下、
 释放和重复事件。跨中断保存特殊前缀，启动线程分步发送锁定灯命令，IRQ1 收确认。
@@ -105,6 +164,8 @@ UTF-8。桌面加载只读字形和拼音表，预编辑状态只属于当前焦
 最多八个内核订阅分别发布同序号事件，慢读者独立计数和丢弃。[USB xHCI](../api/usb.md) 的独立服务线程处理控制传输、热插拔和 HID 报告。
 键盘共用修饰键和锁定键逻辑，指针支持相对移动及归一化绝对坐标。
 
+### 自动化、网络和音频
+
 [自动化服务](../api/ai-operation-protocol.md) `aid` 独立运行在用户态，处理版本、策略、执行和审计。
 只读映像 `/bin/intent` 在独立响应进程中用本地索引分类。网关把有限编号映射为提案。
 客户端单独提交明确参数，模型不能主动请求或调用文件和设备。
@@ -115,6 +176,8 @@ UTF-8。桌面加载只读字形和拼音表，预编辑状态只属于当前焦
 
 可选 [HDA 输出](../api/audio.md) 由 BSP 服务维护进程队列和共享 DMA 环。
 用户态负责 WAV 解码与采样率转换，独立工作线程混音，MSI 或定时轮询驱动补充。
+
+### 线程、进程和通信
 
 M3 首阶段提供共享内核地址空间的 BSP 协作式线程。除常驻启动上下文外，初始有
 8 个工作槽位，按需每次增加 8 个，最多 32 个。扩展记录由内核堆提供，回收连续
@@ -145,6 +208,8 @@ FIFO 单个/批量唤醒与醒后重检。输入 IRQ 可把阻塞消费者标记
 每条线程的 x87、MMX、SSE2 及 FS/GS。静态 ELF64 的 PT_TLS 由加载器初始化，
 每进程仍只有一条可迁移用户线程。[用户态动态链接器](../api/runtime-linking.md)为 PIE 与依赖库排布 TLS，
 在同一进程内绑定符号、封闭代码和 RELRO，再调用构造函数与主程序。
+
+### 工具链和自举
 
 [机内编译器](../development/native-compiler.md)在普通用户进程内生成 ELF 目标、静态程序、PIE 与包，
 读 SDK 公共头，沿用 VFS 独占发布和 `pkg` 启动路径。机内汇编器可生成普通内核的全部汇编目标。
@@ -216,6 +281,8 @@ MADT 拓扑和 IRQ 注册表。机内编译的 PIT、COM1、PS/2 控制器、键
 加载器按[目录修订号](../api/storage.md)验证实际读取的包目录，其他目录的输出重定向可并行。内核通过 [ABI 查询](../api/process.md)公布调用号。公共库按 SONAME 版本化，
 [兼容基线](compatibility-policy.md)同时检查目标平台的声明、动态导出和运行行为。
 
+### 启动归档和应用装载
+
 普通启动由宿主生成 newc 归档，机内的 `mkinit` 可独立生成同一格式。
 可选 SDK 的 `user.sh` 重建 23 个静态系统程序并在 `user.map` 中列出替换关系。
 其中 Counter 通过原有窗口消息协议与桌面交互，`net` 经进程请求访问同一批源码构建的 `netd`。
@@ -230,6 +297,8 @@ MADT 拓扑和 IRQ 注册表。机内编译的 PIT、COM1、PS/2 控制器、键
 只读 `/bin/pkg` 嵌入同一链接器，解析[应用包](../development/packages.md)、
 私有库和用户共享运行库。包在 FAT32 上按版本独立发布。系统程序仅依赖只读归档。
 `/bin/init` 在普通启动时创建并回收 `/bin/echo`，然后启动并等待桌面服务。
+
+### 存储和命令行
 
 M4 的[块设备层](../api/storage.md)检查请求并通过可调度的 BSP 线程按入队顺序传输。x86-64 层封装
 传统 ATA 通道端口、设备识别和 PIO 命令。验证盘与启动介质独立。
@@ -246,6 +315,8 @@ FAT 每次提交更新挂载版本。VFS 可以在路径操作前原子核对版
 独占暂存文件可跟踪自己的提交版本。复制期间若有其他提交，VFS 拒绝继续写入和发布到新路径。
 管道端点在退出时关闭。管道读写在保护区外等待，重新取得保护后复查条件。
 独立的 `/bin/sh` 在用户态解析命令、设置管道、重定向和等待子进程。
+
+### 窗口服务和桌面应用
 
 M5 的[窗口服务](../api/desktop.md)运行于独立的 `/bin/desktop` 进程。
 内核仅向受权服务提供显示模式、矩形提交和输入读取。服务在用户态合成
@@ -271,6 +342,8 @@ Start 从应用目录启动进程，每个客户端自行申请尺寸和文字�
 显式选择 console 或没有可用帧缓冲时，内核跳过 PS/2 探测和显示授权。
 COM1 通过 IRQ4 唤醒读取者。init 直接启动、回收和重启同一份 `/bin/sh`，
 保留标准流、文件与管道。串口也不可用时，init 退出，内核继续空闲调度。
+
+### 多核调度和设备总线
 
 M6 的[多核内核调度](../development/kernel-threads.md)复用线程 ID、保护栈和回收路径。
 辅助核从共享就绪集合领取工作，按本地定时器抢占。[桌面](../api/desktop.md)大矩形分块刷新

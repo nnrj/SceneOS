@@ -1,6 +1,14 @@
 # System architecture
 
+SceneOS currently runs on x86-64. A modular monolithic kernel manages processes,
+memory, filesystems and devices. The user process `/bin/desktop` combines the
+desktop shell, window server and compositor. GUI clients run in separate
+processes. Use the [source index](../development/repository-layout.md) to find a feature.
+
 ## Layers
+
+The diagram groups responsibilities and includes possible future service moves.
+See [From boot to desktop](#from-boot-to-desktop) for current process boundaries.
 
 ```text
 Applications and desktop
@@ -29,6 +37,61 @@ Modular monolithic kernel
 Architecture and platform
   └─ arch/x86_64, with arch/aarch64 possible later
 ```
+
+## From boot to desktop
+
+1. [Limine configuration](../../../boot/limine.conf) specifies the kernel and
+   `initramfs.cpio`. The [linker script](../../../kernel/linker/x86_64.ld) selects
+   [kmain](../../../kernel/src/main.c) as the entry. It calls
+   [scene_boot_collect](../../../kernel/src/boot/limine_boot.c) for memory, CPU,
+   framebuffer and boot module information before bringing up memory management,
+   interrupts, clocks, scheduling and devices.
+2. [scene_program_boot](../../../kernel/src/core/program.c) mounts the
+   [read-only boot archive](../../../kernel/src/core/initramfs.c), initializes
+   the [VFS](../../../kernel/src/fs/vfs.c) and launches `init` and `aid`.
+   It also starts `netd` when networking is enabled and the NIC service is ready.
+3. [init](../../../user/programs/init.c) runs and reaps `echo`, then selects
+   the desktop or serial console. On ordinary boots,
+   [desktop](../../../user/programs/desktop.c) loads preferences, starts Terminal
+   and Counter, and focuses Terminal. [Terminal](../../../user/programs/terminal.c)
+   connects two pipes to a separate [shell](../../../user/programs/sh.c).
+
+Indentation shows which process launches each child. The tree omits processes
+that have exited. Program names refer to executables under `/bin`.
+
+```text
+Kernel
+├─ init
+│  └─ desktop
+│     ├─ terminal
+│     │  └─ sh
+│     │     └─ external commands such as ls
+│     ├─ counter
+│     └─ on demand, e.g. browse / calculator / settings
+├─ aid
+│  └─ intent (when the local classifier starts successfully)
+└─ netd (when networking is enabled)
+```
+
+## How input reaches the screen
+
+Follow **Win+E opening Files** through the system.
+
+1. PS/2 or USB drivers publish to the [kernel input queue](../../../kernel/src/core/input.c).
+   The desktop reads `INPUT_RAW` through the [display and input interface](../../../kernel/src/graphics/display.c).
+2. `keyboard()` in [desktop.c](../../../user/programs/desktop.c) recognizes the key
+   combination. [launcher_super](../../../user/desktop/launcher.c) handles Win+E.
+   [windows.c](../../../user/desktop/windows.c) looks up `APP_FILES` in the
+   catalog and launches `/bin/browse`.
+3. [Files](../../../user/programs/browse.c) registers through the
+   [window protocol](../../../user/include/window.h), reads directories through
+   the VFS and sends drawing commands followed by `WINDOW_COMMIT`. Process
+   mailboxes carry [window messages](../api/desktop.md). The client manages directory contents.
+4. The desktop processes messages in `receive()`, publishes client updates
+   in `commit()` and selects a composition path in `compose()`. The
+   [output module](../../../user/desktop/output.c) handles scaling and presentation.
+   Supported devices can also use [layer composition](../../../user/desktop/layers.c)
+   with [VirGL](../development/virtio-gpu.md). The desktop draws the pointer.
 
 ## GUI and headless operation
 
@@ -61,6 +124,8 @@ evidence.
 
 ## Current implementation status
 
+### Memory and address spaces
+
 M1 now installs a SceneOS-owned x86-64 GDT, TSS, and exception IDT. Double
 fault, NMI, and machine check use independent IST stacks; a diagnostic
 exception can also verify a real stack switch through a dedicated IST stack.
@@ -82,6 +147,8 @@ Process records and regular open files have separate slab caches. Pipes with
 operations across processors. Removing shared mappings waits for remote
 invalidation before releasing tables. [APs](../api/cpu.md) also help copy
 large rectangles to the framebuffer.
+### Interrupts, clocks and input
+
 M2 now performs 8259A-compatible initialization, discovers the Local APIC,
 IOAPIC, and IRQ overrides from ACPI MADT, and routes the 100 Hz PIT IRQ to the
 BSP Local APIC on the default Q35 path. A shared ACPI lookup layer validates
@@ -101,10 +168,12 @@ interrupt dispatcher. An optional BSP Local APIC timer uses dedicated vector
 stop, and pending-interrupt drain without consuming legacy IRQ slots. Normal
 boot still uses PIT. PIC fallback disables any firmware-enabled Local APIC to
 restore direct 8259A delivery. Optional local scheduling uses periodic slices
-and one-shot idle deadlines. PIT takes over on counter stall. Cross-CPU clock
-synchronization, hardware power-state validation and shared IRQ handlers
-remain pending. The
-input core provides a device-independent FIFO. Bootstrap grows it from 64 to
+and one-shot idle deadlines. PIT takes over on counter stall. CPUs share the main HPET
+counter when available. For the TSC fallback, the [clock core](../../../kernel/src/core/clock.c)
+measures per-CPU offsets during startup and corrects readings. Hardware
+power-state validation and shared IRQ handlers remain pending.
+
+The input core provides a device-independent FIFO. Bootstrap grows it from 64 to
 at most 4,096 events under pressure and reclaims it after idle. IRQs only use
 prepared slots. The initial i8042
 driver configures PS/2 translation, consumes Set 1 bytes on IRQ1, tracks key
@@ -130,6 +199,8 @@ drop copies independently. A dedicated [USB xHCI](../api/usb.md) worker handles
 control transfers, hotplug and HID reports. Keyboards share modifier and lock
 logic. Pointers support relative motion and normalized absolute positions.
 
+### Automation, networking and audio
+
 The [automation service](../api/ai-operation-protocol.md) `aid` runs in its own user process.
 It handles versioning, policy, execution and auditing. A separate restricted responder,
 `/bin/intent`, classifies text locally. The gateway maps numeric labels to proposals.
@@ -145,6 +216,8 @@ neighbors and per-process endpoints for public requests from all CPUs.
 Optional [HDA output](../api/audio.md) keeps process queues and a shared DMA
 ring on the BSP. User space decodes WAV and converts rates. A worker mixes
 and refills the ring using MSI notifications or timed polling.
+
+### Threads, processes and communication
 
 The first M3 stage supplies cooperative BSP threads sharing the kernel address
 space. One permanent boot context starts with eight available worker slots.
@@ -188,6 +261,8 @@ The switch also preserves FS and GS. Static ELF64 loads initialize PT_TLS for
 the single migratable user thread in each process. The [user linker](../api/runtime-linking.md)
 lays out PIE and library TLS in that process. It resolves symbols and seals
 code and RELRO before running constructors or calling the entry.
+
+### Toolchain and bootstrap
 
 The [native compiler](../development/native-compiler.md) produces objects, static
 executables, PIEs and packages in a user process with SDK headers, ordinary VFS
@@ -294,6 +369,8 @@ The kernel reports call numbers via [ABI discovery](../api/process.md). Librarie
 version their SONAMEs. [Compatibility checks](compatibility-policy.md) cover
 target declarations, dynamic exports and runtime behavior.
 
+### Boot archive and application loading
+
 Ordinary boots use a host-built newc archive. The guest utility `mkinit`
 can build the same [boot filesystem](../development/user-programs.md).
 The optional SDK provides `user.sh` to rebuild 23 static system programs and
@@ -315,6 +392,8 @@ The immutable `/bin/pkg` embeds the same linker to resolve
 FAT32 publishes each version separately. System applications stay archive-only.
 Ordinary boot runs `/bin/init`, which spawns and waits for `/bin/echo`.
 Init then launches and waits for the desktop.
+
+### Storage and shell
 
 The M4 [block layer](../api/storage.md) checks requests and queues
 transfers for a schedulable BSP worker. The x86-64 layer owns legacy ATA ports,
@@ -340,6 +419,8 @@ further writes and publication by name during a tracked copy.
 Pipe endpoints close on exit. Pipe transfers wait outside scheduling exclusion
 and recheck readiness after entering it. The standalone `/bin/sh` parses
 commands, sets up pipes and redirections and waits for children in user space.
+
+### Window server and desktop apps
 
 The M5 [window server](../api/desktop.md) runs in its own `/bin/desktop`
 process. The kernel restricts mode queries, rectangle transfers and input
@@ -376,6 +457,8 @@ An explicit console request or an unusable framebuffer skips PS/2 probing
 and display grants. COM1 wakes readers through IRQ4. Init launches, reaps
 and restarts the same `/bin/sh` with standard streams, files and pipes.
 If serial input is unavailable too, init exits and the kernel keeps scheduling.
+
+### SMP scheduling and device buses
 
 [SMP kernel dispatch](../development/kernel-threads.md) in M6 shares worker IDs,
 guarded stacks and reclamation. APs use a common ready set and local timer

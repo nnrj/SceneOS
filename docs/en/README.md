@@ -3,7 +3,7 @@
 ## Project documentation
 
 - [Vision and design principles](project/vision-and-principles.md)
-- [System architecture](project/architecture.md)
+- [System architecture](project/architecture.md) · [From boot to desktop](project/architecture.md#from-boot-to-desktop) · [From input to display](project/architecture.md#how-input-reaches-the-screen)
 - [Implementation roadmap](project/roadmap.md)
 - [Compatibility policy](project/compatibility-policy.md)
 - [Licensing policy](project/licensing.md)
@@ -11,7 +11,7 @@
 ## Development documentation
 
 - [Build, run, and bootstrap](development/build-and-run.md)
-- [Repository layout](development/repository-layout.md)
+- [Repository layout and source index](development/repository-layout.md) · [Kernel and drivers](development/repository-layout.md#kernel-and-drivers) · [Built-in GUI apps](development/repository-layout.md#built-in-gui-apps) · [Command-line programs](development/repository-layout.md#command-line-programs)
 - [Coding and interface guidelines](development/coding-guidelines.md)
 - [Early exceptions and physical memory](development/early-exceptions-and-memory.md)
 - [Hardware interrupts and early time base](development/interrupts-and-time.md)
