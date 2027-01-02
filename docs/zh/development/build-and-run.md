@@ -268,9 +268,12 @@ Unicode 16 的 BidiTest（按方向展开 770241 组）和 BidiCharacterTest（9
 最大预览内的长序列。普通镜像不打包测试向量。
 
 `python tools/scenectl.py smoke --settings` 两次启动同一临时磁盘，每次默认限时 75 秒。
-先检查 125% 缩放和半速指针点击保存，切到 150% 后再次保存，核对终端局部刷新、
+验证 F8、F9 同步保留草稿，标题栏、Alt+F4 和最小化后的任务菜单关闭，
+确认框取消、放弃、跨按钮松开和保存失败。检查 125% 缩放和半速指针点击保存，
+切到 150% 后用 Ctrl+S 再次保存，核对终端局部刷新、
 Files 主题和配置字节。重启后验证德语布局、恢复默认值和拒绝覆盖外部文件。
-首轮串口为 `build/<preset>/settings-first-boot.log`，可选截图为 `desktop-settings.png`。
+首轮串口为 `build/<preset>/settings-first-boot.log`，可选截图为 `desktop-settings.png` 和
+`desktop-confirm.png`。
 `--programs` 验权限、版本、记录损坏与坐标边界，`--files` 验并发写入冲突。
 
 `python tools/scenectl.py smoke --desktop` 以普通构建执行整体验收，默认限时

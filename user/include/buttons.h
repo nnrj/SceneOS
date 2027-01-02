@@ -24,6 +24,17 @@ static inline int button_tab(int current, int count, int reverse) {
     return (current + (reverse ? count - 1 : 1)) % count;
 }
 
+/* A contiguous group of enabled options. Home and End stay local to it. */
+static inline int button_step(int current, int count, uint32_t key) {
+    if (key == SCENE_SPECIAL_HOME) {
+        return 0;
+    }
+    if (key == SCENE_SPECIAL_END) {
+        return count - 1;
+    }
+    return button_tab(current, count, key == SCENE_SPECIAL_LEFT);
+}
+
 /* The client resolves only enabled controls. Never turn a stale release,
  * a press in empty space or a drag between neighbours into an action. */
 static inline int button_update(struct buttons *b, unsigned kind, int hit, int *redraw) {

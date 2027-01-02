@@ -218,6 +218,9 @@ and may benefit from acceleration.
   - Files supports continuous scrolling, thumb dragging and directory-wide
     Home and End. `--file-manager` verifies independent selection, off-screen
     menus, cancellation, read-only controls and stale scroll rejection.
+  - Settings merges layout changes and prompts before losing unapplied edits.
+    `--settings` covers Ctrl+S, keyboard and pointer confirmation, taskbar
+    close from minimized state, disk conflicts and reboot.
 - P2 appearance and applications. Unify icons, hierarchy, light and dark colours,
   spacing and motion. Reopen files saved in the text editor, observe live
   processes and resource changes in the system monitor, and open, zoom and

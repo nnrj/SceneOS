@@ -99,8 +99,9 @@ type S, B, L for سلام. Press Enter to run it and F8 to switch back to US.
 Use `smoke --bidi` to verify mixed directions, selection and file names.
 
 Open **Settings** with F1, Up, Enter. Choose a theme, scale, keyboard layout,
-Pinyin mode or pointer speed. Apply changes for the session or press S to save
-on the [data disk](docs/en/development/user-programs.md#settings).
+Pinyin mode or pointer speed. Apply changes for the session or press Ctrl+S to
+save on the [data disk](docs/en/development/user-programs.md#settings). Closing
+with unapplied edits offers Save, Discard or Cancel.
 
 Run `python tools/scenectl.py run --console` for the same shell on COM1.
 Without a usable framebuffer SceneOS selects this mode automatically.

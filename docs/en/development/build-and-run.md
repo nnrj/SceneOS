@@ -327,7 +327,10 @@ and long sequences in a maximum preview. Ordinary archives omit the test vectors
 twice with a default limit of 75 seconds per boot. Check half-speed clicks at
 125%, saving again at 150%, Terminal damage, Files colors and record bytes.
 After restart check German input, defaults and refusal to overwrite external
-data. See `build/<preset>/settings-first-boot.log` and optional `desktop-settings.png`.
+data. Check draft preservation across F8 and F9, Ctrl+S and close from the
+caption, Alt+F4 and the task menu for a minimized window. Verify Cancel,
+Discard, cross-button release, Save and conflict recovery. See
+`build/<preset>/settings-first-boot.log`, `desktop-settings.png` and `desktop-confirm.png`.
 `--programs` tests authorization, versioning, record corruption and coordinate
 bounds. `--files` tests competing writes.
 

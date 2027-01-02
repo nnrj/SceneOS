@@ -193,6 +193,7 @@ void preferences_request(int id, const struct window_packet *p) {
     struct window *w = windows + id;
     if (w->app == APP_SETTINGS) {
         w->settings_status = request(id, p);
+        w->settings_reply = p->operation;
         w->settings_version = 0;
     }
 }
@@ -206,10 +207,13 @@ void preferences_sync(int id) {
     if (p) {
         memcpy(p->text, &settings, sizeof(settings));
         p->x = version;
+        /* An unsolicited layout change can arrive ahead of the response. */
+        p->height = w->document ? w->settings_reply : 0;
         p->width = output_fits(150) ? 150U : output_fits(125) ? 125U : 100U;
         p->color = verified && !memcmp(&saved.values, &settings, sizeof(settings));
         w->settings_version = version;
         w->settings_status = 0;
+        w->settings_reply = 0;
     }
 }
 

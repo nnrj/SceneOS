@@ -1,5 +1,5 @@
 #include <preferences.h>
-#include <buttons.h>
+#include <dialog.h>
 
 #define INK style(0xff142e40, 0xfff2f9ff)
 #define MUTED style(0xff496374, 0xffbbd4e5)
@@ -32,7 +32,15 @@ static int choice[ROWS];
 static int selected;
 static int button = 1;
 static uint32_t version, maximum;
-static int changed;
+static int applied[ROWS];
+static uint32_t pending;
+static int close_after, saved;
+static struct dialog confirm;
+
+static int changed(void) {
+    return memcmp(choice, applied, sizeof(choice)) != 0;
+}
+
 static const char *message = "Reading desktop state";
 static int error;
 
@@ -41,10 +49,18 @@ static int enabled(int row, int i) {
 }
 
 static void paint(void) {
+    if (confirm.focus) {
+        window_fill(0, 0, SETTINGS_WIDTH, SETTINGS_HEIGHT, style(0xffdae5ec, 0xff0c1a2a));
+        dialog_draw(&confirm, "Save changes before closing?",
+            "Save applies your changes and writes to disk.",
+            "Discard keeps the current session settings.");
+        window_control(WINDOW_COMMIT);
+        return;
+    }
     window_fill(0, 0, SETTINGS_WIDTH, SETTINGS_HEIGHT, PAPER);
     window_fill(0, 0, SETTINGS_WIDTH, 50, style(0xff16364a, 0xff0c1a2a));
     window_text(20, 17, "Display and input", 2, 0xffffffff);
-    window_text(340, 21, "Arrows  Select   Enter  Apply   S  Save", 1, 0xffbbd4e5);
+    window_text_size(266, 18, "Enter  Apply    Ctrl+S  Save", 14, 0xffbbd4e5);
     for (int row = 0; row < ROWS; ++row) {
         const uint32_t y = 62U + (uint32_t)row * 42U;
         if (row == selected) {
@@ -79,34 +95,57 @@ static void paint(void) {
     window_control(WINDOW_COMMIT);
 }
 
-static void choose(struct preferences p) {
-    choice[0] = (int)p.theme;
-    choice[1] = ((int)p.scale - 100) / 25;
-    choice[2] = (int)p.layout - 1;
-    choice[3] = (int)p.pinyin;
-    choice[4] = (int)p.speed / 50 - 1;
-}
-
-static void state(const struct window_packet *p) {
-    struct preferences next;
-    memcpy(&next, p->text, sizeof(next));
-    choose(next);
-    maximum = p->width;
-    version = p->x;
-    error = p->key != 0;
-    message = p->key == SCENE_EAGAIN ? "Changed elsewhere. Check before saving." :
-        p->key == SCENE_EEXIST ? "File conflict. Check SCENE.CFG or SCENE.TMP." :
-        p->key == SCENE_EACCES ? "Focus Settings to apply changes." :
-        p->key == SCENE_EINVAL ? "Scale unavailable for this display." :
-        error ? "Unable to apply or save settings." :
-        p->color ? "Saved on data disk" : "Session only. Save to keep after restart.";
-    changed = 0;
+static void unpack(int *values, struct preferences p) {
+    values[0] = (int)p.theme;
+    values[1] = ((int)p.scale - 100) / 25;
+    values[2] = (int)p.layout - 1;
+    values[3] = (int)p.pinyin;
+    values[4] = (int)p.speed / 50 - 1;
 }
 
 static void update(void) {
-    message = "Unsaved changes. Apply to try this session.";
-    changed = 1;
     error = 0;
+    message = changed() ? "Unsaved changes. Esc to undo." :
+        saved ? "Saved on data disk" : "Session only. Save to keep after restart.";
+}
+
+static int state(const struct window_packet *p) {
+    struct preferences next;
+    memcpy(&next, p->text, sizeof(next));
+    int values[ROWS];
+    unpack(values, next);
+    /* A pending edit owns just its row. F8 and F9 can update other rows
+     * even while a dialog is open or a save is in flight. */
+    for (int row = 0; row < ROWS; ++row) {
+        if (!version || choice[row] == applied[row]) {
+            choice[row] = values[row];
+        }
+        applied[row] = values[row];
+    }
+    maximum = p->width;
+    version = p->x;
+    saved = p->color != 0;
+    if (pending && p->height != pending) {
+        return 0;
+    }
+    pending = 0;
+    update();
+    if (p->key) {
+        error = 1;
+        message = p->key == SCENE_EAGAIN ? "Changed elsewhere. Check before saving." :
+            p->key == SCENE_EEXIST ? "File conflict. Check SCENE.CFG or SCENE.TMP." :
+            p->key == SCENE_EACCES ? "Focus Settings to apply changes." :
+            p->key == SCENE_EINVAL ? "Scale unavailable for this display." :
+            "Unable to apply or save settings.";
+    }
+    if (!changed()) {
+        confirm = (struct dialog){0};
+    }
+    if (close_after) {
+        close_after = 0;
+        return !error && !changed();
+    }
+    return 0;
 }
 
 static void action(int i) {
@@ -114,7 +153,7 @@ static void action(int i) {
         return;
     }
     if (!i) {
-        choose(DEFAULT_PREFERENCES);
+        unpack(choice, DEFAULT_PREFERENCES);
         update();
         return;
     }
@@ -124,7 +163,7 @@ static void action(int i) {
         WINDOW_SETTINGS_SET, .x = version};
     memcpy(packet.text, &p, sizeof(p));
     window_send(&packet);
-    version = 0;
+    pending = packet.operation;
     error = 0;
     message = "Applying settings";
 }
@@ -164,32 +203,35 @@ static void key(uint32_t code, uint32_t modifiers) {
         }
     } else if (code == SCENE_SPECIAL_UP || code == SCENE_SPECIAL_DOWN) {
         selected = (selected + (code == SCENE_SPECIAL_UP ? ROWS : 1)) % (ROWS + 1);
-    } else if (code == SCENE_SPECIAL_LEFT || code == SCENE_SPECIAL_RIGHT) {
-        const int direction = code == SCENE_SPECIAL_LEFT ? -1 : 1;
+    } else if (code == SCENE_SPECIAL_LEFT || code == SCENE_SPECIAL_RIGHT ||
+            code == SCENE_SPECIAL_HOME || code == SCENE_SPECIAL_END || (code == ' ' && selected != ROWS)) {
         if (selected == ROWS) {
-            button = (button + BUTTONS + direction) % BUTTONS;
+            button = button_step(button, BUTTONS, code);
         } else {
-            const int count = counts[selected];
-            do {
-                choice[selected] = (choice[selected] + count + direction) % count;
-            } while (!enabled(selected, choice[selected]));
+            int count = counts[selected];
+            while (count > 1 && !enabled(selected, count - 1)) {
+                --count;
+            }
+            choice[selected] = button_step(choice[selected], count, code);
             update();
         }
     } else if (code == '\n' || (code == ' ' && selected == ROWS)) {
         action(selected == ROWS ? button : 1);
-    } else if (code == 's' || code == 'S') {
+    } else if (code == WINDOW_SAVE || code == 's' || code == 'S') {
         action(2);
-    } else if (code == 27 && changed) {
-        window_control(WINDOW_SETTINGS_GET);
+    } else if (code == 27 && changed()) {
+        memcpy(choice, applied, sizeof(choice));
+        update();
     }
 }
 
 int main(void) {
-    if (window_register(SETTINGS_WIDTH, SETTINGS_HEIGHT, WINDOW_THEMED | WINDOW_CONTROLS) < 0) {
+    if (window_register(SETTINGS_WIDTH, SETTINGS_HEIGHT,
+            WINDOW_THEMED | WINDOW_CONTROLS | WINDOW_DOCUMENT) < 0) {
         puts("Open Settings from Start.");
         return 1;
     }
-    choose(DEFAULT_PREFERENCES);
+    unpack(choice, DEFAULT_PREFERENCES);
     paint();
     for (;;) {
         struct window_packet event;
@@ -204,15 +246,47 @@ int main(void) {
             return 0;
         }
         if (event.operation == WINDOW_SETTINGS_STATE) {
-            state(&event);
+            if (state(&event)) {
+                return 0;
+            }
+        } else if (event.operation == WINDOW_CLOSE_REQUEST) {
+            if (pending) {
+                close_after = 1;
+                continue;
+            }
+            if (!version || !changed()) {
+                return 0;
+            }
+            if (confirm.focus) {
+                continue;
+            }
+            controls = (struct buttons){0};
+            confirm = dialog_open(SETTINGS_WIDTH, SETTINGS_HEIGHT);
         } else if (event.operation == WINDOW_INPUT_LOST) {
             controls = (struct buttons){0};
-            version = 0;
+            confirm = (struct dialog){0};
+            close_after = 0;
+            pending = WINDOW_SETTINGS_GET;
             window_control(WINDOW_SETTINGS_GET);
+        } else if (confirm.focus && event.operation != WINDOW_THEME) {
+            int redraw;
+            const int result = dialog_input(&confirm, &event, &redraw);
+            if (result == DIALOG_DISCARD) {
+                return 0;
+            }
+            if (result == DIALOG_SAVE || result == DIALOG_CANCEL) {
+                confirm = (struct dialog){0};
+                if (result == DIALOG_SAVE) {
+                    action(2);
+                    close_after = 1;
+                }
+            } else if (!redraw) {
+                continue;
+            }
         } else if (event.operation == WINDOW_CONTROL) {
             int redraw;
             const int index = button_update(&controls, event.key,
-                version ? hit(event.x, event.y) : -1, &redraw);
+                version && !pending ? hit(event.x, event.y) : -1, &redraw);
             if (!redraw) {
                 continue;
             }
@@ -221,7 +295,7 @@ int main(void) {
             if (index >= 0) {
                 click(index);
             }
-        } else if (event.operation == WINDOW_KEY && version) {
+        } else if (event.operation == WINDOW_KEY && version && !pending && !controls.held) {
             key(event.key, event.x);
         } else if (event.operation != WINDOW_THEME) {
             continue;

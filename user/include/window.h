@@ -15,7 +15,8 @@ enum window_operation {
     WINDOW_FILE_DATA, WINDOW_THEME, WINDOW_SETTINGS_GET, WINDOW_SETTINGS_SET,
     WINDOW_SETTINGS_SAVE, WINDOW_SETTINGS_STATE, WINDOW_GLYPH,
     WINDOW_RESIZE, WINDOW_RESIZE_ACK, WINDOW_SELECT, WINDOW_COPY_SKIP,
-    WINDOW_TEXT_SIZE, WINDOW_GLYPH_SIZE, WINDOW_ZOOM, WINDOW_CONTROL, WINDOW_CONTEXT
+    WINDOW_TEXT_SIZE, WINDOW_GLYPH_SIZE, WINDOW_ZOOM, WINDOW_CONTROL, WINDOW_CONTEXT,
+    WINDOW_CLOSE_REQUEST
 };
 
 /* Fixed desktop commands only. A COMMIT can describe an edit field and
@@ -71,6 +72,10 @@ _Static_assert(sizeof(struct window_packet) == 124U, "Window wire size changed")
 #define WINDOW_ZOOMABLE 256U
 #define WINDOW_CONTROLS 512U
 #define WINDOW_ITEM_VIEW 1024U
+/* The client receives ordered close requests and Ctrl+S. It may prompt,
+ * cancel by remaining open, or exit normally when ready. */
+#define WINDOW_DOCUMENT 2048U
+#define WINDOW_SAVE 19U
 #define WINDOW_LOCATION 12U
 #define WINDOW_NEW_FOLDER 14U
 #define WINDOW_DOUBLE_CLICK 2U

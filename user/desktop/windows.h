@@ -45,11 +45,11 @@ struct window {
     uint64_t pid;
     int open, ready, minimized, shown_before_desktop, accepts_text, clipboard, closing;
     int drag_source, drop_target, paste_file;
-    int themed, selectable, zoomable, controls, item_view;
+    int themed, selectable, zoomable, controls, item_view, document;
     struct bounds items;
     struct window_context context;
     uint32_t theme;
-    uint32_t settings_version, settings_status;
+    uint32_t settings_version, settings_status, settings_reply;
     struct window_packet events[QUEUE];
     int head, count;
     unsigned overflow;

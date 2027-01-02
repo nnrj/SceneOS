@@ -225,8 +225,17 @@ Queries are independent of client text, shell commands, paths and IME preedit.
 and pointer hover waits 450 ms. Both task previews and Alt+Tab read only
 committed client pixels. Client exit, slot reuse, input gaps, switching and
 review overlays invalidate stale targets. Task menus can target background
-windows. Closing uses the existing `WINDOW_CLOSE` request. No new client
-permissions or messages are needed.
+windows. By default close sends `WINDOW_CLOSE`. A ready client registered
+with WINDOW_DOCUMENT (2048) is restored and activated on close from the caption,
+taskbar, system menu or Alt+F4. WINDOW_CLOSE_REQUEST (36) follows earlier edits
+in the input queue. The client can exit, prompt or stay open. It coalesces
+repeated requests. After an input gap, recover with Esc and retry. Ctrl+S
+without pending composition sends this client a non-repeating WINDOW_KEY with
+key WINDOW_SAVE (19).
+
+`user/include/dialog.h` provides a Save, Discard and Cancel prompt on canvases
+at least 520 by 180. Clear previous captures and suspend underlying controls
+while open, then repaint. Cancel has initial focus.
 
 ## Desktop icons
 
@@ -278,6 +287,9 @@ clients keep the transferred image until they draw again at the new scale.
 - The first commit, a change or a request triggers WINDOW_SETTINGS_STATE (25).
   x and text have the same format, width gives maximum scale, key is zero or a
   positive errno and color indicates agreement with the last verified record.
+  With WINDOW_DOCUMENT, height reports the request operation, zero for an
+  unsolicited update. Settings sends one request at a time and merges changes
+  from F8 and F9 into unedited rows.
   SET applies to this session. SAVE applies first and keeps the session change
   even if persistence fails.
 

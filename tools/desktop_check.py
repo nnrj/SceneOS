@@ -148,6 +148,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
     elif settings:
         if not reboot:
             (directory / "desktop-settings.png").unlink(missing_ok=True)
+            (directory / "desktop-confirm.png").unlink(missing_ok=True)
     elif drag_drop:
         (directory / "desktop-drag.png").unlink(missing_ok=True)
     elif clipboard:
@@ -1337,6 +1338,17 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
             open_settings()
             expect("saved state in Settings", lambda f:
                    text(f, 71, 340, "Saved", 150, 0xBBD4E5, 0x16263A))
+            keys("up up end alt-f4")
+            expect("scaled close confirmation", lambda f:
+                   text(f, 101, 179, "Save changes", 150, 0xF2F9FF, 0x16263A))
+            move(256, 444, 150)
+            click()
+            expect("Save in dialog applied and closed Settings", lambda f:
+                   text(f, 73, 150, "$", 150, 0xE3EDF0, 0x091524), "Desktop reaped settings")
+            open_settings()
+            expect("saved Fast pointer visible on reopen", lambda f:
+                   text(f, 71, 340, "Saved", 150, 0xBBD4E5, 0x16263A) and
+                   sample(f, 495, 300, 150) == 0x136A68)
             keys("up left ret right ret")
             expect("defaults applied without saving", lambda f: not night(f) and
                    text_at(f, 922, 732, "US", 2, 0xEAF3F3, 0x183448))
@@ -1350,6 +1362,13 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
             keys("alt-tab s")
             expect("refused to overwrite foreign data", lambda f:
                    text_at(f, 71, 340, "File c", 2, 0xAE3C20, 0xF8FAFB))
+            keys("up left alt-f4")
+            expect("dirty Settings requests confirmation", lambda f:
+                   text_at(f, 101, 179, "Save changes", 2, 0x142E40, 0xF8FAFB))
+            keys("ctrl-s")
+            expect("close with conflict kept the applied session open", lambda f:
+                   text_at(f, 71, 340, "File c", 2, 0xAE3C20, 0xF8FAFB) and
+                   pixel(f, 230, 300) == 0x136A68)
             keys("alt-f4")
             expect("restored default desktop", resumed, "Desktop reaped settings")
             return
@@ -1367,6 +1386,55 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         expect("Settings release outside leaves state clean", lambda f:
                text_at(f, 242, 468, "Sessio", 2, 0x496374, 0xF8FAFB)
                and pixel(f, 532, 261) == 0xE4EDF2)
+        def draft(f):
+            return (text_at(f, 242, 468, "Unsaved", 2, 0x496374, 0xF8FAFB) and
+                    pixel(f, 532, 261) == 0x136A68 and not night(f))
+
+        def confirm(f):
+            return text_at(f, 272, 307, "Save changes", 2, 0x142E40, 0xF8FAFB)
+
+        keys("end f8 f9")
+        expect("external layout and Pinyin merged without losing Theme", lambda f:
+               draft(f) and pixel(f, 496, 342) == 0x136A68 and pixel(f, 532, 390) == 0x136A68)
+        keys("alt-f4 alt-f4")
+        expect("repeated close kept default Cancel", lambda f:
+               confirm(f) and pixel(f, 615, 438) == 0x136A68)
+        try:
+            send("screendump desktop-confirm.png -f png")
+        except ValueError as error:
+            print(f"Optional preview unavailable: {error}")
+        keys("ret")
+        expect("default Cancel preserved the draft", draft)
+        move(781, 169)
+        click()
+        expect("caption close prompted", confirm)
+        move(336, 423)
+        send("mouse_button 1")
+        move(514, 423)
+        send("mouse_button 0")
+        expect("drag from Save to Discard did neither", confirm)
+        keys("esc")
+        expect("Esc dismissed only the dialog", draft)
+        keys("home")
+        expect("returning to applied Theme clears dirty state", lambda f:
+               text_at(f, 242, 468, "Session", 2, 0x496374, 0xF8FAFB))
+        keys("spc f8 f8 f8")
+        expect("Space changed Theme while layout returned to US", lambda f:
+               draft(f) and pixel(f, 398, 342) == 0x136A68 and pixel(f, 398, 390) == 0x136A68)
+        keys("meta_l-down meta_l-t end shift-f10 c")
+        expect("task close restored minimized Settings before prompting", confirm)
+        keys("shift-tab spc")
+        expect("discard kept the session unchanged", lambda f:
+               not night(f) and text_at(f, 922, 732, "US", 2, 0xEAF3F3, 0x183448)
+               and not confirm(f), "Desktop reaped settings")
+        move(512, 384)
+        open_settings()
+        expect("clean Settings after Discard", lambda f:
+               text_at(f, 242, 468, "Session", 2, 0x496374, 0xF8FAFB))
+        keys("right esc")
+        expect("Esc reverted option changes", lambda f:
+               pixel(f, 398, 261) == 0x136A68 and
+               text_at(f, 242, 468, "Session", 2, 0x496374, 0xF8FAFB))
         keys("right down right down left left down right down left ret")
         expect("night theme, Pinyin and 125 percent scale", lambda f: night(f) and
                text(f, 717, 578, "PIN", 125, 0xEAF3F3, 0x183448) and
@@ -1396,7 +1464,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
             send("screendump desktop-settings.png -f png")
         except ValueError as error:
             print(f"Optional preview unavailable: {error}")
-        keys("up right up left up up right s")
+        keys("up right up left up up right ctrl-s")
         expect("existing configuration updated at 150 percent", lambda f:
                text(f, 120, 360, "Saved", 150, 0xBBD4E5, 0x16263A) and
                text(f, 580, 476, "DE", 150, 0xEAF3F3, 0x183448))

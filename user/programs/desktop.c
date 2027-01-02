@@ -733,6 +733,13 @@ static void keyboard(const struct scene_raw_event *raw) {
         }
         return;
     }
+    if (w->document && code == SCENE_KEY_S && zoom_modifier(modifiers) &&
+            !(modifiers & SCENE_KEY_MODIFIER_SHIFT)) {
+        if (!repeat && !ime.length && !composition.accent) {
+            enqueue(focus, WINDOW_KEY, WINDOW_SAVE, (int)modifiers, 0);
+        }
+        return;
+    }
     if (w->item_view && !ime.length && !composition.accent) {
         const uint32_t shortcut = modifiers & (SCENE_KEY_MODIFIER_CONTROL | SCENE_KEY_MODIFIER_SHIFT |
             SCENE_KEY_MODIFIER_ALT | SCENE_KEY_MODIFIER_ALTGR);

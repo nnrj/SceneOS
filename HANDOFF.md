@@ -2219,9 +2219,18 @@ python tools/scenectl.py smoke --mouse --timeout 10
   实测约 110 秒，默认限时改为 150 秒。另通过 `--files`、`--clipboard`、
   `--drag-drop`、`--bidi` 和 `--programs`。仍按单项操作，未覆盖大目录性能极限。
 
+## M5.5 设置与关闭确认
+
+- `WINDOW_DOCUMENT` 选择接收有序关闭请求和 Ctrl+S，老窗口沿用 CLOSE。新增
+  `dialog.h`，设置按选项比较本次草稿与已应用值。外部布局和拼音切换保留编辑。
+  关闭时默认取消，保存收到成功响应再退出，写入冲突时保留已应用值和窗口。
+- `--settings` 通过双核 LAPIC、Release USB 平板、PIC/TSC、Dev VirGL USB 平板。
+  复核确认框和夜间高 DPI 的 QEMU 截图、两次启动与双 FAT。另验 `--windows`、
+  `--launcher`、`--programs`。配置格式和原消息长度未变。
+
 ## 建议下一步
 
-继续 M5.5 的设置与复用控件，在窗口和已有快捷键回归下验证。早期记录
+接续 M5.5 P2 实用应用和统一视觉。在普通启动验证文件往返、进程与资源变化、图片浏览。早期记录
 中的“继续机内构建”属于已暂停的旧计划。
 
 每个阶段都应同步：实现、自动化 QEMU 验收、CI、中英文项目/开发/API 文档。

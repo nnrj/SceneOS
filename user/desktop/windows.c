@@ -209,7 +209,7 @@ static int allocate_window(int id, struct window *w, uint32_t width,
         height > (uint32_t)(screen.height - TITLE - BAR - 6) ||
         (flags & ~(WINDOW_ACCEPT_TEXT | WINDOW_CLIPBOARD | WINDOW_DRAG_SOURCE |
                    WINDOW_DROP_TARGET | WINDOW_PASTE_FILE | WINDOW_THEMED | WINDOW_RESIZABLE |
-                   WINDOW_SELECTABLE | WINDOW_ZOOMABLE | WINDOW_CONTROLS | WINDOW_ITEM_VIEW)) ||
+                   WINDOW_SELECTABLE | WINDOW_ZOOMABLE | WINDOW_CONTROLS | WINDOW_ITEM_VIEW | WINDOW_DOCUMENT)) ||
         ((flags & WINDOW_SELECTABLE) && (!(flags & WINDOW_CLIPBOARD) || (flags & WINDOW_DRAG_SOURCE))) ||
         ((flags & WINDOW_CONTROLS) && (flags & WINDOW_SELECTABLE)) ||
         (((flags & WINDOW_ITEM_VIEW) != 0) != ((flags & combined) == combined)) ||
@@ -237,6 +237,7 @@ static int allocate_window(int id, struct window *w, uint32_t width,
     w->zoomable = (flags & WINDOW_ZOOMABLE) != 0;
     w->controls = (flags & WINDOW_CONTROLS) != 0;
     w->item_view = (flags & WINDOW_ITEM_VIEW) != 0;
+    w->document = (flags & WINDOW_DOCUMENT) != 0;
     w->theme = window_theme;
     w->pending_top = 0;
     w->pending_end = (int)height;
@@ -260,7 +261,7 @@ void register_window(int id, const struct window_packet *p) {
         const struct application *app = &applications[w->app];
         if (!w->open && !w->closing) {
             if ((p->key & (WINDOW_RESIZABLE | WINDOW_SELECTABLE | WINDOW_ZOOMABLE |
-                    WINDOW_CONTROLS | WINDOW_ITEM_VIEW)) ||
+                    WINDOW_CONTROLS | WINDOW_ITEM_VIEW | WINDOW_DOCUMENT)) ||
                     allocate_window(id, w, app->legacy_width, app->legacy_height, p->key)) {
                 request_close(id);
             } else if (w->overflow) {
@@ -363,6 +364,16 @@ void request_close(int id) {
         return;
     }
     struct window *w = &windows[id];
+    if (w->ready && w->document) {
+        /* Route this behind edits already accepted, including a pending
+         * pointer release. A lost input stream must never force a discard. */
+        activate(id);
+        control_cancel();
+        selection_cancel();
+        cancel_composition();
+        enqueue(id, WINDOW_CLOSE_REQUEST, 0, 0, 0);
+        return;
+    }
     /* The last queue entry is always reserved for close. Do not let focus
      * pass through a still-visible window while the client drains output. */
     w->closing = 1;

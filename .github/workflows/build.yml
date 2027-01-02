@@ -592,4 +592,5 @@ jobs:
             build/dev/desktop-*-maximized.png
             build/dev/desktop-drag.png
             build/dev/desktop-settings.png
+            build/dev/desktop-confirm.png
             build/dev/desktop-unicode.png

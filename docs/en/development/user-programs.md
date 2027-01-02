@@ -364,7 +364,8 @@ Enter for evaluation. In Settings use arrows to choose and Enter to apply.
 
 Press Win+I or F1, Up, Enter to open **Settings**. Opening it again returns to the same
 window. Move between rows with Up and Down and change the choice with Left and
-Right, or click an option. Day and Night themes apply to the desktop and all
+Right. Home and End jump to the first and last choices. Space cycles options.
+You can also click an option. Day and Night themes apply to the desktop and all
 five built-in clients. Scale is 100%, 125% or 150%. Options that would clip
 windows are disabled. Keyboard layout and Pinyin follow F8 and F9. Pointer
 speeds are half, normal and 1.5 times normal.
@@ -373,10 +374,15 @@ speeds are half, normal and 1.5 times normal.
   pending edits.
 - Defaults selects Day, 100%, US, Pinyin off and normal speed. Apply or save
   to use them.
-- S or Save applies the choices and stores them on the data disk. Boot with
+- F8 and F9 update unedited rows. Returning to the applied value clears an edit.
+- Closing with pending edits offers Save, Discard and Cancel. Move with Tab or
+  arrows and confirm with Enter or Space. Cancel has initial focus. Esc also
+  returns to the draft. Discard keeps previously applied session values.
+- Ctrl+S, S or Save applies the choices and stores them on the data disk. Boot with
   the same disk to restore them. Session changes work without writable storage.
   On conflict inspect `/data/SCENE.CFG` and `/data/SCENE.TMP`, preserving your
-  own files. The next boot reads external changes.
+  own files. Failed saves keep the window open and preserve applied session
+  values. The next boot reads external changes.
 
 ## Copy and paste between windows
 
