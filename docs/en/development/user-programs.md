@@ -418,7 +418,8 @@ as text or hex without executing the file. Info pages through the full name.
 
 | Task | Controls |
 | --- | --- |
-| Select and page | Click, arrows or wheel. Left and Right or Page Up and Page Down change pages. Home returns to page one. End selects the last row of this page |
+| Select | Click or use Up and Down. Home and End reach the first and last item in the directory. Page Up and Page Down move a screenful. Left, Right and sidebar arrows change pages |
+| Scroll | The wheel moves three rows per notch. Drag the thumb or click the track without changing selection. Esc cancels a drag. Shift+F10 reveals the selected item again |
 | Open and return | Double-click, Open or Enter. Esc or Alt+Left leaves preview. Alt+Up, the Up button or Backspace goes to the parent. F5 refreshes |
 | Back and forward | Alt+Left and Alt+Right, the arrows before the path or supported mouse side buttons |
 | Buttons | Tab or Shift+Tab to focus, Space to activate. Enter cannot confirm deletion or a transfer. Release outside to cancel |

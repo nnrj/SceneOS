@@ -57,8 +57,21 @@ static int hidden(const struct browser *b, enum action action) {
 }
 
 static int disabled(const struct browser *b, enum action action) {
-    return (action == GO_BACK && !b->current) ||
-        (action == GO_FORWARD && b->current + 1U >= b->visits);
+    if (b->mode != BROWSE) {
+        return 0;
+    }
+    switch (action) {
+        case GO_BACK: return !b->current;
+        case GO_FORWARD: return b->current + 1U >= b->visits;
+        case PREVIOUS: return !b->first;
+        case NEXT: return b->first + b->count >= b->total;
+        case NEW_FOLDER: case NEW_FILE: return !b->writable;
+        case RENAME: case MOVE: case REMOVE:
+            return !b->count || !b->writable || (b->choice.info.flags & SCENE_FILE_READ_ONLY);
+        case COPY: return !b->count || b->choice.info.type == SCENE_FILE_DIRECTORY;
+        case DETAILS: case OPEN: return !b->count;
+        default: return 0;
+    }
 }
 
 /* Include the list or the editor itself as the neutral focus stop. */
@@ -111,10 +124,16 @@ static void controls(const struct browser *b) {
         const int solid = p->action == OPEN || p->action == CONFIRM || p->action == ACCEPT_COPY;
         const uint32_t bg = danger ? (solid ? 0xffae3c20U : style(0xffffe7dfU, 0xff6a3840U)) :
             solid ? 0xff136a68U : side ? 0xff234a60U : style(0xffdce8eeU, 0xff32475f);
-        const uint32_t ink = solid || side ? WHITE : danger ? WARN : INK;
+        const int off = disabled(b, p->action);
+        const uint32_t ink = off ? (side ? 0xff8ba7b6U : style(0xff78909f, 0xff8298ae)) :
+            solid || side ? WHITE : danger ? WARN : INK;
         const char *caption = p->action == CONFIRM && danger ? "Delete" : p->label;
         const struct button_rect r = {p->x, p->y, p->w, 30};
-        button_face(&b->buttons, (int)p->action - 1, r, bg, solid || side);
+        if (off) {
+            window_fill(r.x, r.y, r.width, r.height, side ? 0xff1d4054U : style(0xffe7eef1, 0xff253a52));
+        } else {
+            button_face(&b->buttons, (int)p->action - 1, r, bg, solid || side);
+        }
         if (p->action == GO_BACK || p->action == GO_FORWARD) {
             const uint32_t color = disabled(b, p->action) ? style(0xff93aebc, 0xff69879c) : ink;
             const int sign = p->action == GO_BACK ? 1 : -1;
@@ -164,8 +183,9 @@ static void listing(struct browser *b) {
     window_text_size(16, 59, "PLACES", SMALL, 0xff9ed8d3U);
     window_text_size(12, 320, b->writable ? "Writable" : "Read only", SMALL, 0xffb5d8e2U);
     char buf[21];
-    window_text_size(13, 346, "Page", SMALL, WHITE);
-    window_text_size(63, 346, number(b->first / ROWS + 1, buf), SMALL, WHITE);
+    const char *count = number(b->total, buf);
+    window_text_size(10, 346, "Items", SMALL, WHITE);
+    window_text_size(110U - (unsigned)strlen(count) * ADVANCE, 346, count, SMALL, WHITE);
     if (!b->count) {
         window_text(240, 187, b->revision < 0 ? "Refresh to retry" : "Empty folder", 2, SLATE);
     }
@@ -173,8 +193,13 @@ static void listing(struct browser *b) {
         const struct entry *entry = &b->rows[i];
         const unsigned y = LIST_Y + i * ROW_H;
         const int folder = entry->info.type == SCENE_FILE_DIRECTORY;
-        window_fill(118, y, 488, ROW_H - 2U, i == b->selected ? TINT : FIELD);
-        if (b->selected == i) {
+        const int selected = b->selected == b->first + i;
+        window_fill(LIST_LEFT, y, list_right(b) - LIST_LEFT, ROW_H - 2U, selected ? TINT : FIELD);
+        if (b->hot_row == i + 1U) {
+            window_fill(LIST_LEFT + 4U, y + ROW_H - 4U, list_right(b) - LIST_LEFT - 4U, 2,
+                style(0xff8bc8cc, 0xff719eb8));
+        }
+        if (selected) {
             window_fill(118, y, 4, ROW_H - 2U, TEAL);
         }
         if (folder) {
@@ -192,9 +217,11 @@ static void listing(struct browser *b) {
             file_size(entry->info.size, y + 11);
         }
     }
+    scrollbar_paint(&b->scroll, list_track(), b->total, ROWS, b->first);
     window_fill(116, 320, 504, 1, 0xffcbdde4U);
     window_text_size(130, 352, b->address ? "Ctrl+A  All    Ctrl+C  Copy    Ctrl+V  Paste" :
-        "Ctrl+L  Path  F2  Rename  Ctrl+Shift+N  Folder", SMALL, SLATE);
+        b->writable ? "Ctrl+L  Path  F2  Rename  Ctrl+Shift+N  Folder" :
+        "Ctrl+L  Path   Ctrl+C  Copy   Alt+Enter  Info", SMALL, SLATE);
 }
 
 static void prompt(struct browser *b) {
@@ -205,7 +232,7 @@ static void prompt(struct browser *b) {
     window_text(24, 17, caption, 2, WHITE);
     show_tail(40, 76, b->path, 44, SLATE);
     if (b->mode == RENAME || b->mode == COPY || b->mode == MOVE) {
-        show_text(40, 112, b->rows[b->selected].name, 44, INK);
+        show_text(40, 112, b->choice.name, 44, INK);
     }
     window_text(40, 158, (b->mode == MOVE || b->mode == COPY) ?
         "Destination including the new name" : "Name", 2, TEAL);
@@ -216,7 +243,7 @@ static void prompt(struct browser *b) {
 }
 
 static void inspect(const struct browser *b) {
-    const struct entry *entry = &b->rows[b->selected];
+    const struct entry *entry = &b->choice;
     window_fill(0, 0, VIEW_W, 48, DARK);
     if (b->mode == REMOVE) {
         window_text(22, 17, "Permanently delete this item?", 2, WHITE);
@@ -270,7 +297,9 @@ void paint_browser(struct browser *b) {
     }
     controls(b);
     if (b->mode == BROWSE) {
-        const char *hint = b->address ? "Enter to go    Esc to cancel" : "Double-click or press Enter to open";
+        const char *hint = b->address ? "Enter to go    Esc to cancel" :
+            b->count && !selection_visible(b) ? "Selection off screen. Arrows to return." :
+            "Double-click or press Enter to open";
         show_text(130, 330, b->notice ? b->notice : hint, 40,
             b->error ? WARN : TEAL);
     } else if (b->notice && b->mode != REVIEW) {
@@ -284,10 +313,11 @@ void paint_browser(struct browser *b) {
                 (editing(b) ? WINDOW_CONTEXT_EDITING : 0U) |
                 (list && b->writable ? WINDOW_CONTEXT_WRITABLE : 0U),
             .list_height = list ? 320U - LIST_Y : 0U,
-            .selected_y = LIST_Y + b->selected * ROW_H + ROW_H / 2U,
+            .selected_y = selection_visible(b) ?
+                LIST_Y + (b->selected - b->first) * ROW_H + ROW_H / 2U : UINT32_MAX,
             .field_x = r.x, .field_y = r.y, .field_width = r.width, .field_height = r.height
         };
-        window_commit_items(118, LIST_Y, 488, list ? b->count * ROW_H : 0U, context);
+        window_commit_items(LIST_LEFT, LIST_Y, list_right(b) - LIST_LEFT, list ? b->count * ROW_H : 0U, context);
     } else {
         window_control(WINDOW_COMMIT);
     }

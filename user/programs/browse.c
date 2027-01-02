@@ -17,65 +17,19 @@ static void report(struct browser *b, int error, const char *success) {
     b->error = error;
 }
 
-/* Pages are always read from the live VFS. An intervening write invalidates
- * the whole page, including its indices. Never retry a mutation implicitly. */
-static int read_page(struct browser *b) {
-    const int64_t revision = fs_revision();
-    if (revision < 0) {
-        return (int)revision;
-    }
-    struct scene_stat dir;
-    int result = getcwd(b->path, sizeof(b->path));
-    if (result < 0 || (result = stat(".", &dir)) != 0) {
-        return result;
-    }
-    b->writable = !(dir.flags & SCENE_FILE_READ_ONLY);
-    b->count = 0;
-    b->more = 0;
-    for (unsigned i = 0; i <= ROWS; ++i) {
-        char extra[SCENE_FILENAME_CAP];
-        char *name = i == ROWS ? extra : b->rows[i].name;
-        result = listdir_ex(".", b->first + i, name, SCENE_FILENAME_CAP);
-        if (result <= 0) {
-            break;
-        }
-        if (i == ROWS) {
-            b->more = 1;
-            break;
-        }
-        result = stat(name, &b->rows[i].info);
-        if (result < 0) {
-            break;
-        }
-        ++b->count;
-    }
-    if (revision != fs_revision()) {
-        return -SCENE_EAGAIN;
-    }
-    if (result < 0) {
-        return result;
-    }
-    b->revision = revision;
-    return 0;
-}
-
-static void refresh(struct browser *b, size_t first, unsigned selected, int error, const char *text) {
+static void refresh(struct browser *b, unsigned first, unsigned selected, int error, const char *text) {
     b->mode = BROWSE;
     b->address = 0;
-    b->first = first;
-    int result = read_page(b);
-    if (!result && !b->count && b->first) {
-        b->first = 0;
-        result = read_page(b);
-    }
+    b->scroll = (struct scrollbar){0};
+    b->hot_row = 0;
+    const int result = read_directory(b, first, selected);
     if (result) {
         b->revision = -1;
-        b->count = 0;
-        b->more = 0;
+        b->count = b->total = b->selected = b->first = 0;
+        b->choice = (struct entry){0};
         b->writable = 0;
         error = result;
     }
-    b->selected = !b->count ? 0 : selected < b->count ? selected : b->count - 1U;
     report(b, error, text);
 }
 
@@ -115,7 +69,7 @@ static void navigate(struct browser *b, const char *path, int64_t revision, unsi
         return;
     }
     remember(b);
-    refresh(b, index / ROWS * ROWS, index % ROWS, 0, 0);
+    refresh(b, index / ROWS * ROWS, index, 0, 0);
     if (strcmp(b->path, b->history[b->current].path)) {
         if (b->current + 1U == LOCATIONS) {
             memmove(b->history, b->history + 1, (LOCATIONS - 1U) * sizeof(b->history[0]));
@@ -181,21 +135,25 @@ static void visit_address(struct browser *b) {
     }
     navigate(b, split ? parent : ".", revision, (unsigned)index);
     if (!b->address && !b->error) {
-        if (b->revision != revision || b->first + b->selected != (unsigned)index ||
-                b->selected >= b->count) {
+        if (b->revision != revision || b->selected != (unsigned)index || !selection_visible(b)) {
             report(b, -SCENE_EAGAIN, 0);
         } else {
-            preview(b, &b->rows[b->selected]);
+            preview(b, &b->choice);
         }
     }
 }
 
 static void page(struct browser *b, int forward) {
     if (b->mode == BROWSE) {
-        if (forward && b->more) {
-            refresh(b, b->first + ROWS, 0, 0, 0);
-        } else if (!forward && b->first) {
-            refresh(b, b->first - ROWS, ROWS - 1U, 0, 0);
+        const unsigned next = forward ? b->first + ROWS : b->first < ROWS ? 0 : b->first - ROWS;
+        if ((forward && next < b->total) || (!forward && b->first)) {
+            const unsigned index = forward ? next : b->first - 1U;
+            const int error = scroll_directory(b, next);
+            if (error) {
+                report(b, error, 0);
+            } else {
+                select_item(b, index);
+            }
         }
     } else if (b->mode == PREVIEW || b->mode == DETAILS || b->mode == REVIEW) {
         if (forward) {
@@ -249,7 +207,7 @@ static int progress(uint64_t done) {
     }
     const uint64_t now = now_ns();
     const uint64_t size = state.mode == REVIEW ? state.source_info.size :
-        state.rows[state.selected].info.size;
+        state.choice.info.size;
     if (size > 4096U && (!done || now - last_progress >= 100000000U)) {
         last_progress = now;
         window_fill(0, 140, VIEW_W, 155, style(0xfff8fafb, 0xff16263a));
@@ -280,7 +238,7 @@ static int single_name(const char *text) {
 }
 
 static void confirm(struct browser *b) {
-    const struct entry *entry = &b->rows[b->selected];
+    const struct entry *entry = &b->choice;
     const char *target = b->edit.bytes;
     int error;
     const char *result;
@@ -335,7 +293,7 @@ static void confirm(struct browser *b) {
             const int64_t revision = fs_revision();
             const int index = dir_index(target, revision);
             if (index >= 0) {
-                refresh(b, (unsigned)index / ROWS * ROWS, (unsigned)index % ROWS, 0, result);
+                refresh(b, (unsigned)index / ROWS * ROWS, (unsigned)index, 0, result);
                 if (b->revision != revision) {
                     report(b, -SCENE_EAGAIN, 0);
                 }
@@ -372,6 +330,7 @@ static void act(struct browser *b, enum action action) {
         return;
     }
     if (action == CANCEL) {
+        b->scroll = (struct scrollbar){0};
         b->address = 0;
         b->edit.tracking = 0;
         b->mode = BROWSE;
@@ -414,7 +373,13 @@ static void act(struct browser *b, enum action action) {
         report(b, -SCENE_ENOENT, 0);
         return;
     }
-    const struct entry *entry = &b->rows[b->selected];
+    if (!create && !selection_visible(b)) {
+        select_item(b, b->selected);
+        if (!selection_visible(b)) {
+            return;
+        }
+    }
+    const struct entry *entry = &b->choice;
     if (action == OPEN) {
         if (entry->info.type == SCENE_FILE_DIRECTORY) {
             change_dir(b, entry->name, 1);
@@ -445,16 +410,28 @@ static void act(struct browser *b, enum action action) {
     }
 }
 
+static void page_selection(struct browser *b, int forward) {
+    if (b->mode != BROWSE) {
+        page(b, forward);
+        return;
+    }
+    if (!b->count) {
+        return;
+    }
+    const unsigned index = forward ? b->selected + ROWS : b->selected > ROWS ? b->selected - ROWS : 0;
+    const unsigned first = forward ? b->first + ROWS : b->first > ROWS ? b->first - ROWS : 0;
+    const int error = selection_visible(b) ? scroll_directory(b, first) : 0;
+    if (error) {
+        report(b, error, 0);
+    } else {
+        select_item(b, index);
+    }
+}
+
 static void step(struct browser *b, int forward) {
-    if (b->mode == BROWSE && b->count) {
-        if (forward && b->selected + 1U < b->count) {
-            ++b->selected;
-            return;
-        }
-        if (!forward && b->selected) {
-            --b->selected;
-            return;
-        }
+    if (b->mode == BROWSE) {
+        select_item(b, forward ? b->selected + 1U : b->selected ? b->selected - 1U : 0);
+        return;
     }
     page(b, forward);
 }
@@ -474,8 +451,8 @@ static int append_name(char *path, const char *name) {
 
 static void offer(struct browser *b, const struct window_packet *event) {
     const int drag = event->operation == WINDOW_DRAG_REQUEST;
-    if (drag && (b->mode != BROWSE || !b->count || event->x < 118U || event->x >= 606U ||
-            event->y < LIST_Y || (event->y - LIST_Y) / ROW_H != b->selected)) {
+    if (drag && (b->mode != BROWSE || !b->count || event->x < LIST_LEFT || event->x >= list_right(b) ||
+            event->y < LIST_Y || !selection_visible(b) || (event->y - LIST_Y) / ROW_H != b->selected - b->first)) {
         drag_reply(event, 0, -1);
         return;
     }
@@ -501,7 +478,7 @@ static void offer(struct browser *b, const struct window_packet *event) {
     char path[SCENE_PATH_CAP];
     memcpy(path, b->path, strlen(b->path) + 1U);
     const int error = b->revision < 0 || b->revision != fs_revision() ? -SCENE_EAGAIN :
-        b->count ? append_name(path, b->rows[b->selected].name) : 0;
+        b->count ? append_name(path, b->choice.name) : 0;
     if (error) {
         report(b, error, 0);
     }
@@ -520,7 +497,7 @@ static int prepare(struct browser *b, const struct file_drop *drop) {
         return -SCENE_EROFS;
     }
     const int current = drop->x == UINT32_MAX && drop->y == UINT32_MAX;
-    if (!current && (drop->x < 118U || drop->x >= 606U || drop->y < LIST_Y || drop->y >= 320U)) {
+    if (!current && (drop->x < LIST_LEFT || drop->x >= list_right(b) || drop->y < LIST_Y || drop->y >= 320U)) {
         return -SCENE_EINVAL;
     }
     memcpy(b->destination, b->path, strlen(b->path) + 1U);
@@ -583,6 +560,50 @@ static void editor_status(struct browser *b) {
     b->error = b->edit.invalid;
 }
 
+/* Item presses still belong to the desktop drag protocol. The adjacent
+ * scrollbar gets ordinary captured controls and cannot arm a file drag. */
+static int track_list(struct browser *b, const struct window_packet *p, int *redraw) {
+    if (b->mode != BROWSE) {
+        return 0;
+    }
+    const struct button_rect track = list_track();
+    const int captured = b->scroll.drag || b->scroll.page;
+    const int inside = b->total > ROWS && button_contains(track, p->x, p->y);
+    const unsigned hot = b->hot_row;
+    b->hot_row = 0;
+    if (!captured && !b->buttons.held && !b->edit.tracking && p->key == WINDOW_CONTROL_MOVE &&
+            p->x >= LIST_LEFT && p->x < list_right(b) && p->y >= LIST_Y &&
+            (p->y - LIST_Y) / ROW_H < b->count) {
+        b->hot_row = 1U + (p->y - LIST_Y) / ROW_H;
+    }
+    *redraw = hot != b->hot_row;
+    if (!captured && (!inside || b->buttons.held || b->edit.tracking)) {
+        if (b->scroll.hot) {
+            b->scroll.hot = 0;
+            *redraw = 1;
+        }
+        return 0;
+    }
+    if (p->key == WINDOW_CONTROL_DOWN && b->address) {
+        act(b, CANCEL);
+    }
+    const struct scrollbar before = b->scroll;
+    const unsigned first = scrollbar_update(&b->scroll, track, b->total, ROWS, b->first, p);
+    if (b->buttons.hover || b->buttons.focus || first != b->first ||
+            memcmp(&before, &b->scroll, sizeof(before))) {
+        *redraw = 1;
+    }
+    b->buttons = (struct buttons){0};
+    if (first != b->first) {
+        const int error = scroll_directory(b, first);
+        report(b, error, 0);
+        if (error) {
+            b->scroll = (struct scrollbar){0};
+        }
+    }
+    return 1;
+}
+
 static int track_editor(struct browser *b, const struct window_packet *p, int *redraw) {
     if (!editing(b)) {
         return 0;
@@ -619,7 +640,11 @@ static int track_editor(struct browser *b, const struct window_packet *p, int *r
 
 static void handle(struct browser *b, const struct window_packet *event) {
     if (event->operation == WINDOW_INPUT_LOST) {
+        const int error = b->scroll.drag ? scroll_directory(b, b->scroll.origin) : 0;
         act(b, CANCEL);
+        if (error) {
+            report(b, error, 0);
+        }
         return;
     }
     if (event->operation == WINDOW_CONTEXT) {
@@ -632,13 +657,15 @@ static void handle(struct browser *b, const struct window_packet *event) {
             b->address = 0;
             report(b, 0, 0);
             const unsigned index = (event->y - LIST_Y) / ROW_H;
-            if (event->key == WINDOW_CONTEXT_ROW && index < b->count) {
-                b->selected = index;
+            const int keyboard = event->y == UINT32_MAX;
+            if (event->key == WINDOW_CONTEXT_ROW && (keyboard || index < b->count)) {
+                select_item(b, keyboard ? b->selected : b->first + index);
             } else if (event->key == WINDOW_CONTEXT_NEW) {
                 act(b, NEW_FOLDER);
             } else if (event->key == WINDOW_CONTEXT_REFRESH) {
                 act(b, RELOAD);
-            } else if (index < b->count && index == b->selected) {
+            } else if (b->count && (keyboard ? selection_visible(b) :
+                    index < b->count && b->first + index == b->selected)) {
                 switch (event->key) {
                     case WINDOW_CONTEXT_OPEN: act(b, OPEN); break;
                     case WINDOW_CONTEXT_RENAME: act(b, RENAME); break;
@@ -651,13 +678,17 @@ static void handle(struct browser *b, const struct window_packet *event) {
         return;
     }
     if (event->operation == WINDOW_POINTER) {
-        if (b->address) {
+        if (b->address || b->scroll.drag || b->scroll.page) {
             return;
         }
         const unsigned pressed = event->pointer.buttons & event->pointer.changed;
         b->buttons.focus = 0;
         if (b->mode == BROWSE && (pressed & (SCENE_BUTTON_SIDE | SCENE_BUTTON_EXTRA))) {
             revisit(b, (pressed & SCENE_BUTTON_EXTRA) != 0);
+        } else if (event->pointer.wheel && b->mode == BROWSE) {
+            const int64_t first = (int64_t)b->first - (int64_t)event->pointer.wheel * 3;
+            const int error = scroll_directory(b, first < 0 ? 0 : first > b->total ? b->total : (unsigned)first);
+            report(b, error, 0);
         } else if (event->pointer.wheel) {
             step(b, event->pointer.wheel < 0);
         }
@@ -667,10 +698,10 @@ static void handle(struct browser *b, const struct window_packet *event) {
         b->address = 0;
         b->buttons = (struct buttons){0};
         const unsigned index = (event->y - LIST_Y) / ROW_H;
-        if (b->mode == BROWSE && event->x >= 118U && event->x < 606U &&
+        if (b->mode == BROWSE && event->x >= LIST_LEFT && event->x < list_right(b) &&
             event->y >= LIST_Y && index < b->count) {
-            const int open = event->width == WINDOW_DOUBLE_CLICK && b->selected == index;
-            b->selected = index;
+            const int open = event->width == WINDOW_DOUBLE_CLICK && b->selected == b->first + index;
+            select_item(b, b->first + index);
             report(b, 0, 0);
             if (open) {
                 act(b, OPEN);
@@ -743,10 +774,10 @@ static void handle(struct browser *b, const struct window_packet *event) {
         }
     } else if (key == SCENE_SPECIAL_UP || key == SCENE_SPECIAL_DOWN) {
         step(b, key == SCENE_SPECIAL_DOWN);
-    } else if (key == SCENE_SPECIAL_PAGE_UP || key == SCENE_SPECIAL_LEFT) {
-        page(b, 0);
-    } else if (key == SCENE_SPECIAL_PAGE_DOWN || key == SCENE_SPECIAL_RIGHT) {
-        page(b, 1);
+    } else if (key == SCENE_SPECIAL_PAGE_UP || key == SCENE_SPECIAL_PAGE_DOWN) {
+        page_selection(b, key == SCENE_SPECIAL_PAGE_DOWN);
+    } else if (key == SCENE_SPECIAL_LEFT || key == SCENE_SPECIAL_RIGHT) {
+        page(b, key == SCENE_SPECIAL_RIGHT);
     } else if (b->mode != BROWSE) {
         if (key == '\b' || key == '\n') {
             act(b, CANCEL);
@@ -758,8 +789,8 @@ static void handle(struct browser *b, const struct window_packet *event) {
             case SCENE_SPECIAL_RENAME: act(b, RENAME); break;
             case SCENE_SPECIAL_REFRESH: act(b, RELOAD); break;
             case SCENE_SPECIAL_DELETE: act(b, REMOVE); break;
-            case SCENE_SPECIAL_HOME: refresh(b, 0, 0, 0, 0); break;
-            case SCENE_SPECIAL_END: b->selected = b->count ? b->count - 1U : 0U; break;
+            case SCENE_SPECIAL_HOME: select_item(b, 0); break;
+            case SCENE_SPECIAL_END: select_item(b, b->total); break;
             case 'n': act(b, NEW_FOLDER); break;
             case 'f': act(b, NEW_FILE); break;
             case 'i': act(b, DETAILS); break;
@@ -799,11 +830,11 @@ int main(void) {
         }
         const enum action before = state.mode;
         if (event.operation == WINDOW_CONTROL) {
-            int redraw;
+            int redraw = 0, list_redraw = 0;
             const int address = state.address;
-            const enum action action = track_editor(&state, &event, &redraw) ? BROWSE :
-                button_event(&state, &event, &redraw);
-            if (!redraw && state.address == address) {
+            const enum action action = track_list(&state, &event, &list_redraw) ||
+                track_editor(&state, &event, &redraw) ? BROWSE : button_event(&state, &event, &redraw);
+            if (!redraw && !list_redraw && state.address == address) {
                 continue;
             }
             if (event.key == WINDOW_CONTROL_UP) {
@@ -834,6 +865,8 @@ int main(void) {
         }
         if (before != state.mode || event.operation == WINDOW_INPUT_LOST) {
             state.buttons = (struct buttons){0};
+            state.scroll = (struct scrollbar){0};
+            state.hot_row = 0;
         }
         if (!closing) {
             paint_browser(&state);

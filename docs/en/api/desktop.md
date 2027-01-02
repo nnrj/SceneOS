@@ -289,6 +289,19 @@ replacement. Updates compare the old record, [open at the same revision](storage
 and use one journaled write without truncating. Reject conflicts, malformed
 records and occupied staging names. Abnormal exit may leave a staging file.
 
+## File list scrolling
+
+The vertical control in `user/include/scrollbar.h` uses WINDOW_CONTROL events.
+Pass a track rectangle, total and visible item counts and the first index.
+The proportional thumb has a minimum height of 24 logical pixels or the track
+height if smaller. It supports live dragging and cancellation. Track paging
+requires release on the same side. Exclude the track from the file drag area.
+
+Files keeps an absolute selection index. It finds the end with LIST_EX and
+retains six visible entries and the selection. Scrolling reuses overlapping
+rows and checks volume revision before and after reading. Failure leaves the
+view intact until explicit F5 refresh. WINDOW_COMMIT stays at 124 bytes.
+
 ## File and navigation keys
 
 KEY retains the existing editing actions. Page Up, Page Down, F2 and F5
@@ -327,7 +340,10 @@ WINDOW_CLIPBOARD (bit 1). See [shortcuts](../development/user-programs.md).
 - The last argument to `window_commit_items` is a `struct window_context` in
   the existing 96-byte union. Bits 0, 1 and 2 in flags indicate list, editing
   and writable directory. list_height includes blank space. selected_y lies
-  inside the selected row. field_x/y/width/height describe the edit region.
+  inside the selected row or is UINT32_MAX when it has scrolled out of view.
+  In that case the keyboard row target and follow-up command carry y=UINT32_MAX.
+  Reveal and recheck the original selection before acting. field_x/y/width/height
+  describe the edit region.
   The desktop validates bounds and binds a fixed popup to the focused PID.
   WINDOW_CONTEXT (35) first targets a row (1), background (2) or field (3).
   Follow-up commands are open (4), rename (5), confirm deletion (6),

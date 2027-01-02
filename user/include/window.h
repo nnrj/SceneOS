@@ -21,7 +21,7 @@ enum window_operation {
 /* Fixed desktop commands only. A COMMIT can describe an edit field and
  * the rest of a list below its live rows. No application-supplied menu text. */
 struct window_context {
-    uint32_t flags, list_height, selected_y;
+    uint32_t flags, list_height, selected_y; /* UINT32_MAX when selection is offscreen */
     uint32_t field_x, field_y, field_width, field_height;
 };
 

@@ -1,7 +1,7 @@
 #ifndef SCENE_BROWSER_H
 #define SCENE_BROWSER_H
 
-#include <buttons.h>
+#include <scrollbar.h>
 #include <text_run.h>
 
 #define VIEW_W 620U
@@ -11,6 +11,9 @@
 #define LIST_X 116U
 #define LIST_Y 93U
 #define ROW_H 37U
+#define LIST_LEFT 118U
+#define LIST_RIGHT 606U
+#define SCROLL_X 602U
 #define PREVIEW_LIMIT 4096U
 #define PREVIEW_ROWS 10U
 #define EDIT_CELLS 41U
@@ -38,8 +41,7 @@ struct editor {
 
 struct location {
     char path[SCENE_PATH_CAP];
-    size_t first;
-    unsigned selected;
+    unsigned first, selected;
     int64_t revision;
 };
 
@@ -48,10 +50,10 @@ struct browser {
     struct location history[LOCATIONS];
     unsigned current, visits;
     char path[SCENE_PATH_CAP];
-    struct entry rows[ROWS];
-    size_t first;
-    unsigned count, selected;
-    int more, writable;
+    struct entry rows[ROWS], choice;
+    struct scrollbar scroll;
+    unsigned first, count, selected, total, hot_row;
+    int writable;
     int64_t revision;
     enum action mode;
     struct editor edit;
@@ -66,6 +68,18 @@ struct browser {
     struct scene_stat source_info;
 };
 
+static inline unsigned list_right(const struct browser *b) {
+    return b->total > ROWS ? SCROLL_X : LIST_RIGHT;
+}
+static inline struct button_rect list_track(void) {
+    return (struct button_rect){SCROLL_X, LIST_Y, VIEW_W - SCROLL_X, ROWS * ROW_H};
+}
+static inline int selection_visible(const struct browser *b) {
+    return b->selected >= b->first && b->selected - b->first < b->count;
+}
+int read_directory(struct browser *b, unsigned first, unsigned selected);
+int scroll_directory(struct browser *b, unsigned first);
+void select_item(struct browser *b, unsigned index);
 void paint_browser(struct browser *b);
 static inline int editing(const struct browser *b) {
     return b->address || (b->mode >= NEW_FOLDER && b->mode <= MOVE);

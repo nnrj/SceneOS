@@ -258,7 +258,9 @@ shell write must prevent a stale save. With PNG support inspect
 
 Open [Files](user-programs.md) with Win+E or from Start. Use F2 to rename,
 F5 to refresh and double-click or press Enter to open. Run `python tools/scenectl.py smoke --file-manager` for a
-120-second ordinary desktop check with disposable media. It checks release
+150-second ordinary desktop check with disposable media. Check thumb dragging,
+cancellation, wheel selection retention, directory ends, off-screen keyboard
+menus, disabled buttons and concurrent writes during scrolling. It checks release
 cancellation, double-clicks, navigation, missing paths, focus, selection in
 both fields, file addresses across directories, extension handling, right-click
 and Shift+F10 targets, disabled commands, explicit confirmation and a stale
@@ -266,7 +268,7 @@ deletion after Terminal rewrites the file, previews, Chinese rename, page
 changes, read-only handling, copies, moves and cancellation. The host checks
 exact binary and text bytes, directory structure, journal, both FATs and all
 allocated clusters. With PNG support see `build/<preset>/desktop-files.png`
-and `desktop-navigation.png`, `desktop-address.png`, `desktop-file-menu.png` in the same folder.
+and `desktop-navigation.png`, `desktop-address.png`, `desktop-file-menu.png` and `desktop-scroll.png` in the same folder.
 `--files` also checks a 255-Han-character name in Info and delete confirmation,
 editor capacity, alias protection and inherited stable readers. A child replaces
 the target directory after the last write. The test requires rejected

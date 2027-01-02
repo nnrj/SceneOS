@@ -1028,7 +1028,9 @@ def command_smoke(arguments: argparse.Namespace) -> None:
             arguments.timeout = 600
         elif arguments.virgl:
             arguments.timeout = 240
-        elif arguments.resize or arguments.file_manager or arguments.shortcuts:
+        elif arguments.file_manager:
+            arguments.timeout = 150
+        elif arguments.resize or arguments.shortcuts:
             arguments.timeout = 120
         elif desktop_test:
             arguments.timeout = 75

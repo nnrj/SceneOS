@@ -91,7 +91,7 @@ scene_user_program(counter)
 scene_user_program(calculator)
 target_sources(scene-user-calculator PRIVATE libc/arithmetic.c)
 scene_user_program(browse)
-target_sources(scene-user-browse PRIVATE browser/text.c browser/view.c
+target_sources(scene-user-browse PRIVATE browser/text.c browser/view.c browser/list.c
     libc/copy.c graphics/cells.c graphics/text_run.c graphics/joining.c graphics/bidi.c)
 scene_user_program(settings)
 target_sources(scene-user-settings PRIVATE libc/theme.c)

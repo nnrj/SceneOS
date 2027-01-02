@@ -2209,9 +2209,19 @@ python tools/scenectl.py smoke --mouse --timeout 10
   `--windows`、USB 平板 `--desktop`、1366×768 virtio-gpu `--shortcuts`、
   `--settings`、1920×1080 `--display-mode`。Windows 宿主仍可能打印前述 ANGLE 报错。
 
+## M5.5 文件列表滚动
+
+- `browser/list.c` 分离第一条可见索引与整个目录的选择。普通滚轮每格三行。
+  `scrollbar.h` 用通用控件捕获，拖动、取消、轨道翻页均不改选择。Home 和 End
+  走全目录。菜单能找回屏外选择。只读和空目录按钮会禁用并跳过 Tab 焦点。
+- `--file-manager` 通过 Dev PS/2、双核 LAPIC、Release USB 平板和 USB AHCI，
+  核对了 QEMU 截图、卷版本冲突、原选中项、测试盘与双 FAT。增加滚动场景后 Dev
+  实测约 110 秒，默认限时改为 150 秒。另通过 `--files`、`--clipboard`、
+  `--drag-drop`、`--bidi` 和 `--programs`。仍按单项操作，未覆盖大目录性能极限。
+
 ## 建议下一步
 
-继续 M5.5 的文件列表、设置与复用控件，在窗口和已有快捷键回归下验证。早期记录
+继续 M5.5 的设置与复用控件，在窗口和已有快捷键回归下验证。早期记录
 中的“继续机内构建”属于已暂停的旧计划。
 
 每个阶段都应同步：实现、自动化 QEMU 验收、CI、中英文项目/开发/API 文档。

@@ -410,7 +410,8 @@ static void receive(void) {
                     if (c->field_x < width && c->field_width <= width - c->field_x &&
                             c->field_y < height && c->field_height <= height - c->field_y &&
                             c->list_height >= p.height && c->list_height <= height - p.y &&
-                            (!p.height || (c->selected_y >= p.y && c->selected_y - p.y < p.height))) {
+                            (!p.height || c->selected_y == UINT32_MAX ||
+                                (c->selected_y >= p.y && c->selected_y - p.y < p.height))) {
                         w->context = *c;
                     }
                 }

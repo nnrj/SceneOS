@@ -158,6 +158,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         (directory / "desktop-navigation.png").unlink(missing_ok=True)
         (directory / "desktop-address.png").unlink(missing_ok=True)
         (directory / "desktop-file-menu.png").unlink(missing_ok=True)
+        (directory / "desktop-scroll.png").unlink(missing_ok=True)
     elif windows:
         (directory / "desktop-windows.png").unlink(missing_ok=True)
         (directory / "desktop-alt-tab.png").unlink(missing_ok=True)
@@ -1989,14 +1990,16 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         keys("esc f 0 ret f 2 ret f 3 ret f 4 ret f 7 ret home")
         expect("first page full", lambda f: row(f, 0, "0") and row(f, 5, "4", 0xFFFFFF))
         keys("f2 backspace " + "a " * 52 + "5 ret")
-        expect("long rename followed to page two", lambda f: row(f, 0, "aaa")
-               and small(f, 265, 533, "2", 0xFFFFFF, 0x16364A))
+        expect("long rename selected at the end of a full viewport", lambda f:
+               row(f, 5, "aaa") and small(f, 302, 533, "7", 0xFFFFFF, 0x16364A) and
+               pixel(f, 812, 499) == 0x829EAD)
         keys("i")
         expect("wrapped name in Info", lambda f: text_at(f, 224, 296, "aaaa5", 2, ink, paper))
         keys("esc delete")
         expect("complete name at deletion", lambda f: text_at(f, 224, 269, "aaaa5", 2, ink, paper))
         at(515, 317)
-        expect("returned to previous page", lambda f: row(f, 0, "1") and row(f, 5, "7", 0xFFFFFF))
+        expect("deleting the last file selects its predecessor", lambda f:
+               row(f, 0, "1", 0xFFFFFF) and row(f, 5, "7") and pixel(f, 812, 499) == paper)
         for name in ("7", "4", "3", "2"):
             keys("end")
             expect(f"select {name}", lambda f: row(f, "12347".index(name) + 1, name))
@@ -2005,7 +2008,11 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
                and pixel(f, 334, 365) == paper)
         at(57, 177)
         expect("read-only applications", lambda f: row(f, 0, "abi") and row(f, 1, "ai", 0xFFFFFF)
-               and row(f, 2, "aid", 0xFFFFFF) and row(f, 3, "bro", 0xFFFFFF))
+               and row(f, 2, "aid", 0xFFFFFF) and row(f, 3, "bro", 0xFFFFFF)
+               and text_at(f, 759, 245, "Del", 2, 0x78909F, 0xE7EEF1))
+        at(574, 66)
+        expect("disabled Delete cannot arm a confirmation", lambda f:
+               row(f, 0, "abi") and pixel(f, 746, 240) == 0xE7EEF1)
         right_click(462, 298)
         expect("read-only Rename and Delete disabled", lambda f:
                menu_item(f, 462, 298, 2, "Rename", disabled=True)
@@ -2024,7 +2031,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         keys("home n")
         expect("read-only creation refused", lambda f: status(f, "read", warn))
         keys("right")
-        expect("directory next page", lambda f: small(f, 265, 533, "2", 0xFFFFFF, 0x16364A))
+        expect("directory next page", lambda f: row(f, 0, "cat") and row(f, 5, "desktop", 0xFFFFFF))
         keys("left")
         expect("back to last row of page one", lambda f: pixel(f, 321, 472) == teal)
         keys("ret")
@@ -2032,10 +2039,68 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         keys("esc")
         move(429, 336)
         monitor.wheel("down")
-        expect("wheel advances to next directory page", lambda f:
-               small(f, 265, 533, "2", 0xFFFFFF, 0x16364A) and pixel(f, 321, 287) == teal)
+        expect("wheel moves the viewport three rows and preserves selection", lambda f:
+               row(f, 0, "browse", 0xFFFFFF) and row(f, 2, "calculator") and row(f, 5, "counter", 0xFFFFFF))
         monitor.wheel("down")
-        expect("wheel moves selection", lambda f: pixel(f, 321, 324) == teal)
+        expect("off-screen selection stays attached to calculator", lambda f:
+               row(f, 0, "cat", 0xFFFFFF) and status(f, "Selection off screen"))
+        keys("shift-f10")
+        expect("keyboard menu reveals off-screen row", lambda f:
+               pixel(f, 321, 290) == teal and menu_item(f, 328, 280, 0, "Open", selected=True))
+        keys("p")
+        expect("off-screen command targets original file", lambda f:
+               text_at(f, 308, 204, "calculator", 2, 0xFFFFFF, 0x16364A))
+        keys("esc home")
+        expect("Home returns to first row", lambda f: row(f, 0, "abi"))
+        move(812, 292)
+        expect("thumb hover", lambda f: pixel(f, 812, 285) == 0x318782)
+        send("mouse_button 1")
+        move(812, 494)
+        expect("drag thumb to the end", lambda f:
+               row(f, 5, "wc", 0xFFFFFF) and pixel(f, 810, 485) == teal)
+        try:
+            send("screendump desktop-scroll.png -f png")
+        except ValueError as error:
+            print(f"Optional preview unavailable: {error}")
+        keys("esc")
+        send("mouse_button 0")
+        expect("Esc rolls back thumb drag", lambda f: row(f, 0, "abi") and row(f, 1, "ai", 0xFFFFFF))
+        move(813, 291)
+        send("mouse_button 1")
+        move(812, 493)
+        send("mouse_button 0")
+        expect("release commits scroll without retargeting", lambda f:
+               row(f, 5, "wc", 0xFFFFFF) and status(f, "Selection off screen"))
+        keys("down")
+        expect("arrow follows original selection", lambda f: row(f, 0, "ai") and row(f, 1, "aid", 0xFFFFFF))
+        keys("end")
+        expect("End selects last entry across the directory", lambda f: row(f, 5, "wc"))
+        keys("home")
+        expect("keyboard returns to the beginning", lambda f: row(f, 0, "abi"))
+        keys("down down pgdn")
+        expect("Page Down preserves the relative row", lambda f: row(f, 2, "counter") and
+               row(f, 0, "cat", 0xFFFFFF))
+        keys("pgup")
+        expect("Page Up preserves the relative row", lambda f: row(f, 2, "aid") and
+               row(f, 0, "abi", 0xFFFFFF))
+        keys("home")
+        move(812, 406)
+        click()
+        expect("track pages on release without selecting", lambda f:
+               row(f, 0, "cat", 0xFFFFFF) and status(f, "Selection off screen"))
+        monitor.wheel("up")
+        expect("wheel back toward top", lambda f: row(f, 0, "browse", 0xFFFFFF))
+        keys("alt-tab e c h o spc 5 spc shift-dot spc slash d a t a slash h e l l o slash 1 ret")
+        expect("concurrent write during directory scroll", lambda f: prompt(f, 6))
+        keys("alt-tab")
+        expect("returned to scrolled directory", lambda f: row(f, 0, "browse", 0xFFFFFF))
+        monitor.wheel("down")
+        expect("stale scroll leaves rows intact", lambda f:
+               row(f, 0, "browse", 0xFFFFFF) and status(f, "Files", warn))
+        keys("f5 home")
+        expect("explicit refresh resumes scrolling", lambda f: row(f, 0, "abi"))
+        move(426, 338)
+        expect("hover reports the pointed row", lambda f: pixel(f, 372, 350) == 0x8BC8CC)
         at(56, 219)
         keys("right down down down")
         expect("SDK folder selected", lambda f: row(f, 3, "sdk"))
@@ -2046,7 +2111,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         expect("nested SDK headers", lambda f: row(f, 0, "abi") and row(f, 1, "mem", 0xFFFFFF))
         at(56, 219)
         keys("home right right down down")
-        expect("width resource selected", lambda f: row(f, 2, "wid"))
+        expect("width resource selected at clamped last page", lambda f: row(f, 3, "wid"))
         keys("c slash d a t a slash 2 ret")
         expect("binary copy from archive", lambda f: status(f, "Copy"))
         keys("home down down down down down")
@@ -2056,7 +2121,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         keys("esc")
         expect("large copy cancelled", lambda f: status(f, "Copy", warn))
         keys("alt-f4")
-        expect("Files exited", lambda f: prompt(f, 5), "Desktop reaped browse")
+        expect("Files exited", lambda f: prompt(f, 6), "Desktop reaped browse")
         launch()
         expect("reopened volume", lambda f: row(f, 0, "2") and row(f, 1, "HELLO", 0xFFFFFF))
         keys("end")
@@ -2066,7 +2131,7 @@ def verify(command: list[str], serial: Path, timeout: int, *, windows: bool = Fa
         keys("down ret")
         expect("reopened Unicode entry", lambda f: han_at(f, 367, 327, "你好", ink, 0xFFFFFF))
         keys("alt-f4")
-        expect("both instances reaped", lambda f: prompt(f, 5)
+        expect("both instances reaped", lambda f: prompt(f, 6)
                and check("reap").count("Desktop reaped browse") == 2)
 
     def automation_checks():

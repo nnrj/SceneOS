@@ -14,7 +14,9 @@ taskbar to launch a fresh session. Click **Start** or press **Win**, **Ctrl+Esc*
 Files, Calculator, Settings or another instance. In **Files**, double-click or press
 Enter to open. Use Alt+Left and Alt+Right for history, Alt+Up for the parent,
 Ctrl+Shift+N for a new folder and Alt+Enter for details. Press Ctrl+L or Alt+D
-to type a path. F2 selects the name without its extension. Ctrl+C copies a path from the list.
+to type a path. F2 selects the name without its extension.
+Scroll the list with the wheel or scrollbar without moving the selection.
+Home and End jump to the first and last entries. Ctrl+C copies a path from the list.
 Paste with Ctrl+V in Terminal or review a transfer in another folder.
 Right-click a row, empty list space or a field for the relevant menu. Press
 Shift+F10 for keyboard access. Drag a file onto a folder to copy or move it. See [file controls](docs/en/development/user-programs.md#file-manager).

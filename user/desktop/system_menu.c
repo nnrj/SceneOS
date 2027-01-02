@@ -205,12 +205,13 @@ void item_menu_open(int id, int x, int y) {
     const struct window_context *c = &w->context;
     const int keyboard = x < 0;
     const int list = (c->flags & WINDOW_CONTEXT_LIST) != 0;
+    const int offscreen = keyboard && w->items.height && c->selected_y == UINT32_MAX;
     const int field = keyboard ? (c->flags & WINDOW_CONTEXT_EDITING) != 0 :
         (unsigned)x - c->field_x < c->field_width && (unsigned)y - c->field_y < c->field_height;
     if (keyboard) {
         x = field ? (int)c->field_x : w->items.x + 8;
         y = field ? (int)(c->field_y + c->field_height) :
-            w->items.height ? (int)c->selected_y : w->items.y;
+            w->items.height && !offscreen ? (int)c->selected_y : w->items.y;
     }
     const int inside = list && x >= w->items.x && x - w->items.x < w->items.width &&
         y >= w->items.y && (unsigned)(y - w->items.y) < c->list_height;
@@ -220,10 +221,10 @@ void item_menu_open(int id, int x, int y) {
     const int row = inside && y - w->items.y < w->items.height;
     const uint32_t target_kind = field ? WINDOW_CONTEXT_FIELD :
         row ? WINDOW_CONTEXT_ROW : WINDOW_CONTEXT_FOLDER;
-    if (!enqueue(id, WINDOW_CONTEXT, target_kind, x, y)) {
+    item_y = row && offscreen ? -1 : y;
+    if (!enqueue(id, WINDOW_CONTEXT, target_kind, x, item_y)) {
         return;
     }
-    item_y = y;
     open_menu(id, keyboard ? w->x + x : mx, keyboard ? w->y + TITLE + y : my,
         field ? TEXT : row ? ROW : FOLDER);
 }

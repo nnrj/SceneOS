@@ -214,8 +214,10 @@ and may benefit from acceleration.
   - `--shortcuts` verifies desktop launches, grid moves, keyboard selection, context
     menus, DPI reflow, persistence and conflicts across boots.
   - `--launcher` verifies Start search, Win+X, Win+T, hover previews, background
-    window actions, middle-click launches and high DPI. Files lists and
-    Settings are next.
+    window actions, middle-click launches and high DPI.
+  - Files supports continuous scrolling, thumb dragging and directory-wide
+    Home and End. `--file-manager` verifies independent selection, off-screen
+    menus, cancellation, read-only controls and stale scroll rejection.
 - P2 appearance and applications. Unify icons, hierarchy, light and dark colours,
   spacing and motion. Reopen files saved in the text editor, observe live
   processes and resource changes in the system monitor, and open, zoom and
